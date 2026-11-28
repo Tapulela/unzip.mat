@@ -361,6 +361,15 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   «Grafo dirigido», «Recta real» y «Gráfico de funciones». Los circuitos de
   la expresión simplificada lo aclaran: «Circuito de interruptores
   (simplificado)», «Circuito lógico (simplificado)».
+  Todos los generadores (salvo Plantillas y Expresiones combinatorias, que ya
+  escribe «Demostrar que…» / «Resolver…») tienen la opción «Redactar el
+  enunciado (datos y lo que se pide)»: arriba del dibujo se escribe la consigna
+  armada con las filas y las opciones marcadas, por ejemplo «Factorizar el
+  polinomio P(x) = 6x² − 7x − 3: a) con la fórmula cuadrática; b) completando
+  el cuadrado…» o «Dado el razonamiento p → q, ¬q ∴ ¬p, determinar si es
+  válido…». Cada redacción está en `ENUNCIADOS` (Sucesiones usa la suya, por fila).
+  Los exponentes compuestos (`5^(n-1)`, `x^-1`) se dibujan como un texto aparte, más
+  chico y subido (`dibujarEnunciado` / `renglonEn`).
   Cada generador se define en el objeto `GEN` (contenido, opciones del panel y
   función de dibujo); el dibujo guarda en su primer elemento las opciones y su
   distancia al origen, para regenerarlo en el mismo lugar.

@@ -1023,6 +1023,21 @@ TITULOS DE LOS GRAFICOS
 - En cada panel, la opcion "Titulos" (activada por defecto) los saca.
 - Al animar, cada titulo aparece justo antes de su grafico.
 
+ENUNCIADO REDACTADO
+- Todos los generadores (salvo Plantillas y Expresiones combinatorias, que
+  ya escribe "Demostrar que..." / "Resolver...") tienen la opcion "Redactar
+  el enunciado (datos y lo que se pide)". Arriba del dibujo se escribe la
+  consigna armada con lo que se da (las filas) y lo que se pide (las
+  opciones marcadas), con a), b), c) si se piden varias cosas. Por ejemplo:
+  "Factorizar el polinomio P(x) = 6x² − 7x − 3: a) con la formula
+  cuadratica; b) completando el cuadrado; c) por descomposicion" o "Dados
+  z₁ = 3 + 4i y z₂ = [2; 30°]: a) Escribir z₁ y z₂ en forma binomica, polar
+  y trigonometrica; b) Calcular z₃ = z₁ · z₂; ...".
+- Si se cambian las opciones, la consigna cambia con ellas. En Sucesiones
+  el enunciado va dentro de cada sucesion, debajo de su titulo.
+- Los exponentes compuestos (5^(n-1), 2^(2n+1), x^-1) se dibujan como un
+  texto aparte, mas chico y subido: 5 con n−1 arriba.
+
 TIPS
 - En modo zen (Alt+Z) y modo vista (Alt+R) se ocultan el zoom y el boton de
   salir del modo zen. Reaparecen si dejas el cursor en la parte inferior de la

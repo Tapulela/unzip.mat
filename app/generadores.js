@@ -12405,22 +12405,7 @@
         agregar(texto(ox, y, "Sucesión " + (C.tipo === "a" ? "aritmética" : "geométrica"), ts, fuente, fila.color, "left"));
         y += ts * fuente.lh + lh * 0.4;
       }
-      if (op.enunciado) {
-        var ancho = tam * 32;
-        enunciadoSuc(R).forEach(function (p) {
-          var sangria = 0, str = p;
-          if (typeof p !== "string") {
-            agregar(texto(ox + tam, y, p.letra, tam, fuente, TINTA, "left"));
-            sangria = tam + medir(p.letra, tam, fuente);
-            str = p.texto;
-          }
-          envolverSuc(str, ancho - sangria, tam, fuente).forEach(function (r) {
-            agregar(texto(ox + sangria, y, r, tam, fuente, TINTA, "left"));
-            y += lh;
-          });
-        });
-        y += lh * 0.6;
-      }
+      if (op.enunciado) y = dibujarEnunciado(enunciadoSuc(R), ox, y, tam, fuente, tam * 32, agregar) + lh * 0.6;
       // datos: a₀ = 200   q = 3
       var datos = [TF("Datos: ")];
       D.terms.forEach(function (t, i) { datos = datos.concat(i ? [TF("    ")] : [], subS("a", t.k), [TF(" = ")], itR(t.v, COLOR_DATO)); });
@@ -12433,6 +12418,475 @@
       });
       y += lh;
     });
+  }
+
+  // ====================================================== ENUNCIADOS
+  // Con la opción «Redactar el enunciado», encima del dibujo se escribe el
+  // problema armado con lo que se da (las filas) y lo que se pide (las opciones
+  // marcadas). Cada función devuelve párrafos: textos o { letra, texto } (los
+  // ítems a), b)...). Sucesiones tiene el suyo (enunciadoSuc), dentro de cada fila.
+  function capEn(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
+  function unirY(l) {
+    l = l.filter(Boolean);
+    return l.length < 2 ? l[0] || "" : l.slice(0, -1).join(", ") + " y " + l[l.length - 1];
+  }
+  function letrasEn(items, mayus) {
+    return items.map(function (t, i) {
+      return { letra: String.fromCharCode(97 + i) + ") ", texto: (mayus ? capEn(t) : t) + (i === items.length - 1 ? "." : ";") };
+    });
+  }
+  // «Resolver X y …» o «Resolver y …: a) X; b) Y»
+  function pedirEn(verbo, objetos, cola) {
+    cola = cola ? " " + cola : "";
+    if (!objetos.length) return [];
+    if (objetos.length === 1) return [capEn(verbo + " " + objetos[0] + cola) + "."];
+    return [capEn(verbo + cola) + ":"].concat(letrasEn(objetos));
+  }
+  // «Dada X, construir …» o «Dada X: a) Construir …; b) Indicar …»
+  function tareasEn(intro, tareas) {
+    if (!tareas.length) return [intro + "."];
+    if (tareas.length === 1) return [intro + ", " + tareas[0] + "."];
+    return [intro + ":"].concat(letrasEn(tareas, true));
+  }
+  // varios objetos con las mismas tareas: «Dadas: a) X; b) Y. Para cada una, …»
+  function variasEn(introUno, introVarios, objetos, tareas, cadaUna) {
+    if (objetos.length === 1) return tareasEn(introUno + " " + objetos[0], tareas);
+    var r = [introVarios + ":"].concat(letrasEn(objetos));
+    if (tareas.length) r.push(capEn(cadaUna + ", " + unirY(tareas)) + ".");
+    return r;
+  }
+  var SUP_EN = { 0: "⁰", 1: "¹", 2: "²", 3: "³", 4: "⁴", 5: "⁵", 6: "⁶", 7: "⁷", 8: "⁸", 9: "⁹", n: "ⁿ", k: "ᵏ", x: "ˣ" };
+  // expresión escrita como en el pizarrón: x^2 → x², * → ·, - → −
+  function legibleEn(s) {
+    return String(s || "").trim().replace(/\*\*/g, "^")
+      .replace(/\^\s*([0-9]+|[nkx])(?![\w.(])/g, function (m, e) {
+        return e.split("").map(function (c) { return SUP_EN[c]; }).join("");
+      })
+      .replace(/\s*\*\s*/g, "·").replace(/-/g, "−").replace(/\s+/g, " ");
+  }
+  function legibleLogEn(s) {
+    return String(s || "").trim().replace(/<->/g, "↔").replace(/->/g, "→").replace(/[~!]/g, "¬")
+      .replace(/&/g, "∧").replace(/\|/g, "∨").replace(/\s+/g, " ");
+  }
+  function funcionEn(nombre, codigo) {
+    return textoFuncion(nombre, codigo).replace(/\bsin\b/g, "sen").replace(/\bsqrt\b/g, "√").replace(/\bPI\b/g, "π");
+  }
+  function filasValidas(op, leer) {
+    return (op.filas || []).filter(function (f) {
+      if (!String(f.texto || "").trim()) return false;
+      return !leer || !leer(f.texto).error;
+    });
+  }
+  function relacionEn(s) { var m = /(≤|≥|<|>|=)/.exec(s); return m ? m[1] : ""; }
+
+  var ENUNCIADOS = {
+    recta: function (op) {
+      var I = filasValidas(op).filter(function (f) {
+        return !leerIntervalos(f.texto).some(function (r) { return r.error; });
+      }).map(function (f) { return legibleEn(f.texto); });
+      if (!I.length) return [];
+      var r = [capEn("representar en la recta real " + (I.length > 1 ? "los intervalos " : "el intervalo ") + unirY(I)) + "."];
+      if (I.length > 1 && op.mostrarResultado)
+        r[0] = r[0].slice(0, -1) + " y hallar su " + (op.operacion === "interseccion" ? "intersección" : "unión") + ".";
+      return r;
+    },
+
+    funcion: function (op) {
+      var F = filasValidas(op, compilar).map(function (f, i) {
+        var t = funcionEn(f.nombre || nombrePorDefecto(i), f.texto);
+        if (String(f.dominio || "").trim()) t += " (con " + legibleEn(f.dominio) + ")";
+        return t;
+      });
+      if (!F.length) return [];
+      var marcar = filasValidas(op, compilar).some(function (f) { return String(f.puntos || "").trim(); });
+      var r = capEn("graficar " + (F.length > 1 ? "las funciones " : "la función ") + unirY(F) +
+        " para x entre " + legibleEn(op.xMin) + " y " + legibleEn(op.xMax));
+      if (marcar) r += ", armando una tabla de valores con los puntos indicados";
+      return [r + "."];
+    },
+
+    tabla: function (op) {
+      var E = filasValidas(op).map(function (f) { return legibleLogEn(f.texto); });
+      if (!E.length) return [];
+      var t = [];
+      if (op.mostrarTabla) t.push("construir la tabla de verdad");
+      if (op.clasificar) t.push("indicar si es tautología, contradicción o contingencia");
+      if (op.simplificar) t.push("simplificarla y escribirla en forma normal " + (op.forma === "fnc" ? "conjuntiva (FNC)" : "disyuntiva (FND)"));
+      if (op.interruptores) t.push("dibujar el circuito de interruptores" +
+        (op.circuitoDe === "simple" ? " de la expresión simplificada" : op.circuitoDe === "ambas" ? " de la expresión dada y de la simplificada" : ""));
+      return variasEn("Dada la proposición", "Dadas las proposiciones", E, t, "para cada una");
+    },
+
+    boole: function (op) {
+      var vars = leerVariables(op).vars.join(", ");
+      var F = filasValidas(op).map(function (f, i) {
+        var e = String(f.texto).trim().replace(/^m\s*\(/, "Σm(").replace(/^M\s*\(/, "ΠM(");
+        return (f.nombre || nombreBoole(i)) + "(" + vars + ") = " + e;
+      });
+      if (!F.length) return [];
+      var t = [];
+      if (op.tabla) t.push("construir la tabla de verdad");
+      if (op.minterminos) t.push("escribir la forma canónica como suma de minitérminos (Σm)");
+      if (op.maxiterminos) t.push("escribir la forma canónica como producto de maxitérminos (ΠM)");
+      if (op.karnaugh) t.push("simplificar con un mapa de Karnaugh (agrupando los " + (op.agrupar === "max" ? "ceros" : "unos") + ")");
+      else if (op.simplificar) t.push("escribir la expresión simplificada");
+      var de = op.circuitoDe === "simple" ? " de la expresión simplificada" : op.circuitoDe === "ambas" ? " de la expresión dada y de la simplificada" : "";
+      if (op.circuito) t.push("dibujar el circuito lógico" + de);
+      if (op.soloNand) t.push("dibujar el circuito" + de + " solo con compuertas NAND");
+      if (op.soloNor) t.push("dibujar el circuito" + de + " solo con compuertas NOR");
+      return variasEn("Dada la función", "Dadas las funciones", F, t, "para cada una");
+    },
+
+    conjuntos: function (op) {
+      var U = UNIVERSOS[op.universo] ? UNIVERSOS[op.universo] + (op.universo === "N" && op.conCero ? " (con el 0)" : "")
+        : "{" + String(op.universoTexto || "").trim() + "}";
+      var nombres = [], dados = [], extension = [], hallar = [];
+      (op.filas || []).forEach(function (f, i) {
+        var n = f.nombre || nombreConj(i), t = String(f.texto || "").trim();
+        var img = op.conFuncion && String(f.imagen || "").trim();
+        if (!t && !img) { nombres.push(n); return; }
+        if (erroresConjunto(t, op, i).length) { nombres.push(n); return; }
+        if (/=>/.test(t) || img) {
+          var c = t ? textoCondicion(t, nombres) : { v: "x", cond: "" };
+          var elem = img ? textoCondicion(img, nombres).cond : c.v;
+          dados.push(n + " = {" + (img ? elem + " / " + c.v + " ∈ U" + (c.cond ? " ∧ " + c.cond : "")
+            : c.v + " ∈ U" + (c.cond ? " / " + c.cond : "")) + "}");
+          extension.push(n);
+        } else if (/^\{/.test(t)) dados.push(n + " = " + t);
+        else hallar.push(n + " = " + legibleEn(t).replace(/−/g, " − ").replace(/\s+/g, " "));
+        nombres.push(n);
+      });
+      var intro = "Dados el universo U = " + U + (dados.length ? " y " + (dados.length > 1 ? "los conjuntos " : "el conjunto ") + unirY(dados) : "");
+      var t = [];
+      if (extension.length) t.push("escribir por extensión " + (extension.length > 1 ? "los conjuntos " : "el conjunto ") + unirY(extension));
+      if (hallar.length) t.push("hallar " + unirY(hallar));
+      if (op.cardinal) t.push("indicar el cardinal de cada conjunto");
+      return tareasEn(intro, t);
+    },
+
+    venn: function (op) {
+      var N = leerNombresVenn(op);
+      if (N.error) return [];
+      var datos = (op.filas || []).filter(function (f, i) {
+        return String(f.texto || "").trim() && !erroresVenn(f.texto, op, i).length;
+      }).map(function (f) { return String(f.texto).trim().replace(/^U\s*=/, "|U| ="); });
+      if (!datos.length) return [];
+      var t = ["representar los datos en un diagrama de Venn"];
+      if (op.ecuaciones) t.push("plantear las ecuaciones que dan los datos");
+      if (op.mostrar !== "planteo") t.push("hallar la cantidad de elementos de cada zona");
+      return tareasEn("De los conjuntos " + unirY(N.nombres) + " se sabe que " + unirY(datos), t);
+    },
+
+    relaciones: function (op) {
+      var nombres = [], dados = [], rels = [], porComp = [], enAxA = [], AR = analizarRelaciones(op);
+      (op.filas || []).forEach(function (f, i) {
+        var n = f.nombre || nombreConj(i), t = String(f.texto || "").trim(), base = String(f.base || "").trim();
+        if (!t || (AR.filas[i] && AR.filas[i].errores.length)) { nombres.push(n); return; }
+        var esRel = /×/.test(base) || /^\(\s*\w+\s*,/.test(t) || /^\{\s*\(/.test(t);
+        if (/=>/.test(t)) {
+          var c = textoCondicion(t, nombres);
+          dados.push(n + " = {" + c.v + " ∈ " + (base || "U") + " / " + c.cond + "}");
+          if (esRel) porComp.push(n);
+        } else dados.push(n + " = " + t);
+        if (esRel) {
+          rels.push(n);
+          var m = /^(\S+)\s*×\s*(\S+)$/.exec(base);
+          if (m && m[1] === m[2]) enAxA.push(n);
+        }
+        nombres.push(n);
+      });
+      if (!dados.length) return [];
+      var intro = "Dados " + unirY(dados);
+      if (!rels.length) return [intro + "."];
+      var R = unirY(rels), t = [];
+      if (op.escribir && porComp.length) t.push("escribir " + unirY(porComp) + " por extensión");
+      var rep = [];
+      if (op.cartesiano) rep.push("un gráfico cartesiano");
+      if (op.sagital) rep.push("un diagrama sagital");
+      if (op.grafo) rep.push("un grafo dirigido");
+      if (rep.length) t.push("representar " + R + " en " + unirY(rep));
+      if (op.dominio) t.push("hallar el dominio y la imagen de " + R);
+      if (op.propiedades && enAxA.length) t.push("analizar si " + unirY(enAxA) + " es reflexiva, simétrica, antisimétrica y transitiva");
+      if (op.clases && enAxA.length) t.push("si es de equivalencia, hallar las clases de equivalencia y el conjunto cociente");
+      return tareasEn(intro, t);
+    },
+
+    estructuras: function (op) {
+      var F = filasValidas(op, leerOperacion).slice(0, op.tipo === "terna" ? 2 : 1);
+      if (!F.length) return [];
+      var A = String((op.filas[0] && op.filas[0].conjunto) || "").trim() || "A";
+      var D = F.map(function (f) { return leerOperacion(f.texto); });
+      var defs = F.map(function (f) { return String(f.texto).trim().replace(/-/g, "−").replace(/\s+/g, " "); });
+      var t = [];
+      if (D.length === 1) {
+        var s = D[0].op;
+        var intro = "En " + A + " se define la operación " + s + " por " + defs[0];
+        if (op.lci) t.push(s + " es una ley de composición interna en " + A);
+        if (op.asociativa) t.push(s + " es asociativa");
+        if (op.conmutativa) t.push(s + " es conmutativa");
+        if (op.neutro) t.push("existe elemento neutro");
+        if (op.inverso) t.push("todo elemento tiene inverso");
+        if (!t.length) return [intro + "."];
+        return [intro + ". Analizar si:"].concat(letrasEn(t));
+      }
+      var ops = D.map(function (d) { return d.op; });
+      var p = [];
+      if (op.lci) p.push("es ley de composición interna");
+      if (op.asociativa) p.push("es asociativa");
+      if (op.conmutativa) p.push("es conmutativa");
+      if (op.neutro) p.push("tiene elemento neutro");
+      if (op.inverso) p.push("todo elemento tiene inverso");
+      if (p.length) t.push("analizar si cada operación " + unirY(p));
+      if (op.distributiva) t.push("analizar si " + ops[0] + " es distributiva respecto de " + ops[1]);
+      return tareasEn("En la terna (" + A + ", " + ops.join(", ") + ") las operaciones se definen por " + unirY(defs), t);
+    },
+
+    combinatoria: function (op) {
+      var C = filasValidas(op, leerCombinatoria).map(function (f) {
+        var c = leerCombinatoria(f.texto);
+        return "las " + NOMBRES_COMB[c.tipo].toLowerCase() + " " + simboloComb(c, op);
+      });
+      return pedirEn("calcular", C);
+    },
+
+    mcm: function (op) {
+      var L = filasValidas(op, leerNumerosMcm).map(function (f) {
+        return unirY(leerNumerosMcm(f.texto).nums.map(String));
+      });
+      var p = op.notacion === "puntos" ? ["m.c.m.", "m.c.d."] : ["MCM", "MCD"];
+      var que = unirY([op.mcm && "el " + p[0], op.mcd && "el " + p[1]]);
+      if (!L.length || !que) return [];
+      var cola = op.tablas ? "descomponiendo cada número en factores primos" : "";
+      if (L.length === 1) return [capEn("calcular " + que + " de " + L[0] + (cola ? ", " + cola : "")) + "."];
+      return [capEn("calcular " + que + (cola ? ", " + cola + "," : "") + " de") + ":"].concat(letrasEn(L));
+    },
+
+    bezout: function (op) {
+      var L = filasValidas(op, leerBezout).map(function (f) { return leerBezout(f.texto); });
+      if (!L.length) return [];
+      var m = [];
+      if (op.mSustitucion) m.push("por sustitución hacia atrás");
+      if (op.mTabla) m.push("con la tabla del algoritmo de Euclides extendido");
+      var obj = L.map(function (b) {
+        return "mcd(" + b.a + ", " + b.b + ")";
+      });
+      var r = pedirEn("hallar", obj, "con el algoritmo de Euclides y escribirlo como combinación lineal de los números " +
+        "(identidad de Bézout)" + (m.length ? " " + unirY(m) : ""));
+      if (op.verificar) r.push("Verificar el resultado.");
+      return r;
+    },
+
+    valorAbsoluto: function (op) {
+      var E = filasValidas(op, leerEcuacionAbs).map(function (f) { return legibleEn(f.texto); });
+      if (!E.length) return [];
+      if (op.modoAbs === "plantilla")
+        return pedirEn("separar en casos", E, "según el signo de lo que está dentro del valor absoluto, y resolver");
+      var ec = E.every(function (e) { return relacionEn(e) === "="; });
+      return pedirEn("resolver", E, "y escribir el conjunto solución" + (op.recta ? (ec ? "" : " como intervalo") +
+        ", representando cada caso en la recta real" : ""));
+    },
+
+    inecuaciones2: function (op) {
+      var E = filasValidas(op, leerInecuacion2).map(function (f) { return legibleEn(f.texto).replace(/([a-z])2\b/g, "$1²"); });
+      return pedirEn("resolver", E, "y escribir el conjunto solución como intervalo" + (op.recta ? ", representándolo en la recta real" : ""));
+    },
+
+    racionales: function (op) {
+      var E = filasValidas(op, leerInecuacionRacional).map(function (f) { return legibleEn(f.texto); });
+      return pedirEn("resolver", E, "y escribir el conjunto solución como intervalo" + (op.recta ? ", representándolo en la recta real" : ""));
+    },
+
+    factorizacion: function (op) {
+      var P = [];
+      (op.filas || []).forEach(function (f, i) {
+        var L = leerPoli(f.texto);
+        if (L.error) return;
+        var n = f.nombre || nombrePoli(i);
+        if (!/\(/.test(n)) n += "(" + L.vari + ")";
+        P.push(n + " = " + legibleEn(f.texto).replace(/([a-z])2\b/g, "$1²"));
+      });
+      if (!P.length) return [];
+      var m = [];
+      if (op.mFormula) m.push("con la fórmula cuadrática");
+      if (op.mCompletar) m.push("completando el cuadrado");
+      if (op.mDescomposicion) m.push("por descomposición" + (op.discriminante ? " (analizando antes el discriminante)" : ""));
+      var intro = "Factorizar " + (P.length > 1 ? "los polinomios " : "el polinomio ") + unirY(P);
+      if (m.length < 2) return [intro + (m.length ? " " + m[0] : "") + "."];
+      return [intro + ":"].concat(letrasEn(m));
+    },
+
+    induccion: function (op) {
+      var L = (op.filas || []).filter(function (f) { var R = analizarInd(f); return !R.error && !R.aviso; })
+        .map(function (f) {
+          return "la suma de los n primeros términos de aₙ = " + legibleEn(f.texto) + " es Sₙ = " + legibleEn(f.suma);
+        });
+      if (!L.length) return [];
+      if (L.length === 1) return ["Demostrar por inducción matemática que, para todo n ∈ ℕ, " + L[0] + "."];
+      return ["Demostrar por inducción matemática que, para todo n ∈ ℕ:"].concat(letrasEn(L));
+    },
+
+    raicesC: function (op) {
+      var ORD = ["", "", "cuadradas", "cúbicas", "cuartas", "quintas", "sextas", "séptimas", "octavas", "novenas",
+        "décimas", "undécimas", "duodécimas"];
+      var L = [];
+      (op.filas || []).forEach(function (f, i) {
+        var n = leerIndiceRaiz(f.n);
+        if (n.error || leerComplejo(f.texto).error) return;
+        L.push("las raíces " + ORD[n.n] + " de " + (f.nombre || nombreRaizC(i)) + " = " + legibleEn(f.texto));
+      });
+      if (!L.length) return [];
+      var formas = ["polar", op.fBinomica && "binómica", op.fTrig && "trigonométrica"].filter(Boolean);
+      var cola = "y escribirlas en forma " + unirY(formas) + (op.grafico ? ", representándolas en el plano complejo" : "");
+      return pedirEn("hallar", L, cola);
+    },
+
+    complejos: function (op) {
+      var nums = [], ops = [];
+      (op.filas || []).forEach(function (f, i) {
+        var t = String(f.texto || "").trim();
+        if (!t || erroresComplejo(t, op, i).length) return;
+        var n = f.nombre || nombreComplejo(i);
+        if (leerComplejo(t).error) ops.push(n + " = " + t.replace(/z(\d)/g, function (m, d) { return "z" + subindice(d); }));
+        else nums.push(n + " = " + legibleEn(t));
+      });
+      if (!nums.length) return [];
+      var formas = [op.fBinomica && "binómica", op.fPar && "de par ordenado", op.fPolar && "polar", op.fTrig && "trigonométrica"].filter(Boolean);
+      var t = [];
+      var nn = nums.map(function (s) { return s.split(" = ")[0]; });
+      if (!op.soloGrafico && formas.length) t.push("escribir " + unirY(nn) + " en forma " + unirY(formas));
+      if (!op.soloGrafico && ops.length) t.push("calcular " + unirY(ops));
+      if (op.grafico) t.push("representar " + (ops.length ? "los números y los resultados" : nums.length > 1 ? "los números" : "el número") +
+        " en el plano complejo");
+      return tareasEn((nums.length > 1 ? "Dados " : "Dado ") + unirY(nums), t);
+    },
+
+    razonamientos: function (op) {
+      var R = filasValidas(op, leerRazonamiento).map(function (f) { return legibleLogEn(f.texto); });
+      if (!R.length) return [];
+      var m = [];
+      if (op.mTabla) m.push("con una tabla de verdad");
+      if (op.mCondicional) m.push("con el condicional asociado");
+      if (op.mAbreviado) m.push("por el método abreviado");
+      var dem = op.mDemostracion ? "demostrar " + (R.length > 1 ? "los válidos" : "su validez") + " con reglas de inferencia" +
+        (op.reglas ? ", indicando la regla usada en cada paso" : "") : "";
+      if (R.length === 1) {
+        var intro = "Dado el razonamiento " + R[0];
+        if (!m.length) return [intro + (dem ? ", " + dem.replace("su validez", "que es válido") : "") + "."];
+        var r = m.length === 1 ? [intro + ", determinar si es válido " + m[0] + "."]
+          : [intro + ", determinar si es válido:"].concat(letrasEn(m));
+        if (dem) r.push(capEn(dem.replace("su validez", "que es válido")) + ".");
+        return r;
+      }
+      var enc = "determinar si los siguientes razonamientos son válidos" + (m.length ? " " + unirY(m) : "") + (dem ? " y " + dem : "");
+      return [capEn(enc) + ":"].concat(letrasEn(R));
+    },
+  };
+  function enunciadoSimp(tipo) {
+    var de = { simpLogica: "del álgebra de proposiciones", simpBoole: "del álgebra de Boole", simpConjuntos: "del álgebra de conjuntos" }[tipo];
+    return function (op) {
+      var E = [];
+      (op.filas || []).forEach(function (f, i) {
+        var t = String(f.texto || "").trim();
+        if (!t || GEN[tipo].erroresFila(t, op, i).length) return;
+        E.push((tipo === "simpBoole" ? (f.nombre || nombreBoole(i)) + " = " : "") + (tipo === "simpLogica" ? legibleLogEn(t) : t));
+      });
+      return pedirEn("simplificar", E, "aplicando las leyes " + de + (op.leyes ? " e indicando la ley usada en cada paso" : ""));
+    };
+  }
+  ["simpLogica", "simpBoole", "simpConjuntos"].forEach(function (k) { ENUNCIADOS[k] = enunciadoSimp(k); });
+
+  // Exponentes en el enunciado: lo que sigue a ^ (entre paréntesis, o un número
+  // o una letra) se dibuja como un texto aparte, más chico y subido, como en
+  // 5ⁿ⁻¹ — así salen también los exponentes que no tienen carácter de superíndice.
+  var RE_EXP_EN = /\^\s*(\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|[−-]?[A-Za-z0-9]+(?:[.,][0-9]+)?)/;
+  var RE_EXP_EN_G = new RegExp(RE_EXP_EN.source, "g");
+  var JUNTO_EN = "\u0001"; // espacio dentro de un exponente (no se corta el renglón ahí)
+  // partes de un renglón: { t } texto normal, { t, sup: true } exponente
+  function partesEn(s) {
+    var out = [], m;
+    s = s.replace(new RegExp(JUNTO_EN, "g"), " ");
+    while ((m = RE_EXP_EN.exec(s))) {
+      if (m.index) out.push({ t: s.slice(0, m.index) });
+      var e = m[1];
+      if (e.charAt(0) === "(") e = e.slice(1, -1);
+      // sin espacios en el exponente (5ⁿ⁻¹, no 5ⁿ ⁻ ¹) y los ^ de adentro, en superíndice si se puede
+      e = e.replace(/\s+/g, "").replace(/-/g, "−").replace(/\^([0-9]+|[nkx])/g, function (q, d) {
+        return d.split("").map(function (c) { return SUP_EN[c]; }).join("");
+      });
+      out.push({ t: e, sup: true });
+      s = s.slice(m.index + m[0].length);
+    }
+    if (s) out.push({ t: s });
+    return out;
+  }
+  function tamSupEn(tam) { return Math.round(tam * 0.62); }
+  function medirEn(s, tam, fuente) {
+    return partesEn(s).reduce(function (w, p) {
+      return w + (p.sup ? medir(p.t, tamSupEn(tam), fuente) + tam * 0.06 : medir(p.t, tam, fuente));
+    }, 0);
+  }
+  // como envolverSuc, pero midiendo los exponentes chicos y sin cortar adentro de uno
+  function envolverEn(str, ancho, tam, fuente) {
+    str = str.replace(RE_EXP_EN_G, function (m) { return m.replace(/ /g, JUNTO_EN); });
+    var res = [], act = "";
+    str.split(" ").forEach(function (w) {
+      var prueba = act ? act + " " + w : w;
+      if (act && medirEn(prueba, tam, fuente) > ancho) { res.push(act); act = w; } else act = prueba;
+    });
+    if (act) res.push(act);
+    return res;
+  }
+  // un renglón con sus exponentes: el texto normal y cada exponente aparte
+  function renglonEn(x, y, s, tam, fuente, color, agregar) {
+    var tamS = tamSupEn(tam), lh = tam * fuente.lh, lhS = tamS * fuente.lh;
+    partesEn(s).forEach(function (p) {
+      if (p.sup) {
+        agregar(texto(x + tam * 0.02, y + lh * 0.5 - lhS * 0.92, p.t, tamS, fuente, color, "left"));
+        x += medir(p.t, tamS, fuente) + tam * 0.06;
+        return;
+      }
+      var lead = p.t.length - p.t.replace(/^\s+/, "").length, limpio = p.t.trim();
+      if (limpio) agregar(texto(x + medir(p.t.slice(0, lead), tam, fuente), y, limpio, tam, fuente, color, "left"));
+      x += medir(p.t, tam, fuente);
+    });
+  }
+
+  // escribe los párrafos desde (ox, y), cortando los renglones en `ancho`; devuelve la y de abajo
+  function dibujarEnunciado(parrafos, ox, y, tam, fuente, ancho, agregar) {
+    var lh = tam * fuente.lh;
+    parrafos.forEach(function (p) {
+      var sangria = 0, str = p;
+      if (typeof p !== "string") {
+        agregar(texto(ox + tam, y, p.letra, tam, fuente, TINTA, "left"));
+        sangria = tam + medir(p.letra, tam, fuente);
+        str = p.texto;
+      }
+      envolverEn(str, ancho - sangria, tam, fuente).forEach(function (r) {
+        renglonEn(ox + sangria, y, r, tam, fuente, TINTA, agregar);
+        y += lh;
+      });
+    });
+    return y;
+  }
+
+  // dibuja el generador y, si se pidió, el enunciado encima de todo
+  function generarConEnunciado(tipo, op, ox, oy, agregar) {
+    var gen = GEN[tipo], parrafos = null;
+    if (op.enunciado && ENUNCIADOS[tipo]) {
+      try { parrafos = ENUNCIADOS[tipo](op); } catch (e) { parrafos = null; }
+    }
+    if (!parrafos || !parrafos.length) { gen.generar(op, ox, oy, agregar); return; }
+    var tmp = [];
+    gen.generar(op, ox, oy, function (e) { tmp.push(e); return e; });
+    if (!tmp.length) return;
+    var fuente = FUENTES[op.fuente] || FUENTES.normal;
+    var tam = Math.max(20, TAMANOS[op.tamTexto || op.tamExtremos || op.tamNumeros] || 20);
+    var b = cajaDe(tmp), ancho = Math.max(tam * 30, Math.min(b.x1 - b.x0, tam * 46));
+    var textos = [];
+    var alto = dibujarEnunciado(parrafos, 0, 0, tam, fuente, ancho, function (e) { textos.push(e); return e; });
+    var dy = b.y0 - alto - tam * fuente.lh * 0.8;
+    textos.forEach(function (e) { e.x += b.x0; e.y += dy; agregar(e); });
+    tmp.forEach(agregar);
   }
 
   // ====================================================== GENERADORES
@@ -14092,7 +14546,7 @@
       });
 
       var nuevos = [];
-      gen.generar(op, ox, oy, function (e) {
+      generarConEnunciado(tipo, op, ox, oy, function (e) {
         // regla general: las raices cuadradas se dibujan (ver expandirRaices)
         expandirRaices(e).forEach(function (p) {
           p.groupIds = [gid];
@@ -14803,6 +15257,8 @@
           revisar();
         },
       };
+      // enunciado redactado (común a los generadores que lo tienen)
+      if (ENUNCIADOS[this.tipo]) ui.arriba(function () { ui.chk("Redactar el enunciado (datos y lo que se pide)", "enunciado"); });
       this.gen().opciones(ui, op);
     },
 
@@ -15172,7 +15628,7 @@
       suma: COLOR_SUMA, producto: COLOR_PRODUCTO, condicion: COLOR_CONDICION, caso: COLOR_CASO,
       a: COLOR_A, b: COLOR_B, c: COLOR_C, mal: COLOR_MAL, tinta: TINTA,
     },
-    GEN: GEN, tamTitulo: tamTitulo,
+    GEN: GEN, ENUNCIADOS: ENUNCIADOS, dibujarEnunciado: dibujarEnunciado, tamTitulo: tamTitulo,
     medir: medir, base: base, texto: texto, trazo: trazo, expandirRaices: expandirRaices,
     dibujarBloqueF: dibujarBloqueF, medirItsF: medirItsF, dibujarItsF: dibujarItsF, caja: caja, cajaDe: cajaDe,
     nuevoId: nuevoId, copiar: copiar, corteDe: corteDe, unidoDe: unidoDe,
