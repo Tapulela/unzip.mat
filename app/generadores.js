@@ -6874,7 +6874,10 @@
   // combinatorios), se simplifican los dos miembros a la vez, se divide por
   // lo que no puede ser 0, se lleva a un polinomio y se resuelve (lineal,
   // resolvente, factor comun o probando valores); al final se descartan las
-  // soluciones que no cumplen la condicion y se verifica.
+  // soluciones que no cumplen la condicion y se verifica. Si la ecuacion vale
+  // para todos los naturales de la condicion (V^k_3 + 3V^k_2 = V^{k+1}_3) es
+  // una identidad: se demuestra como una igualdad (cada miembro por separado,
+  // factor comun o distributiva, y se comparan), sin opcion aparte.
   // Arbol: { k: "num", v } | { k: "rac", n, d } (fraccion irreducible) |
   // { k: "var", nom } | { k: "fact", a } | { k: "fn", tipo, n, kk, reps } |
   // { k: "neg", a } | { k: "+" | "-" | "·" | "/" | "^", a, b }. Los numeros
@@ -7939,8 +7942,9 @@
     });
   }
   // renglones de un miembro: «expresión = paso 1», «= paso 2»...
-  function lineasCE(arbol, op, color) {
-    var pasos = pasosCE(arbol), izq = itemsCE(arbol, op);
+  function lineasCE(arbol, op, color, pasos) {
+    pasos = pasos || pasosCE(arbol);
+    var izq = itemsCE(arbol, op);
     if (!pasos.length) return [LnF(null, null, izq, null, color)];
     var tipos = tiposDefCE(pasos[0].nota), antes = tipos ? formulaLineasCE(tipos, op) : [];
     var L = pasos.map(function (p, i) {
@@ -8025,12 +8029,161 @@
     return { L: L, sol: sol };
   }
 
+  // ---------------------------------------------------------- identidades
+  // Una igualdad con letra que vale para todos los naturales de la condición
+  // (V^k_3 + 3V^k_2 = V^{k+1}_3) se demuestra como la igualdad numérica: cada
+  // miembro por separado (definición, propiedad del factorial, simplificar) y
+  // después factor común (si los dos quedan como el mismo producto) o la
+  // distributiva (si los dos quedan como el mismo polinomio). Si no se puede
+  // así, se resuelve como ecuación.
+  function esIdentidadCE(E) {
+    var dom = E.dominio, hasta = Math.min(dom.tope, dom.lo + 12), probados = 0;
+    if (dom.hi < Infinity) return false;
+    for (var v = dom.lo; v <= hasta; v++) {
+      try {
+        var a = evalCE(sustCE(E.miembros[0], v)), b = evalCE(sustCE(E.miembros[1], v));
+        if (a.n !== b.n || a.d !== b.d) return false;
+        probados++;
+      } catch (e) { if (!(e && e.msjCE)) throw e; return false; }
+    }
+    return probados >= 4;
+  }
+  // términos de una suma, con su signo: [{ s: ±1, t }]
+  function terminosCE(n, s, out) {
+    out = out || [];
+    if (n.k === "+" || n.k === "-") { terminosCE(n.a, s, out); terminosCE(n.b, n.k === "-" ? -s : s, out); }
+    else if (n.k === "neg") terminosCE(n.a, -s, out);
+    else out.push({ s: s, t: n });
+    return out;
+  }
+  // a·x + b (a y b enteros, a ≥ 0) como árbol, o null
+  function linealArbolCE(L, nom) {
+    if (L.a.d !== 1n || L.b.d !== 1n || L.a.n < 0n) return null;
+    var a = L.a.n, b = L.b.n;
+    if (a === 0n) return b > 0n ? numCE(b) : null;
+    if (a === 1n) return linArbolCE(Number(b), nom);
+    var ax = opCE("·", numCE(a), { k: "var", nom: nom });
+    return b === 0n ? ax : opCE(b > 0n ? "+" : "-", ax, numCE(b > 0n ? b : -b));
+  }
+  // Factor común de una suma de productos (números y factores x + b): los
+  // factores que están en todos los términos afuera y lo que queda entre
+  // paréntesis, que tiene que quedar lineal. { sacado, cuentas, txt } o null.
+  function factorComunCE(T, nom) {
+    var ts = terminosCE(T, 1);
+    if (ts.length < 2) return null;
+    var fs = ts.map(function (q) { return factoresCE(q.t); });
+    if (fs.some(function (l) { return l.some(function (f) { return f.k !== "num" && linCanonCE(f) === null; }); })) return null;
+    var usados = fs.map(function () { return []; }), comunes = [];
+    fs[0].forEach(function (f, i) {
+      var b = linCanonCE(f);
+      if (b === null) return;
+      var donde = fs.slice(1).map(function (l, j) {
+        for (var q = 0; q < l.length; q++) if (usados[j + 1].indexOf(q) < 0 && linCanonCE(l[q]) === b) return q;
+        return -1;
+      });
+      if (donde.indexOf(-1) >= 0) return;
+      usados[0].push(i);
+      donde.forEach(function (q, j) { usados[j + 1].push(q); });
+      comunes.push(f);
+    });
+    if (!comunes.length) return null;
+    var dentro = null;
+    ts.forEach(function (q, j) {
+      var resto = productoCE(fs[j].filter(function (f, i) { return usados[j].indexOf(i) < 0; }).map(function (f) { return copiaCE(f, true); }));
+      dentro = !dentro ? (q.s < 0 ? { k: "neg", a: resto } : resto) : opCE(q.s < 0 ? "-" : "+", dentro, resto);
+    });
+    var L = linealCE(dentro), nuevo = L && linealArbolCE(L, nom);
+    if (!nuevo) return null;
+    var afuera = function (color) {
+      return comunes.map(function (f) { var c = copiaCE(f, true); return color ? pintarCE(c, color) : c; });
+    };
+    var sacado = afuera(COLOR_PRODUCTO).concat([dentro]).reduce(function (a, b) { return opCE("·", a, b); });
+    var listo = afuera(null).concat([pintarCE(nuevo, COLOR_SUMA)]).reduce(function (a, b) { return opCE("·", a, b); });
+    var igual = textoItemsCE(itemsCE(dentro, {})) === textoItemsCE(itemsCE(nuevo, {}));
+    return { sacado: sacado, cuentas: igual ? null : listo, fin: copiaCE(listo, true),
+      txt: comunes.map(factorTextoCE).join(" · ") };
+  }
+  // los factores de un producto, ordenados (para ver si dos productos son el
+  // mismo en otro orden), o null si no es un producto de números y x + b
+  function firmaProductoCE(T) {
+    var c = 1n, l = [];
+    var ok = factoresCE(T).every(function (f) {
+      if (f.k === "num") { c *= f.v; return true; }
+      var b = linCanonCE(f);
+      if (b === null) return false;
+      l.push(b);
+      return true;
+    });
+    return ok ? c + "|" + l.sort(function (a, b) { return a - b; }).join(",") : null;
+  }
+  // { lineas: [miembro 1, miembro 2], fin: [items, items], orden } o null
+  function demostrarIdentidadCE(E, op, color) {
+    var X = E.incognita;
+    var base = E.miembros.map(function (m) {
+      var pasos = pasosCE(m);
+      return { arbol: m, pasos: pasos, fin: copiaCE(pasos.length ? pasos[pasos.length - 1].t : m, true) };
+    });
+    function lineas(M, extra) {
+      var L = lineasCE(M.arbol, op, null, M.pasos);
+      if (extra) L.push(LnF(null, "=", extra.its, extra.nota));
+      L[L.length - 1].color = color;
+      return L;
+    }
+    // 1) factor común: los dos miembros quedan como el mismo producto
+    var conFc = base.map(function (M) {
+      var fc = factorComunCE(M.fin, X);
+      if (!fc) return M;
+      var pasos = M.pasos.concat([{ t: fc.sacado, nota: [{ t: "Sacar factor común " + fc.txt, color: COLOR_PRODUCTO }] }]);
+      if (fc.cuentas) pasos.push({ t: fc.cuentas, nota: [{ t: "Resolver las cuentas", color: COLOR_SUMA }] });
+      return { arbol: M.arbol, pasos: pasos, fin: fc.fin };
+    });
+    var f0 = firmaProductoCE(conFc[0].fin), f1 = firmaProductoCE(conFc[1].fin);
+    if (f0 !== null && f0 === f1) {
+      return {
+        lineas: conFc.map(function (M) { return lineas(M); }),
+        fin: conFc.map(function (M) { return itemsCE(M.fin, op); }),
+        orden: textoItemsCE(itemsCE(conFc[0].fin, op)) !== textoItemsCE(itemsCE(conFc[1].fin, op)),
+      };
+    }
+    // 2) distributiva: los dos miembros quedan como el mismo polinomio
+    var P = base.map(function (M) { return polyCE(M.fin); });
+    if (!P[0] || !P[1] || pSuma(P[0], P[1], -1).length) return null;
+    return {
+      lineas: base.map(function (M, j) {
+        var igual = textoItemsCE(itemsPolyCE(P[j], X)) === textoItemsCE(itemsCE(M.fin, op));
+        return lineas(M, igual ? null : { its: itemsPolyCE(P[j], X, COLOR_PRODUCTO),
+          nota: notaF(["Aplicar la distributiva", "y agrupar los términos"], COLOR_PRODUCTO) });
+      }),
+      fin: P.map(function (p) { return itemsPolyCE(p, X); }),
+      orden: false,
+    };
+  }
+
   function generarCombExpr(op, ox, oy, agregar) {
     var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20, lh = tam * fuente.lh;
     var y = oy;
     op.filas.forEach(function (fila) {
       var E = leerCE(fila.texto);
       if (E.error) return;
+      var Dm = E.incognita && esIdentidadCE(E) ? demostrarIdentidadCE(E, op, fila.color) : null;
+      if (Dm) {
+        var sangriaI = op.titulos ? tam : 0;
+        if (op.titulos) {
+          var enunI = [TF("Demostrar que ")].concat(itemsCE(E.miembros[0], op), [TF(" = ")], itemsCE(E.miembros[1], op));
+          y = dibujarBloqueF([LnF(null, null, enunI, null, fila.color)], ox, y, op, agregar) + lh * 0.3;
+        }
+        agregar(texto(ox, y, "Condición: " + E.dominio.texto, TAM_NOTA[op.tamTexto] || 16, fuente, COLOR_CONDICION, "left"));
+        y += lh * 1.3;
+        ["Primer miembro", "Segundo miembro"].forEach(function (tit, j) {
+          if (op.titulos) { agregar(texto(ox, y, tit, tam, fuente, fila.color, "left")); y += lh * 1.2; }
+          y = dibujarBloqueF(Dm.lineas[j], ox + sangriaI, y, op, agregar) + lh * 0.8;
+        });
+        var concI = Dm.fin[0].concat([TF(" = ")], Dm.fin[1], [MarcaF(true)]);
+        var notaI = notaF((Dm.orden ? ["Los mismos factores en otro orden:"] : [])
+          .concat(["Se verifica la igualdad", "para todo " + E.dominio.texto]), COLOR_SUMA);
+        y = dibujarBloqueF([LnF(null, null, concI, notaI, fila.color)], ox, y, op, agregar) + lh * 1.5;
+        return;
+      }
       if (E.incognita) {
         if (op.titulos) {
           var enun = [TF("Resolver ")].concat(itemsCE(E.miembros[0], op), [TF(" = ")], itemsCE(E.miembros[1], op));
@@ -13596,6 +13749,8 @@
         "resuelve cada miembro y se comparan los resultados. Con una incógnita (una letra minúscula: V^x_2 = 30, C^x_{x-2} = 10, " +
         "P_{x+1} = 6P_{x-1}) se resuelve la ecuación: condición, simplificación, dividir por lo que no es 0, polinomio, " +
         "resolvente o factor común, descarte de lo que no cumple la condición, conjunto solución y verificación. " +
+        "Si con la letra la igualdad vale siempre (V^k_3 + 3V^k_2 = V^{k+1}_3, la generalización) se demuestra: " +
+        "cada miembro por separado, factor común o distributiva, y se comparan. " +
         "Seleccioná un desarrollo ya insertado para editarlo.",
       erroresFila: function (t) { var r = leerCE(t); return r.error ? [r.error] : []; },
       posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 250 }; },
