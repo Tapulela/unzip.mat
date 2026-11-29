@@ -5131,12 +5131,14 @@
     });
     function texto(t, color) { return color ? { t: t, color: color } : { t: t }; }
     function armar(lista) {
-      var out = [];
+      // los items que pasan enteros (un tachado, por ejemplo) no se extienden
+      // con el texto que sigue: se juntan solo los textos armados acá
+      var out = [], armados = [];
       lista.forEach(function (x) {
         if (x.it) { out.push(x.it); return; }
         var u = out[out.length - 1];
-        if (u && typeof u.t === "string" && u.color === x.color && !u.paren) u.t += x.t;
-        else out.push(texto(x.t, x.color));
+        if (u && armados.indexOf(u) >= 0 && u.color === x.color) u.t += x.t;
+        else { var nt = texto(x.t, x.color); armados.push(nt); out.push(nt); }
       });
       return out;
     }
