@@ -14526,6 +14526,7 @@
       ej("Ecuación: dividir por x", "Vˣ₃ = 20x", { filas: filasEj(["V^x_3 = 20x"]) }),
       ej("Ecuación: permutaciones", "Pₓ = 120 y Pₓ₊₁ = 6Pₓ₋₁", { filas: filasEj(["P_x = 120", "P_{x+1} = 6P_{x-1}"]) }),
       ej("Generalización (identidad)", "Vᵏ₃ + 3Vᵏ₂ = Vᵏ⁺¹₃", { filas: filasEj(["V^k_3 + 3V^k_2 = V^{k+1}_3"]) }),
+      ej("Identidad de Stifel", "Cᵏ₂ + Cᵏ₁ = Cᵏ⁺¹₂ (distributiva)", { filas: filasEj(["C^k_2 + C^k_1 = C^{k+1}_2"]) }),
     ],
     mcm: [
       ej("Tres listas", "24, 36 · 15, 28 · 60, 90, 150", { filas: filasEj(["24, 36", "15, 28", "60, 90, 150"]) }),
