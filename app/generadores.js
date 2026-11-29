@@ -2542,12 +2542,16 @@
   // la condicion escrita "a mano": x => x % 2 === 0 && x > 3  ->  x mod 2 = 0 ∧ x > 3
   // Los conjuntos usados como funciones se escriben con ∈: A(x) -> x ∈ A, !B(x) -> x ∉ B
   // Con dos variables ((x, y) => ...) devuelve v = "(x, y)"; R(x, y) -> (x, y) ∈ R.
-  function textoCondicion(codigo, nombres) {
+  // mod (opcional, { sinNeg, enteros } del universo): escribe los restos como
+  // multiplos (ver traducirRestos).
+  function textoCondicion(codigo, nombres, mod) {
     var m = /^\s*(?:\(\s*([a-zA-Z_$][\w$]*(?:\s*,\s*[a-zA-Z_$][\w$]*)*)\s*\)|([a-zA-Z_$][\w$]*))\s*=>\s*([^{][\s\S]*)$/.exec(codigo || "");
     if (!m) return { v: "x", cond: String(codigo || "").trim() };
     var params = (m[1] || m[2]).split(/\s*,\s*/);
     var v = params.length > 1 ? "(" + params.join(", ") + ")" : params[0];
     var c = m[3].trim().replace(/Math\./g, "");
+    var trad = mod ? traducirRestos(c, params, mod) : null;
+    if (trad) c = trad.c;
     var arg = function (a) {
       a = a.trim();
       return a.indexOf(",") >= 0 ? "(" + a.split(/\s*,\s*/).join(", ") + ")" : a;
@@ -2563,7 +2567,64 @@
       .replace(/\s*&&\s*/g, " ∧ ").replace(/\s*\|\|\s*/g, " ∨ ").replace(/!/g, "¬")
       .replace(/\s*%\s*/g, " mod ").replace(/\*\*\s*2(?![\d.])/g, "²").replace(/\*\*\s*3(?![\d.])/g, "³")
       .replace(/\s*\*\s*/g, "·").replace(/-/g, "−").replace(/\s+/g, " ");
+    // ya entre parentesis: ¬(x % 2 == 0) -> ¬(x = 2k, k ∈ ℤ)
+    if (trad) c = c.replace(/\(\s*\u0001(\d+)\u0001\s*\)/g, function (t, j) { return "(" + trad.partes[+j].t + ")"; })
+      .replace(/\u0001(\d+)\u0001/g, function (t, j) {
+      var p = trad.partes[+j];
+      return trad.solo || !p.coma ? p.t : "(" + p.t + ")";
+    });
     return { v: v, cond: c };
+  }
+
+  // Restos como multiplos, solo donde dicen lo mismo que el calculo de JavaScript
+  // (en JS el resto lleva el signo de x: −3 % 2 = −1):
+  //   x % 1 == 0 -> x ∈ ℤ  (!= 0 -> x ∉ ℤ; tambien Number.isInteger(x))
+  //   x % n == 0 -> x = nk, k ∈ ℤ
+  //   x % n == r (0 < r < n) -> x = nk + r, k ∈ ℤ   (si U no tiene negativos)
+  //   x % 2 != 0 -> x = 2k + 1, k ∈ ℤ               (si U son todos enteros)
+  // Lo demas queda con mod. Cada uno queda marcado (\u0001j\u0001) para que no lo
+  // toquen los reemplazos de simbolos; si la condicion tiene algo mas, los que
+  // llevan coma van entre parentesis: (x = 2k, k ∈ ℤ) ∧ x > 3.
+  function traducirRestos(c, params, mod) {
+    var usados = {};
+    (c.match(/[a-zA-Z_$][\w$]*/g) || []).concat(params).forEach(function (w) { usados[w] = true; });
+    var letras = ["k", "m", "t", "h", "j", "q", "s"].filter(function (l) { return !usados[l]; }), nl = 0;
+    var partes = [];
+    var marca = function (t, coma) { partes.push({ t: t, coma: coma }); return "\u0001" + (partes.length - 1) + "\u0001"; };
+    var multiplo = function (x, n, r) {
+      var k = letras[nl++ % Math.max(1, letras.length)] || "k";
+      return marca(x + " = " + (n === 1 ? "" : n) + k + (r ? " + " + r : "") + ", " + k + " ∈ ℤ", true);
+    };
+    var vars = params.map(function (p) { return p.replace(/[$]/g, "\\$"); }).join("|");
+    // antes y despues solo puede haber el principio o el fin, parentesis, && o ||
+    var antes = "(^|[(]\\s*|(?:&&|\\|\\|)\\s*)", despues = "(?=\\s*(?:$|[)]|&&|\\|\\|))";
+    var hubo = false;
+    c = c.replace(new RegExp(antes + "(!\\s*)?Number\\.isInteger\\(\\s*(" + vars + ")\\s*\\)" + despues, "g"),
+      function (t, p, no, x) { hubo = true; return p + marca(x + (no ? " ∉ " : " ∈ ") + "ℤ", false); });
+    c = c.replace(new RegExp(antes + "(" + vars + ")\\s*%\\s*(\\d+)\\s*(===?|!==?)\\s*(\\d+)" + despues, "g"),
+      function (t, p, x, ns, o, rs) {
+        var n = +ns, r = +rs, igual = o[0] === "=";
+        var s = null;
+        if (n === 1 && r === 0) s = marca(x + (igual ? " ∈ " : " ∉ ") + "ℤ", false);
+        else if (n >= 2 && r === 0 && igual) s = multiplo(x, n, 0);
+        else if (n >= 2 && r > 0 && r < n && igual && mod.sinNeg) s = multiplo(x, n, r);
+        else if (n === 2 && r === 0 && !igual && mod.enteros) s = multiplo(x, 2, 1);
+        if (s === null) return t;
+        hubo = true;
+        return p + s;
+      });
+    if (!hubo) return null;
+    return { c: c, partes: partes, solo: /^\s*\u0001\d+\u0001\s*$/.test(c) };
+  }
+
+  // lo que hace falta saber de U para traducir los restos (traducirRestos)
+  function restosDeU(U) {
+    if (U.infinito) return { sinNeg: U.tipo === "N", enteros: U.tipo === "N" || U.tipo === "Z" };
+    var l = U.lista || [];
+    return {
+      sinNeg: l.every(function (e) { return typeof e.v !== "number" || e.v >= 0; }),
+      enteros: l.every(function (e) { return typeof e.v === "number" && Number.isInteger(e.v); }),
+    };
   }
 
   // expresion con conjuntos: arbol o { error }. nombres = conjuntos ya definidos
@@ -3010,6 +3071,7 @@
     var an = analizarConjuntos(op), U = an.U;
     var L = !U.infinito && op.mostrar === "todos" ? Infinity : Math.max(1, Math.min(500, Number(op.limite) || 10));
     var esc = nuevoEscritor(ox, oy, maxW, tam, fuente, agregar);
+    var restos = op.traducirMod ? restosDeU(U) : null;
     function escribir(prefijo, lst, color, nombreCard) {
       esc.lista(prefijo, lst, color, op.cardinal && lst.card != null ? "     |" + nombreCard + "| = " + lst.card : "");
     }
@@ -3026,13 +3088,13 @@
         var ti = textoImagen(f.imagen, f.varImagen, f.previos);
         var donde;
         if (f.tipo === "comprension") {
-          var tcI = textoCondicion(f.codigo, f.previos);
+          var tcI = textoCondicion(f.codigo, f.previos, restos);
           donde = f.varImagen + " ∈ " + U.simbolo + (tcI.cond === "true" ? "" : " ∧ " + tcI.cond);
         } else donde = f.varImagen + " ∈ " + imprimirConjunto(f.arbol, false);
         def = "{" + ti + " / " + donde + "}";
         comp = function () { return def; };
       } else if (f.tipo === "comprension") {
-        var tc = textoCondicion(f.codigo, f.previos);
+        var tc = textoCondicion(f.codigo, f.previos, restos);
         def = "{" + tc.v + " ∈ " + U.simbolo + " / " + tc.cond + "}";
         comp = function () { return def; };
       } else {
@@ -12541,13 +12603,14 @@
       var U = UNIVERSOS[op.universo] ? UNIVERSOS[op.universo] + (op.universo === "N" && op.conCero ? " (con el 0)" : "")
         : "{" + String(op.universoTexto || "").trim() + "}";
       var nombres = [], dados = [], extension = [], hallar = [];
+      var restos = op.traducirMod ? restosDeU(leerUniverso(op)) : null;
       (op.filas || []).forEach(function (f, i) {
         var n = f.nombre || nombreConj(i), t = String(f.texto || "").trim();
         var img = op.conFuncion && String(f.imagen || "").trim();
         if (!t && !img) { nombres.push(n); return; }
         if (erroresConjunto(t, op, i).length) { nombres.push(n); return; }
         if (/=>/.test(t) || img) {
-          var c = t ? textoCondicion(t, nombres) : { v: "x", cond: "" };
+          var c = t ? textoCondicion(t, nombres, restos) : { v: "x", cond: "" };
           var elem = img ? textoCondicion(img, nombres).cond : c.v;
           dados.push(n + " = {" + (img ? elem + " / " + c.v + " ∈ U" + (c.cond ? " ∧ " + c.cond : "")
             : c.v + " ∈ U" + (c.cond ? " / " + c.cond : "")) + "}");
@@ -13173,7 +13236,7 @@
           { nombre: "F", texto: "x => B(x) && !A(x)", color: COLORES[5] },
         ],
         mostrar: "todos", limite: 10, tamTexto: "M", fuente: "normal", ancho: "medio",
-        escribirU: true, mostrarDef: true, cardinal: false,
+        escribirU: true, mostrarDef: true, cardinal: false, traducirMod: false,
       },
       contenido: ["filas", "universo", "universoTexto", "conCero", "conFuncion"],
       agregarFila: "+ Conjunto",
@@ -13201,6 +13264,8 @@
         "A × B, P(A), (A ∪ B)'. ∩ y × se resuelven antes que ∪, − y Δ; ante la duda, paréntesis. " +
         "Con «Aplicar una función a los elementos», en «Elementos» va una función anónima que se aplica a cada uno (vacío = el mismo elemento): con x => 2*x y la fila " +
         "vacía queda {2x / x ∈ U}; con x => 2*x y x => x < 5, {2x / x ∈ U ∧ x < 5}. " +
+        "Con «Escribir los restos como múltiplos», x % 2 == 0 queda x = 2k, k ∈ ℤ, y x % 1 == 0 queda x ∈ ℤ; " +
+        "los restos que no dicen lo mismo que el cálculo (en JavaScript −3 % 2 da −1) quedan con mod. " +
         "En ℝ los conjuntos infinitos se escriben por comprensión. Seleccioná un cálculo ya insertado para editarlo.",
       erroresFila: erroresConjunto,
       posicion: function (op, cx, cy) { return { x: cx - (ANCHOS_CONJ[op.ancho] || 900) / 2, y: cy - 100 }; },
@@ -13228,6 +13293,7 @@
         ui.seg("Ancho", "ancho", [["angosto", "Angosto"], ["medio", "Medio"], ["ancho", "Ancho"]]);
         ui.chk("Escribir el universo", "escribirU");
         ui.chk("Escribir la definición (A ∪ B = ..., {x ∈ U / ...} = ...)", "mostrarDef");
+        ui.chk("Escribir los restos como múltiplos (x % 2 == 0 → x = 2k, k ∈ ℤ)", "traducirMod");
         ui.chk("Escribir el cardinal |A| (si se conocen todos los elementos)", "cardinal");
       },
     },
