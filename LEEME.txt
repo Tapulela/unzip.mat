@@ -81,6 +81,14 @@ SI ACTUALIZAS A UNA VERSION NUEVA
 3. En cada navegador que uses, abri http://localhost:3000 y apreta F5 una o
    dos veces. Asi descarta la version vieja que tenia guardada.
 
+FORMATO DE UNA PARTE DEL TEXTO
+- Mientras escribis un texto, selecciona una parte y cambia el color, la
+  fuente o el tamaño con el panel de la izquierda: el cambio queda solo en
+  lo seleccionado. El texto se parte en varios textos agrupados, que se
+  mueven juntos. Si despues editas una parte, las demas se corren solas.
+- Ctrl+Z vuelve al texto entero.
+- No funciona con el texto de adentro de una figura ni con textos girados.
+
 RAICES DIBUJADAS (en todos los generadores)
 - Ningun dibujo generado usa el caracter √: la raiz cuadrada se dibuja
   completa (el gancho y la linea por encima del radicando), por ejemplo en

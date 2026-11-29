@@ -118,6 +118,20 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   desactiva todo.
   Requiere que el bundle exponga la API como `window.__pizarraAPI` (una línea agregada
   antes de `editorLifecycleEvents.emit("editor:mount", …)` en `App.tsx`).
+- Formato de una parte del texto (`app/formato.js`): mientras se edita un texto, si se
+  selecciona una parte y se cambia el color, la fuente o el tamaño con el panel de
+  siempre, el cambio queda solo en lo seleccionado. Como en Excalidraw cada texto tiene
+  un solo formato, el texto se parte en varios textos agrupados (cada renglón en pedazos
+  del mismo formato, uno a continuación del otro y alineados por la línea de base,
+  respetando la alineación izquierda, centrada o derecha del original). Cada pedazo
+  guarda en `customData.pizarraFormato` su grupo, renglón y orden. Después, al editar un
+  pedazo (escribir más, cambiarle el tamaño o la fuente) los demás se corren solos, y un
+  Enter dentro de un pedazo parte el renglón al terminar de editar. Ctrl+Z deshace la
+  partición (y otro Ctrl+Z, el cambio de estilo). Un texto con renglones cortados por el
+  ancho pasa a tener esos saltos fijos. No se aplica a textos dentro de una figura ni a
+  textos girados (ahí el cambio va a todo el texto, como siempre). No toca el bundle:
+  usa `api.onChange` y la selección del cuadro de edición, que el bundle conserva al
+  cambiar un estilo.
 - Generadores (`app/generadores.js`, prototipo): botón al final de la barra de
   herramientas que abre un menú desplegable (con las clases del menú «Más
   herramientas», así hereda el estilo y el tema) con un ítem por generador,
@@ -579,6 +593,7 @@ Dibujar, guardar, exportar y todos los generadores funcionan igual.
 - `app/` — build compilado de Excalidraw (con las modificaciones).
 - `app/entorno.js` — detecta si hay servidor y oculta la marca y los enlaces de Excalidraw/Excalidraw+.
 - `app/hojas.js` — hojas A4 con márgenes para preparar material imprimible.
+- `app/formato.js` — color, fuente o tamaño solo para la parte seleccionada de un texto.
 - `app/solucionario.js` — importa resoluciones en JSON (`unzip.mat/solucion@1`) a hojas A4.
 - `app/almacen.js` — guarda la escena en IndexedDB (sin el límite de localStorage) y arranca la app.
 - `app/vendor/pdf-lib.min.js` — pdf-lib 1.17.1 (MIT), para agregar los marcadores a un PDF (se carga a los pocos segundos de abrir la pizarra).
