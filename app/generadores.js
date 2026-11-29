@@ -2561,12 +2561,7 @@
       c = c.replace(new RegExp("!\\s*" + esc + "\\s*\\(([^()]+)\\)", "g"), function (t, a) { return arg(a) + " ∉ " + n; })
         .replace(new RegExp("(^|[^\\w$.])" + esc + "\\s*\\(([^()]+)\\)", "g"), function (t, p, a) { return p + arg(a) + " ∈ " + n; });
     });
-    c = c
-      .replace(/\s*!==?\s*/g, " ≠ ").replace(/\s*===?\s*/g, " = ")
-      .replace(/\s*<=\s*/g, " ≤ ").replace(/\s*>=\s*/g, " ≥ ")
-      .replace(/\s*&&\s*/g, " ∧ ").replace(/\s*\|\|\s*/g, " ∨ ").replace(/!/g, "¬")
-      .replace(/\s*%\s*/g, " mod ").replace(/\*\*\s*2(?![\d.])/g, "²").replace(/\*\*\s*3(?![\d.])/g, "³")
-      .replace(/\s*\*\s*/g, "·").replace(/-/g, "−").replace(/\s+/g, " ");
+    c = simbolosCond(c);
     // ya entre parentesis: ¬(x % 2 == 0) -> ¬(x = 2k, k ∈ ℤ)
     if (trad) c = c.replace(/\(\s*\u0001(\d+)\u0001\s*\)/g, function (t, j) { return "(" + trad.partes[+j].t + ")"; })
       .replace(/\u0001(\d+)\u0001/g, function (t, j) {
@@ -2576,24 +2571,40 @@
     return { v: v, cond: c };
   }
 
+  // los simbolos de JavaScript como se escriben en el pizarron: && -> ∧, % -> mod...
+  function simbolosCond(c) {
+    return c
+      .replace(/\s*!==?\s*/g, " ≠ ").replace(/\s*===?\s*/g, " = ")
+      .replace(/\s*<=\s*/g, " ≤ ").replace(/\s*>=\s*/g, " ≥ ")
+      .replace(/\s*&&\s*/g, " ∧ ").replace(/\s*\|\|\s*/g, " ∨ ").replace(/!/g, "¬")
+      .replace(/\s*%\s*/g, " mod ").replace(/\*\*\s*2(?![\d.])/g, "²").replace(/\*\*\s*3(?![\d.])/g, "³")
+      .replace(/\s*\*\s*/g, "·").replace(/-/g, "−").replace(/\s+/g, " ");
+  }
+
   // Restos como multiplos, solo donde dicen lo mismo que el calculo de JavaScript
   // (en JS el resto lleva el signo de x: −3 % 2 = −1):
   //   x % 1 == 0 -> x ∈ ℤ  (!= 0 -> x ∉ ℤ; tambien Number.isInteger(x))
-  //   x % n == 0 -> x = nk, k ∈ ℤ
-  //   x % n == r (0 < r < n) -> x = nk + r, k ∈ ℤ   (si U no tiene negativos)
-  //   x % 2 != 0 -> x = 2k + 1, k ∈ ℤ               (si U son todos enteros)
-  // Lo demas queda con mod. Cada uno queda marcado (\u0001j\u0001) para que no lo
-  // toquen los reemplazos de simbolos; si la condicion tiene algo mas, los que
-  // llevan coma van entre parentesis: (x = 2k, k ∈ ℤ) ∧ x > 3.
+  //   x % n == 0 -> x = nk, k ∈ ℤ          ((x − y) % 3 == 0 -> x − y = 3k, k ∈ ℤ)
+  //   x % n == r (0 < r < n) -> x = nk + r, k ∈ ℤ   (si x nunca es negativo)
+  //   x % 2 != 0 -> x = 2k + 1, k ∈ ℤ               (si x es siempre entero)
+  //   y % x == 0 -> y = kx, k ∈ ℤ                   (si x nunca es 0)
+  // Lo demas queda con mod. mod dice como son los valores de las variables:
+  // { sinNeg, enteros, sinCero } para todas, o { porPos: [uno por parametro] }.
+  // Cada uno queda marcado (\u0001j\u0001) para que no lo toquen los reemplazos
+  // de simbolos; si la condicion tiene algo mas, los que llevan coma van entre
+  // parentesis: (x = 2k, k ∈ ℤ) ∧ x > 3.
   function traducirRestos(c, params, mod) {
+    var info = function (p) { return (mod.porPos ? mod.porPos[params.indexOf(p)] : mod) || {}; };
     var usados = {};
     (c.match(/[a-zA-Z_$][\w$]*/g) || []).concat(params).forEach(function (w) { usados[w] = true; });
     var letras = ["k", "m", "t", "h", "j", "q", "s"].filter(function (l) { return !usados[l]; }), nl = 0;
     var partes = [];
     var marca = function (t, coma) { partes.push({ t: t, coma: coma }); return "\u0001" + (partes.length - 1) + "\u0001"; };
+    // n: un numero o el nombre de una variable (y = kx)
     var multiplo = function (x, n, r) {
       var k = letras[nl++ % Math.max(1, letras.length)] || "k";
-      return marca(x + " = " + (n === 1 ? "" : n) + k + (r ? " + " + r : "") + ", " + k + " ∈ ℤ", true);
+      var nk = typeof n === "number" ? (n === 1 ? "" : n) + k : k + (n.length > 1 ? "·" : "") + n;
+      return marca(x + " = " + nk + (r ? " + " + r : "") + ", " + k + " ∈ ℤ", true);
     };
     var vars = params.map(function (p) { return p.replace(/[$]/g, "\\$"); }).join("|");
     // antes y despues solo puede haber el principio o el fin, parentesis, && o ||
@@ -2601,14 +2612,22 @@
     var hubo = false;
     c = c.replace(new RegExp(antes + "(!\\s*)?Number\\.isInteger\\(\\s*(" + vars + ")\\s*\\)" + despues, "g"),
       function (t, p, no, x) { hubo = true; return p + marca(x + (no ? " ∉ " : " ∈ ") + "ℤ", false); });
-    c = c.replace(new RegExp(antes + "(" + vars + ")\\s*%\\s*(\\d+)\\s*(===?|!==?)\\s*(\\d+)" + despues, "g"),
-      function (t, p, x, ns, o, rs) {
-        var n = +ns, r = +rs, igual = o[0] === "=";
-        var s = null;
-        if (n === 1 && r === 0) s = marca(x + (igual ? " ∈ " : " ∉ ") + "ℤ", false);
-        else if (n >= 2 && r === 0 && igual) s = multiplo(x, n, 0);
-        else if (n >= 2 && r > 0 && r < n && igual && mod.sinNeg) s = multiplo(x, n, r);
-        else if (n === 2 && r === 0 && !igual && mod.enteros) s = multiplo(x, 2, 1);
+    // a la izquierda del %: una variable o una cuenta entre parentesis ((x - y) % 3)
+    c = c.replace(new RegExp(antes + "(?:(" + vars + ")|\\(([^()]*)\\))\\s*%\\s*(\\d+|" + vars + ")\\s*(===?|!==?)\\s*(\\d+)" + despues, "g"),
+      function (t, p, x, e, ns, o, rs) {
+        var r = +rs, igual = o[0] === "=", s = null;
+        var lado = x || simbolosCond(e.trim());
+        // una cuenta: el signo no se sabe; es entera si solo suma, resta y multiplica enteros
+        var sinNeg = x ? info(x).sinNeg : false;
+        var enteros = x ? info(x).enteros
+          : params.every(function (q) { return info(q).enteros; }) && /^[\w$\s+\-*]*$/.test(e) && !/\d\.\d/.test(e);
+        if (/^\d+$/.test(ns)) {
+          var n = +ns;
+          if (n === 1 && r === 0) s = marca(lado + (igual ? " ∈ " : " ∉ ") + "ℤ", false);
+          else if (n >= 2 && r === 0 && igual) s = multiplo(lado, n, 0);
+          else if (n >= 2 && r > 0 && r < n && igual && sinNeg) s = multiplo(lado, n, r);
+          else if (n === 2 && r === 0 && !igual && enteros) s = multiplo(lado, 2, 1);
+        } else if (r === 0 && igual && ns !== x && info(ns).sinCero) s = multiplo(lado, ns, 0);
         if (s === null) return t;
         hubo = true;
         return p + s;
@@ -2617,14 +2636,25 @@
     return { c: c, partes: partes, solo: /^\s*\u0001\d+\u0001\s*$/.test(c) };
   }
 
-  // lo que hace falta saber de U para traducir los restos (traducirRestos)
-  function restosDeU(U) {
-    if (U.infinito) return { sinNeg: U.tipo === "N", enteros: U.tipo === "N" || U.tipo === "Z" };
-    var l = U.lista || [];
+  // como son los valores de una lista de elementos (para traducirRestos)
+  function restosDeLista(l) {
+    l = l || [];
+    var num = function (e) { return typeof e.v === "number"; };
     return {
-      sinNeg: l.every(function (e) { return typeof e.v !== "number" || e.v >= 0; }),
-      enteros: l.every(function (e) { return typeof e.v === "number" && Number.isInteger(e.v); }),
+      sinNeg: l.every(function (e) { return !num(e) || e.v >= 0; }),
+      enteros: l.every(function (e) { return num(e) && Number.isInteger(e.v); }),
+      sinCero: l.every(function (e) { return !num(e) || e.v !== 0; }),
     };
+  }
+
+  function restosDeU(U) {
+    if (U.infinito) return { sinNeg: U.tipo === "N", enteros: U.tipo === "N" || U.tipo === "Z", sinCero: U.simbolo === "ℕ" };
+    return restosDeLista(U.lista);
+  }
+
+  // los de una fila de Relaciones: los de A y B en A × B, o los del conjunto base
+  function restosDeFila(f) {
+    return f.dominios ? { porPos: f.dominios.map(function (S) { return restosDeLista(S.lista); }) } : null;
   }
 
   // expresion con conjuntos: arbol o { error }. nombres = conjuntos ya definidos
@@ -3205,6 +3235,7 @@
           if (!A.lista || !B.lista) throw "Los conjuntos del producto tienen que ser finitos";
           if (A.lista.length * B.lista.length > MAX_PARES) throw "El producto tiene demasiados pares (más de " + MAX_PARES + ")";
           r.base = imprimirConjunto(ab.arbol, false);
+          r.dominios = [A, B];
           var pares = [];
           if (esFuncion) {
             r.tipo = "comprension";
@@ -3250,6 +3281,7 @@
             if (!base) throw "En «⊆» escribí el conjunto de donde se toman los elementos, por ejemplo A";
             var bs = finito(base, "«⊆»: ");
             r.base = imprimirConjunto(bs.arbol, false);
+            r.dominios = [bs.S];
             r.codigo = src;
             r.previos = previos;
             var c2 = compilarCondicion(src, conj, rels);
@@ -3761,7 +3793,7 @@
       if (f.errores.length) return;
       var def = "";
       if (f.tipo === "comprension") {
-        var tc = textoCondicion(f.codigo, f.previos);
+        var tc = textoCondicion(f.codigo, f.previos, op.traducirMod ? restosDeFila(f) : null);
         def = "{" + tc.v + " ∈ " + f.base + " / " + tc.cond + "}";
       } else if (f.tipo === "operacion") def = imprimirConjunto(f.arbol, false);
       var pre = f.nombre + " = " + (op.mostrarDef && def ? def + " = " : "");
@@ -12647,7 +12679,7 @@
         if (!t || (AR.filas[i] && AR.filas[i].errores.length)) { nombres.push(n); return; }
         var esRel = /×/.test(base) || /^\(\s*\w+\s*,/.test(t) || /^\{\s*\(/.test(t);
         if (/=>/.test(t)) {
-          var c = textoCondicion(t, nombres);
+          var c = textoCondicion(t, nombres, op.traducirMod && AR.filas[i] ? restosDeFila(AR.filas[i]) : null);
           dados.push(n + " = {" + c.v + " ∈ " + (base || "U") + " / " + c.cond + "}");
           if (esRel) porComp.push(n);
         } else dados.push(n + " = " + t);
@@ -13383,7 +13415,7 @@
           { nombre: "R", texto: "(x, y) => y % x == 0", base: "A × A", color: COLORES[1] },
         ],
         tamTexto: "M", fuente: "normal", ancho: "medio",
-        escribir: true, mostrarDef: true, dominio: false, propiedades: true, propDetalle: false, clases: false, clasesGrafo: true,
+        escribir: true, mostrarDef: true, traducirMod: false, dominio: false, propiedades: true, propDetalle: false, clases: false, clasesGrafo: true,
         cartesiano: true, sagital: true, grafo: true, titulos: true,
       },
       contenido: ["filas"],
@@ -13403,7 +13435,9 @@
         "o por comprensión x => x % 2 == 0 con «⊆ A». Relaciones (con «⊆ A × B»): por extensión " +
         "{(1, a), (2, b)} o por comprensión (x, y) => x < y. Las funciones pueden usar los conjuntos " +
         "(A(x)) y relaciones (R(x, y)) de las filas de arriba, por ejemplo la inversa: (x, y) => R(y, x) " +
-        "con «⊆ B × A». Seleccioná un dibujo ya insertado para editarlo.",
+        "con «⊆ B × A». Con «Escribir los restos como múltiplos», (x - y) % 3 == 0 queda x − y = 3k, k ∈ ℤ " +
+        "y y % x == 0 queda y = kx, k ∈ ℤ (si x nunca es 0); los que no dicen lo mismo que el cálculo quedan con mod. " +
+        "Seleccioná un dibujo ya insertado para editarlo.",
       erroresFila: erroresRelacion,
       posicion: function (op, cx, cy) { return { x: cx - 450, y: cy - 250 }; },
       generar: generarRelaciones,
@@ -13419,6 +13453,7 @@
         ui.seg("Ancho", "ancho", [["angosto", "Angosto"], ["medio", "Medio"], ["ancho", "Ancho"]]);
         ui.chk("Escribir conjuntos y relaciones por extensión", "escribir");
         ui.chk("Escribir la definición por comprensión", "mostrarDef");
+        ui.chk("Escribir los restos como múltiplos ((x − y) % 3 == 0 → x − y = 3k, k ∈ ℤ)", "traducirMod");
         ui.chk("Escribir dominio e imagen", "dominio");
         ui.chk("Propiedades (relaciones en A × A)", "propiedades", true);
         if (op.propiedades) {
