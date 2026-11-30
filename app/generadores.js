@@ -3714,20 +3714,33 @@
     });
   }
 
-  // diagrama sagital: A y B en dos ovalos, una flecha por par
+  // diagrama sagital: A y B en dos "estadios" (rectangulo con un semicirculo
+  // arriba y otro abajo), una flecha por par
   function dibujarSagital(f, tam, fuente, agregar) {
     var A = f.rel.A.lista, B = f.rel.B.lista, lh = tam * fuente.lh, fila = lh + 12;
     var nombres = f.base.split(" × ");
-    // el ovalo contiene al rectangulo del contenido si es √2 veces mas grande
+    // el contenido va en el tramo recto; los semicirculos (radio w/2) cierran
+    // arriba y abajo, asi no sobra alto como en una elipse
     function ovalo(lista) {
       var cw = anchoMaximo(lista, tam, fuente) + 30, ch = Math.max(lista.length, 1) * fila;
-      return { cw: cw, ch: ch, w: cw * 1.42 + 16, h: ch * 1.42 + 16 };
+      var w = cw + 20;
+      return { cw: cw, ch: ch, w: w, h: ch + 8 + w };
+    }
+    // contorno cerrado del estadio de ancho o.w y alto o.h con esquina en (x, y)
+    function estadio(x, y, o) {
+      var r = o.w / 2, cx = x + r, yArr = y + r, yAba = y + o.h - r, k = 16, pts = [], i, t;
+      for (i = 0; i <= k; i++) { t = Math.PI + Math.PI * i / k; pts.push([cx + r * Math.cos(t), yArr + r * Math.sin(t)]); }
+      for (i = 0; i <= k; i++) { t = Math.PI * i / k; pts.push([cx + r * Math.cos(t), yAba + r * Math.sin(t)]); }
+      pts.push(pts[0]);
+      var e = trazo(pts, { strokeWidth: 2 });
+      e.polygon = true;
+      return e;
     }
     var oa = ovalo(A), ob = ovalo(B), H = Math.max(oa.h, ob.h), gap = Math.max(140, tam * 7);
     var xa = 0, xb = oa.w + gap, cy = H / 2;
     var cxa = xa + oa.w / 2, cxb = xb + ob.w / 2;
-    agregar(base("ellipse", { x: xa, y: cy - oa.h / 2, width: oa.w, height: oa.h, strokeWidth: 2 }));
-    agregar(base("ellipse", { x: xb, y: cy - ob.h / 2, width: ob.w, height: ob.h, strokeWidth: 2 }));
+    agregar(estadio(xa, cy - oa.h / 2, oa));
+    agregar(estadio(xb, cy - ob.h / 2, ob));
     agregar(texto(cxa, -lh - 8, nombres[0], tam, fuente, TINTA, "center"));
     agregar(texto(cxb, -lh - 8, nombres[1] || nombres[0], tam, fuente, TINTA, "center"));
     var pa = {}, pb = {}, r = 3.5;
