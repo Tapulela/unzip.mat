@@ -3780,6 +3780,74 @@
     });
   }
 
+  // R es de orden (amplio o estricto): antisimetrica, transitiva y reflexiva
+  // o arreflexiva. Solo esas tienen diagrama de Hasse.
+  function esOrden(f) {
+    var pr = propiedadesRelacion(f, true), A = f.rel.A.lista;
+    var arref = A.every(function (a) { return !f.rel.tiene(a, a); });
+    return !pr.noAnti && !pr.noTra && (!pr.noRef || arref);
+  }
+
+  // Diagrama de Hasse: un punto por elemento con su nombre a la derecha y un
+  // segmento (sin flecha) de a hasta b si b cubre a a (a R b, a ≠ b y no hay
+  // otro c entre los dos). Los minimales abajo; cada elemento un nivel arriba
+  // del mas alto de los que cubre. En cada nivel se ordenan por el promedio
+  // de la posicion de sus vecinos (para que se crucen menos los segmentos).
+  // ORDEN: los segmentos de abajo hacia arriba y despues los puntos y nombres.
+  function dibujarHasse(f, tam, fuente, agregar) {
+    var R = f.rel, A = R.A.lista, lh = tam * fuente.lh;
+    var distintos = function (a, b) { return a.k !== b.k; };
+    var cubre = [];  // pares [a, b] con b que cubre a a
+    R.pares.forEach(function (p) {
+      var a = p[0], b = p[1];
+      if (!distintos(a, b)) return;
+      var entre = A.some(function (c) { return distintos(c, a) && distintos(c, b) && R.tiene(a, c) && R.tiene(c, b); });
+      if (!entre) cubre.push(p);
+    });
+    var nivel = {};
+    function nivelDe(b) {
+      if (nivel[b.k] !== undefined) return nivel[b.k];
+      nivel[b.k] = 0;
+      var n = 0;
+      cubre.forEach(function (p) { if (p[1].k === b.k) n = Math.max(n, nivelDe(p[0]) + 1); });
+      return (nivel[b.k] = n);
+    }
+    var niveles = [];
+    A.forEach(function (e) { var n = nivelDe(e); (niveles[n] = niveles[n] || []).push(e); });
+    var pos = {};
+    function numerar() { niveles.forEach(function (fila) { fila.forEach(function (e, i) { pos[e.k] = i - (fila.length - 1) / 2; }); }); }
+    function ordenarPor(fila, vecinos) {
+      var bar = {};
+      fila.forEach(function (e) {
+        var vs = vecinos(e);
+        bar[e.k] = vs.length ? vs.reduce(function (s, v) { return s + pos[v.k]; }, 0) / vs.length : pos[e.k];
+      });
+      fila.sort(function (a, b) { return bar[a.k] - bar[b.k]; });
+    }
+    var abajo = function (e) { return cubre.filter(function (p) { return p[1].k === e.k; }).map(function (p) { return p[0]; }); };
+    var arriba = function (e) { return cubre.filter(function (p) { return p[0].k === e.k; }).map(function (p) { return p[1]; }); };
+    numerar();
+    for (var vuelta = 0; vuelta < 3; vuelta++) {
+      for (var i = 1; i < niveles.length; i++) { ordenarPor(niveles[i], abajo); numerar(); }
+      for (var j = niveles.length - 2; j >= 0; j--) { ordenarPor(niveles[j], arriba); numerar(); }
+    }
+    var sx = Math.max(tam * 4.5, anchoMaximo(A, tam, fuente) + tam * 3), sy = Math.max(tam * 3.5, lh * 2.5);
+    var top = (niveles.length - 1) * sy;
+    function P(e) { return [pos[e.k] * sx, top - nivel[e.k] * sy]; }
+    cubre.slice().sort(function (p, q) { return nivel[p[0].k] - nivel[q[0].k]; }).forEach(function (p) {
+      var a = P(p[0]), b = P(p[1]);
+      agregar(trazo([a, b], { strokeColor: f.color, strokeWidth: 1.5 }));
+    });
+    var r = Math.max(3.5, tam * 0.2);
+    niveles.forEach(function (fila) {
+      fila.forEach(function (e) {
+        var c = P(e);
+        agregar(base("ellipse", { x: c[0] - r, y: c[1] - r, width: 2 * r, height: 2 * r, backgroundColor: TINTA, fillStyle: "solid" }));
+        agregar(texto(c[0] + r + 6, c[1] - lh / 2, e.t, tam, fuente, TINTA, "left"));
+      });
+    });
+  }
+
   // Dibuja las lineas de texto (conjuntos, relaciones por extension, dominio
   // e imagen, propiedades) y despues, por cada relacion, sus diagramas uno al
   // lado del otro. ORDEN: los textos de arriba abajo; despues cada relacion:
@@ -3827,6 +3895,7 @@
     dibujarSagital.titulo = "Diagrama sagital";
     dibujarGrafo.titulo = "Grafo dirigido";
     dibujarClases.titulo = "Clases de equivalencia";
+    dibujarHasse.titulo = "Diagrama de Hasse";
     var dibujos = [op.cartesiano && dibujarCartesiano, op.sagital && dibujarSagital, op.grafo && dibujarGrafo]
       .filter(Boolean);
     var y = esc.y + (esc.y > oy ? 30 : 0);
@@ -3834,6 +3903,7 @@
       if (f.errores.length || f.clase !== "relacion" || !f.rel.A.lista.length || !f.rel.B.lista.length) return;
       // el grafo de las clases va al lado de los otros diagramas de la relacion
       var dibujosF = dibujos;
+      if (op.hasse && f.homogenea && esOrden(f)) dibujosF = dibujosF.concat([dibujarHasse]);
       if (op.clases && op.clasesGrafo && f.homogenea && esEquivalencia(f)) dibujosF = dibujos.concat([dibujarClases]);
       if (!dibujosF.length) return;
       agregar(texto(ox, y, f.nombre + " ⊆ " + f.base, tam, fuente, f.color, "left"));
@@ -13571,7 +13641,7 @@
         ],
         tamTexto: "M", fuente: "normal", ancho: "medio",
         escribir: true, mostrarDef: true, traducirMod: false, dominio: false, propiedades: true, propDetalle: false, clases: false, clasesGrafo: true,
-        cartesiano: true, sagital: true, grafo: true, titulos: true,
+        cartesiano: true, sagital: true, grafo: true, hasse: false, titulos: true,
       },
       contenido: ["filas"],
       agregarFila: "+ Conjunto o relación",
@@ -13602,6 +13672,7 @@
           ui.chk("Gráfico cartesiano", "cartesiano");
           ui.chk("Diagrama sagital", "sagital");
           ui.chk("Grafo dirigido", "grafo");
+          ui.chk("Diagrama de Hasse (si es de orden)", "hasse");
         });
         ui.seg("Texto", "tamTexto", tam);
         ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
@@ -14482,7 +14553,7 @@
         nombres: "A, B", filas: filasEj(["U = 45", "|A ∪ B| = 40", "|A| = 28", "|B| = 20"]) }),
     ],
     relaciones: [
-      ej("Divisibilidad (orden parcial)", "y es múltiplo de x en {1, 2, 3, 4}", { filas: [
+      ej("Divisibilidad (orden parcial)", "y es múltiplo de x en {1, 2, 3, 4}, con su diagrama de Hasse", { hasse: true, filas: [
         { nombre: "A", texto: "{1, 2, 3, 4}", color: COLORES[0] },
         { nombre: "R", texto: "(x, y) => y % x == 0", base: "A × A", color: COLORES[1] }] }),
       ej("Relación de equivalencia", "Congruencia módulo 3 en {1, …, 6}, con sus clases", { clases: true, filas: [
