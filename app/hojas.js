@@ -1846,6 +1846,10 @@
     ".pz-gen.oscuro.pz-hojas .imprimir-sec{border-color:#3a3a43}" +
     ".pz-hojas .marcadores{margin-top:8px;font-size:12px;line-height:1.6;max-height:180px;overflow-y:auto}" +
     ".pz-hojas .marcador{display:flex;align-items:baseline;gap:2px}" +
+    // los que tienen hijos quedan fijos arriba al recorrer la lista (tapan con
+    // el fondo del panel lo que pasa por debajo)
+    ".pz-hojas .marcador.fijo{position:sticky;background:#fff}" +
+    ".pz-gen.oscuro.pz-hojas .marcador.fijo{background:#232329}" +
     ".pz-hojas .marcador .tit{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
     ".pz-hojas .marcador .tit.oculto{color:" + VIOLETA + "}" +
     ".pz-hojas .marcador .pag{opacity:.6;padding:0 4px}" +
@@ -2091,9 +2095,25 @@
         b.onclick = accion;
         return b;
       }
-      mm.lista.forEach(function (m) {
+      // cada marcador va en un grupo con los que cuelgan de el; el renglon del
+      // que tiene hijos queda fijo arriba (sticky) mientras se recorren sus
+      // hijos, debajo de los de mayor jerarquia: asi siempre se ve de donde
+      // cuelga lo que se esta mirando
+      var pila = [{ nivel: 0, el: cont }];
+      mm.lista.forEach(function (m, i) {
+        while (pila.length > 1 && pila[pila.length - 1].nivel >= m.nivel) pila.pop();
+        var prof = pila.length - 1, sig = mm.lista[i + 1];
+        var g = document.createElement("div");
+        g.className = "grupo-m";
+        pila[pila.length - 1].el.appendChild(g);
+        pila.push({ nivel: m.nivel, el: g });
         var d = document.createElement("div");
         d.className = "marcador";
+        if (sig && sig.nivel > m.nivel) {
+          d.classList.add("fijo");
+          d.style.top = "calc(" + prof + " * 1.6em)";
+          d.style.zIndex = String(10 - prof);
+        }
         d.style.paddingLeft = (m.nivel - 1) * 14 + "px";
         var t = document.createElement("span");
         t.className = "tit" + (m.imprime ? "" : " oculto");
@@ -2109,7 +2129,7 @@
         d.appendChild(boton("→", "Bajar de nivel (queda adentro del anterior)", function () { cambiarMarcador(m.el.id, 1); }, m.nivel >= NIVELES));
         d.appendChild(boton("✕", m.imprime ? "Deja de ser marcador (el texto queda)" : "Borrar el marcador",
           function () { cambiarMarcador(m.el.id, "quitar"); }));
-        cont.appendChild(d);
+        g.appendChild(d);
       });
       if (mm.sueltos.length) {
         var s = document.createElement("div");
