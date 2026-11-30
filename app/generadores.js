@@ -169,7 +169,11 @@
   // ------------------------------------------------------ indices apilados
   var SUBS = "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₒₓₕₖₗₘₙₚₛₜᵢⱼᵣᵤᵥ", SUBS_N = "0123456789+−=()aeoxhklmnpstijruv";
   var SUPS = "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱᵃᵇᶜᵈᵉᶠᵍʰʲᵏˡᵐᵒᵖʳˢᵗᵘᵛʷˣʸᶻ", SUPS_N = "0123456789+−=()niabcdefghjklmoprstuvwxyz";
-  var RE_INDICES = new RegExp("([" + SUBS + "]+)([" + SUPS + "]+)|([" + SUPS + "]+)([" + SUBS + "]+)");
+  // REGLA GENERAL: todo exponente (una tira de superindices Unicode, como el
+  // ⁻¹ de x⁻¹) se dibuja como un texto aparte, mas chico y arriba, con los
+  // caracteres comunes ("−1"): los superindices de la fuente quedan
+  // desparejos (el ⁻ alto y el ¹ bajo). Grupo 5: exponente solo.
+  var RE_INDICES = new RegExp("([" + SUBS + "]+)([" + SUPS + "]+)|([" + SUPS + "]+)([" + SUBS + "]+)|([" + SUPS + "]+)");
   function normalDe(t, desde, hacia) {
     return t.split("").map(function (c) { var i = desde.indexOf(c); return i < 0 ? c : hacia.charAt(i); }).join("");
   }
@@ -186,6 +190,17 @@
     }
     while ((m = RE_INDICES.exec(resto))) {
       escribir(resto.slice(0, m.index));
+      if (m[5]) {
+        // exponente solo: arriba, a la altura de la mayuscula, y lo que sigue
+        // pegado a el (los superindices de la fuente son mas anchos, asi que
+        // el texto queda igual o mas angosto que lo que se midio al ubicarlo)
+        var exp = normalDe(m[5], SUPS, SUPS_N).replace(/-/g, "−"), dxE = tam * 0.03;
+        var wExp = medir(exp, tamI, fuente);
+        out.push(texto(x + dxE, e.y + lh * 0.5 - lhI * 0.98, exp, tamI, fuente, e.strokeColor, "left"));
+        x += dxE + wExp + tam * 0.05;
+        resto = resto.slice(m.index + m[0].length);
+        continue;
+      }
       var sub = normalDe(m[1] || m[4], SUBS, SUBS_N), sup = normalDe(m[2] || m[3], SUPS, SUPS_N);
       var wSub = medir(sub, tamI, fuente), wSup = medir(sup, tamI, fuente), dx = tam * 0.04;
       // el superindice arriba (a la altura de la mayuscula) y el subindice abajo,
