@@ -98,6 +98,12 @@
     lienzo.font = tam + "px " + fuente.css + ", sans-serif";
     return Math.ceil(lienzo.measureText(texto).width);
   }
+  // sin redondear: para ubicar pedazos de un mismo renglon (si se redondea cada
+  // pedazo, el renglon partido queda mas ancho que el entero)
+  function medirExacto(texto, tam, fuente) {
+    lienzo.font = tam + "px " + fuente.css + ", sans-serif";
+    return lienzo.measureText(texto).width;
+  }
 
   function base(tipo, p) {
     var ahora = Date.now();
@@ -185,29 +191,32 @@
     function escribir(t) {
       if (!t) return;
       var lead = t.length - t.replace(/^\s+/, "").length, limpio = t.trim();
-      if (limpio) out.push(texto(x + medir(t.slice(0, lead), tam, fuente), e.y, limpio, tam, fuente, e.strokeColor, "left"));
-      x += medir(t, tam, fuente);
+      if (limpio) out.push(texto(x + medirExacto(t.slice(0, lead), tam, fuente), e.y, limpio, tam, fuente, e.strokeColor, "left"));
+      x += medirExacto(t, tam, fuente);
     }
+    // REGLA: el renglon partido no puede quedar mas ancho que el texto entero
+    // (con el que se lo ubico y se corto la linea): cada indice ocupa a lo sumo
+    // lo que ocupaban sus caracteres originales; si no, se sale del margen
     while ((m = RE_INDICES.exec(resto))) {
       escribir(resto.slice(0, m.index));
+      var wOrig = medirExacto(m[0], tam, fuente);
       if (m[5]) {
         // exponente solo: arriba, a la altura de la mayuscula, y lo que sigue
-        // pegado a el (los superindices de la fuente son mas anchos, asi que
-        // el texto queda igual o mas angosto que lo que se midio al ubicarlo)
+        // pegado a el
         var exp = normalDe(m[5], SUPS, SUPS_N).replace(/-/g, "−"), dxE = tam * 0.03;
-        var wExp = medir(exp, tamI, fuente);
+        var wExp = medirExacto(exp, tamI, fuente);
         out.push(texto(x + dxE, e.y + lh * 0.5 - lhI * 0.98, exp, tamI, fuente, e.strokeColor, "left"));
-        x += dxE + wExp + tam * 0.05;
+        x += Math.min(dxE + wExp + tam * 0.05, Math.max(wOrig, dxE + wExp));
         resto = resto.slice(m.index + m[0].length);
         continue;
       }
       var sub = normalDe(m[1] || m[4], SUBS, SUBS_N), sup = normalDe(m[2] || m[3], SUPS, SUPS_N);
-      var wSub = medir(sub, tamI, fuente), wSup = medir(sup, tamI, fuente), dx = tam * 0.04;
+      var wSub = medirExacto(sub, tamI, fuente), wSup = medirExacto(sup, tamI, fuente), dx = tam * 0.04;
       // el superindice arriba (a la altura de la mayuscula) y el subindice abajo,
       // un poco por debajo de la linea de base, los dos alineados a la izquierda
       out.push(texto(x + dx, e.y + lh * 0.5 - lhI * 0.92, sup, tamI, fuente, e.strokeColor, "left"));
       out.push(texto(x + dx, e.y + lh * 0.5 + tam * 0.02, sub, tamI, fuente, e.strokeColor, "left"));
-      x += dx + Math.max(wSub, wSup) + tam * 0.08;
+      x += Math.min(dx + Math.max(wSub, wSup) + tam * 0.08, Math.max(wOrig, dx + Math.max(wSub, wSup)));
       resto = resto.slice(m.index + m[0].length);
     }
     escribir(resto);
