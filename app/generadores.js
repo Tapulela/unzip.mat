@@ -3719,12 +3719,17 @@
   function dibujarSagital(f, tam, fuente, agregar) {
     var A = f.rel.A.lista, B = f.rel.B.lista, lh = tam * fuente.lh, fila = lh + 12;
     var nombres = f.base.split(" × ");
-    // el contenido va en el tramo recto; los semicirculos (radio w/2) cierran
-    // arriba y abajo, asi no sobra alto como en una elipse
+    // el contenido (nombre, 14 de separacion y el punto de radio r) va
+    // centrado, con el mismo margen a izquierda y derecha; los semicirculos
+    // (radio w/2) cierran arriba y abajo y el primer y el ultimo elemento ya
+    // entran en ellos, a 0,9 filas del borde (o mas, si en esa altura el
+    // semicirculo es mas angosto que el contenido)
+    var r = 3.5;
     function ovalo(lista) {
-      var cw = anchoMaximo(lista, tam, fuente) + 30, ch = Math.max(lista.length, 1) * fila;
-      var w = cw + 20;
-      return { cw: cw, ch: ch, w: w, h: ch + 8 + w };
+      var cw = anchoMaximo(lista, tam, fuente) + 14 + r, ch = Math.max(lista.length, 1) * fila;
+      var w = cw + 2 * Math.max(16, tam * 0.8), R = w / 2, mitad = cw / 2 + 2;
+      var d = Math.max(fila * 0.9, R - Math.sqrt(Math.max(0, R * R - mitad * mitad)) + lh / 2);
+      return { cw: cw, ch: ch, w: w, h: ch - fila + 2 * d };
     }
     // contorno cerrado del estadio de ancho o.w y alto o.h con esquina en (x, y)
     function estadio(x, y, o) {
@@ -3743,15 +3748,15 @@
     agregar(estadio(xb, cy - ob.h / 2, ob));
     agregar(texto(cxa, -lh - 8, nombres[0], tam, fuente, TINTA, "center"));
     agregar(texto(cxb, -lh - 8, nombres[1] || nombres[0], tam, fuente, TINTA, "center"));
-    var pa = {}, pb = {}, r = 3.5;
+    var pa = {}, pb = {};
     A.forEach(function (e, i) {
-      var y = cy - oa.ch / 2 + (i + 0.5) * fila, x = cxa + oa.cw / 2 - 6;
+      var y = cy - oa.ch / 2 + (i + 0.5) * fila, x = cxa + oa.cw / 2 - r;
       pa[e.k] = [x, y];
       agregar(texto(x - 14, y - lh / 2, e.t, tam, fuente, TINTA, "right"));
       agregar(base("ellipse", { x: x - r, y: y - r, width: 2 * r, height: 2 * r, backgroundColor: TINTA }));
     });
     B.forEach(function (e, j) {
-      var y = cy - ob.ch / 2 + (j + 0.5) * fila, x = cxb - ob.cw / 2 + 6;
+      var y = cy - ob.ch / 2 + (j + 0.5) * fila, x = cxb - ob.cw / 2 + r;
       pb[e.k] = [x, y];
       agregar(texto(x + 14, y - lh / 2, e.t, tam, fuente, TINTA, "left"));
       agregar(base("ellipse", { x: x - r, y: y - r, width: 2 * r, height: 2 * r, backgroundColor: TINTA }));
