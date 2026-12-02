@@ -1105,6 +1105,28 @@
       } else if (Fm.t === "exp") F = familiaExp(Fm, vari);
       else F = familiaLog(Fm, vari);
 
+      // datos exactos de la familia, para las demostraciones
+      var datos;
+      if (Fm.t !== "rac") datos = { tipo: Fm.t, k: Fm.k, b: Fm.b, al: Fm.al, be: Fm.be, v: Fm.v };
+      else if (pGrado(Fm.den) === 0) {
+        var Pd = pRecortar(Fm.num);
+        datos = { tipo: "poli", P: Pd };
+        if (Pd.length === 3) {
+          datos.h = qDiv(qNeg(Pd[1]), qMul(Q(2), Pd[2]));
+          datos.k = pEval(Pd, datos.h);
+        }
+        if (Pd.length === 4) {
+          datos.B = qDiv(Pd[2], Pd[3]); datos.C = qDiv(Pd[1], Pd[3]);
+          datos.resto = qRes(datos.C, qDiv(qMul(datos.B, datos.B), Q(3)));
+          datos.crit = F.marcar || [];
+          datos.der = [Pd[1], qMul(Q(2), Pd[2]), qMul(Q(3), Pd[3])];
+        }
+      } else {
+        // (ax + b)/(cx + d) = yh + K/(x − h)
+        var dc = Fm.den[1], h0 = qDiv(qNeg(Fm.den[0] || Q(0)), dc);
+        datos = { tipo: "homo", h: h0, yh: qDiv(Fm.num[1] || Q(0), dc), K: qDiv(pEval(Fm.num, h0), dc) };
+      }
+
       var restr = leerConjunto(opciones.dominio, vari), codom = leerConjunto(opciones.codominio, vari) || REALES;
       var domNat = quitarPuntos(F.dom, huecos), dom = restr ? interConj(domNat, restr) : domNat;
       if (!dom.length) errar("El dominio queda vacío: la restricción no tiene puntos donde f esté definida");
@@ -1196,6 +1218,7 @@
         formula: original && pGrado(original.den) > 0 ? [{ frac: [[textoPoli(original.num, vari)], [textoPoli(original.den, vari)]] }]
           : piezasArbol(L.arbol, vari),
         dom: dom, im: im, c0: c0, cpos: cpos, cneg: cneg, crece: crece, decrece: decrece, constante: constante,
+        datos: datos, piezas: piezas, domNatural: igualConj(dom, F.dom),
         restringido: !!restr, huecos: huecos, codominio: codom, codominioDado: !!String(opciones.codominio || "").trim(),
         inyectiva: iny, contraejemplo: contra, sobreyectiva: sobre, contenida: contenida, falta: falta,
         biyectiva: iny && sobre,
