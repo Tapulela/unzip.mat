@@ -521,7 +521,11 @@
   function prec(n) {
     return { suma: 1, resta: 1, neg: 2, mul: 2, div: 2, pot: 3 }[n.k] || 4;
   }
+  // vari: el nombre de la variable ("x", "x₁") o un valor para reemplazarla
+  // (se escribe entre parentesis si es negativo, fraccion o con raiz)
   function piezasArbol(n, vari) {
+    var esValor = typeof vari !== "string";
+    var xPz = !esValor ? [vari] : vari.q && vari.q.d === 1 && vari.q.n >= 0 ? [vari] : ["(", vari, ")"];
     function sinPar(x) { return x.k === "par" ? sinPar(x.a) : x; }
     function P(x, min) {
       x = sinPar(x);
@@ -532,7 +536,7 @@
     function pz(x) {
       switch (x.k) {
         case "num": return x.q.d === 1 ? [qTexto(x.q)] : [{ frac: [[String(Math.abs(x.q.n))], [String(x.q.d)]] }];
-        case "x": return [vari];
+        case "x": return xPz.slice();
         case "e": return ["e"];
         case "suma": return P(x.a, 1).concat([" + "], P(x.b, 2));
         case "resta": return P(x.a, 1).concat([" − "], P(x.b, 2));
@@ -541,8 +545,9 @@
           var a = sinPar(x.a), b = sinPar(x.b);
           var izq = P(a, 2), der = P(b, 3);
           // 2x, 3(x + 1), 2·3ˣ
-          var implic = a.k === "num" && (b.k === "x" || b.k === "log" || b.k === "exp" || prec(b) < 2 ||
-            (b.k === "pot" && sinPar(b.a).k !== "num")) || (prec(b) < 2 && a.k !== "num");
+          var implic = a.k === "num" && ((b.k === "x" && !esValor) || b.k === "log" || b.k === "exp" || prec(b) < 2 ||
+            (b.k === "pot" && sinPar(b.a).k !== "num" && !(esValor && sinPar(b.a).k === "x"))) ||
+            (prec(b) < 2 && a.k !== "num");
           return izq.concat(implic ? [] : ["·"], der);
         }
         case "div": return [{ frac: [pz(sinPar(x.a)), pz(sinPar(x.b))] }];
@@ -554,7 +559,7 @@
             : fracNum ? ["(" + qTexto(sinPar(ba.a).q) + "/" + qTexto(sinPar(ba.b).q) + ")"] : P(x.a, 4);
           var ex = textoPlano(pz(sinPar(x.b)));
           var sup = aSuper(ex);
-          if (sup !== null && base.every(function (p) { return typeof p === "string"; }))
+          if (sup !== null && base.every(function (p) { return typeof p === "string" || p.n !== undefined; }))
             return base.concat([sup]);
           return base.concat(["^(" + ex + ")"]);
         }
@@ -571,6 +576,7 @@
   function textoPlano(P) {
     return P.map(function (p) {
       if (typeof p === "string") return p;
+      if (!p.frac) return vTexto(p);
       return textoPlano(p.frac[0]) + "/" + textoPlano(p.frac[1]);
     }).join("");
   }
@@ -658,6 +664,11 @@
   function sinMenos(P) {
     if (P.q || P.den || P.num[0] !== "−" || / /.test(P.num)) return null;
     return VS(P.num.slice(1), null, -P.n);
+  }
+  // valor que no se puede escribir exacto: ≈ con tres decimales (0 si lo es)
+  function aprox(n) {
+    if (Math.abs(n) < 1e-9) return V(Q(0));
+    return VS("≈ " + (Math.round(n * 1000) / 1000).toString().replace(".", ",").replace("-", "−"), null, n);
   }
   // k·P + v como valor (P puede no ser racional)
   function combinar(k, P, v) {
@@ -908,7 +919,7 @@
       familia: "homográfica",
       dom: [iv(null, X0), iv(X0, null)],
       f: function (x) { return pEvalN(N, x) / pEvalN(Dn, x); },
-      valor: function (v) { return V(qDiv(pEval(N, v.q), pEval(Dn, v.q))); },
+      valor: function (v) { return v.q ? V(qDiv(pEval(N, v.q), pEval(Dn, v.q))) : aprox(F.f(v.n)); },
       tramos: [{ I: iv(null, X0), dir: sd }, { I: iv(X0, null), dir: sd }],
       lim: function (p, lado) {
         if (!p) return V(yh);
@@ -950,7 +961,7 @@
       familia: "exponencial",
       dom: REALES,
       f: function (x) { return qVal(k) * Math.exp(lnb * (qVal(al) * x + qVal(be))) + qVal(v); },
-      valor: function (p) { return combinar(k, potencia(b, qSum(qMul(al, p.q), be)), v); },
+      valor: function (p) { return p.q ? combinar(k, potencia(b, qSum(qMul(al, p.q), be)), v) : aprox(F.f(p.n)); },
       tramos: [{ I: iv(null, null), dir: dir }],
       lim: function (p, lado) {
         if (p) return F.valor(p);
@@ -986,7 +997,7 @@
       familia: "logarítmica",
       dom: [dom],
       f: function (x) { var t = qVal(al) * x + qVal(be); return t > 0 ? qVal(k) * Math.log(t) / lnb + qVal(v) : NaN; },
-      valor: function (p) { return combinar(k, logaritmo(b, qSum(qMul(al, p.q), be)), v); },
+      valor: function (p) { return p.q ? combinar(k, logaritmo(b, qSum(qMul(al, p.q), be)), v) : aprox(F.f(p.n)); },
       tramos: [{ I: dom, dir: dir }],
       lim: function (p, lado) {
         // en x0 el argumento tiende a 0⁺ (el log a −∞ si b > 1); en el otro extremo, a ∞
@@ -1196,6 +1207,11 @@
         raices: F.raices === "todos" ? "todos" : F.raices.filter(function (r) { return enConj(dom, r); }),
         notas: F.notas, avisos: F.avisos || [], gauss: F.gauss || null,
         js: jsArbol(L.arbol), grafico: Lx,
+        // la formula con la variable cambiada por otro nombre (x₁) o por un valor
+        formulaCon: function (x) { return piezasArbol(L.arbol, x); },
+        // f en un valor exacto (racional o a + b√m) y la paridad
+        valor: function (x) { return F.valor(x); },
+        paridad: paridad(F, dom),
         marcar: (F.marcar || []).filter(function (v) { return enConj(dom, v); }).map(vTexto),
       };
     } catch (e) {
@@ -1207,6 +1223,60 @@
   // dos x distintos con la misma imagen
   var CANDIDATOS = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 10, -10].map(function (n) { return Q(n); })
     .concat([Q(1, 2), Q(-1, 2), Q(1, 4), Q(3, 2), Q(1, 10)]);
+  // opuesto de un valor (exacto si es racional o a + b√m)
+  function vNeg(v) {
+    if (v.q) return V(qNeg(v.q));
+    if (v.qr) return valQr(qNeg(v.qr.a), qNeg(v.qr.b), v.qr.m);
+    var t = vTexto(v);
+    return VS("−" + (/[ \/]/.test(t) ? "(" + t + ")" : t), null, -v.n);
+  }
+
+  // Paridad: dominio simetrico y f(−x) = f(x) (par) o f(−x) = −f(x) (impar).
+  // Con dominio simetrico se compara en varios puntos: para las familias que
+  // se analizan (polinomios de grado ≤ 3, homograficas, exponenciales) eso
+  // alcanza para decidir. Si no es par (o impar), un contraejemplo x:
+  // motivo "dom" (−x no esta en el dominio) o "valor" (f(−x) distinto).
+  function paridad(F, dom) {
+    var refl = normalizar(dom.map(function (I) { return iv(I.b ? vNeg(I.b) : null, I.a ? vNeg(I.a) : null, I.cb, I.ca); }));
+    var res = { simetrico: igualConj(dom, refl), par: true, impar: true, contraPar: null, contraImpar: null };
+    var cands = CANDIDATOS.filter(function (q) { return !qCero(q); }).map(V);
+    dom.forEach(function (I) { [I.a, I.b].forEach(function (p) { if (p && p.q) cands.push(V(qSum(p.q, Q(p.q.n >= 0 ? 1 : -1)))); }); });
+    if (!res.simetrico) {
+      var x = cands.filter(function (c) { return enConj(dom, c) && !enConj(dom, vNeg(c)); })[0] || null;
+      res.par = res.impar = false;
+      res.contraPar = res.contraImpar = x && { x: x, motivo: "dom" };
+      return res;
+    }
+    cands.filter(function (c) { return enConj(dom, c) && c.n > 0; }).slice(0, 8).forEach(function (x) {
+      var a = F.valor(vNeg(x)), b = F.valor(x), nb = vNeg(b);
+      if (res.par && !vIgual(a, b)) { res.par = false; res.contraPar = { x: x, motivo: "valor", fmx: a, fx: b }; }
+      if (res.impar && !vIgual(a, nb)) { res.impar = false; res.contraImpar = { x: x, motivo: "valor", fmx: a, fx: b, mfx: nb }; }
+    });
+    return res;
+  }
+
+  // k valores racionales "lindos" dentro del intervalo (sin los extremos):
+  // primero enteros, despues mitades, cuartos, decimos..., cerca del centro
+  function puntosEn(I, k) {
+    var lo = I.a ? I.a.n : -Infinity, hi = I.b ? I.b.n : Infinity;
+    var c = isFinite(lo) && isFinite(hi) ? (lo + hi) / 2 : isFinite(lo) ? lo + 1 : isFinite(hi) ? hi - 1 : 0.4;
+    var r = [];
+    [1, 2, 4, 10, 100, 1000].forEach(function (den) {
+      if (r.length >= k) return;
+      var cs = [];
+      for (var j = -60; j <= 60; j++) {
+        var q = Q(Math.round(c * den) + j, den), v = V(q);
+        if (q.d !== den && den !== 1) continue; // ya estaba con un denominador mas chico
+        if (!contiene(I, v) || (I.a && vIgual(v, I.a)) || (I.b && vIgual(v, I.b))) continue;
+        if (r.some(function (x) { return vIgual(x, v); })) continue;
+        cs.push(v);
+      }
+      cs.sort(function (a, b) { return Math.abs(a.n - c) - Math.abs(b.n - c) || b.n - a.n; });
+      r = r.concat(cs.slice(0, k - r.length));
+    });
+    return r.sort(function (a, b) { return a.n - b.n; });
+  }
+
   function contraejemplo(F, dom, piezas) {
     // constante en un tramo: dos puntos de ese tramo
     var P = piezas.filter(function (p) { return p.dir === 0 && !esPunto(p.I); })[0];
@@ -1273,7 +1343,7 @@
 
   var API = {
     analizar: analizar, leerConjunto: leerConjunto, piezasConj: piezasConj, textoPiezas: textoPiezas,
-    vTexto: vTexto, qTexto: qTexto, textoPoli: textoPoli, piezasFactor: piezasFactor, textoConj: function (A) { return textoPiezas(piezasConj(A)); },
+    vTexto: vTexto, qTexto: qTexto, vNeg: vNeg, vCmp: vCmp, enConj: enConj, intervalo: iv, vIgual: vIgual, puntosEn: puntosEn, V: V, Q: Q, textoPoli: textoPoli, piezasFactor: piezasFactor, textoConj: function (A) { return textoPiezas(piezasConj(A)); },
   };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   if (raiz) raiz.__pizarraAnalisis = API;

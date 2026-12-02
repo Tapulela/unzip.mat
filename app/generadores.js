@@ -5189,6 +5189,273 @@
     return L;
   }
 
+  function razonInyAn(R) {
+    if (R.inyectiva) {
+      var mono = R.crece.length + R.decrece.length === 1 && R.dom.length === 1;
+      return mono ? "Estrictamente " + (R.crece.length ? "creciente" : "decreciente") + " en todo el dominio"
+        : "Monótona en cada tramo y sus imágenes no se superponen";
+    }
+    return R.contraejemplo ? "Hay dos valores de " + R.vari + " con la misma imagen" : "Toma algún valor más de una vez";
+  }
+
+  // Desarrollo formal: una seccion por propiedad, como el estudio de
+  // propiedades de las relaciones binarias:
+  //   Conjunto de positividad (C⁺)                    (subrayado)
+  //   | Definición general
+  //   |     x ∈ C⁺ ↔ x ∈ Dom f ∧ f(x) > 0
+  //   | Definición aplicada
+  //   |     x ∈ C⁺ ↔ x ∈ ℝ ∧ 2x² − 3x + 1 > 0
+  //   | Por ejemplo, para x = 2:
+  //   |         2 ∈ Dom f ∧ f(2) > 0
+  //   |         2 ∈ ℝ ∧ 2·2² − 3·2 + 1 > 0          (reemplazado)
+  //   |         2 ∈ ℝ ∧ 3 > 0                       (calculado)
+  //   |           V   ∧   V                         (V verde, F rojo)
+  //   |               V                             (∧ antes que →, → antes que ↔)
+  //   | C⁺ = (−∞, 1/2) ∪ (1, ∞)
+  // Secciones: dominio, imagen, C⁰, C⁺, C⁻, crecimiento, decrecimiento (un
+  // intervalo por vez), constante, paridad (par e impar), inyectividad y
+  // sobreyectividad (con contraejemplo si no se cumplen). Al final, biyectiva.
+  function dibujarEstudioAn(R, N, ox, y, op, agregar) {
+    var A = analisisAPI(), fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20;
+    var lh = tam * fuente.lh, u = Math.round(tam * 1.5), C = COLOR_AN;
+    var f = N.f, v = R.vari, v1 = v + "₁", v2 = v + "₂";
+    var x1 = ox + u, x2 = ox + 2 * u, x3 = ox + 3 * u;
+    function conj(S, sinR) { return itemsPiezasAn(A.piezasConj(S, sinR)); }
+    var dom = conj(R.dom);
+    function T(t, color) { return [TF(t, color)]; }
+    function Fx(x) { return itemsPiezasAn(R.formulaCon(x)); }
+    function Vi(val) { return itemsValorAn(val); }
+    function fde(x) { return T(f + "(").concat(Vi(x), T(")")); }
+    function escribir(x, its, color) {
+      var m = medirItsF(its, tam, fuente);
+      dibujarItsF(its, x, y + m.ar, color || TINTA, tam, fuente, agregar);
+      y += m.ar + m.ab + lh * 0.2;
+    }
+    function titulo(t, color) {
+      var wt = medir(t, tam, fuente);
+      agregar(texto(ox, y, t, tam, fuente, TINTA, "left"));
+      agregar(linea(ox, y + lh + 2, [[0, 0], [wt, 0]], { strokeColor: color, strokeWidth: 1.5 }));
+      y += lh * 1.3;
+      return y - 2;
+    }
+    function barra(y0) {
+      agregar(linea(ox + u * 0.4, y0, [[0, 0], [0, y - y0]], { strokeColor: TINTA, strokeWidth: 1 }));
+      y += lh * 0.8;
+    }
+    function definiciones(general, aplicada) {
+      escribir(x1, T("Definición general"));
+      escribir(x2, general);
+      if (aplicada) {
+        escribir(x1, T("Definición aplicada"));
+        (Array.isArray(aplicada[0]) ? aplicada : [aplicada]).forEach(function (a) { escribir(x2, a); });
+      }
+    }
+    // Renglones de partes (items) y conectores ("∧", "→", "↔"); valores: la
+    // verdad de cada parte del ultimo renglon. Debajo, la tabla de verdad: en
+    // cada renglon se resuelve un conector (∧, despues →, despues ↔).
+    function tablaVerdad(filas, valores) {
+      var ult;
+      filas.forEach(function (fila) {
+        var its = [], xx = x3;
+        ult = [];
+        fila.forEach(function (p) {
+          var it = typeof p === "string" ? T(" " + p + " ") : p, w = medirItsF(it, tam, fuente).w;
+          ult.push({ x: xx + w / 2, op: typeof p === "string" ? p : null });
+          its = its.concat(it);
+          xx += w;
+        });
+        escribir(x3, its);
+      });
+      var k = 0, frente = ult.map(function (c) { return c.op ? { op: c.op, x: c.x } : { v: valores[k++], x: c.x }; });
+      y += lh * 0.15;
+      for (;;) {
+        frente.forEach(function (e) {
+          agregar(texto(e.x, y, e.op || (e.v ? "V" : "F"), tam, fuente, e.op ? TINTA : e.v ? VERDE_VF : ROJO_VF, "center"));
+        });
+        y += lh * 1.15;
+        if (frente.length === 1) break;
+        var j = -1;
+        ["∧", "→", "↔"].forEach(function (o) {
+          if (j < 0) frente.forEach(function (e, i) { if (j < 0 && e.op === o) j = i; });
+        });
+        var a = frente[j - 1].v, b = frente[j + 1].v, o = frente[j].op;
+        frente.splice(j - 1, 3, { v: o === "∧" ? a && b : o === "→" ? !a || b : a === b, x: frente[j].x });
+      }
+      y += lh * 0.2;
+      return frente[0].v;
+    }
+    function compara(a, rel, b) {
+      var c = A.vCmp(a, b);
+      return rel === "<" ? c < 0 : rel === ">" ? c > 0 : c === 0;
+    }
+
+    // ---- dominio e imagen
+    var yb = titulo("Dominio", C.dom);
+    definiciones(T(v + " ∈ Dom " + f + " ↔ " + v + " ∈ ℝ ∧ " + f + "(" + v + ") ∈ ℝ"));
+    if (R.notas.dom) escribir(x1, T(R.notas.dom, C.dom));
+    escribir(x1, T("Dom " + f + " = ").concat(dom));
+    barra(yb);
+    yb = titulo("Imagen", C.dom);
+    definiciones(T("y ∈ Im " + f + " ↔ ∃" + v + " ∈ Dom " + f + ": " + f + "(" + v + ") = y"),
+      T("y ∈ Im " + f + " ↔ ∃" + v + " ∈ ").concat(dom, T(": "), Fx(v), T(" = y")));
+    if (R.notas.im) escribir(x1, T(R.notas.im, C.dom));
+    escribir(x1, T("Im " + f + " = ").concat(conj(R.im)));
+    barra(yb);
+
+    // ---- conjuntos de ceros, positividad y negatividad
+    [["Conjunto de ceros", "C⁰", "=", R.c0], ["Conjunto de positividad", "C⁺", ">", R.cpos],
+      ["Conjunto de negatividad", "C⁻", "<", R.cneg]].forEach(function (s) {
+      var nom = s[1], rel = s[2], S = s[3];
+      yb = titulo(s[0] + " (" + nom + ")", C.signo);
+      definiciones(T(v + " ∈ " + nom + " ↔ " + v + " ∈ Dom " + f + " ∧ " + f + "(" + v + ") " + rel + " 0"),
+        T(v + " ∈ " + nom + " ↔ " + v + " ∈ ").concat(dom, T(" ∧ "), Fx(v), T(" " + rel + " 0")));
+      if (nom === "C⁰" && R.notas.c0 && R.raices !== "todos") escribir(x1, T(R.notas.c0, C.signo));
+      if (S.length) {
+        var x0 = S[0].a && S[0].b && A.vIgual(S[0].a, S[0].b) ? S[0].a : A.puntosEn(S[0], 1)[0];
+        if (x0) {
+          var y0 = nom === "C⁰" ? A.V(A.Q(0)) : R.valor(x0);
+          escribir(x1, T("Por ejemplo, para " + v + " = ").concat(Vi(x0), T(":")));
+          var ok = tablaVerdad([
+            [Vi(x0).concat(T(" ∈ Dom " + f)), "∧", fde(x0).concat(T(" " + rel + " 0"))],
+            [Vi(x0).concat(T(" ∈ "), dom), "∧", Fx(x0).concat(T(" " + rel + " 0"))],
+            [Vi(x0).concat(T(" ∈ "), dom), "∧", Vi(y0).concat(T(" " + rel + " 0"))],
+          ], [true, compara(y0, rel, A.V(A.Q(0)))]);
+          if (ok) escribir(x1, T("Entonces ").concat(Vi(x0), T(" ∈ " + nom + ".")));
+        }
+      }
+      escribir(x1, T(nom + " = ", C.signo).concat(conj(S)));
+      barra(yb);
+    });
+
+    // ---- crecimiento, decrecimiento y constante (un intervalo por vez)
+    [["Intervalos de crecimiento", "I↑", "creciente", "<", R.crece], ["Intervalos de decrecimiento", "I↓", "decreciente", ">", R.decrece],
+      ["Intervalos donde es constante", null, "constante", "=", R.constante]].forEach(function (s) {
+      var nom = s[1], rel = s[3], S = s[4], cte = rel === "=";
+      if (cte && !S.length) return;
+      yb = titulo(s[0] + (nom ? " (" + nom + ")" : ""), C.mono);
+      var gen = cte ? "∀" + v1 + ", " + v2 + " ∈ I: " + f + "(" + v1 + ") = " + f + "(" + v2 + ")"
+        : "∀" + v1 + ", " + v2 + " ∈ I: " + v1 + " < " + v2 + " → " + f + "(" + v1 + ") " + rel + " " + f + "(" + v2 + ")";
+      definiciones(T(f + " es " + s[2] + " en I ↔ " + gen));
+      if (R.notas.mono) escribir(x1, T(R.notas.mono, C.mono));
+      if (S.length > 1) escribir(x1, T("Se estudia en cada intervalo por separado (en la unión no vale):", C.mono));
+      S.forEach(function (I) {
+        var II = conj([I], true);
+        escribir(x1, T("En I = ").concat(II, T(":")));
+        escribir(x2, T("∀" + v1 + ", " + v2 + " ∈ ").concat(II, T(": "),
+          cte ? [] : T(v1 + " < " + v2 + " → "), Fx(v1), T(" " + rel + " "), Fx(v2)));
+        var pts = A.puntosEn(I, 2);
+        if (pts.length < 2) return;
+        var a = pts[0], b = pts[1], fa = R.valor(a), fb = R.valor(b);
+        escribir(x2, T("Por ejemplo, para " + v1 + " = ").concat(Vi(a), T(", " + v2 + " = "), Vi(b), T(":")));
+        var menor = Vi(a).concat(T(" < "), Vi(b));
+        var filas = [
+          [fde(a).concat(T(" " + rel + " "), fde(b))],
+          [Fx(a).concat(T(" " + rel + " "), Fx(b))],
+          [Vi(fa).concat(T(" " + rel + " "), Vi(fb))],
+        ];
+        if (!cte) filas = filas.map(function (r) { return [menor, "→"].concat(r); });
+        tablaVerdad(filas, cte ? [compara(fa, rel, fb)] : [true, compara(fa, rel, fb)]);
+      });
+      if (nom) escribir(x1, T(nom + " = ", C.mono).concat(conj(S, true)));
+      barra(yb);
+    });
+
+    // ---- paridad
+    var P = R.paridad, mx = "(−" + v + ")";
+    [["par", P.par, P.contraPar], ["impar", P.impar, P.contraImpar]].forEach(function (s) {
+      var impar = s[0] === "impar", es = s[1], K = s[2];
+      yb = titulo("Estudio de paridad: función " + s[0], C.iny);
+      var lado = impar ? "−" + f + "(" + v + ")" : f + "(" + v + ")";
+      definiciones(T(f + " es " + s[0] + " ↔ ∀" + v + ": " + v + " ∈ Dom " + f + " → −" + v + " ∈ Dom " + f + " ∧ " +
+        f + "(−" + v + ") = " + lado),
+        T("∀" + v + ": " + v + " ∈ ").concat(dom, T(" → −" + v + " ∈ "), dom, T(" ∧ "), Fx(mx), T(" = "),
+          impar ? T("−(").concat(Fx(v), T(")")) : Fx(v)));
+      if (es) {
+        escribir(x1, T("La función es " + s[0] + (impar ? ": f(−" + v + ") = −f(" + v + ") para todo " + v + " del dominio."
+          : ": f(−" + v + ") = f(" + v + ") para todo " + v + " del dominio.")));
+        // un x positivo del dominio (con 0 el ejemplo no dice nada)
+        var e = [1, 2, 3, 4, 5, 10].map(function (n) { return A.V(A.Q(n)); })
+          .concat(A.puntosEn(A.intervalo(A.V(A.Q(0)), null), 3))
+          .filter(function (c) { return A.enConj(R.dom, c); });
+        // mejor uno donde f no se anule (si no, el ejemplo queda 0 = 0)
+        e = e.filter(function (c) { return R.valor(c).n !== 0; })[0] || e[0];
+        if (e) {
+          var fe = R.valor(e), fme = R.valor(A.vNeg(e)), dere = impar ? A.vNeg(fe) : fe;
+          escribir(x1, T("Por ejemplo, para " + v + " = ").concat(Vi(e), T(":")));
+          tablaVerdad([
+            [Vi(e).concat(T(" ∈ "), dom), "→", Vi(A.vNeg(e)).concat(T(" ∈ "), dom), "∧",
+              fde(A.vNeg(e)).concat(T(" = "), impar ? T("−").concat(fde(e)) : fde(e))],
+            [Vi(e).concat(T(" ∈ "), dom), "→", Vi(A.vNeg(e)).concat(T(" ∈ "), dom), "∧", Vi(fme).concat(T(" = "), Vi(dere))],
+          ], [true, true, true]);
+        }
+      } else if (!K) {
+        escribir(x1, T("La función NO es " + s[0] + "."));
+      } else {
+        var x = K.x, mxv = A.vNeg(x);
+        escribir(x1, T("La función NO es " + s[0] + ". Demostración por contraejemplo:"));
+        escribir(x2, T("Para " + v + " = ").concat(Vi(x), T(", se tiene:")));
+        if (K.motivo === "dom") {
+          tablaVerdad([[Vi(x).concat(T(" ∈ "), dom), "→", Vi(mxv).concat(T(" ∈ "), dom)]], [true, false]);
+          escribir(x2, T("(").concat(fde(mxv), T(" no está definida: el dominio no es simétrico)")));
+        } else {
+          var der = impar ? K.mfx : K.fx;
+          tablaVerdad([
+            [Vi(x).concat(T(" ∈ "), dom), "→", Vi(mxv).concat(T(" ∈ "), dom), "∧",
+              fde(mxv).concat(T(" = "), impar ? T("−").concat(fde(x)) : fde(x))],
+            [Vi(x).concat(T(" ∈ "), dom), "→", Vi(mxv).concat(T(" ∈ "), dom), "∧",
+              Fx(mxv).concat(T(" = "), impar ? T("−(").concat(Fx(x), T(")")) : Fx(x))],
+            [Vi(x).concat(T(" ∈ "), dom), "→", Vi(mxv).concat(T(" ∈ "), dom), "∧", Vi(K.fmx).concat(T(" = "), Vi(der))],
+          ], [true, true, false]);
+        }
+      }
+      barra(yb);
+    });
+
+    if (!op.inySobre) return y;
+    // ---- inyectividad
+    yb = titulo("Estudio de inyectividad", C.iny);
+    definiciones(T(f + " es inyectiva ↔ ∀" + v1 + ", " + v2 + " ∈ Dom " + f + ": " + f + "(" + v1 + ") = " + f + "(" + v2 + ") → " + v1 + " = " + v2),
+      T("∀" + v1 + ", " + v2 + " ∈ ").concat(dom, T(": "), Fx(v1), T(" = "), Fx(v2), T(" → " + v1 + " = " + v2)));
+    var K = R.contraejemplo;
+    if (R.inyectiva) escribir(x1, T("La función es inyectiva: " + razonInyAn(R).toLowerCase() + "."));
+    else if (!K) escribir(x1, T("La función NO es inyectiva: " + razonInyAn(R).toLowerCase() + "."));
+    else {
+      escribir(x1, T("La función NO es inyectiva. Demostración por contraejemplo:"));
+      escribir(x2, T("Para " + v1 + " = ").concat(Vi(K.x1), T(", " + v2 + " = "), Vi(K.x2), T(", se tiene:")));
+      var ig = Vi(K.x1).concat(T(" = "), Vi(K.x2));
+      tablaVerdad([
+        [fde(K.x1).concat(T(" = "), fde(K.x2)), "→", ig],
+        [Fx(K.x1).concat(T(" = "), Fx(K.x2)), "→", ig],
+        [Vi(K.y).concat(T(" = "), Vi(K.y)), "→", ig],
+      ], [true, false]);
+    }
+    barra(yb);
+
+    // ---- sobreyectividad
+    var cod = conj(R.codominio), im = conj(R.im);
+    yb = titulo("Estudio de sobreyectividad (" + f + ": Dom " + f + " → B)", C.iny);
+    definiciones(T(f + " es sobreyectiva ↔ ∀y: y ∈ B → ∃" + v + " ∈ Dom " + f + ": " + f + "(" + v + ") = y"),
+      T("∀y: y ∈ ").concat(cod, T(" → ∃" + v + " ∈ "), dom, T(": "), Fx(v), T(" = y")));
+    if (!R.contenida) {
+      escribir(x1, T("Con ese codominio no es una función: Im " + f + " = ").concat(im, T(" no está contenida en B.")), COLOR_MAL);
+    } else if (R.sobreyectiva) {
+      escribir(x1, T("La función es sobreyectiva: Im " + f + " = ").concat(im, T(" = B.")));
+    } else if (R.falta) {
+      var w = Vi(R.falta);
+      escribir(x1, T("La función NO es sobreyectiva. Demostración por contraejemplo:"));
+      escribir(x2, T("Para y = ").concat(w, T(":")));
+      tablaVerdad([[w.concat(T(" ∈ "), cod), "→", T("∃" + v + " ∈ ").concat(dom, T(": "), Fx(v), T(" = "), w)]], [true, false]);
+      escribir(x2, T("No existe ese " + v + ", porque Im " + f + " = ").concat(im, T(" y "), w, T(" ∉ Im " + f + ".")));
+    } else {
+      escribir(x1, T("La función NO es sobreyectiva: Im " + f + " = ").concat(im, T(" ≠ B.")));
+    }
+    barra(yb);
+    var bi = R.biyectiva;
+    escribir(ox, T("Biyectiva: ", C.iny).concat([TF(bi ? "sí " : "no "), MarcaF(bi)],
+      T(bi ? "   (inyectiva y sobreyectiva)" : "   (no es " + (R.inyectiva ? "sobreyectiva" : R.sobreyectiva ? "inyectiva" : "inyectiva ni sobreyectiva") + ")", C.gris)));
+    return y;
+  }
+
   function lineasAnalisis(R, N, op) {
     var A = analisisAPI(), C = COLOR_AN, nt = R.notas, f = N.f, L = [];
     function conj(S, sinRmenos) { return itemsPiezasAn(A.piezasConj(S, sinRmenos)); }
@@ -5212,13 +5479,12 @@
     L.push(LnF([TF("I↑", C.mono)], "=", conj(R.crece, true), nota(nt.mono, C.mono)));
     L.push(LnF([TF("I↓", C.mono)], "=", conj(R.decrece, true)));
 
+    var P = R.paridad, par = P.par && P.impar ? "par e impar" : P.par ? "par" : P.impar ? "impar" : "ni par ni impar";
+    L.push(libreF(LnF(null, null, [TF("Paridad: ", C.iny), TF(par)],
+      nota(!P.simetrico ? "El dominio no es simétrico" : P.par || P.impar ? (P.par ? "f(−" + R.vari + ") = f(" + R.vari + ")" : "f(−" + R.vari + ") = −f(" + R.vari + ")")
+        : "f(−" + R.vari + ") no es f(" + R.vari + ") ni −f(" + R.vari + ")", C.iny))));
     if (op.inySobre) {
-      var notaIny;
-      if (R.inyectiva) {
-        var mono = R.crece.length + R.decrece.length === 1 && R.dom.length === 1;
-        notaIny = mono ? "Estrictamente " + (R.crece.length ? "creciente" : "decreciente") + " en todo el dominio"
-          : "Monótona en cada tramo y sus imágenes no se superponen";
-      } else notaIny = R.contraejemplo ? "Hay dos valores de " + R.vari + " con la misma imagen" : "Toma algún valor más de una vez";
+      var notaIny = razonInyAn(R);
       L.push(libreF(LnF(null, null, [TF("Inyectiva: ", C.iny)].concat(marca(R.inyectiva)), nota(notaIny, C.iny))));
       var K = R.contraejemplo;
       if (!R.inyectiva && K) L.push(libreF(LnF(null, null, [TF(f + "(")].concat(itemsValorAn(K.x1), [TF(") = " + f + "(")],
@@ -5247,6 +5513,8 @@
       if (R.error) return;
       var N = nombreAn(R, fila, i), tmp = [];
       var yFin = dibujarBloqueF(lineasAnalisis(R, N, op), ox, y, op, function (e) { tmp.push(e); return e; });
+      if (op.formal !== false)
+        yFin = dibujarEstudioAn(R, N, ox, yFin + lh * 0.8, op, function (e) { tmp.push(e); return e; });
       tmp.forEach(agregar);
       var alto = yFin - y;
       if (op.grafico && tmp.length) {
@@ -13265,6 +13533,7 @@
       if (!F.length) return [];
       var tareas = ["hallar el dominio y la imagen", "hallar los conjuntos de ceros, de positividad y de negatividad",
         "hallar los intervalos de crecimiento y de decrecimiento"];
+      tareas.push("analizar si es par o impar");
       if (op.inySobre) tareas.push("analizar si es inyectiva, sobreyectiva y biyectiva");
       if (op.grafico) tareas.push("graficarla");
       return variasEn("Dada la función", "Dadas las funciones", F, tareas, "Para cada una");
@@ -13618,7 +13887,7 @@
       clave: "pizarra-generador-analisis",
       defecto: {
         filas: [{ nombre: "f", texto: "2x² − 3x + 1", color: COLORES[0], dominio: "", codominio: "" }],
-        notas: true, elementos: true, inySobre: true, grafico: true, tamGrafico: "chico", gauss: true,
+        notas: true, elementos: true, inySobre: true, grafico: true, tamGrafico: "chico", gauss: true, formal: true,
         tamTexto: "M", fuente: "normal",
       },
       contenido: ["filas"],
@@ -13666,6 +13935,7 @@
           ui.chk("Elementos notables (vértice, asíntotas, ordenada al origen)", "elementos");
           ui.chk("Grado 3: Gauss, Ruffini y forma factorizada", "gauss");
           ui.chk("Inyectividad, sobreyectividad y biyectividad", "inySobre");
+          ui.chk("Desarrollo formal de cada propiedad (definición y ejemplo con tabla de verdad)", "formal");
           ui.chk("Gráfico al lado", "grafico", true);
           if (op.grafico) ui.seg("Tamaño del gráfico", "tamGrafico", [["mini", "Mini"], ["chico", "Chico"], ["medio", "Medio"]]);
         });
