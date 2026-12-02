@@ -5698,6 +5698,8 @@
     function demostrar(L, x) {
       if (!L || !L.length) return;
       escribir(x, T("Demostración:", C.iny));
+      // el recuadro del resultado, separado del «=»
+      L.forEach(function (l) { if (l.caja && l.rel) l.sepCaja = true; });
       y = dibujarBloqueF(L, x + u, y, Object.assign({}, op, { notas: true, notasArriba: false }), agregar) + lh * 0.2;
     }
     function compara(a, rel, b) {
@@ -6407,7 +6409,7 @@
       // llaves por encima (`arriba`): lugar para la llave y su texto
       if (l.arriba) yy += tam * 0.55 + hN;
       var xRel = x + grupos[l.grupo].w, xDer = xRel + wIg;
-      var m = medirItsF(l.der, tam, fuente), xs = l.rama ? xLlave + tam * 4 : l.rel === null ? x : xDer;
+      var m = medirItsF(l.der, tam, fuente), xs = l.rama ? xLlave + tam * 4 : l.rel === null ? x : xDer + (l.sepCaja ? tam * 0.4 : 0);
       var xIni = xs;
       if (Array.isArray(l.izq)) {
         var mi = medirItsF(l.izq, tam, fuente);
