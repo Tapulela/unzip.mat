@@ -1093,6 +1093,13 @@
         });
       }
     });
+
+    // asintotas (las pasa el analisis de funciones): rectas de trazos
+    (op.asintotas || []).forEach(function (a) {
+      var est = { strokeColor: GUIA, strokeWidth: 1.5, strokeStyle: "dashed" };
+      if (a.x !== undefined && a.x > xmin && a.x < xmax) agregar(linea(X(a.x), oy, [[0, 0], [0, H]], est));
+      if (a.y !== undefined && a.y > ymin && a.y < ymax) agregar(linea(ox, Y(a.y), [[0, 0], [W, 0]], est));
+    });
   }
 
   // ========================================= GENERADOR: TABLAS DE VERDAD
@@ -5081,6 +5088,125 @@
       var R;
       try { R = resolverSignos(I.signos); } catch (e) { if (e && e.msjAbs) return; throw e; }
       y = dibujarSignos(I.cab, R, ox, y, c) + lh * 2;
+    });
+  }
+
+  // ==================================== GENERADOR: ANALISIS DE FUNCIONES
+  // Cada fila es una formula (2x² − 3x + 1, (2x + 1)/(x − 3), 3·2^(x − 1) − 4,
+  // log₂(x + 1) − 3...) con dominio y codominio opcionales. Las cuentas
+  // exactas las hace analisis.js (window.__pizarraAnalisis); aca se escribe
+  // cada resultado en su renglon, alineado en el «=», con la justificacion
+  // como nota antes del renglon (en el color de su seccion, como el nombre del
+  // conjunto) y, a la derecha, el grafico de la funcion.
+  var COLOR_AN = { dom: "#1971c2", signo: "#2f9e44", mono: "#e8590c", iny: "#9c36b5", gris: "#868e96" };
+  function analisisAPI() { return window.__pizarraAnalisis; }
+  function analizarFila(fila) {
+    var A = analisisAPI();
+    if (!A) return { error: "No se cargó el módulo de análisis (analisis.js)" };
+    return A.analizar(fila.texto, { dominio: fila.dominio, codominio: fila.codominio });
+  }
+  // valor exacto como items: 3, −1/2 (fraccion), (1 + √5)/2, log₂(3)
+  function itemsValorAn(v) {
+    if (v.q) {
+      if (v.q.d === 1) return [TF(frTexto(v.q))];
+      var f = FrF(String(Math.abs(v.q.n)), String(v.q.d));
+      return v.q.n < 0 ? [TF("−"), f] : [f];
+    }
+    return v.den ? [FrF(v.num, v.den)] : [TF(v.num)];
+  }
+  // piezas de analisis.js (textos, valores y { frac }) como items
+  function itemsPiezasAn(P, color) {
+    var r = [];
+    P.forEach(function (p) {
+      if (typeof p === "string") r.push(TF(p, color));
+      else if (p.frac) r.push(FrF(itemsPiezasAn(p.frac[0], color), itemsPiezasAn(p.frac[1], color)));
+      else r = r.concat(itemsValorAn(p));
+    });
+    return r;
+  }
+  function nombreAn(R, fila, i) {
+    var nom = R.nombre || String(fila.nombre || "").trim() || nombrePorDefecto(i);
+    var f = nom.replace(/\s*\(.*$/, "");
+    return { f: f, fx: /\(/.test(nom) ? nom : f + "(" + R.vari + ")" };
+  }
+
+  function lineasAnalisis(R, N, op) {
+    var A = analisisAPI(), C = COLOR_AN, nt = R.notas, f = N.f, L = [];
+    function conj(S, sinRmenos) { return itemsPiezasAn(A.piezasConj(S, sinRmenos)); }
+    function nota(t, c) { return t ? notaF(t, c) : undefined; }
+    function marca(si) { return [TF(si ? "sí " : "no "), MarcaF(si)]; }
+    L.push(libreF(LnF(N.fx, "=", itemsPiezasAn(R.formula).concat([TF("      función " + R.familia, C.gris)]))));
+    if (R.restringido || R.codominioDado)
+      L.push(libreF(LnF(null, null, [TF(f + ": ")].concat(conj(R.dom), [TF(" → ")], conj(R.codominio)))));
+    if (op.elementos) R.elementos.forEach(function (e) { L.push(libreF(LnF(null, null, itemsPiezasAn(e)))); });
+
+    L.push(LnF([TF("Dom " + f, C.dom)], "=", conj(R.dom), nota(nt.dom, C.dom)));
+    L.push(LnF([TF("Im " + f, C.dom)], "=", conj(R.im), nota(nt.im, C.dom)));
+    var nc0 = nt.c0 || (R.raices === "todos" ? f + "(" + R.vari + ") = 0 para todo " + R.vari : "No tiene raíces");
+    if (nt.simplificada && R.raices !== "todos") nc0 = "Con la simplificada, " + nt.simplificada + ": " + nc0;
+    L.push(LnF([TF("C⁰", C.signo)], "=", conj(R.c0), nota(nc0, C.signo)));
+    L.push(LnF([TF("C⁺", C.signo)], "=", conj(R.cpos), nota(R.raices === "todos" ? null : "Un valor de prueba en cada intervalo", C.signo)));
+    L.push(LnF([TF("C⁻", C.signo)], "=", conj(R.cneg)));
+    L.push(LnF([TF("I↑", C.mono)], "=", conj(R.crece, true), nota(nt.mono, C.mono)));
+    L.push(LnF([TF("I↓", C.mono)], "=", conj(R.decrece, true)));
+
+    if (op.inySobre) {
+      var notaIny;
+      if (R.inyectiva) {
+        var mono = R.crece.length + R.decrece.length === 1 && R.dom.length === 1;
+        notaIny = mono ? "Estrictamente " + (R.crece.length ? "creciente" : "decreciente") + " en todo el dominio"
+          : "Monótona en cada tramo y sus imágenes no se superponen";
+      } else notaIny = R.contraejemplo ? "Hay dos valores de " + R.vari + " con la misma imagen" : "Toma algún valor más de una vez";
+      L.push(libreF(LnF(null, null, [TF("Inyectiva: ", C.iny)].concat(marca(R.inyectiva)), nota(notaIny, C.iny))));
+      var K = R.contraejemplo;
+      if (!R.inyectiva && K) L.push(libreF(LnF(null, null, [TF(f + "(")].concat(itemsValorAn(K.x1), [TF(") = " + f + "(")],
+        itemsValorAn(K.x2), [TF(") = ")], itemsValorAn(K.y)))));
+      var cod = conj(R.codominio), notaSob;
+      if (!R.contenida) notaSob = "Im " + f + " no está contenida en el codominio";
+      else if (R.sobreyectiva) notaSob = "Im " + f + " es todo el codominio";
+      else notaSob = "Im " + f + " ≠ codominio" + (R.falta ? ": " + analisisAPI().vTexto(R.falta) + " no es imagen de ningún " + R.vari : "");
+      L.push(libreF(LnF(null, null, [TF("Sobreyectiva (codominio ", C.iny)].concat(cod, [TF("): ", C.iny)], marca(R.sobreyectiva)),
+        nota(notaSob, C.iny))));
+      if (!R.contenida) L.push(libreF(LnF(null, null, [TF("Con ese codominio no es una función: hay imágenes afuera", COLOR_MAL)])));
+      var notaBi = R.biyectiva ? "Inyectiva y sobreyectiva" : "No es " + (R.inyectiva ? "sobreyectiva" : R.sobreyectiva ? "inyectiva" : "inyectiva ni sobreyectiva");
+      L.push(libreF(LnF(null, null, [TF("Biyectiva: ", C.iny)].concat(marca(R.biyectiva)), nota(notaBi, C.iny))));
+    }
+    R.avisos.forEach(function (t) { L.push(libreF(LnF(null, null, [TF(t, COLOR_CONDICION)]))); });
+    return L;
+  }
+
+  function generarAnalisis(op, ox, oy, agregar) {
+    var A = analisisAPI();
+    if (!A) return;
+    var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20, lh = tam * fuente.lh, y = oy;
+    op.filas.forEach(function (fila, i) {
+      if (!String(fila.texto || "").trim()) return;
+      var R = analizarFila(fila);
+      if (R.error) return;
+      var N = nombreAn(R, fila, i), tmp = [];
+      var yFin = dibujarBloqueF(lineasAnalisis(R, N, op), ox, y, op, function (e) { tmp.push(e); return e; });
+      tmp.forEach(agregar);
+      var alto = yFin - y;
+      if (op.grafico && tmp.length) {
+        var b = cajaDe(tmp), g = [];
+        var opG = {
+          filas: [{ nombre: N.f, texto: R.js, color: fila.color || COLORES[0], puntos: R.marcar.join(", "),
+            // tambien sin restriccion: asi se marcan los huecos (○)
+            dominio: R.dom.length === 1 && !R.dom[0].a && !R.dom[0].b ? "" : A.textoPiezas(A.piezasConj(R.dom, true)) }],
+          xMin: String(R.grafico.xMin), xMax: String(R.grafico.xMax), yAuto: false,
+          yMin: String(R.grafico.yMin), yMax: String(R.grafico.yMax), asintotas: R.grafico.asintotas,
+          tamano: op.tamGrafico || "chico", escalaIgual: false, tamNumeros: "S", fuente: op.fuente, grosor: "normal",
+          cuadricula: true, cuadrada: true, soloEnteros: false, ocultarNumeros: false,
+          referencia: false, posReferencia: "derecha", marcarExtremos: true, titulos: false,
+        };
+        generarFunciones(opG, 0, 0, function (e) { g.push(e); return e; });
+        if (g.length) {
+          var bg = cajaDe(g), dx = b.x1 + tam * 3 - bg.x0, dy = y - bg.y0;
+          g.forEach(function (e) { e.x += dx; e.y += dy; agregar(e); });
+          alto = Math.max(alto, bg.y1 - bg.y0);
+        }
+      }
+      y += alto + lh * 2.5;
     });
   }
 
@@ -13053,6 +13179,28 @@
       return pedirEn("resolver", E, "y escribir el conjunto solución como intervalo" + (op.recta ? ", representándolo en la recta real" : ""));
     },
 
+    analisis: function (op) {
+      var A = analisisAPI();
+      if (!A) return [];
+      var F = [];
+      (op.filas || []).forEach(function (f, i) {
+        if (!String(f.texto || "").trim()) return;
+        var R = analizarFila(f);
+        if (R.error) return;
+        var N = nombreAn(R, f, i), t = N.fx + " = " + A.textoPiezas(R.formula).replace(/\(([^()]+)\)\/\(([^()]+)\)/g, function (m, a, b) {
+          return (/^[\w²]+$/.test(a) ? a : "(" + a + ")") + "/" + (/^[\w²]+$/.test(b) ? b : "(" + b + ")");
+        });
+        if (R.restringido || R.codominioDado) t = N.f + ": " + A.textoConj(R.dom) + " → " + A.textoConj(R.codominio) + ", " + t;
+        F.push(t);
+      });
+      if (!F.length) return [];
+      var tareas = ["hallar el dominio y la imagen", "hallar los conjuntos de ceros, de positividad y de negatividad",
+        "hallar los intervalos de crecimiento y de decrecimiento"];
+      if (op.inySobre) tareas.push("analizar si es inyectiva, sobreyectiva y biyectiva");
+      if (op.grafico) tareas.push("graficarla");
+      return variasEn("Dada la función", "Dadas las funciones", F, tareas, "Para cada una");
+    },
+
     racionales: function (op) {
       var E = filasValidas(op, leerInecuacionRacional).map(function (f) { return legibleEn(f.texto); });
       return pedirEn("resolver", E, "y escribir el conjunto solución como intervalo" + (op.recta ? ", representándolo en la recta real" : ""));
@@ -13392,6 +13540,66 @@
         ui.chk("Incluir referencia", "referencia");
         ui.chk("Marcar extremos del dominio (● incluido, ○ excluido)", "marcarExtremos");
         ui.chk("Título («Gráfico de funciones»)", "titulos");
+      },
+    },
+
+    analisis: {
+      titulo: "Análisis de funciones",
+      dibujo: "análisis", femenino: false,
+      clave: "pizarra-generador-analisis",
+      defecto: {
+        filas: [{ nombre: "f", texto: "2x² − 3x + 1", color: COLORES[0], dominio: "", codominio: "" }],
+        notas: true, elementos: true, inySobre: true, grafico: true, tamGrafico: "chico",
+        tamTexto: "M", fuente: "normal",
+      },
+      contenido: ["filas"],
+      agregarFila: "+ Función",
+      placeholder: "Ej: 2x² − 3x + 1  ·  (2x + 1)/(x − 3)  ·  2^(x − 1) − 4  ·  log₂(x + 1)",
+      nombreFila: { porDefecto: nombrePorDefecto, titulo: "Nombre de la función: f, g, h..." },
+      extrasFila: [
+        { clave: "dominio", etiqueta: "Dominio",
+          placeholder: "Ej: [0, ∞) o x ≥ 0   (vacío = el más amplio)",
+          titulo: "Restricción del dominio: intervalo como [0, ∞), unión con ∪, desigualdad como x ≥ 0, ℝ⁺ o ℝ − {2}",
+          errores: function (fila) {
+            var A = analisisAPI();
+            if (!A || !String(fila.dominio || "").trim()) return [];
+            var r = A.analizar("x", { dominio: fila.dominio });
+            return r.error ? [r.error] : [];
+          } },
+        { clave: "codominio", etiqueta: "Codominio",
+          placeholder: "Ej: [0, ∞) o ℝ⁺   (vacío = ℝ)",
+          titulo: "Codominio para analizar la sobreyectividad: ℝ, ℝ⁺, ℝ₀⁺, [0, ∞), (−∞, 4], ℝ − {2}...",
+          errores: function (fila) {
+            var A = analisisAPI();
+            if (!A || !String(fila.codominio || "").trim()) return [];
+            var r = A.analizar("x", { codominio: fila.codominio });
+            return r.error ? [r.error] : [];
+          } },
+      ],
+      simbolos: [["x²", "x²", "x al cuadrado (también x^2)"], ["−", " − ", "Resta"], ["/", "/", "Fracción: (2x + 1)/(x − 3)"],
+        ["^", "^", "Potencia: 2^(x − 1)"], ["log₂", "log₂(", "Logaritmo en base 2 (también log_3, log para base 10)"],
+        ["ln", "ln(", "Logaritmo natural"], ["e", "e^", "Exponencial de base e"]],
+      ayuda: "Cada fila es una función: lineal (3x − 6), cuadrática (2x² − 3x + 1), homográfica ((2x + 1)/(x − 3)), " +
+        "exponencial (3·2^(x − 1) − 4, e^x, (1/2)^x) o logarítmica (log₂(x + 1) − 3, ln(x), log(x − 2)). " +
+        "Se calculan dominio, imagen, conjuntos de ceros (C⁰), positividad (C⁺) y negatividad (C⁻), intervalos de " +
+        "crecimiento (I↑) y decrecimiento (I↓), inyectividad, sobreyectividad y biyectividad, con valores exactos " +
+        "(fracciones, raíces, logaritmos). En «Dominio» se puede restringir (por ejemplo [0, ∞) para que x² sea " +
+        "inyectiva) y en «Codominio» elegir el conjunto de llegada (ℝ si queda vacío). " +
+        "Seleccioná un análisis ya insertado para editarlo.",
+      erroresFila: function (t) { var A = analisisAPI(), r = A ? A.analizar(t) : { error: "No se cargó analisis.js" }; return r.error ? [r.error] : []; },
+      posicion: function (op, cx, cy) { return { x: cx - 450, y: cy - 250 }; },
+      generar: generarAnalisis,
+      opciones: function (ui, op) {
+        var tam = Object.keys(TAMANOS).map(function (k) { return [k, k]; });
+        ui.arriba(function () {
+          ui.chk("Justificar cada resultado (notas)", "notas");
+          ui.chk("Elementos notables (vértice, asíntotas, ordenada al origen)", "elementos");
+          ui.chk("Inyectividad, sobreyectividad y biyectividad", "inySobre");
+          ui.chk("Gráfico al lado", "grafico", true);
+          if (op.grafico) ui.seg("Tamaño del gráfico", "tamGrafico", [["mini", "Mini"], ["chico", "Chico"], ["medio", "Medio"]]);
+        });
+        ui.seg("Texto", "tamTexto", tam);
+        ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
       },
     },
 
@@ -14665,6 +14873,20 @@
       ej("Con un número adelante", "2(x − 1)(x + 3) ≤ 0", { filas: filasEj(["2(x − 1)(x + 3) ≤ 0"], ROSA) }),
       ej("Raíces irracionales", "x² + 2x − 1 > 0", { filas: filasEj(["x² + 2x − 1 > 0"], ROSA) }),
     ],
+    analisis: [
+      ej("Cuadrática", "f(x) = 2x² − 3x + 1", { filas: filasEj([{ nombre: "f", texto: "2x² − 3x + 1" }]) }),
+      ej("Raíces irracionales", "f(x) = −x² + 2x + 2", { filas: filasEj([{ nombre: "f", texto: "−x² + 2x + 2" }]) }),
+      ej("Restringida y biyectiva", "f: [0, ∞) → [0, ∞), f(x) = x²",
+        { filas: filasEj([{ nombre: "f", texto: "x²", dominio: "[0, ∞)", codominio: "[0, ∞)" }]) }),
+      ej("Lineal", "f(x) = 3x − 6", { filas: filasEj([{ nombre: "f", texto: "3x − 6" }]) }),
+      ej("Homográfica", "f(x) = (2x + 1)/(x − 3)", { filas: filasEj([{ nombre: "f", texto: "(2x + 1)/(x − 3)" }]) }),
+      ej("Homográfica biyectiva", "f: ℝ − {3} → ℝ − {2}",
+        { filas: filasEj([{ nombre: "f", texto: "(2x + 1)/(x − 3)", codominio: "ℝ − {2}" }]) }),
+      ej("Exponencial", "f(x) = 3·2^(x − 1) − 4", { filas: filasEj([{ nombre: "f", texto: "3·2^(x − 1) − 4" }]) }),
+      ej("Exponencial de base < 1", "f(x) = (1/2)^x − 8", { filas: filasEj([{ nombre: "f", texto: "(1/2)^x − 8" }]) }),
+      ej("Logarítmica", "f(x) = log₂(x + 1) − 3", { filas: filasEj([{ nombre: "f", texto: "log₂(x + 1) − 3" }]) }),
+      ej("Logarítmica natural", "f(x) = −ln(2 − x)", { filas: filasEj([{ nombre: "f", texto: "−ln(2 − x)" }]) }),
+    ],
     racionales: [
       ej("Con un número del otro lado", "(2x + 1)/(3 − 4x) < −2", { filas: filasEj(["(2x + 1)/(3 − 4x) < −2"], ROSA) }),
       ej("Comparada con 0", "(x − 1)/(x + 2) ≥ 0", { filas: filasEj(["(x − 1)/(x + 2) ≥ 0"], ROSA) }),
@@ -14795,7 +15017,7 @@
   Object.keys(EJEMPLOS).forEach(function (k) { GEN[k].ejemplos = EJEMPLOS[k]; });
 
   // orden de las pestanas del panel (la primera es la que se abre por defecto)
-  var ORDEN = ["tabla", "razonamientos", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas"];
+  var ORDEN = ["tabla", "razonamientos", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas"];
   // nombre e icono (un simbolo) de cada generador en el menu desplegable
   // panel: titulo del panel cuando no es el nombre del item (los items solos
   // en su seccion no repiten el nombre de la seccion)
@@ -14807,6 +15029,7 @@
     relaciones: { nombre: "Relaciones binarias", icono: "R" },
     recta: { nombre: "Recta real", icono: "ℝ" },
     funcion: { nombre: "Gráfico de funciones", icono: "ƒ" },
+    analisis: { nombre: "Análisis de funciones", icono: "↗" },
     estructuras: { nombre: "Estructuras algebraicas", icono: "∘" },
     combinatoria: { nombre: "Combinatoria", icono: "n!" },
     combExpr: { nombre: "Expresiones combinatorias", panel: "Combinatoria: expresiones e igualdades", icono: "Cⁿₖ" },
@@ -14837,7 +15060,7 @@
     { grupo: "Teoría de conjuntos", unidad: 2, items: ["conjuntos", "venn", "relaciones", "estructuras", "simpConjuntos"] },
     { grupo: "Álgebra de Boole", unidad: 3, items: ["boole", "simpBoole"] },
     { grupo: "Sistemas numéricos", unidad: 5, items: ["recta", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "inecuaciones2", "racionales", "sucesiones", "induccion"] },
-    { grupo: "Funciones", unidad: 6, items: ["funcion"] },
+    { grupo: "Funciones", unidad: 6, items: ["funcion", "analisis"] },
     { grupo: "Números complejos", unidad: 7, items: ["complejos", "raicesC"] },
     { grupo: "Otros", icono: "⋯", items: ["plantillas", "hojas", "solucion"] },
   ];
