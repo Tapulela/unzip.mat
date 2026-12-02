@@ -701,7 +701,11 @@
     var g = pGrado(P), c0 = P[0] || Q(0), c1 = P[1] || Q(0), c2 = P[2] || Q(0);
     var F = {
       dom: REALES, f: function (x) { return pEvalN(P, x); },
-      valor: function (v) { return v.q ? V(pEval(P, v.q)) : VS("?", null, pEvalN(P, v.n)); },
+      valor: function (v) {
+        if (v.q) return V(pEval(P, v.q));
+        if (v.qr) { var r = qrEvalPoli(P, v.qr); return valQr(r.a, r.b, v.qr.m); }
+        return VS("≈ " + (Math.round(pEvalN(P, v.n) * 1000) / 1000).toString().replace(".", ","), null, pEvalN(P, v.n));
+      },
       elementos: [], notas: {},
     };
     if (g <= 0) {
@@ -740,14 +744,7 @@
       else if (D.n > 0) {
         var s = raizEntera(D.n * D.d), w = qDiv(Q(s.k, D.d), qAbs(qMul(Q(2), c2)));
         if (s.m === 1) F.raices = [V(qRes(xv, w)), V(qSum(xv, w))];
-        else {
-          var Lc = xv.d * w.d / mcd(xv.d, w.d), U = xv.n * (Lc / xv.d), W = w.n * (Lc / w.d);
-          var rz = (W === 1 ? "" : W) + "√" + s.m, sq = Math.sqrt(s.m) * qVal(w);
-          var t1 = U === 0 ? "−" + rz : U + " − " + rz, t2 = U === 0 ? rz : U + " + " + rz;
-          t1 = t1.replace(/-/g, "−"); t2 = t2.replace(/-/g, "−");
-          var dn = Lc === 1 ? null : String(Lc);
-          F.raices = [VS(t1, dn, qVal(xv) - sq), VS(t2, dn, qVal(xv) + sq)];
-        }
+        else F.raices = [valQr(xv, qNeg(w), s.m), valQr(xv, w, s.m)];
       }
       F.marcar = [Xv];
       F.elementos.push(["Vértice: V = (", Xv, ", ", V(yv), ")"]);
@@ -760,7 +757,147 @@
       F.notas.mono = "Cambia en el vértice, " + vari + " = " + qTexto(xv);
       return F;
     }
-    errar("Las polinómicas de grado " + g + " todavía no se analizan (hasta grado 2)");
+    if (g === 3) return familiaCubica(P, vari, F);
+    errar("Las polinómicas de grado " + g + " todavía no se analizan (hasta grado 3)");
+  }
+
+  // ------------------------------------------------ numeros a + b√m exactos
+  // (raices de una cuadratica): para evaluar polinomios en ellas sin redondear
+  function qrMul(x, y, m) {
+    return { a: qSum(qMul(x.a, y.a), qMul(qMul(x.b, y.b), Q(m))), b: qSum(qMul(x.a, y.b), qMul(x.b, y.a)) };
+  }
+  function qrEvalPoli(P, r) {
+    var acc = { a: Q(0), b: Q(0) };
+    for (var i = P.length - 1; i >= 0; i--) { acc = qrMul(acc, r, r.m); acc.a = qSum(acc.a, P[i]); }
+    return acc;
+  }
+  // a + b√m como valor: (U ± W√m)/L con un solo denominador
+  function valQr(a, b, m) {
+    if (qCero(b) || m === 1) return V(qSum(a, qMul(b, Q(Math.sqrt(m)))));
+    var L = a.d * b.d / mcd(a.d, b.d), U = a.n * (L / a.d), W = b.n * (L / b.d);
+    var rz = (Math.abs(W) === 1 ? "" : Math.abs(W)) + "√" + m;
+    var t = U === 0 ? (W < 0 ? "−" : "") + rz : U + (W < 0 ? " − " : " + ") + rz;
+    var v = VS(t.replace(/-/g, "−"), L === 1 ? null : String(L), qVal(a) + qVal(b) * Math.sqrt(m));
+    v.qr = { a: a, b: b, m: m };
+    return v;
+  }
+
+  // ------------------------------------------------- Gauss y Ruffini
+  function divisores(n) {
+    n = Math.abs(n);
+    var r = [];
+    for (var i = 1; i <= n; i++) if (n % i === 0) r.push(i);
+    if (r.length > 60) errar("Los coeficientes tienen demasiados divisores para probar con Gauss");
+    return r;
+  }
+  // P de grado 3: una raiz racional por el teorema de Gauss (o x = 0 con
+  // factor comun) y el cociente por Ruffini. Devuelve los datos del
+  // procedimiento, para escribirlo en la pizarra.
+  function gauss(P) {
+    var G = {};
+    if (qCero(P[0])) {
+      G.tipo = "comun"; G.raiz = Q(0);
+      G.cociente = P.slice(1);
+      return G;
+    }
+    // coeficientes enteros: se multiplica por el mcm de los denominadores
+    var L = 1;
+    P.forEach(function (c) { L = L * c.d / mcd(L, c.d); });
+    var E = P.map(function (c) { return c.n * (L / c.d); });
+    G.tipo = "gauss"; G.escala = L; G.entero = E.map(function (n) { return Q(n); });
+    G.a0 = E[0]; G.an = E[E.length - 1];
+    G.ps = divisores(E[0]); G.qs = divisores(E[E.length - 1]);
+    var cands = [];
+    G.qs.forEach(function (q) {
+      G.ps.forEach(function (p) {
+        var c = Q(p, q);
+        if (!cands.some(function (x) { return qCmp(x, c) === 0; })) cands.push(c);
+      });
+    });
+    G.candidatos = cands;
+    G.pruebas = [];
+    var orden = [];
+    // primero los enteros (q = 1), despues las fracciones, de menor a mayor
+    cands.slice().sort(function (a, b) { return a.d - b.d || qCmp(a, b); }).forEach(function (c) { orden.push(c, qNeg(c)); });
+    for (var i = 0; i < orden.length; i++) {
+      var y = pEval(P, orden[i]);
+      G.pruebas.push({ x: orden[i], y: y });
+      if (qCero(y)) { G.raiz = orden[i]; break; }
+    }
+    if (!G.raiz) errar("Ningún candidato de Gauss es raíz: no tiene raíces racionales y no se puede factorizar así");
+    // Ruffini: coeficientes de mayor a menor grado
+    var co = P.slice().reverse(), b = [co[0]], pr = [null];
+    for (var k = 1; k < co.length; k++) {
+      var m = qMul(G.raiz, b[k - 1]);
+      pr.push(m);
+      b.push(qSum(co[k], m));
+    }
+    G.ruffini = { coef: co, prod: pr, res: b };
+    G.cociente = b.slice(0, -1).reverse();
+    return G;
+  }
+
+  // factor (x − r) como piezas: x − 3, x + 1/2, x, x − (1 + √2)/2
+  function piezasFactor(r, vari) {
+    if (r.q) {
+      if (qCero(r.q)) return [vari];
+      return [vari + (r.q.n > 0 ? " − " : " + "), V(qAbs(r.q))];
+    }
+    return [vari + " − ", r];
+  }
+
+  function familiaCubica(P, vari, F) {
+    var c3 = P[3], s = qSigno(c3), G = gauss(P), Fq = familiaPoli(G.cociente, vari);
+    G.cuad = { raices: Fq.raices, nota: Fq.notas.c0 };
+    // con multiplicidad: si el cociente tiene una raiz doble, cuenta dos veces
+    var rq = Fq.raices.length === 1 ? [Fq.raices[0], Fq.raices[0]] : Fq.raices;
+    var raices = [V(G.raiz)].concat(rq).sort(function (a, b) { return a.n - b.n; });
+    // multiplicidad de cada raiz
+    var dist = [];
+    raices.forEach(function (r) {
+      var u = dist.filter(function (d) { return vIgual(d.r, r); })[0];
+      if (u) u.k++; else dist.push({ r: r, k: 1 });
+    });
+    F.familia = "polinómica de grado 3";
+    F.raices = dist.map(function (d) { return d.r; });
+    // forma factorizada: a(x − x₁)(x − x₂)(x − x₃) o (x − r)(cociente sin raices)
+    var fact = [];
+    if (raices.length === 3) {
+      fact.push(qUnoAbs(c3) ? (c3.n < 0 ? "−" : "") : c3.d === 1 ? qTexto(c3) : V(c3));
+      // primero el factor x (x(x − 1)(x + 2)), despues los demas en orden
+      dist.sort(function (a, b) { return (a.r.q && qCero(a.r.q) ? -1 : 0) - (b.r.q && qCero(b.r.q) ? -1 : 0) || a.r.n - b.r.n; });
+      dist.forEach(function (d) {
+        var pz = piezasFactor(d.r, vari);
+        if (pz.length === 1) fact.push(pz[0] + (d.k > 1 ? aSuper(String(d.k)) : ""));
+        else fact = fact.concat(["("], pz, [")" + (d.k > 1 ? aSuper(String(d.k)) : "")]);
+      });
+      // x solo adelante: x(x − 1)(x + 2) queda bien; a·x se escribe ax
+    } else {
+      fact = ["("].concat(piezasFactor(V(G.raiz), vari), [")(" + textoPoli(G.cociente, vari) + ")"]);
+    }
+    G.factorizada = fact;
+    F.gauss = G;
+    // derivada: puntos criticos
+    var D = [P[1] || Q(0), qMul(Q(2), P[2] || Q(0)), qMul(Q(3), c3)], Fd = familiaPoli(D, vari);
+    var crit = Fd.raices.length === 2 ? Fd.raices : [];
+    if (crit.length) {
+      var x1 = crit[0], x2 = crit[1];
+      F.tramos = [{ I: iv(null, x1, false, true), dir: s }, { I: iv(x1, x2, false, true), dir: -s }, { I: iv(x2, null), dir: s }];
+      var mx = s > 0 ? x1 : x2, mn = s > 0 ? x2 : x1;
+      var eM = ["Máximo relativo: (", mx, ", ", F.valor(mx), ")"], em = ["Mínimo relativo: (", mn, ", ", F.valor(mn), ")"];
+      eM.x = mx; em.x = mn;
+      F.elementos.push(eM, em);
+    } else F.tramos = [{ I: iv(null, null), dir: s }];
+    F.lim = function (p, lado) { return p ? F.valor(p) : (lado === "a" ? -s : s) > 0 ? INF : MINF; };
+    F.elementos.push(["Ordenada al origen: (0, ", V(P[0] || Q(0)), ")"]);
+    F.marcar = crit;
+    F.notas.dom = "Polinómica: no tiene restricciones";
+    F.notas.im = "Grado impar: toma todos los valores";
+    F.notas.c0 = G.tipo === "comun" ? "Factor común " + vari + " y fórmula cuadrática" : "Teorema de Gauss y regla de Ruffini";
+    var dt = textoPoli(D, vari);
+    F.notas.mono = "f′(" + vari + ") = " + dt + (crit.length ? ": se anula en " + vari + " = " + vTexto(crit[0]) + " y " + vTexto(crit[1])
+      : (s > 0 ? " ≥ 0" : " ≤ 0") + ": no cambia de signo");
+    return F;
   }
 
   function familiaHomografica(N, Dn, vari) {
@@ -1053,10 +1190,11 @@
         biyectiva: iny && sobre,
         elementos: F.elementos.filter(function (e) {
           // la ordenada al origen solo si 0 esta en el dominio
+          if (e.x && !enConj(dom, e.x)) return false;
           return !/^Ordenada al origen/.test(e[0]) || enConj(dom, V(Q(0)));
         }),
         raices: F.raices === "todos" ? "todos" : F.raices.filter(function (r) { return enConj(dom, r); }),
-        notas: F.notas, avisos: F.avisos || [],
+        notas: F.notas, avisos: F.avisos || [], gauss: F.gauss || null,
         js: jsArbol(L.arbol), grafico: Lx,
         marcar: (F.marcar || []).filter(function (v) { return enConj(dom, v); }).map(vTexto),
       };
@@ -1078,10 +1216,10 @@
       if (en.length === 2 && en.every(Boolean)) return { x1: V(en[0]), x2: V(en[1]), y: F.valor(V(en[0])) };
       return null;
     }
+    // dos raices dentro del dominio
+    var rd = F.raices === "todos" ? [] : F.raices.filter(function (r) { return enConj(dom, r); });
+    if (rd.length >= 2) return { x1: rd[0], x2: rd[1], y: V(Q(0)) };
     if (F.familia !== "cuadrática") return null;
-    // las dos raices, si estan en el dominio
-    if (F.raices.length === 2 && F.raices.every(function (r) { return enConj(dom, r); }))
-      return { x1: F.raices[0], x2: F.raices[1], y: V(Q(0)) };
     // simetricos respecto del vertice
     var xv = F.tramos[0].I.b.q;
     var ds = [1, 2, 3, 4, 5, 10].map(function (n) { return Q(n); }).concat([Q(1, 2), Q(1, 4), Q(1, 10), Q(1, 100)]);
@@ -1118,7 +1256,7 @@
     var asin = F.asintotas || [], fy = [0];
     asin.forEach(function (s) { if (s.y !== undefined) fy.push(s.y); });
     xs.forEach(function (x) { if (enConj(dom, { n: x })) { var y = F.f(x); if (isFinite(y)) fy.push(y); } });
-    var lo = Math.min.apply(null, fy), hi = Math.max.apply(null, fy), span = hi - lo, cap = Math.max(5, 2 * span);
+    var lo = Math.min.apply(null, fy), hi = Math.max.apply(null, fy), span = hi - lo, cap = Math.max(4, 0.6 * span);
     var bordes = asin.filter(function (s) { return s.x !== undefined; }).map(function (s) { return s.x; });
     for (var i = 0; i <= 300; i++) {
       var x = a + (b - a) * i / 300;
@@ -1135,7 +1273,7 @@
 
   var API = {
     analizar: analizar, leerConjunto: leerConjunto, piezasConj: piezasConj, textoPiezas: textoPiezas,
-    vTexto: vTexto, qTexto: qTexto, textoConj: function (A) { return textoPiezas(piezasConj(A)); },
+    vTexto: vTexto, qTexto: qTexto, textoPoli: textoPoli, piezasFactor: piezasFactor, textoConj: function (A) { return textoPiezas(piezasConj(A)); },
   };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   if (raiz) raiz.__pizarraAnalisis = API;

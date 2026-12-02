@@ -5130,6 +5130,65 @@
     return { f: f, fx: /\(/.test(nom) ? nom : f + "(" + R.vari + ")" };
   }
 
+  // Gauss (o factor comun x), Ruffini, raices del cociente y forma factorizada
+  var COLOR_GAUSS = "#0c8599";
+  function valQAn(q) { return { q: q, n: q.n / q.d }; }
+  function lineasGauss(R, N) {
+    var G = R.gauss, C = COLOR_GAUSS, f = N.f, v = R.vari, L = [], A = analisisAPI();
+    var coc = A.textoPoli(G.cociente, v);
+    function factorR() { return itemsPiezasAn(A.piezasFactor(valQAn(G.raiz), v)); }
+    if (G.tipo === "comun") {
+      L.push(LnF(N.fx, "=", [TF(v, C), TF("(" + coc + ")")], notaF("Sacar factor común " + v, C)));
+    } else {
+      if (G.escala !== 1)
+        L.push(LnF(G.escala + "·" + N.fx, "=", A.textoPoli(G.entero, v),
+          notaF(["Multiplicar por " + G.escala + " para tener coeficientes", "enteros (las raíces no cambian)"], C)));
+      var pm = function (l) { return l.map(function (n) { return "±" + n; }).join(", "); };
+      L.push(libreF(LnF(null, null, [TF("p", C), TF(" divide a " + G.a0 + ":  " + pm(G.ps))],
+        notaF(["Teorema de Gauss: las raíces racionales son p/q,", "p divide al término independiente y q al principal"], C))));
+      L.push(libreF(LnF(null, null, [TF("q", C), TF(" divide a " + G.an + ":  " + pm(G.qs))])));
+      var cand = [TF("p/q", C), TF(":  ")];
+      G.candidatos.slice().sort(function (a, b) { return a.d - b.d || (a.n / a.d) - (b.n / b.d); }).forEach(function (q, i) {
+        if (i) cand.push(TF(", "));
+        cand = cand.concat([TF("±")], itemsValorAn(valQAn(q)));
+      });
+      L.push(libreF(LnF(null, null, cand)));
+      var pr = G.pruebas, desde = Math.max(0, pr.length - 8);
+      pr.slice(desde).forEach(function (t, i) {
+        var ok = t.y.n === 0;
+        L.push(LnF([TF(f + "(")].concat(itemsValorAn(valQAn(t.x)), [TF(")")]), "=",
+          itemsValorAn(valQAn(t.y)).concat([MarcaF(ok)]),
+          i ? undefined : notaF(desde ? ["Probar los candidatos (los " + desde + " primeros", "tampoco son raíz)"] :
+            "Probar los candidatos hasta encontrar una raíz", C)));
+      });
+      // tabla de Ruffini
+      var Ru = G.ruffini, fila0 = [[]], fila1 = [itemsValorAn(valQAn(G.raiz)).map(function (x) { var y = Object.assign({}, x); y.color = C; return y; })], fila2 = [[]];
+      Ru.coef.forEach(function (c, k) {
+        fila0.push(itemsValorAn(valQAn(c)));
+        fila1.push(Ru.prod[k] ? itemsValorAn(valQAn(Ru.prod[k])) : []);
+        fila2.push(itemsValorAn(valQAn(Ru.res[k])));
+      });
+      var T = TablaF([fila0, fila1, fila2]);
+      T.ruffini = true;
+      L.push(libreF(LnF(null, null, [T], notaF("Regla de Ruffini con " + v + " = " + A.qTexto(G.raiz), C))));
+      L.push(LnF(N.fx, "=", [TF("(")].concat(factorR(), [TF(")"), TF("(" + coc + ")")]),
+        notaF("Dividendo = divisor · cociente (el resto es 0)", C)));
+    }
+    // raices del cociente
+    var rq = G.cuad.raices, txt = [TF("Raíces de " + coc + ":  ")];
+    if (!rq.length) txt.push(TF("no tiene raíces reales"));
+    rq.forEach(function (r, i) {
+      if (i) txt.push(TF(" y "));
+      txt = txt.concat([TF(v + " = ")], itemsValorAn(r));
+    });
+    if (rq.length === 1) txt.push(TF(" (doble)"));
+    L.push(libreF(LnF(null, null, txt, notaF(G.cuad.nota, C))));
+    var fz = LnF(N.fx, "=", itemsPiezasAn(G.factorizada), notaF("Forma factorizada", C));
+    fz.caja = C;
+    L.push(fz);
+    return L;
+  }
+
   function lineasAnalisis(R, N, op) {
     var A = analisisAPI(), C = COLOR_AN, nt = R.notas, f = N.f, L = [];
     function conj(S, sinRmenos) { return itemsPiezasAn(A.piezasConj(S, sinRmenos)); }
@@ -5138,12 +5197,15 @@
     L.push(libreF(LnF(N.fx, "=", itemsPiezasAn(R.formula).concat([TF("      función " + R.familia, C.gris)]))));
     if (R.restringido || R.codominioDado)
       L.push(libreF(LnF(null, null, [TF(f + ": ")].concat(conj(R.dom), [TF(" → ")], conj(R.codominio)))));
+    var conGauss = R.gauss && op.gauss !== false;
+    if (conGauss) L = L.concat(lineasGauss(R, N));
     if (op.elementos) R.elementos.forEach(function (e) { L.push(libreF(LnF(null, null, itemsPiezasAn(e)))); });
 
     L.push(LnF([TF("Dom " + f, C.dom)], "=", conj(R.dom), nota(nt.dom, C.dom)));
     L.push(LnF([TF("Im " + f, C.dom)], "=", conj(R.im), nota(nt.im, C.dom)));
     var nc0 = nt.c0 || (R.raices === "todos" ? f + "(" + R.vari + ") = 0 para todo " + R.vari : "No tiene raíces");
     if (nt.simplificada && R.raices !== "todos") nc0 = "Con la simplificada, " + nt.simplificada + ": " + nc0;
+    if (conGauss) nc0 = "Las raíces de la forma factorizada";
     L.push(LnF([TF("C⁰", C.signo)], "=", conj(R.c0), nota(nc0, C.signo)));
     L.push(LnF([TF("C⁺", C.signo)], "=", conj(R.cpos), nota(R.raices === "todos" ? null : "Un valor de prueba en cada intervalo", C.signo)));
     L.push(LnF([TF("C⁻", C.signo)], "=", conj(R.cneg)));
@@ -5429,7 +5491,7 @@
     var lh = tam * fuente.lh, cols = [], altoF = lh * 1.35, gap = tam * 3;
     // con «lineas» (grilla), cada celda deja a lo sumo el ancho de un carácter de
     // margen a cada lado: la tabla queda angosta
-    if (it.lineas) gap = 2 * medir("0", tam, fuente);
+    if (it.lineas || it.ruffini) gap = 2 * medir("0", tam, fuente);
     it.tabla.forEach(function (f) {
       f.forEach(function (celda, j) {
         var txt = medirItsF(celda.filter(function (x) { return !x.marca; }), tam, fuente).w;
@@ -5543,6 +5605,13 @@
         // encabezados de una tabla de doble entrada) se separan con una línea más gruesa
         // («columnasFijas»: cuántas columnas van antes de esa línea, por ejemplo
         // las de las variables en una tabla de verdad)
+        // «ruffini»: raya vertical despues de la columna de la raiz y raya
+        // horizontal arriba de la ultima fila (los resultados)
+        if (it.ruffini && mt.cols.length > 1) {
+          var xr = x + mt.cols[1].x - mt.gap / 2, yr = y0 + mt.altoF * (it.tabla.length - 1);
+          agregar(trazo([[xr, y0], [xr, y0 + mt.alto]], { strokeColor: c, strokeWidth: 1.5 }));
+          agregar(trazo([[xr - mt.gap / 2, yr], [x + mt.w + mt.gap / 2, yr]], { strokeColor: c, strokeWidth: 1.5 }));
+        }
         if (it.lineas) {
           var y1 = y0 + mt.alto, x1 = x + mt.w;
           for (var fi = 0; fi <= it.tabla.length; fi++) {
@@ -13549,7 +13618,7 @@
       clave: "pizarra-generador-analisis",
       defecto: {
         filas: [{ nombre: "f", texto: "2x² − 3x + 1", color: COLORES[0], dominio: "", codominio: "" }],
-        notas: true, elementos: true, inySobre: true, grafico: true, tamGrafico: "chico",
+        notas: true, elementos: true, inySobre: true, grafico: true, tamGrafico: "chico", gauss: true,
         tamTexto: "M", fuente: "normal",
       },
       contenido: ["filas"],
@@ -13579,7 +13648,8 @@
       simbolos: [["x²", "x²", "x al cuadrado (también x^2)"], ["−", " − ", "Resta"], ["/", "/", "Fracción: (2x + 1)/(x − 3)"],
         ["^", "^", "Potencia: 2^(x − 1)"], ["log₂", "log₂(", "Logaritmo en base 2 (también log_3, log para base 10)"],
         ["ln", "ln(", "Logaritmo natural"], ["e", "e^", "Exponencial de base e"]],
-      ayuda: "Cada fila es una función: lineal (3x − 6), cuadrática (2x² − 3x + 1), homográfica ((2x + 1)/(x − 3)), " +
+      ayuda: "Cada fila es una función: lineal (3x − 6), cuadrática (2x² − 3x + 1), cúbica con alguna raíz racional " +
+        "(2x³ − 3x² − 11x + 6: se factoriza con Gauss y Ruffini), homográfica ((2x + 1)/(x − 3)), " +
         "exponencial (3·2^(x − 1) − 4, e^x, (1/2)^x) o logarítmica (log₂(x + 1) − 3, ln(x), log(x − 2)). " +
         "Se calculan dominio, imagen, conjuntos de ceros (C⁰), positividad (C⁺) y negatividad (C⁻), intervalos de " +
         "crecimiento (I↑) y decrecimiento (I↓), inyectividad, sobreyectividad y biyectividad, con valores exactos " +
@@ -13594,6 +13664,7 @@
         ui.arriba(function () {
           ui.chk("Justificar cada resultado (notas)", "notas");
           ui.chk("Elementos notables (vértice, asíntotas, ordenada al origen)", "elementos");
+          ui.chk("Grado 3: Gauss, Ruffini y forma factorizada", "gauss");
           ui.chk("Inyectividad, sobreyectividad y biyectividad", "inySobre");
           ui.chk("Gráfico al lado", "grafico", true);
           if (op.grafico) ui.seg("Tamaño del gráfico", "tamGrafico", [["mini", "Mini"], ["chico", "Chico"], ["medio", "Medio"]]);
@@ -14879,6 +14950,9 @@
       ej("Restringida y biyectiva", "f: [0, ∞) → [0, ∞), f(x) = x²",
         { filas: filasEj([{ nombre: "f", texto: "x²", dominio: "[0, ∞)", codominio: "[0, ∞)" }]) }),
       ej("Lineal", "f(x) = 3x − 6", { filas: filasEj([{ nombre: "f", texto: "3x − 6" }]) }),
+      ej("Cúbica (Gauss)", "f(x) = 2x³ − 3x² − 11x + 6", { filas: filasEj([{ nombre: "f", texto: "2x³ − 3x² − 11x + 6" }]) }),
+      ej("Cúbica con raíz doble", "f(x) = x³ − 3x + 2", { filas: filasEj([{ nombre: "f", texto: "x³ − 3x + 2" }]) }),
+      ej("Cúbica con factor común", "f(x) = x³ − 4x", { filas: filasEj([{ nombre: "f", texto: "x³ − 4x" }]) }),
       ej("Homográfica", "f(x) = (2x + 1)/(x − 3)", { filas: filasEj([{ nombre: "f", texto: "(2x + 1)/(x − 3)" }]) }),
       ej("Homográfica biyectiva", "f: ℝ − {3} → ℝ − {2}",
         { filas: filasEj([{ nombre: "f", texto: "(2x + 1)/(x − 3)", codominio: "ℝ − {2}" }]) }),
