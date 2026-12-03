@@ -871,7 +871,7 @@ NUMEROS COMPLEJOS (prototipo)
 - Cada fila tiene un nombre (z₁, z₂...) y un numero complejo en cualquier
   forma:
       binomica         3 + 4i     -2i     1/2 + √3/2 i
-      par ordenado     (3, 4)     con decimales con coma: (0,5; 2)
+      par ordenado     (3; 4)     con punto y coma; con decimales: (0,5; 2)
       polar            [5; 53,13°]    [2; π/4]    5∠30°
       trigonometrica   5(cos 30° + i sen 30°)    2(cos(π/4) + i sin(π/4))
   Los angulos con ° van en grados; sin °, en radianes (admiten π).
@@ -924,7 +924,7 @@ NUMEROS COMPLEJOS (prototipo)
 
 RAICES N-ESIMAS DE UN NUMERO COMPLEJO (prototipo)
 - En el menu del boton, en "Numeros complejos", elegi "Raices n-esimas".
-- Cada fila es un numero complejo en cualquier forma (8i, 1 + i, (3, 4),
+- Cada fila es un numero complejo en cualquier forma (8i, 1 + i, (3; 4),
   [16; 60°], 2(cos 30° + i sen 30°)), con su nombre, y debajo el "Indice n"
   (2 = cuadradas, 3 = cubicas, 4 = cuartas..., hasta 12).
 - Se resuelve paso a paso:

@@ -332,9 +332,10 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   y subido), que también admite el miembro izquierdo como ítems y llaves por
   encima de los términos (`arriba`).
   **Números complejos** define un número por fila en forma binómica
-  (`3 + 4i`), par ordenado (`(3, 4)`), polar (`[5; 53,13°]`, `5∠30°`) o
+  (`3 + 4i`), par ordenado (`(3; 4)`, con punto y coma), polar (`[5; 53,13°]`, `5∠30°`) o
   trigonométrica (`5(cos 30° + i sen 30°)`), u operaciones entre filas
-  (`z₁ · z₂`). Escribe el pasaje a las formas elegidas paso a paso (módulo con
+  (`z₁ · z₂`), o expresiones con números escritos ahí mismo y potencias de
+  exponente entero (`1/(1 + i)`, `(2 + i)^2`, `i^7`). Escribe el pasaje a las formas elegidas paso a paso (módulo con
   `√(a² + b²)`, argumento con `arctg(b/a)` y el ajuste según el cuadrante,
   `a = ρ · cos φ`...) y las operaciones en forma binómica (distributiva,
   conjugado) y/o polar. Opcionalmente grafica el plano complejo: cada número

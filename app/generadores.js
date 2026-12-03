@@ -9885,7 +9885,7 @@
   // Cada fila es un numero complejo con nombre (z₁, z₂...) escrito en
   // cualquier forma, o una operacion entre filas de arriba (z₁ · z₂):
   //   binomica       3 + 4i, −2i, 1/2 + √3/2 i
-  //   par ordenado   (3, 4)  o  (0,5; 2)
+  //   par ordenado   (3; 4), (0,5; 2); tambien se lee (3, 4), pero se escribe con ;
   //   polar          [5; 53,13°], [2; π/4], 5∠30°
   //   trigonometrica 5(cos 30° + i sen 30°), 2(cos(π/4) + i sin(π/4))
   // Los angulos con ° van en grados; sin ° en radianes (admiten π).
@@ -9905,10 +9905,17 @@
     return isNaN(v) ? null : grados ? v * Math.PI / 180 : v;
   }
 
+  // la i del termino esta fuera de parentesis, y no divide ni lleva exponente
+  function iSuelta(term) {
+    var k = term.indexOf("i"), antes = term.slice(0, k);
+    return (antes.match(/\(/g) || []).length === (antes.match(/\)/g) || []).length &&
+      !/[\/^√]$/.test(antes) && !/^[\^\d.,]/.test(term.slice(k + 1));
+  }
+
   // numero complejo escrito: { re, im, forma, rho, phi } o { error }
   function leerComplejo(txt) {
     var s = String(txt || "").trim().replace(/[−–]/g, "-").replace(/\bsin\b/gi, "sen");
-    if (!s) return { error: "Escribí un número, por ejemplo 3 + 4i, (3, 4), [5; 53,13°] o 5(cos 30° + i sen 30°)" };
+    if (!s) return { error: "Escribí un número, por ejemplo 3 + 4i, (3; 4), [5; 53,13°] o 5(cos 30° + i sen 30°)" };
     var m, rho, phi;
     function polar(forma, r, f) {
       rho = evaluar(r); phi = leerAnguloC(f);
@@ -9930,11 +9937,12 @@
     // par ordenado: (a, b) o (a; b)
     if ((m = /^\(\s*([^;]+?)\s*;\s*([^;]+?)\s*\)$/.exec(s)) || (m = /^\(\s*([^,;()]+?)\s*,\s*([^,;()]+?)\s*\)$/.exec(s))) {
       var a = evaluar(m[1]), b = evaluar(m[2]);
-      if (isNaN(a) || isNaN(b)) return { error: "En el par ordenado (a, b) van dos números reales" };
+      if (isNaN(a) || isNaN(b)) return { error: "En el par ordenado (a; b) van dos números reales" };
       return { re: a, im: b, forma: "par" };
     }
     // binomica: terminos sumados; el que tiene i es la parte imaginaria
     var t = s.replace(/\s+/g, "").replace(/pi/gi, "π"), terminos = [], ini = 0, nivel = 0;
+    while (/^\([^()]*\)$/.test(t)) t = t.slice(1, -1); // (3 + 4i) es 3 + 4i
     for (var k = 0; k < t.length; k++) {
       var c = t[k];
       if (c === "(") nivel++;
@@ -9944,6 +9952,8 @@
       }
     }
     terminos.push(t.slice(ini));
+    // (1, 2) + (3, 4): pares ordenados adentro de una expresion, no decimales
+    if (/\(-?[\d.]+,-?[\d.]+\)/.test(t)) return { error: "No entiendo «" + s + "»" };
     var re = 0, im = 0;
     for (var j = 0; j < terminos.length; j++) {
       var term = terminos[j], n = (term.match(/i/g) || []).length;
@@ -9951,11 +9961,12 @@
       if (n === 1) {
         var coef = term.replace("i", "").replace(/[·*×]$/, "").replace(/^([+-]?)[·*×]/, "$1");
         var v = coef === "" || coef === "+" ? 1 : coef === "-" ? -1 : evaluar(coef);
-        if (isNaN(v)) return { error: "No entiendo «" + term + "»" };
+        // la i va suelta como factor: (2 + 3i)², 1/(2i) o i² no son terminos de un binomio
+        if (isNaN(v) || !iSuelta(term)) return { error: "No entiendo «" + term + "»" };
         im += v;
       } else {
         var w = evaluar(term);
-        if (isNaN(w)) return { error: "No entiendo «" + term + "». Formas: 3 + 4i, (3, 4), [5; 53,13°], 5(cos 30° + i sen 30°)" };
+        if (isNaN(w)) return { error: "No entiendo «" + term + "». Formas: 3 + 4i, (3; 4), [5; 53,13°], 5(cos 30° + i sen 30°)" };
         re += w;
       }
     }
@@ -9964,38 +9975,94 @@
 
   // Expresion con numeros de filas anteriores y reales: 2 · z₁ / z₂,
   // (z₁ + z₂) · z₃, 3z₁ − z₂... (· y / antes que + y −; 2z₁ es 2 · z₁).
-  // Devuelve null si no nombra ninguna fila (es un numero escrito), { error }
-  // o { pasos: [operaciones en el orden en que se hacen], texto }.
+  // Tambien con numeros complejos escritos ahi mismo, en cualquier forma, y con
+  // potencias de exponente entero: 1/(1 + i), (2 + i)², [2; 30°] · (1 − i).
+  // Devuelve null si es un numero en forma trigonometrica mal escrito, { error },
+  // { num } si al final es un solo numero, o { pasos: [operaciones en el orden
+  // en que se hacen], texto }. Los numeros escritos son hojas con `lit`.
   var SIMBOLOS_OP_C = { "+": "+", "-": "−", "−": "−", "·": "·", "*": "·", "×": "·", "/": "/", "÷": "/", ":": "/" };
   function leerExpresionC(t, defs) {
-    if (/\b(cos|sen|sin)\b/i.test(t)) return null; // forma trigonometrica
-    var toks = [], i = 0, hayNombre = false, m;
+    var toks = [], i = 0, m;
+    t = t.replace(/−|–/g, "-").replace(/\*\*/g, "^").replace(/sqrt/gi, "√");
     var reNum = /^\d+(?:[.,]\d+)?/, reNom = new RegExp("^" + NOMBRE_C);
+    var reAng = "\\s*-?[\\d.,π\\/]+\\s*[°º]?";
+    var formas = [/^(?:\d+(?:[.,]\d+)?\s*[·*]?\s*)?\(\s*cos\b\s*(?:\([^()]*\)|[^()]*?)\s*\+\s*i\s*[·*]?\s*s[ei]n\b\s*(?:\([^()]*\)|[^()]*)\s*\)/i,
+      /^\[[^\[\]]*\]/, new RegExp("^\\d+(?:[.,]\\d+)?\\s*∠" + reAng), /^\([^();]+;[^();]+\)/, /^\([^(),;]+,[^(),;]+\)/];
+    // [2;30°] → [2; 30°]
+    var prolijo = function (x) { return x.replace(/-/g, "−").replace(/\s*;\s*/g, "; ").replace(/^\(([^(),;]+?)\s*,\s*/, "($1; "); };
     while (i < t.length) {
       var c = t[i], resto = t.slice(i);
       if (/\s/.test(c)) { i++; continue; }
-      if ((m = reNum.exec(resto))) { toks.push({ k: "num", v: parseFloat(m[0].replace(",", ".")), txt: m[0] }); i += m[0].length; continue; }
+      // un numero en forma trigonometrica, polar o de par ordenado
+      m = null;
+      for (var q = 0; q < formas.length && !m; q++) m = formas[q].exec(resto);
+      if (m) {
+        var z = leerComplejo(m[0]);
+        if (z.error) return { error: z.error };
+        toks.push({ k: "lit", lit: literal(z.re, z.im, prolijo(m[0]), z) });
+        i += m[0].length; continue;
+      }
+      if ((m = /^(?:√\s*(?:\d+(?:[.,]\d+)?|\([^()i]*\))|π|pi\b)/i.exec(resto)) && !defs[m[0]]) {
+        var v = evaluar(m[0]);
+        if (isNaN(v)) return { error: "No entiendo «" + m[0] + "»" };
+        toks.push({ k: "lit", lit: literal(v, 0, m[0]) }); i += m[0].length; continue;
+      }
+      if ((m = reNum.exec(resto))) {
+        toks.push({ k: "lit", lit: literal(parseFloat(m[0].replace(",", ".")), 0, m[0].replace(".", ",")) });
+        i += m[0].length; continue;
+      }
+      if ((m = /^\^\s*(?:\(\s*(-?\d+)\s*\)|(-?\d+))/.exec(resto))) {
+        toks.push({ k: "pot", n: parseInt(m[1] || m[2], 10) }); i += m[0].length; continue;
+      }
+      if ((m = /^⁻?[⁰¹²³⁴-⁹]+/.exec(resto))) {
+        toks.push({ k: "pot", n: parseInt(m[0].replace("⁻", "-").replace(/[⁰¹²³⁴-⁹]/g, function (d) { return "⁰¹²³⁴⁵⁶⁷⁸⁹".indexOf(d); }), 10) });
+        i += m[0].length; continue;
+      }
+      if (c === "^") return { error: "El exponente tiene que ser un número entero" };
       if ((m = reNom.exec(resto))) {
-        if (m[0] === "i") return null; // numero en forma binomica
-        hayNombre = true; toks.push({ k: "nom", txt: m[0] }); i += m[0].length; continue;
+        if (/^(cos|sen|sin)$/i.test(m[0])) return null;
+        toks.push(m[0] === "i" ? { k: "lit", lit: literal(0, 1, "i") } : { k: "nom", txt: m[0] });
+        i += m[0].length; continue;
       }
       if (SIMBOLOS_OP_C[c]) { toks.push({ k: "op", s: SIMBOLOS_OP_C[c] }); i++; continue; }
       if (c === "(" || c === ")" || c === "|") { toks.push({ k: c }); i++; continue; }
-      return hayNombre ? { error: "No entiendo «" + c + "» en la operación" } : null;
+      return { error: "No entiendo «" + c + "» en la operación" };
     }
-    if (!hayNombre) return null;
     var pos = 0, pasos = [], enBarra = false;
     function err(e) { throw { msjC: e }; }
     function hoja(tk) {
-      if (tk.k === "num") return { hoja: { nombre: tk.txt.replace(".", ","), re: tk.v, im: 0, forma: "binomica" } };
+      if (tk.k === "lit") return { hoja: tk.lit };
       var d = defs[normNombreC(tk.txt)];
       if (!d) err("No hay un número llamado " + tk.txt + " en las filas de arriba");
       return { hoja: d };
     }
+    // numero real o imaginario puro escrito con cuentas de la escritura (1/2,
+    // √3/2 · i): su parte, o null
+    function parteLit(n) {
+      var h = n.hoja, x, y;
+      if (h) return h.lit && !h.polar && !(h.re && h.im) ? { v: h.im || h.re, im: !!h.im, t: h.txt } : null;
+      if (n.s === "·" || n.s === "/") {
+        x = parteLit(n.a); y = parteLit(n.b);
+        if (!x || !y || y.im && (x.im || n.s === "/") || n.s === "/" && !y.v) return null;
+        // 2 · 3 es una cuenta, no un numero escrito
+        if (n.s === "·" && !(y.im && y.t === "i") && !(x.im && x.t === "i")) return null;
+        var tx = n.s === "/" ? x.t + "/" + y.t : (x.im ? y.t : x.t);
+        if (n.s === "·") tx = /[\/√]/.test(tx) ? "(" + tx + ")i" : tx + "i";
+        return { v: n.s === "/" ? x.v / y.v : x.v * y.v, im: x.im || y.im, t: tx };
+      }
+      return null;
+    }
+    // 2 + i, escrito, es un numero y no una suma
+    function binomio(s2, a, b) {
+      var x = parteLit(a), y = parteLit(b);
+      if (!x || !y || x.im === y.im || !x.v || !y.v) return { s: s2, a: a, b: b };
+      var sg = s2 === "−" ? -1 : 1;
+      return { hoja: literal(x.im ? sg * y.v : x.v, x.im ? x.v : sg * y.v, x.t + " " + s2 + " " + (y.t[0] === "−" ? "(" + y.t + ")" : y.t)) };
+    }
     function expr() {
       var a = term();
       while (toks[pos] && toks[pos].k === "op" && (toks[pos].s === "+" || toks[pos].s === "−")) {
-        var s2 = toks[pos++].s; a = { s: s2, a: a, b: term() };
+        var s2 = toks[pos++].s; a = binomio(s2, a, term());
       }
       return a;
     }
@@ -10004,16 +10071,35 @@
       for (;;) {
         var tk = toks[pos];
         if (tk && tk.k === "op" && (tk.s === "·" || tk.s === "/")) { pos++; a = { s: tk.s, a: a, b: factor() }; }
-        else if (tk && (tk.k === "nom" || tk.k === "num" || tk.k === "(" || tk.k === "|" && !enBarra)) a = { s: "·", a: a, b: factor() }; // 2z₁
+        else if (tk && (tk.k === "nom" || tk.k === "lit" || tk.k === "(" || tk.k === "|" && !enBarra)) {
+          a = { s: "·", a: a, b: factor() }; // 2z₁
+          var w = a.b.hoja && a.b.hoja.txt === "i" ? parteLit(a) : null;
+          if (w) a = { hoja: literal(0, w.v, w.t) }; // 3i, (√3/2)i
+        }
         else return a;
       }
     }
     function factor() {
       var tk = toks[pos];
-      if (tk && tk.k === "op" && tk.s === "−") { pos++; return { s: "·", a: { hoja: { nombre: "−1", re: -1, im: 0, forma: "binomica" } }, b: factor() }; }
+      if (tk && tk.k === "op" && tk.s === "−") {
+        pos++;
+        var f = factor(), h = f.hoja && parteLit(f);
+        if (h && h.t[0] !== "−") return { hoja: literal(h.im ? 0 : -h.v, h.im ? -h.v : 0, "−" + h.t) };
+        return { s: "·", a: { hoja: literal(-1, 0, "−1") }, b: f };
+      }
+      var b = atomo();
+      while (toks[pos] && toks[pos].k === "pot") {
+        var n = toks[pos++].n;
+        if (Math.abs(n) > 50) err("El exponente tiene que estar entre −50 y 50");
+        b = { pot: b, n: n };
+      }
+      return b;
+    }
+    function atomo() {
+      var tk = toks[pos];
       if (!tk) err("Falta un número al final");
       pos++;
-      if (tk.k === "num" || tk.k === "nom") return hoja(tk);
+      if (tk.k === "lit" || tk.k === "nom") return hoja(tk);
       if (tk.k === "(") {
         var e = expr();
         if (!toks[pos] || toks[pos].k !== ")") err("Falta cerrar un paréntesis");
@@ -10030,11 +10116,12 @@
         pos++;
         return { mod: dentro };
       }
-      err(tk.k === ")" ? "Sobra un paréntesis de cierre" : "Falta un número antes de «" + tk.s + "»");
+      err(tk.k === ")" ? "Sobra un paréntesis de cierre" : "Falta un número antes de «" + (tk.s || "^") + "»");
     }
     // texto de un nodo (con parentesis donde hacen falta)
     function texto(n, padre, der) {
-      if (n.hoja) return n.hoja.nombre;
+      if (n.hoja) return padre === "/" && der ? divisorC(n.hoja.nombre) : padre || !n.hoja.lit ? n.hoja.nombre : n.hoja.txt;
+      if (n.pot) return basePotC(n.pot.hoja ? n.pot.hoja.nombre : n.pot.mod ? texto(n.pot) : "(" + texto(n.pot) + ")") + supC(n.n);
       if (n.mod) return "|" + texto(n.mod) + "|";
       var t2 = texto(n.a, n.s, false) + " " + n.s + " " + texto(n.b, n.s, true);
       var bajo = n.s === "+" || n.s === "−", padreAlto = padre === "·" || padre === "/";
@@ -10048,6 +10135,21 @@
         var z = calcular(n.mod), m = { forma: "mod", arg: z, re: Math.hypot(z.re, z.im), im: 0, nombre: texto(n) };
         pasos.push(m);
         return m;
+      }
+      if (n.pot) {
+        var base = calcular(n.pot);
+        if (n.n < 0) {
+          // z⁻ⁿ = 1 / zⁿ
+          if (Math.hypot(base.re, base.im) < EPS_C) err("No se puede dividir por 0 (" + base.nombre + " = 0)");
+          var inv = calcular({ s: "/", a: { hoja: literal(1, 0, "1") }, b: n.n === -1 ? { hoja: base } : { pot: { hoja: base }, n: -n.n } });
+          inv.nombre = inv.op.inv = basePotC(base.nombre) + supC(n.n);
+          return inv;
+        }
+        if (n.n === 0 && Math.hypot(base.re, base.im) < EPS_C) err("0⁰ no está definido");
+        var pw = potenciaC(base, n.n), po = { forma: "op", op: { a: base, n: n.n, s: "^" }, re: pw.re, im: pw.im,
+          nombre: basePotC(base.nombre) + supC(n.n) };
+        pasos.push(po);
+        return po;
       }
       var A = calcular(n.a), B = calcular(n.b), r = { forma: "op", op: { a: A, b: B, s: n.s } };
       var ar = A.re, ai = A.im, br = B.re, bi = B.im;
@@ -10066,6 +10168,7 @@
     try {
       var arbol = expr();
       if (pos < toks.length) err(toks[pos].k === ")" ? "Sobra un paréntesis de cierre" : "Falta un operador entre dos números");
+      if (arbol.hoja && arbol.hoja.lit) return { num: arbol.hoja };
       if (arbol.hoja) err("Escribí una operación (z₁ · z₂, 2 · z₁ / z₂, |z₁| / |z₂|...) o un número (3 + 4i)");
       calcular(arbol);
       return { pasos: pasos, texto: texto(arbol) };
@@ -10073,6 +10176,28 @@
       if (e && e.msjC) return { error: e.msjC };
       throw e;
     }
+  }
+
+  // numero escrito adentro de una expresion; como operando, el binomio, el
+  // negativo o la fraccion van entre parentesis
+  function literal(re, im, txt, z) {
+    var r = { lit: true, txt: txt, re: re, im: im, forma: "binomica", simple: !/[\/√π;°∠,]|cos/.test(txt) };
+    r.nombre = /[+−\/]/.test(txt) && !/^[(\[].*[)\]]$/.test(txt) ? "(" + txt + ")" : txt;
+    if (z) { r.forma = z.forma; r.polar = true; r.simple = false; }
+    if (z && z.rho !== undefined) { r.rho = z.rho; r.phi = z.phi; }
+    return r;
+  }
+  // 2i como divisor va entre parentesis: 1 / (2i)
+  function divisorC(t) { return /^[^()]*[^()\s]i$/.test(t) ? "(" + t + ")" : t; }
+  function supC(n) { return (n < 0 ? "⁻" : "") + superindice(Math.abs(n)); }
+  // nombre como base de una potencia: z₁, 2 e i solos; lo demas entre parentesis
+  function basePotC(nombre) {
+    return /^(?:\d+(?:,\d+)?|[A-Za-zα-ωΑ-Ω][0-9₀-₉']*|\([^()]*\)|\((?:[^()]|\([^()]*\))*\)|\|.*\||\[.*\])$/.test(nombre) ? nombre : "(" + nombre + ")";
+  }
+  function potenciaC(z, n) {
+    var re = 1, im = 0;
+    for (var k = 0; k < n; k++) { var x = re * z.re - im * z.im; im = re * z.im + im * z.re; re = x; }
+    return { re: re, im: im };
   }
 
   // filas: numeros y operaciones, con sus valores y errores
@@ -10102,16 +10227,19 @@
           }
         }
       } else {
-        // expresion con varias operaciones o con numeros reales
-        var ex = leerExpresionC(t, defs);
+        // un numero escrito, o una expresion con numeros o filas
+        var c = leerComplejo(t), ex = c.error && t ? leerExpresionC(t, defs) : null;
         if (ex && ex.error) r.errores.push(ex.error);
+        else if (ex && ex.num) {
+          r.re = ex.num.re; r.im = ex.num.im; r.forma = ex.num.forma;
+          if (ex.num.rho !== undefined) { r.rho = ex.num.rho; r.phi = ex.num.phi; }
+        }
         else if (ex) {
           var ult = ex.pasos[ex.pasos.length - 1];
           r.forma = "op"; r.op = ult.op || null; r.re = ult.re; r.im = ult.im;
           if (ult.forma === "mod") r.modulo = ult;
           r.pasosPrevios = ex.pasos.slice(0, -1); r.textoExpr = ex.texto;
         } else {
-          var c = leerComplejo(t);
           if (c.error) r.errores.push(c.error);
           else for (var k in c) r[k] = c[k];
         }
@@ -10181,9 +10309,9 @@
       if (zr) return H.imag(im);
       return H.n(re) + (im < 0 ? " − " : " + ") + H.imag(Math.abs(im));
     };
+    // con punto y coma, para no confundir con la coma decimal
     H.par = function (re, im) {
-      var a = H.n(re), b = H.n(im);
-      return "(" + a + (/,/.test(a + b) ? "; " : ", ") + b + ")";
+      return "(" + H.n(re) + "; " + H.n(im) + ")";
     };
     H.polarTxt = function (r, f) { return op.notacionPolar === "angulo" ? r + "∠" + f : "[" + r + "; " + f + "]"; };
     H.polar = function (rho, phi) { return H.polarTxt(H.n(rho), H.ang(phi)); };
@@ -10218,13 +10346,124 @@
     if (t) out.push(TF(t, color));
     return out;
   }
+  // Los cocientes escritos con / pasan a fracciones con raya. El numerador es
+  // el producto que hay a la izquierda, (2 + i) · (1 + i) / ..., y el
+  // denominador el factor que sigue; los parentesis que abarcan a todo el
+  // numerador o el denominador, o a una fraccion sola, no hacen falta.
+  function fraccionesC(its) {
+    its = its.map(function (it) {
+      if (!it.raiz) return it;
+      var r = {}; for (var k in it) r[k] = it[k];
+      r.raiz = fraccionesC(it.raiz);
+      return r;
+    });
+    if (!its.some(function (it) { return typeof it.t === "string" && it.t.indexOf("/") >= 0; })) return its;
+    // atomos: caracteres con su color, items enteros y grupos entre parentesis
+    var at = [];
+    its.forEach(function (it) {
+      if (typeof it.t === "string" && !it.tachar) Array.from(it.t).forEach(function (c) { at.push({ c: c, color: it.color }); });
+      else at.push({ it: it });
+    });
+    var CIERRE = { "(": ")", "[": "]", "|": "|" }, pos = 0;
+    function grupo(cierre) {
+      var l = [];
+      while (pos < at.length) {
+        var a = at[pos];
+        if (a.c && a.c === cierre) return l;
+        pos++;
+        if (a.c && CIERRE[a.c]) {
+          var ini = pos, d = grupo(CIERRE[a.c]);
+          if (pos < at.length) l.push({ g: armar(d), abre: a, cierra: at[pos++] });
+          else { pos = ini; l.push(a); } // sin cierre: es un caracter mas
+        } else l.push(a);
+      }
+      return l;
+    }
+    function letra(a) { return !!a && !!a.c && /[A-Za-zα-ωρφ]/.test(a.c); }
+    function digito(a) { return !!a && !!a.c && /\d/.test(a.c); }
+    function vacio(a) { return !!a && a.c === " "; }
+    // forma parte de un factor
+    function factor(l, k) {
+      var a = l[k];
+      if (!a) return false;
+      if (!a.c) return true;
+      if (a.c === ",") return digito(l[k - 1]) && digito(l[k + 1]);
+      return !/[\s+\-−·=≈;:\/<>]/.test(a.c);
+    }
+    function operando(l) {
+      return l.length === 1 && l[0].g && l[0].abre.c === "(" ? l[0].g : l;
+    }
+    function armar(l) {
+      // (1/2)i: la fraccion sola no lleva parentesis; arctg(4/3) y (1/2)² si
+      l = [].concat.apply([], l.map(function (a, k) {
+        var sig = l[k + 1];
+        return a.g && a.abre.c === "(" && a.g.length === 1 && a.g[0].fr && !letra(l[k - 1]) &&
+          !(sig && sig.c && /[⁰¹²³⁴-⁹⁻]/.test(sig.c)) ? a.g : [a];
+      }));
+      for (var k = 0; k < l.length; k++) {
+        if (l[k].c !== "/") continue;
+        var i = k;
+        while (vacio(l[i - 1])) i--;
+        var fin = i, ini;
+        for (;;) {
+          while (factor(l, i - 1)) i--;
+          ini = i;
+          var j = i;
+          while (vacio(l[j - 1])) j--;
+          if (j < 1 || l[j - 1].c !== "·") break;
+          j--;
+          while (vacio(l[j - 1])) j--;
+          if (!factor(l, j - 1)) break;
+          i = j;
+        }
+        var d0 = k + 1;
+        while (vacio(l[d0])) d0++;
+        var d1 = d0;
+        while (factor(l, d1)) d1++;
+        if (ini === fin || d0 === d1) continue;
+        var fr = { fr: true, n: operando(l.slice(ini, fin)), d: operando(l.slice(d0, d1)), color: l[k].color };
+        l = l.slice(0, ini).concat([fr], l.slice(d1));
+        k = ini;
+      }
+      return l;
+    }
+    function items(l) {
+      var out = [], u = null;
+      function car(a) {
+        if (u && u.color === a.color) u.t += a.c;
+        else { u = TF(a.c, a.color); out.push(u); }
+      }
+      (function poner(l) {
+        l.forEach(function (a) {
+          if (a.c) car(a);
+          else if (a.g) { car(a.abre); poner(a.g); car(a.cierra); }
+          else {
+            u = null;
+            var it = a.it;
+            if (a.fr) { it = FrF(items(a.n), items(a.d)); if (a.color) it.barra = a.color; }
+            out.push(it);
+          }
+        });
+      })(l);
+      return out;
+    }
+    return items(armar(grupo(null)));
+  }
+  // un renglon suelto, con las fracciones con raya; devuelve cuanto ocupa de alto
+  function renglonC(t, x, y, color, tam, fuente, agregar) {
+    var lh = tam * fuente.lh, its = fraccionesC(itsC(t));
+    if (!its.some(function (it) { return it.frac; })) { agregar(texto(x, y, t, tam, fuente, color, "left")); return lh; }
+    var m = medirItsF(its, tam, fuente);
+    dibujarItsF(its, x, y + m.ar, color, tam, fuente, agregar);
+    return m.ar + m.ab + lh * 0.25;
+  }
   // la cadena en varios renglones: «izq = parte 1», «= parte 2»..., con la
   // nota de cada paso (en el renglón anterior, como en los otros desarrollos)
   function lineasCadenaC(c, colorFin) {
     return c.partes.map(function (p, k) {
       var its = p.its || itsC(p.t, p.nota ? p.color : undefined);
       if (k === c.partes.length - 1 && colorFin) its = pintarS(its, colorFin);
-      return LnF(k ? null : itsC(c.izq), p.ap ? "≈" : "=", its, p.nota ? notaF(p.nota, p.colorNota || p.color || TINTA) : null);
+      return LnF(k ? null : fraccionesC(itsC(c.izq)), p.ap ? "≈" : "=", fraccionesC(its), p.nota ? notaF(p.nota, p.colorNota || p.color || TINTA) : null);
     });
   }
   // módulo: fórmula, reemplazo, potencias, suma y raíz
@@ -10306,10 +10545,111 @@
       cadena: cadenaC(m.nombre, partesModuloC(m.arg.re, m.arg.im, H)) }];
   }
 
+  // potencia de exponente natural: las de i por el resto de dividir por 4; en
+  // forma binomica, con cuadrados (y productos); en polar, con De Moivre
+  function pasosPotenciaC(r, H, op) {
+    var A = r.op.a, n = r.op.n, out = [], cA = COLOR_REEMPLAZO, cP = COLOR_PRODUCTO, cS = COLOR_SUMA;
+    var base = basePotC(A.nombre), pot = function (k) { return k === 1 ? A.nombre : base + supC(k); };
+    var izq = base + supC(n), fin = H.binom(r.re, r.im), apFin = !H.ex(r.re) || !H.ex(r.im), apA = !H.ex(A.re) || !H.ex(A.im);
+    var uno = function (titulo, partes) { return [{ titulo: titulo, cadena: cadenaC(izq, partes) }]; };
+    if (n === 0) return uno("Potencia de exponente 0", [{ t: "1", color: cP, nota: "Todo número no nulo elevado a la 0 es 1" }]);
+    if (n === 1) return uno("Potencia de exponente 1", [{ t: A.nombre, color: cP, nota: "Elevar a la 1 no cambia el número" },
+      { t: fin, ap: apFin, color: cA, nota: "Reemplazar " + A.nombre }]);
+    var simple = A.lit && A.simple;
+    if (Math.abs(A.im) < EPS_C) return uno("Potencia de un número real", [simple ? null
+      : { t: H.p(A.re) + supC(n), ap: apA, color: cA, nota: "Reemplazar " + A.nombre },
+      { t: fin, ap: apFin, color: cP, nota: "Calcular la potencia" }]);
+    if (Math.abs(A.re) < EPS_C && Math.abs(A.im - 1) < EPS_C) {
+      var q = Math.floor(n / 4), resto = n % 4, p = [];
+      if (A.txt !== "i") p.push({ t: "i" + supC(n), color: cA, nota: "Reemplazar " + A.nombre });
+      if (n >= 4) {
+        p.push({ t: (q > 1 ? "(i⁴)" + supC(q) : "i⁴") + (resto ? " · i" + (resto > 1 ? supC(resto) : "") : ""), color: COLOR_PROP,
+          nota: "Dividir el exponente por 4: " + n + " = 4 · " + q + " + " + resto });
+        p.push({ t: "1" + (q > 1 ? supC(q) : "") + (resto ? " · i" + (resto > 1 ? supC(resto) : "") : ""), color: cA, nota: "Reemplazar i⁴ = 1" });
+      }
+      if (resto === 3) p.push({ t: "i² · i", color: COLOR_PROP, nota: "Separar la potencia" }, { t: "−1 · i", color: cA, nota: "Reemplazar i² = −1" });
+      p.push({ t: fin, color: cP, nota: resto === 2 && n < 4 ? "i² = −1" : "Calcular" });
+      return uno("Potencia de i", p);
+    }
+    if (op.operarEn !== "polar") {
+      // cuadrado de x (con nombre nom): a² + 2 · a · bi + (bi)²
+      var cuadrado = function (x, nom, conReemplazo) {
+        var a = x.re, b = x.im, p2 = [], apx = !H.ex(a) || !H.ex(b), ra = Math.abs(a) > EPS_C, rb = Math.abs(b) > EPS_C;
+        var bi = H.imag(b), q = potenciaC(x, 2);
+        if (conReemplazo) p2.push({ t: "(" + H.binom(a, b) + ")²", ap: apx, color: cA, nota: "Reemplazar " + nom });
+        if (ra && rb) {
+          p2.push({ t: H.sq(a) + " + 2 · " + H.p(a) + " · " + (b < 0 ? "(" + bi + ")" : bi) + " + " + (bi === "i" ? "i" : "(" + bi + ")") + "²", ap: apx, color: COLOR_PROP,
+            nota: ["Cuadrado de un binomio:", "(a + bi)² = a² + 2 · a · bi + (bi)²"] });
+        }
+        if (rb) {
+          var b2 = Math.abs(b * b - 1) < EPS_C ? "" : H.n(b * b) + " · ", d = 2 * a * b;
+          var pre = ra ? H.n(a * a) + (d < 0 ? " − " : " + ") + H.imag(Math.abs(d)) : "";
+          p2.push({ t: (ra ? pre + " + " : "") + b2 + "i²", ap: !H.ex(a * a) || !H.ex(b * b) || !H.ex(d), color: cP, nota: "Calcular las potencias" + (ra ? " y el producto" : "") });
+          p2.push({ t: (ra ? pre + " + " : "") + b2 + "(−1)", ap: !H.ex(a * a) || !H.ex(b * b) || !H.ex(d), color: COLOR_PROP,
+            its: [TF((ra ? pre + " + " : "") + b2), TF("(−1)", COLOR_PROP)], nota: "Reemplazar i² = −1" });
+        }
+        p2.push({ t: H.binom(q.re, q.im), ap: !H.ex(q.re) || !H.ex(q.im), color: cS,
+          nota: ra ? "Agrupar las partes reales y las imaginarias" : rb ? "Multiplicar" : "Calcular" });
+        return p2;
+      };
+      // los exponentes que hacen falta: n, n/2 o n − 1... hasta 2
+      var exps = [], k = n;
+      while (k >= 2) { exps.unshift(k); k = k % 2 ? k - 1 : k / 2; }
+      exps.forEach(function (e) {
+        var cad;
+        if (e === 2) cad = cuadrado(A, A.nombre, !simple);
+        else {
+          var m = e % 2 ? e - 1 : e / 2, zm = potenciaC(A, m);
+          zm.nombre = pot(m);
+          if (e % 2) {
+            var ze = potenciaC(A, e), sub = { op: { a: zm, b: A, s: "·" }, re: ze.re, im: ze.im }, o2 = {};
+            for (var key in op) o2[key] = op[key];
+            o2.operarEn = "binomica";
+            cad = [{ t: zm.nombre + " · " + A.nombre, color: COLOR_PROP, nota: "Separar la potencia" }]
+              .concat(pasosOperacionC(sub, H, o2)[0].cadena.partes.filter(function (q) { return !/^\(a \+ bi\)/.test(q.t); }));
+          } else {
+            cad = [{ t: "(" + zm.nombre + ")²", color: COLOR_PROP, nota: "Escribir como un cuadrado" }].concat(cuadrado(zm, zm.nombre, true));
+          }
+        }
+        out.push({ titulo: (e === n ? "Potencia en forma binómica" : "Cálculo de " + pot(e)), cadena: cadenaC(pot(e), cad) });
+      });
+    }
+    if (op.operarEn !== "binomica") {
+      var rho = A.rho !== undefined ? A.rho : Math.hypot(A.re, A.im), phi = A.rho !== undefined ? A.phi : H.normal(Math.atan2(A.im, A.re));
+      var rr = Math.pow(rho, n), ff = n * phi, fn = H.normal(ff);
+      var ang = H.ang(phi, true), q2 = [
+        { t: H.polarTxt("ρ" + supC(n), n + " · φ"), colorNota: TINTA, nota: ["Fórmula de De Moivre: el módulo se eleva a la " + n, "y el argumento se multiplica por " + n] },
+        { t: H.polarTxt((/,/.test(H.n(rho)) ? "(" + H.n(rho) + ")" : H.n(rho)) + supC(n), n + " · " + (phi < -EPS_C ? "(" + ang + ")" : ang)),
+          ap: !H.ex(rho) || !H.angEx(phi), color: cA, nota: "Reemplazar ρ = " + H.n(rho) + " y φ = " + H.ang(phi) },
+        { t: H.polar(rr, ff), ap: !H.ex(rr) || !H.angEx(ff), color: cP, nota: "Calcular" }];
+      if (Math.abs(fn - ff) > EPS_C) q2.push({ t: H.polar(rr, fn), ap: !H.ex(rr) || !H.angEx(fn), color: cS, nota: "Llevar el argumento a una vuelta" });
+      out.push({ titulo: "Potencia en forma polar", cadena: cadenaC(izq, q2), polar: { rho: rr, phi: fn } });
+    }
+    return out;
+  }
+
   // pasos de una operacion: [{ titulo, cadena (en varios renglones) }]
   function pasosOperacionC(r, H, op) {
+    var bloques = pasosBaseOperacionC(r, H, op);
+    // z⁻ⁿ = 1 / zⁿ, antes del cociente
+    if (r.op.inv) bloques.forEach(function (b) {
+      var c = b.cadena;
+      c.partes.unshift({ t: c.izq, color: COLOR_PROP, nota: "Exponente negativo: se escribe el inverso" });
+      c.izq = r.op.inv;
+    });
+    return bloques;
+  }
+  function pasosBaseOperacionC(r, H, op) {
+    if (r.op.s === "^") return pasosPotenciaC(r, H, op);
     var A = r.op.a, B = r.op.b, s = r.op.s, out = [];
-    var izq = A.nombre + " " + s + " " + B.nombre, ba = "(" + H.binom(A.re, A.im) + ")", bb = "(" + H.binom(B.re, B.im) + ")";
+    // un binomio o un negativo va entre parentesis; 3, i o 2i, no
+    var par = function (re, im) { var x = H.binom(re, im); return /[+−]/.test(x) ? "(" + x + ")" : x; };
+    var ba = par(A.re, A.im), bb = par(B.re, B.im);
+    if (s === "/") bb = divisorC(bb);
+    var izq = A.nombre + " " + s + " " + (s === "/" ? divisorC(B.nombre) : B.nombre);
+    // numeros escritos en la expresion: no hay nada que reemplazar
+    var litA = A.lit && A.simple, litB = B.lit && B.simple;
+    var aReemplazar = [litA ? null : A.nombre, litB ? null : B.nombre].filter(Boolean).join(" y ");
     var fin = { t: H.binom(r.re, r.im), ap: !H.ex(r.re) || !H.ex(r.im) };
     var cA = COLOR_REEMPLAZO, cP = COLOR_PRODUCTO, cS = COLOR_SUMA;
     var conNota = function (q, nota, color) { var c = {}; for (var k in q) c[k] = q[k]; c.nota = nota; c.color = color; return c; };
@@ -10319,13 +10659,13 @@
     var nombres = { "+": "Suma", "−": "Resta", "·": "Producto", "/": "Cociente" };
     // dos numeros reales (por ejemplo dos modulos): la cuenta directa
     if (Math.abs(A.im) < EPS_C && Math.abs(B.im) < EPS_C) {
-      return [{ titulo: nombres[s] + " de números reales", cadena: cadenaC(izq, [{ t: H.n(A.re) + " " + s + " " + H.p(B.re),
+      return [{ titulo: nombres[s] + " de números reales", cadena: cadenaC(izq, [!aReemplazar ? null : { t: H.n(A.re) + " " + s + " " + H.p(B.re),
         ap: !H.ex(A.re) || !H.ex(B.re), color: cA, nota: "Reemplazar" }, conNota(fin, "Calcular", s === "+" || s === "−" ? cS : cP)]) }];
     }
     if (verBin) {
       var gen = s === "/" ? "(a + bi) / (c + di)" : "(a + bi) " + s + " (c + di)";
-      var p = [{ t: gen, colorNota: TINTA, nota: "Con " + A.nombre + " = a + bi y " + B.nombre + " = c + di" },
-        { t: ba + " " + s + " " + bb, ap: apOps, color: cA, nota: "Reemplazar " + A.nombre + " y " + B.nombre }];
+      var p = [litA || litB ? null : { t: gen, colorNota: TINTA, nota: "Con " + A.nombre + " = a + bi y " + B.nombre + " = c + di" },
+        !aReemplazar ? null : { t: ba + " " + s + " " + bb, ap: apOps, color: cA, nota: "Reemplazar " + aReemplazar }];
       if (s === "+" || s === "−") {
         var sg = s === "+" ? " + " : " − ";
         p.push({ t: "(" + H.n(A.re) + sg + H.p(B.re) + ") + (" + H.n(A.im) + sg + H.p(B.im) + ")i", ap: apOps, color: cS,
@@ -10366,20 +10706,22 @@
         }
       } else {
         // por el conjugado del divisor: (c + di)(c − di) = c² + d²
-        var conj = "(" + H.binom(B.re, -B.im) + ")", d = B.re * B.re + B.im * B.im;
-        var nr = A.re * B.re + A.im * B.im, ni = A.im * B.re - A.re * B.im;
-        p.push({ t: ba + " · " + conj + " / (" + bb + " · " + conj + ")", ap: apOps, color: cP,
+        var divReal = Math.abs(B.im) < EPS_C; // (4 + 2i) / 2: se divide cada parte
+        var conj = par(B.re, -B.im), d = divReal ? B.re : B.re * B.re + B.im * B.im;
+        var nr = divReal ? A.re : A.re * B.re + A.im * B.im, ni = divReal ? A.im : A.im * B.re - A.re * B.im;
+        if (!divReal) p.push({ t: ba + " · " + conj + " / (" + bb + " · " + conj + ")", ap: apOps, color: cP,
           its: [TF(ba + " · "), TF(conj, cP), TF(" / (" + bb + " · "), TF(conj, cP), TF(")")],
           nota: ["Multiplicar arriba y abajo", "por el conjugado " + conj] });
-        p.push({ t: "(" + H.binom(nr, ni) + ") / (" + H.sq(B.re) + " + " + H.sq(B.im) + ")",
+        if (!divReal) p.push({ t: par(nr, ni) + " / (" + H.sq(B.re) + " + " + H.sq(B.im) + ")",
           ap: !H.ex(nr) || !H.ex(ni) || !H.ex(B.re) || !H.ex(B.im), color: cP,
           nota: ["Distributiva arriba (i² = −1)", "y abajo (c + di)(c − di) = c² + d²"] });
-        p.push({ t: "(" + H.binom(nr, ni) + ") / " + H.n(d), ap: !H.ex(nr) || !H.ex(ni) || !H.ex(d), color: cS,
+        if (!divReal) p.push({ t: par(nr, ni) + " / " + H.n(d), ap: !H.ex(nr) || !H.ex(ni) || !H.ex(d), color: cS,
           nota: "Calcular abajo" });
         if (Math.abs(d - 1) > EPS_C) {
-          var parte = function (v) { return H.n(v) + "/" + H.n(d); };
-          var txt = Math.abs(ni) < EPS_C ? parte(nr) : Math.abs(nr) < EPS_C ? "(" + parte(ni) + ")i"
-            : parte(nr) + " + (" + parte(ni) + ")i";
+          var parte = function (v) { return H.n(v) + "/" + H.p(d); };
+          var pi = "(" + parte(Math.abs(ni)) + ")i";
+          var txt = Math.abs(ni) < EPS_C ? parte(nr) : Math.abs(nr) < EPS_C ? (ni < 0 ? "−" : "") + pi
+            : parte(nr) + (ni < 0 ? " − " : " + ") + pi;
           p.push({ t: txt, ap: !H.ex(nr) || !H.ex(ni) || !H.ex(d), color: cP, nota: "Separar la parte real y la imaginaria" });
         }
       }
@@ -10443,13 +10785,13 @@
       if (f === "binomica" || f === "par") {
         if (origen === "par" || origen === "binomica" || bin) {
           var ig = bin && bin.ap || !H.ex(r.re) || !H.ex(r.im) ? " ≈ " : " = ";
-          L.push(f === "binomica" ? "z" + ig + "a + bi" + ig + H.binom(r.re, r.im) : "z" + ig + "(a, b)" + ig + H.par(r.re, r.im));
+          L.push(f === "binomica" ? "z" + ig + "a + bi" + ig + H.binom(r.re, r.im) : "z" + ig + "(a; b)" + ig + H.par(r.re, r.im));
         } else {
           var pb = pasosBinomicaC(pol.rho, pol.phi, H);
           L = L.concat(pb.lineas);
           var apx = !H.ex(pb.re) || !H.ex(pb.im);
           L.push(f === "binomica" ? "z " + (apx ? "≈" : "=") + " a + bi " + (apx ? "≈" : "=") + " " + H.binom(pb.re, pb.im)
-            : "z " + (apx ? "≈" : "=") + " (a, b) " + (apx ? "≈" : "=") + " " + H.par(pb.re, pb.im));
+            : "z " + (apx ? "≈" : "=") + " (a; b) " + (apx ? "≈" : "=") + " " + H.par(pb.re, pb.im));
           bin = pb; bin.ap = apx;
         }
       } else {
@@ -10497,7 +10839,12 @@
     var tamN = Math.max(12, Math.round(tam * 0.7)), lhN = tamN * fuente.lh;
     var restas = op.paralelogramo ? nums.filter(function (r) { return r.forma === "op" && r.op && !(r.pasosPrevios || []).length && r.op.s === "−"; }) : [];
     var pts = [[0, 0]].concat(nums.map(function (r) { return [r.re, r.im]; }),
-      restas.map(function (r) { return [-r.op.b.re, -r.op.b.im]; }), extra && extra.pts || []);
+      restas.map(function (r) { return [-r.op.b.re, -r.op.b.im]; }),
+      // los sumandos escritos en la expresion tambien se dibujan
+      [].concat.apply([], (op.paralelogramo ? nums : []).map(function (r) {
+        if (r.forma !== "op" || !r.op || (r.pasosPrevios || []).length || r.op.s !== "+" && r.op.s !== "−") return [];
+        return [r.op.a, r.op.b].filter(function (z) { return z.lit; }).map(function (z) { return [z.re, z.im]; });
+      })), extra && extra.pts || []);
     var xs = pts.map(function (q) { return q[0]; }), ys = pts.map(function (q) { return q[1]; });
     var span = Math.max(Math.max.apply(null, xs) - Math.min.apply(null, xs), Math.max.apply(null, ys) - Math.min.apply(null, ys), 1);
     var paso = pasoLindo(span * 1.6, span >= 4);
@@ -10563,7 +10910,11 @@
       var color = r.color;
       if (r.forma === "op" && r.op && !(r.pasosPrevios || []).length && op.paralelogramo && (r.op.s === "+" || r.op.s === "−")) {
         var A = r.op.a, B = r.op.b, bre = r.op.s === "+" ? B.re : -B.re, bim = r.op.s === "+" ? B.im : -B.im;
-        if (r.op.s === "−") { vector(bre, bim, B.color, true); etiqueta(bre, bim, "−" + B.nombre, B.color); }
+        if (r.op.s === "−") { vector(bre, bim, B.color || GUIA, true); etiqueta(bre, bim, "−" + B.nombre, B.color || GUIA); }
+        [A, B].forEach(function (z) {
+          if (!z.lit || Math.hypot(z.re, z.im) < EPS_C || z === B && r.op.s === "−") return;
+          vector(z.re, z.im, GUIA, true); etiqueta(z.re, z.im, z.txt, GUIA);
+        });
         agregar(trazo([[X(A.re), Y(A.im)], [X(r.re), Y(r.im)]], { strokeColor: GUIA, strokeWidth: 1, strokeStyle: "dashed" }));
         agregar(trazo([[X(bre), Y(bim)], [X(r.re), Y(r.im)]], { strokeColor: GUIA, strokeWidth: 1, strokeStyle: "dashed" }));
       }
@@ -10581,7 +10932,7 @@
       }
       agregar(linea(X0 + rad, Y0, arco, { type: "arrow", endArrowhead: "arrow", strokeColor: color, strokeWidth: 1 }));
       var rel = "";
-      if (r.forma === "op" && r.op && !(r.pasosPrevios || []).length && (r.op.s === "·" || r.op.s === "/")) {
+      if (r.forma === "op" && r.op && !(r.pasosPrevios || []).length && (r.op.s === "·" || r.op.s === "/") && !r.op.a.lit && !r.op.b.lit) {
         rel = " = " + phiDe(r.op.a.nombre) + (r.op.s === "·" ? " + " : " − ") + phiDe(r.op.b.nombre);
       }
       // sobre el arco solo el nombre del angulo; el valor va en la lista de abajo
@@ -10614,15 +10965,14 @@
     filas.forEach(function (r) {
       if (r.errores.length || op.grafico && op.soloGrafico) return;
       var color = op.colorResultado ? r.color : null;
-      agregar(texto(ox, y, r.nombre + " = " + entradaComplejo(r, H) +
-        (r.forma !== "op" && op.titulos ? "   (" + NOMBRES_FORMA[r.forma] + ")" : ""), tam, fuente, r.color, "left"));
-      y += lh + 8;
+      y += renglonC(r.nombre + " = " + entradaComplejo(r, H) +
+        (r.forma !== "op" && op.titulos ? "   (" + NOMBRES_FORMA[r.forma] + ")" : ""), ox, y, r.color, tam, fuente, agregar) + 8;
       var x = ox + sangria;
       desarrollarComplejo(r, H, op).forEach(function (b) {
         if (op.titulos) { agregar(texto(x, y, b.titulo, tamTit, fuente, GUIA, "left")); y += lhTit + 4; }
         b.lineas.forEach(function (l, k) {
           var ultima = k === b.lineas.length - 1;
-          if (typeof l === "string") { agregar(texto(x, y, l, tam, fuente, ultima ? color || TINTA : TINTA, "left")); y += lh + 4; }
+          if (typeof l === "string") y += renglonC(l, x, y, ultima ? color || TINTA : TINTA, tam, fuente, agregar) + 4;
           else escribirCadena(l, x, true, ultima ? color : null); // un paso por renglon
         });
         y += lh * 0.4;
@@ -10666,7 +11016,7 @@
       var n = ni.n, nom = String(f.nombre || "").trim() || nombreRaizC(i), color = f.color;
       var hechos = [], agregar = function (e) { hechos.push(e); return agregarFinal(e); };
       var y0 = y, x = ox + sangria;
-      var linea = function (t, col, xx) { agregar(texto(xx === undefined ? x : xx, y, t, tam, fuente, col || TINTA, "left")); y += lh + 4; };
+      var linea = function (t, col, xx) { y += renglonC(t, xx === undefined ? x : xx, y, col || TINTA, tam, fuente, agregar) + 4; };
       var titulo = function (t) { if (op.titulos) { agregar(unirConSiguiente(texto(x, y, t, tamTit, fuente, GUIA, "left"))); y += lhTit + 4; } };
       // una cadena de igualdades en un renglon (≈ si el valor es aproximado)
       var cadena = function (c, col) { y = dibujarBloqueF(lineasCadenaC(c, col), x, y, op, agregar) + 4; };
@@ -10710,7 +11060,7 @@
         var der = [TF("(" + H.ang(phi) + " + ", cA), TF(String(k), cA), TF(" · " + vuelta + ") / " + n, cA)];
         if (k) der = der.concat([TF(H.angEx(suma) && H.angEx(phi) ? " = " : " ≈ "), TF(H.ang(suma), COLOR_SUMA), TF(" / " + n)]);
         der = der.concat([TF(H.angEx(ang) ? " = " : " ≈ "), TF(H.ang(ang), COLOR_PRODUCTO)]);
-        var lk = LnF("φ" + subindice(k), "=", der, k ? null : notaF(["Reemplazar φ = " + H.ang(phi) + ", n = " + n,
+        var lk = LnF("φ" + subindice(k), "=", fraccionesC(der), k ? null : notaF(["Reemplazar φ = " + H.ang(phi) + ", n = " + n,
           "y k = " + listaK + "; sumar y dividir"], cA));
         if (!k) lk.corte = true;
         LA.push(lk);
@@ -10733,9 +11083,9 @@
         textosR.slice(0, mitad).forEach(function (t) { wCol = Math.max(wCol, medir(t, tam, fuente)); });
         var x2 = x + wCol + tam * 2;
         for (var kc = 0; kc < mitad; kc++) {
-          agregar(texto(x, y, textosR[kc], tam, fuente, color || TINTA, "left"));
-          if (textosR[kc + mitad]) agregar(texto(x2, y, textosR[kc + mitad], tam, fuente, color || TINTA, "left"));
-          y += lh + 4;
+          var h1 = renglonC(textosR[kc], x, y, color || TINTA, tam, fuente, agregar);
+          if (textosR[kc + mitad]) h1 = Math.max(h1, renglonC(textosR[kc + mitad], x2, y, color || TINTA, tam, fuente, agregar));
+          y += h1 + 4;
         }
       } else textosR.forEach(function (t) { linea(t, color); });
       // grafico a la derecha de esta fila (o abajo)
@@ -14325,17 +14675,20 @@
         var t = String(f.texto || "").trim();
         if (!t || erroresComplejo(t, op, i).length) return;
         var n = f.nombre || nombreComplejo(i);
-        if (leerComplejo(t).error) ops.push(n + " = " + t.replace(/z(\d)/g, function (m, d) { return "z" + subindice(d); }));
-        else nums.push(n + " = " + legibleEn(t));
+        if (leerComplejo(t).error) ops.push(n + " = " + legibleEn(t.replace(/z(\d)/g, function (m, d) { return "z" + subindice(d); })
+          .replace(/\^\s*(?:\(\s*(-?\d+)\s*\)|(-?\d+))/g, function (m, d, e) { return supC(+(d || e)); })));
+        else nums.push(n + " = " + legibleEn(t).replace(/^\(\s*([^;,()]+?)\s*[,;]\s*([^;,()]+?)\s*\)$/, "($1; $2)"));
       });
-      if (!nums.length) return [];
+      if (!nums.length && !ops.length) return [];
       var formas = [op.fBinomica && "binómica", op.fPar && "de par ordenado", op.fPolar && "polar", op.fTrig && "trigonométrica"].filter(Boolean);
       var t = [];
       var nn = nums.map(function (s) { return s.split(" = ")[0]; });
-      if (!op.soloGrafico && formas.length) t.push("escribir " + unirY(nn) + " en forma " + unirY(formas));
+      if (!op.soloGrafico && formas.length && nums.length) t.push("escribir " + unirY(nn) + " en forma " + unirY(formas));
       if (!op.soloGrafico && ops.length) t.push("calcular " + unirY(ops));
       if (op.grafico) t.push("representar " + (ops.length ? "los números y los resultados" : nums.length > 1 ? "los números" : "el número") +
         " en el plano complejo");
+      if (!nums.length) return op.soloGrafico ? pedirEn("calcular y representar en el plano complejo", ops)
+        : pedirEn("calcular", ops, op.grafico ? "y representar en el plano complejo" : "");
       return tareasEn((nums.length > 1 ? "Dados " : "Dado ") + unirY(nums), t);
     },
 
@@ -15578,7 +15931,7 @@
       ],
       simbolos: [["i", "i", "Unidad imaginaria"], ["°", "°", "Grados"], ["π", "π", "Pi, para ángulos en radianes"],
         ["∠", "∠", "Forma polar: 8∠90°"], ["√", "√", "Raíz: √3"]],
-      ayuda: "Cada fila es un número complejo en cualquier forma (8i, 1 + i, (3, 4), [16; 60°], " +
+      ayuda: "Cada fila es un número complejo en cualquier forma (8i, 1 + i, (3; 4), [16; 60°], " +
         "2(cos 30° + i sen 30°)) y debajo el índice n. Se pasa a forma polar y con la fórmula de De Moivre se " +
         "calculan las n raíces: el módulo √[n](ρ), el argumento de cada una ((φ + k · 360°) / n, k = 0, …, n − 1) " +
         "y cada raíz en forma polar (y binómica o trigonométrica). El gráfico las muestra sobre la circunferencia " +
@@ -15629,17 +15982,18 @@
       },
       contenido: ["filas"],
       agregarFila: "+ Número u operación",
-      placeholder: "3 + 4i  ·  (3, 4)  ·  [5; 53°]  ·  z₁ · z₂",
+      placeholder: "3 + 4i  ·  [5; 53°]  ·  1/(1 + i)  ·  z₁ · z₂",
       nombreFila: { porDefecto: nombreComplejo, titulo: "Nombre del número: z₁, z₂, w..." },
       simbolos: [["i", "i", "Unidad imaginaria"], ["°", "°", "Grados (sin ° el ángulo va en radianes)"],
         ["π", "π", "Pi, para ángulos en radianes: π/4"], ["∠", "∠", "Forma polar: 5∠30°"],
         ["cos + i sen", "(cos  + i sen )", "Forma trigonométrica: 5(cos 30° + i sen 30°)"],
-        ["√", "√", "Raíz: √3/2"], ["·", " · ", "Producto"], ["/", " / ", "Cociente"]],
-      ayuda: "Cada fila es un número complejo en cualquier forma: binómica 3 + 4i, par ordenado (3, 4) " +
-        "(con decimales con coma: (0,5; 2)), polar [5; 53,13°] o 5∠53,13°, trigonométrica 5(cos 30° + i sen 30°). " +
+        ["√", "√", "Raíz: √3/2"], ["·", " · ", "Producto"], ["/", " / ", "Cociente"], ["x²", "^2", "Potencia de exponente entero: (2 + i)^2"]],
+      ayuda: "Cada fila es un número complejo en cualquier forma: binómica 3 + 4i, par ordenado (3; 4) " +
+        "(se separa con punto y coma, porque la coma es para los decimales: (0,5; 2)), polar [5; 53,13°] o 5∠53,13°, trigonométrica 5(cos 30° + i sen 30°). " +
         "Los ángulos con ° van en grados; sin °, en radianes (π/4). O una operación entre filas de arriba: " +
         "z₁ + z₂, z₁ − z₂, z₁ · z₂, z₁ / z₂ (se puede escribir z1 en vez de z₁), o con varias operaciones y " +
-        "números reales: 2 · z₁ / z₂, (z₁ + z₂) · z₃, |z₁| / |z₂| (cada operación y cada módulo se resuelven en un paso aparte). Se escribe el pasaje a las " +
+        "números reales: 2 · z₁ / z₂, (z₁ + z₂) · z₃, |z₁| / |z₂|. También con números complejos escritos ahí mismo y " +
+        "potencias de exponente entero: 1/(1 + i), (2 + i)^2, i^7, z₁^−1 + 3i (cada operación y cada módulo se resuelven en un paso aparte). Se escribe el pasaje a las " +
         "formas elegidas paso a paso, con el módulo y el argumento (arctg(b/a) según el cuadrante). " +
         "Seleccioná un cálculo ya insertado para editarlo.",
       erroresFila: erroresComplejo,
@@ -15650,7 +16004,7 @@
         ui.arriba(function () {
           ui.grupo("Escribir en forma", ["fBinomica", "fPar", "fPolar", "fTrig"]);
           ui.chk("Binómica (a + bi)", "fBinomica");
-          ui.chk("Par ordenado (a, b)", "fPar");
+          ui.chk("Par ordenado (a; b), separado con punto y coma", "fPar");
           ui.chk("Polar [ρ; φ]", "fPolar");
           ui.chk("Trigonométrica ρ(cos φ + i sen φ)", "fTrig");
           ui.seg("Producto y cociente", "operarEn", [["binomica", "Binómica"], ["polar", "Polar"], ["ambas", "Ambas"]]);
@@ -16035,6 +16389,9 @@
         { nombre: "u", texto: "1 + i", n: "2", color: COLORES[2] }] }),
     ],
     complejos: [
+      ej("Expresiones con números complejos", "1/(1 + i), (2 + i)² e i⁷", { filas: [
+        { nombre: "z₁", texto: "1/(1 + i)", color: COLORES[0] }, { nombre: "z₂", texto: "(2 + i)^2", color: COLORES[1] },
+        { nombre: "z₃", texto: "i^7", color: COLORES[2] }] }),
       ej("Pasaje entre formas", "Binómica, polar y trigonométrica", { filas: [
         { nombre: "z₁", texto: "3 + 4i", color: COLORES[0] }, { nombre: "z₂", texto: "[2; 30°]", color: COLORES[1] },
         { nombre: "z₃", texto: "2(cos 45° + i sen 45°)", color: COLORES[2] }] }),
@@ -16045,7 +16402,7 @@
         { nombre: "z₁", texto: "1 + i", color: COLORES[0] }, { nombre: "z₂", texto: "[2; 60°]", color: COLORES[1] },
         { nombre: "z₃", texto: "z₁ · z₂", color: COLORES[2] }, { nombre: "z₄", texto: "z₁ / z₂", color: COLORES[3] }] }),
       ej("Distintas formas y operaciones", "Tres números, una suma y un cociente", { filas: [
-        { nombre: "z₁", texto: "-3 + 4i", color: COLORES[0] }, { nombre: "z₂", texto: "(1, -1)", color: COLORES[1] },
+        { nombre: "z₁", texto: "-3 + 4i", color: COLORES[0] }, { nombre: "z₂", texto: "(1; -1)", color: COLORES[1] },
         { nombre: "z₃", texto: "2(cos 60° + i sen 60°)", color: COLORES[2] },
         { nombre: "z₄", texto: "z₁ + z₂", color: COLORES[3] }, { nombre: "z₅", texto: "z₁ / z₂", color: COLORES[4] }] }),
       ej("Operaciones combinadas", "(z₁ + z₂) · z₃ y |z₁| / |z₂|", { filas: [
