@@ -5449,6 +5449,16 @@
       if (p.q.n === -1 && p.q.d === 1) return [TF("(−1)", CP), TF("·(−")].concat(e, T(")"));
       return tachAn(conSigno(recip(p.q), CP)).concat(T("·"), tachAn(conSigno(p.q)), T("·"), e);
     }
+    // (1/K)·K/e con lo que se cancela tachado
+    function porInverso(K, e) {
+      var m = Math.abs(K.n), d = K.d, menos = K.n < 0;
+      function ent(k, color) { var t = T(String(k)); if (color) t = [TF(String(k), color)]; return k === 1 ? t : tachAn(t); }
+      var fac = m === 1 ? ent(d, CP) : [Object.assign(FrF(ent(d, CP), ent(m, CP)), { color: CP })];
+      if (menos) fac = [TF("(−", CP)].concat(fac, [TF(")", CP)]);
+      var den = d === 1 ? e : e.length === 1 && /^[^ −]*$/.test(e[0].t || " ") ? ent(d).concat(e) : ent(d).concat(T("("), e, T(")"));
+      var fr = [FrF(ent(m), den)];
+      return fac.concat(T("·"), menos ? T("(−").concat(fr, T(")")) : fr);
+    }
     function deshacer(L, i, s) {
       var p = P[i - 1], a = function (X) { return etapa(i - 1, X); }, sig = notaF("Simplificar", CJ);
       if (p.t === "sum" || p.t === "mul") L.push(LnF(cancela(i, v1), "=", cancela(i, v2), notaDeshacer(p)));
@@ -5463,7 +5473,16 @@
         L.push(LnF(rz(v1), "=", rz(v2), notaF("Raíz cuadrada en ambos miembros", CP)));
         L.push(LnF(T("|").concat(a(v1), T("|")), "=", T("|").concat(a(v2), T("|")), notaF("La raíz de un cuadrado es el valor absoluto", CP)));
         sig = notaF(["En el dominio " + v + (s > 0 ? " ≥ " : " ≤ ") + txq(D.h) + ": los dos", "son " + (s > 0 ? "≥ 0" : "≤ 0") + ", tienen el mismo signo"], CR);
-      } else sig = notaF(["Fracciones iguales con el mismo numerador", "(no nulo): denominadores iguales"], CP);
+      } else {
+        // K/A = K/B: multiplicar por 1/K, simplificar y elevar a la −1
+        if (!esUno(p.K)) {
+          L.push(LnF(porInverso(p.K, a(v1)), "=", porInverso(p.K, a(v2)), notaMul(recip(p.K), "=")));
+          L.push(LnF(inversa(U, a(v1)), "=", inversa(U, a(v2)), sig));
+        }
+        var alaMenos1 = function (X) { return [TF("(", CP)].concat(inversa(U, a(X)), [TF(")⁻¹", CP)]); };
+        L.push(LnF(alaMenos1(v1), "=", alaMenos1(v2), notaF(["Elevar a la −1 en ambos miembros", "(los denominadores no son 0)"], CP)));
+        sig = notaF("La potencia −1 invierte la fracción", CP);
+      }
       L.push(LnF(a(v1), "=", a(v2), sig));
     }
 
