@@ -4258,7 +4258,7 @@
       var r = [];
       A.forEach(function (p) {
         B.forEach(function (q) {
-          if (p.x + q.x > grado) errAbs(grado > 1 ? "El grado es mayor que 2"
+          if (p.x + q.x > grado) errAbs(grado > 1 ? "El grado es mayor que " + grado
             : "No es lineal (aparece " + vari + "²): por ahora se resuelven solo las lineales");
           r.push({ c: frMul(p.c, q.c), x: p.x + q.x });
         });
@@ -6818,6 +6818,285 @@
         y = dibujarBloqueF(m.hacer(P, nom, fila.color, op), ox + (op.titulos ? tam : 0), y, op, agregar) + lh * 1.3;
       });
       y += lh;
+    });
+  }
+
+  // ============================================= DIVISION DE POLINOMIOS
+  // Cada fila es una división: (2k² + 13k + 18) : (k + 2). Se hace con la
+  // galera: el dividendo a la izquierda, el divisor en la caja y el cociente
+  // debajo. Los productos se escriben con los signos ya cambiados y se suman,
+  // cada término en la columna de su grado. Al final, P = divisor · cociente + resto.
+  var GRADO_DIV = 12, COLOR_DIVISOR = "#e64980", COLOR_RESTO_DIV = "#e8590c";
+
+  // parte por el «:» o «÷» de afuera de los paréntesis, o por «)/(»
+  function partirDivision(t) {
+    var prof = 0, cortes = [], barras = [];
+    t.split("").forEach(function (c, i) {
+      if (/[(\[{]/.test(c)) prof++;
+      else if (/[)\]}]/.test(c)) prof--;
+      else if (prof === 0 && (c === ":" || c === "÷")) cortes.push(i);
+      else if (prof === 0 && c === "/" && /[)\]}]\s*$/.test(t.slice(0, i)) && /^\s*[(\[{]/.test(t.slice(i + 1))) barras.push(i);
+    });
+    if (!cortes.length) cortes = barras;
+    return cortes.length === 1 ? [t.slice(0, cortes[0]).trim(), t.slice(cortes[0] + 1).trim()] : null;
+  }
+
+  function leerDivPoli(txt) {
+    var t = normalizarPoli(txt).trim();
+    if (!t) return { error: "Escribí la división, por ejemplo: (2k² + 13k + 18) : (k + 2)" };
+    if (/[=<>≤≥≠]/.test(t)) return { error: "Escribí solo la división, sin «=»" };
+    var letras = (t.match(/[A-Za-z]/g) || []).filter(function (c, i, l) { return l.indexOf(c) === i; });
+    if (letras.length > 1) return { error: "Usá una sola variable (hay " + letras.join(", ") + ")" };
+    var partes = partirDivision(t), v = letras[0] || "x";
+    if (!partes) return { error: "Escribí dividendo : divisor (un solo «:»), por ejemplo: (2k² + 13k + 18) : (k + 2)" };
+    function coefs(p) { // co[g] = coeficiente de grado g, sin ceros arriba
+      var co = [];
+      leerLineal(p, v, GRADO_DIV).forEach(function (m) { co[m.x] = frSuma(co[m.x] || fr(0), m.c); });
+      for (var g = 0; g < co.length; g++) co[g] = co[g] || fr(0);
+      while (co.length && frCero(co[co.length - 1])) co.pop();
+      return co;
+    }
+    var P, D;
+    try { P = coefs(partes[0]); D = coefs(partes[1]); } catch (e) { if (e && e.msjAbs) return { error: e.msjAbs }; throw e; }
+    if (!D.length) return { error: "No se puede dividir por 0" };
+    if (!P.length) return { error: "El dividendo es 0: el cociente y el resto son 0" };
+    if (P.length < D.length) return { error: "El grado del dividendo (" + (P.length - 1) + ") es menor que el del divisor (" +
+      (D.length - 1) + "): no hay nada para dividir" };
+    var gD = D.length - 1, R = P.slice(), Q = [], pasos = [];
+    for (var g = P.length - 1; g >= gD; g--) {
+      var q = frDiv(R[g], D[gD]);
+      Q[g - gD] = q;
+      if (frCero(q)) continue;
+      var antes = R.slice(), resta = [];
+      for (var k = 0; k <= gD; k++) {
+        resta[g - gD + k] = frNeg(frMul(q, D[k]));
+        R[g - gD + k] = frSuma(R[g - gD + k], resta[g - gD + k]);
+      }
+      pasos.push({ g: g, q: q, antes: antes, resta: resta, despues: R.slice() });
+    }
+    var todos = [P, D, Q, R].concat(pasos.map(function (p) { return p.despues; }));
+    if (todos.some(function (l) { return l.some(function (c) { return !(Math.abs(c.n) < 1e9 && c.d < 1e9); }); }))
+      return { error: "Los números de la división son demasiado grandes" };
+    return { vari: v, partes: partes, P: P, D: D, Q: Q, R: R, pasos: pasos, gD: gD };
+  }
+
+  // monomio sin signo como items (las fracciones, con barra)
+  function itemsMonoDiv(c, g, v) {
+    var a = frAbs(c), p = g ? v + (g > 1 ? superindice(g) : "") : "";
+    if (a.d === 1) return [TF(g && a.n === 1 ? p : a.n + p)];
+    return [FrF(String(a.n), String(a.d))].concat(p ? [TF(p)] : []);
+  }
+  // polinomio como items, de mayor a menor grado (sin los ceros)
+  function itemsPoliDiv(co, v) {
+    var its = [];
+    for (var g = co.length - 1; g >= 0; g--) {
+      if (frCero(co[g])) continue;
+      its.push(TF(co[g].n < 0 ? (its.length ? " − " : "−") : its.length ? " + " : ""));
+      its = its.concat(itemsMonoDiv(co[g], g, v));
+    }
+    its = its.filter(function (it) { return it.t !== ""; });
+    return its.length ? its : [TF("0")];
+  }
+  // los textos se juntan (un solo texto por tramo) y todo queda en un color
+  function pintarDiv(its, color) {
+    var out = [];
+    its.forEach(function (it) {
+      var u = out[out.length - 1];
+      if (u && typeof u.t === "string" && typeof it.t === "string") u.t += it.t;
+      else out.push(Object.assign({}, it, { color: color }));
+    });
+    return out;
+  }
+  function terminosDiv(co) { return co.filter(function (c) { return !frCero(c); }).length; }
+  function textoPoliDiv(co, v) {
+    var t = "";
+    for (var g = co.length - 1; g >= 0; g--) if (!frCero(co[g])) {
+      var a = frAbs(co[g]), p = g ? v + (g > 1 ? superindice(g) : "") : "", s = g && frUno(a) ? "" : frTexto(a);
+      t += (co[g].n < 0 ? (t ? " − " : "−") : t ? " + " : "") + (g && a.d > 1 ? "(" + s + ")" : s) + p;
+    }
+    return t || "0";
+  }
+
+  // Paso previo: cada polinomio que no esta escrito de mayor a menor grado
+  // (o que tiene parentesis o terminos semejantes) se ordena renglon a renglon.
+  function ordenarDivPoli(E) {
+    var v = E.vari, L = [];
+    [["Dividendo", E.partes[0], E.P], ["Divisor", E.partes[1], E.D]].forEach(function (x) {
+      var txt = x[1].trim(), dentro = /^\((.*)\)$/.exec(txt), prof = 0;
+      // sin los paréntesis que encierran todo
+      if (dentro && dentro[1].split("").every(function (c) { prof += c === "(" ? 1 : c === ")" ? -1 : 0; return prof >= 0; })) txt = dentro[1].trim();
+      var ts = leerLineal(txt, v, GRADO_DIV).filter(function (m) { return !frCero(m.c); });
+      var conPar = /[(\[{·×]/.test(txt.replace(/\(\s*\d+\s*\/\s*\d+\s*\)/g, ""));
+      // estable: los semejantes quedan juntos, en el orden escrito
+      var ord = ts.map(function (m, i) { return { m: m, i: i }; })
+        .sort(function (a, b) { return b.m.x - a.m.x || a.i - b.i; }).map(function (o) { return o.m; });
+      var veces = {};
+      ts.forEach(function (m) { veces[m.x] = (veces[m.x] || 0) + 1; });
+      var semej = ts.some(function (m) { return veces[m.x] > 1; });
+      var desorden = ord.some(function (m, i) { return m !== ts[i]; });
+      if (!conPar && !semej && !desorden) return;
+      // terminos como items; pinta(m) da el color de cada uno
+      function its(l, pinta) {
+        var out = [];
+        l.forEach(function (m, i) {
+          var c = pinta && pinta(m), s = m.c.n < 0 ? (i ? " − " : "−") : i ? " + " : "";
+          if (s) out.push(TF(s, c));
+          itemsMonoDiv(m.c, m.x, v).forEach(function (q) { out.push(Object.assign({}, q, { color: c })); });
+        });
+        return out.length ? out : [TF("0")];
+      }
+      function todo(color) { return function () { return color; }; }
+      var final = [];
+      for (var g = x[2].length - 1; g >= 0; g--) if (!frCero(x[2][g])) final.push({ c: x[2][g], x: g });
+      L.push(LnF(x[0], "=", conPar ? txt.replace(/\s*([+−])\s*/g, " $1 ").replace(/([(\[{]|^) ([+−]) /g, "$1$2").trim() : its(ts)));
+      if (conPar && ts.length > 10) { // muchos términos: directo al resultado
+        L.push(LnF(null, "=", its(final, todo(COLOR_PRODUCTO)), notaF("Resolver las operaciones y ordenar", COLOR_PRODUCTO)));
+        return;
+      }
+      if (conPar) L.push(LnF(null, "=", its(ts, todo(COLOR_PRODUCTO)), notaF("Resolver los paréntesis y los productos", COLOR_PRODUCTO)));
+      if (desorden) L.push(LnF(null, "=", its(ord, todo(COLOR_B)), notaF("Ordenar de mayor a menor grado", COLOR_B)));
+      if (semej) L.push(LnF(null, "=", its(final, function (m) { return veces[m.x] > 1 ? COLOR_SUMA : null; }),
+        notaF("Juntar los términos semejantes", COLOR_SUMA)));
+    });
+    return L;
+  }
+
+  // filas de la galera: { tipo, celdas: { grado: items }, desde, hasta (grados) }
+  function filasDivPoli(E, op) {
+    var gP = E.P.length - 1, filas = [], v = E.vari, ult = E.pasos.length - 1;
+    function fila(tipo, color) { var f = { tipo: tipo, celdas: {}, color: color }; filas.push(f); return f; }
+    function poner(f, g, c, primero) {
+      f.celdas[g] = { signo: c.n < 0 ? "−" : primero ? "" : "+", its: itemsMonoDiv(c, g, v) };
+    }
+    var f0 = fila("dividendo"), bajado = gP + 1; // grado mas bajo ya escrito en el resto parcial
+    for (var g = gP; g >= 0; g--) if (!frCero(E.P[g]) || op.completar) {
+      if (frCero(E.P[g])) f0.celdas[g] = { signo: "+", its: [TF("0" + (g ? v + (g > 1 ? superindice(g) : "") : ""))] };
+      else poner(f0, g, E.P[g], g === gP);
+    }
+    E.pasos.forEach(function (p, i) {
+      var r = fila("resta", op.notas ? COLOR_PRODUCTO : null);
+      for (var g = p.g; g >= p.g - E.gD; g--) if (!frCero(p.resta[g])) poner(r, g, p.resta[g], g === p.g);
+      r.desde = p.g; r.hasta = p.g - E.gD;
+      var s = fila("resto"), bajo = p.g - E.gD;
+      // bajar los términos que siguen: uno por paso, o solo los que hacen falta
+      var sig = E.pasos[i + 1];
+      if (sig) { if (op.bajar) bajo = Math.min(bajo, sig.g - E.gD); bajo = Math.min(bajo, sig.g); }
+      else bajo = 0;
+      var hay = false;
+      if (op.ceros && !(i === ult && !terminosDiv(E.R))) { s.celdas[p.g] = { signo: "", its: [TF("0")] }; hay = true; }
+      for (var h = p.g - 1; h >= bajo; h--) {
+        var c = p.despues[h];
+        if (!frCero(c)) { poner(s, h, c, !hay); hay = true; }
+      }
+      if (i === ult) { s.final = true; if (!terminosDiv(E.R)) s.celdas[0] = { signo: "", its: [TF("0")] }; else s.color = COLOR_RESTO_DIV; }
+    });
+    return filas;
+  }
+
+  function dibujarDivPoli(E, fila, x, y, op, agregar) {
+    var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20, lh = tam * fuente.lh;
+    var tamN = TAM_NOTA[op.tamTexto] || 16, hN = tamN * fuente.lh, v = E.vari, gP = E.P.length - 1;
+    var filas = filasDivPoli(E, op), wS = medir(" + ", tam, fuente), der = {}, xx = x;
+    // columnas: una por grado, con lugar para el signo
+    for (var g = gP; g >= 0; g--) {
+      var w = 0;
+      filas.forEach(function (f) { if (f.celdas[g]) w = Math.max(w, medirItsF(f.celdas[g].its, tam, fuente).w); });
+      if (w) xx += wS + w;
+      der[g] = xx;
+    }
+    var xFin = xx, divisor = pintarDiv(itemsPoliDiv(E.D, v), COLOR_DIVISOR), cociente = pintarDiv(itemsPoliDiv(E.Q, v), fila.color);
+    var mD = medirItsF(divisor, tam, fuente), mQ = medirItsF(cociente, tam, fuente);
+    // alto de cada renglón
+    var mids = [], yy = y, aire = lh * 0.12;
+    filas.forEach(function (f, i) {
+      var ar = lh / 2, ab = lh / 2;
+      Object.keys(f.celdas).forEach(function (k) {
+        var m = medirItsF(f.celdas[k].its, tam, fuente);
+        ar = Math.max(ar, m.ar); ab = Math.max(ab, m.ab);
+      });
+      if (i === 0) { ar = Math.max(ar, mD.ar); ab = Math.max(ab, mD.ab); }
+      if (i === 1) ar = Math.max(ar, mQ.ar), ab = Math.max(ab, mQ.ab);
+      mids[i] = yy + ar + aire; f.ar = ar; f.ab = ab;
+      yy += ar + ab + 2 * aire;
+    });
+    filas.forEach(function (f, i) {
+      var c = f.color || TINTA;
+      for (var g = gP; g >= 0; g--) {
+        var ce = f.celdas[g];
+        if (!ce) continue;
+        var m = medirItsF(ce.its, tam, fuente), x0 = der[g] - m.w;
+        if (ce.signo) agregar(texto(x0 - wS / 2, mids[i] - lh / 2, ce.signo, tam, fuente, c, "center"));
+        dibujarItsF(ce.its, x0, mids[i], c, tam, fuente, agregar);
+        f.x1 = der[g];
+        if (f.x0 === undefined) f.x0 = x0 - (ce.signo ? wS * 0.8 : 0);
+      }
+      if (f.tipo === "resta") {
+        var yr = mids[i] + f.ab + aire;
+        agregar(trazo([[f.x0 - tam * 0.2, yr], [Math.max(f.x1, der[f.hasta]) + tam * 0.4, yr]], { strokeColor: TINTA, strokeWidth: 2 }));
+      }
+      if (f.final && !terminosDiv(E.R) && op.marcarResto) {
+        // resto 0: arco y circulito debajo
+        var cx = der[0] - medir("0", tam, fuente) / 2, ya = mids[i] + lh * 0.52, r = tam * 0.6, rc = tam * 0.17;
+        agregar(trazo([[cx - r, ya - r * 0.45], [cx - r * 0.75, ya + r * 0.05], [cx, ya + r * 0.35], [cx + r * 0.75, ya + r * 0.05],
+          [cx + r, ya - r * 0.45]], { strokeColor: TINTA, strokeWidth: 2, roundness: { type: 2 } }));
+        agregar(base("ellipse", { x: cx - rc, y: ya + r * 0.35, width: 2 * rc, height: 2 * rc, strokeColor: TINTA, strokeWidth: 2 }));
+        yy = Math.max(yy, ya + r * 0.35 + 2 * rc);
+      }
+    });
+    // caja del divisor y cociente debajo
+    var xc = xFin + tam * 0.8, pad = tam * 0.5, yc = mids[0] + filas[0].ab + aire, wc = Math.max(mD.w, mQ.w) + 2 * pad;
+    agregar(trazo([[xc, y], [xc, yc], [xc + wc, yc]], { strokeColor: TINTA, strokeWidth: 2 }));
+    dibujarItsF(divisor, xc + pad, mids[0], COLOR_DIVISOR, tam, fuente, agregar);
+    dibujarItsF(cociente, xc + pad, mids[1], fila.color, tam, fuente, agregar);
+    if (op.notas) {
+      // lo que se hace, en el renglón de la expresión actual (antes del paso)
+      var xn = xc + wc + tam * 1.2, finN = -Infinity;
+      var nota = function (mid, ls) {
+        var y0 = Math.max(mid - hN / 2, finN + hN * 0.15);
+        ls.forEach(function (l, j) { agregar(texto(xn, y0 + j * hN, l.t, tamN, fuente, l.color, "left")); });
+        finN = y0 + ls.length * hN;
+      };
+      E.pasos.forEach(function (p, i) {
+        function mono(c, g) { var co = []; for (var k = 0; k < g; k++) co.push(fr(0)); co.push(c); return co; }
+        var tq = textoPoliDiv(mono(p.q, p.g - E.gD), v), d1 = textoPoliDiv(mono(E.D[E.gD], E.gD), v);
+        var por = function (t) { return /^−/.test(t) ? "(" + t + ")" : t; };
+        nota(mids[2 * i], [
+          { t: "Dividir: " + textoPoliDiv(mono(p.antes[p.g], p.g), v) + " : " + por(d1) + " = " + tq, color: fila.color },
+          { t: "Multiplicar " + tq + " por el divisor y cambiar los signos", color: COLOR_PRODUCTO },
+        ]);
+      });
+      nota(mids[filas.length - 1], terminosDiv(E.R)
+        ? [{ t: "El grado del resto es menor que el del divisor: se termina", color: COLOR_RESTO_DIV }]
+        : [{ t: "Resto 0: la división es exacta", color: TINTA }]);
+      yy = Math.max(yy, finN);
+    }
+    if (op.final) {
+      var its = [TF("(", COLOR_DIVISOR)].concat(divisor, [TF(")", COLOR_DIVISOR), TF("(", fila.color)], cociente, [TF(")", fila.color)]);
+      if (terminosDiv(E.R)) {
+        var una = terminosDiv(E.R) === 1, neg = una && E.R.some(function (c) { return c.n < 0; });
+        var rs = pintarDiv(itemsPoliDiv(neg ? E.R.map(frNeg) : E.R, v), COLOR_RESTO_DIV);
+        its.push(TF(neg ? " − " : " + "));
+        its = its.concat(una ? rs : [TF("(", COLOR_RESTO_DIV)].concat(rs, [TF(")", COLOR_RESTO_DIV)]));
+      }
+      var todo = pintarDiv(itemsPoliDiv(E.P, v), TINTA).concat([TF(" = ")], its);
+      yy = dibujarBloqueF([LnF(null, null, todo)], x, yy + lh * 0.6, { fuente: op.fuente, tamTexto: op.tamTexto }, agregar);
+    }
+    return yy;
+  }
+
+  function generarDivPoli(op, ox, oy, agregar) {
+    var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20, lh = tam * fuente.lh, y = oy;
+    if (op.titulos && op.filas.some(function (f) { return !leerDivPoli(f.texto).error; })) {
+      var ts = tamTitulo(tam);
+      agregar(texto(ox, y, "División de polinomios", ts, fuente, TINTA, "left"));
+      y += ts * fuente.lh + lh * 0.4;
+    }
+    op.filas.forEach(function (fila) {
+      var E = leerDivPoli(fila.texto);
+      if (E.error) return;
+      var previas = op.ordenar === false ? [] : ordenarDivPoli(E);
+      if (previas.length) y = dibujarBloqueF(previas, ox, y, op, agregar) + lh * 0.8;
+      y = dibujarDivPoli(E, fila, ox, y, op, agregar) + lh * 1.5;
     });
   }
 
@@ -13988,6 +14267,14 @@
       return [intro + ":"].concat(letrasEn(m));
     },
 
+    divPolinomios: function (op) {
+      var L = filasValidas(op, leerDivPoli).map(function (f) {
+        var E = leerDivPoli(f.texto);
+        return textoPoliDiv(E.P, E.vari) + " por " + textoPoliDiv(E.D, E.vari);
+      });
+      return pedirEn("dividir", L, "e indicar el cociente y el resto");
+    },
+
     induccion: function (op) {
       var L = (op.filas || []).filter(function (f) { var R = analizarInd(f); return !R.error && !R.aviso; })
         .map(function (f) {
@@ -15103,6 +15390,46 @@
       },
     },
 
+    divPolinomios: {
+      titulo: "División de polinomios",
+      dibujo: "división", femenino: true,
+      clave: "pizarra-generador-divPolinomios",
+      defecto: {
+        filas: [{ texto: "(2k² + 13k + 18) : (k + 2)", color: COLORES[0] }],
+        notas: true, ordenar: true, ceros: true, completar: true, bajar: false, marcarResto: true, final: true, titulos: false,
+        tamTexto: "L", fuente: "codigo",
+      },
+      contenido: ["filas"],
+      agregarFila: "+ División",
+      placeholder: "Ej: (2k² + 13k + 18) : (k + 2)",
+      simbolos: [["x²", "x²", "x al cuadrado (también x^2 o x2)"], ["x³", "x³", "x al cubo (también x^3 o x3)"],
+        ["−", " − ", "Resta"], [":", " : ", "Dividido"], ["/", "/", "Fracción: 1/2x²"]],
+      ayuda: "Cada fila es una división: (2k² + 13k + 18) : (k + 2), con o sin paréntesis (también con ÷, o como " +
+        "fracción: (x³ − 1)/(x − 1)). Vale cualquier grado hasta " + GRADO_DIV + ", con coeficientes enteros, fracciones o decimales. " +
+        "Si un polinomio no está ordenado, primero se ordena paso a paso. " +
+        "Se escribe la división con el divisor en la caja y el cociente debajo: cada producto va con los signos " +
+        "cambiados y se suma, hasta llegar al resto. Al final, dividendo = (divisor)(cociente) + resto. " +
+        "Seleccioná una división ya insertada para editarla.",
+      erroresFila: function (t) { var E = leerDivPoli(t); return E.error ? [E.error] : []; },
+      posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 150 }; },
+      generar: generarDivPoli,
+      opciones: function (ui, op) {
+        var tam = Object.keys(TAMANOS).map(function (k) { return [k, k]; });
+        ui.arriba(function () {
+          ui.chk("Escribir qué se hace en cada paso", "notas");
+          ui.chk("Ordenar antes los polinomios (si hace falta)", "ordenar");
+          ui.chk("Escribir el 0 del término que se cancela", "ceros");
+          ui.chk("Completar el dividendo con ceros (0x²)", "completar");
+          ui.chk("Bajar el término siguiente en cada paso", "bajar");
+          ui.chk("Marcar el resto 0", "marcarResto");
+          ui.chk("Resultado: dividendo = (divisor)(cociente) + resto", "final");
+        });
+        ui.seg("Texto", "tamTexto", tam);
+        ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
+        ui.chk("Título («División de polinomios»)", "titulos");
+      },
+    },
+
     sucesiones: {
       titulo: "Sucesiones aritméticas y geométricas",
       dibujo: "desarrollo", femenino: false,
@@ -15671,6 +15998,14 @@
       ej("Sin raíces reales", "x² + 2x + 5: no se factoriza en ℝ", { filas: filasEj([{ nombre: "", texto: "x² + 2x + 5" }]) }),
       ej("Con fracciones", "5/2x² + 14/3x + 2", { filas: filasEj([{ nombre: "", texto: "5/2x² + 14/3x + 2" }]) }),
     ],
+    divPolinomios: [
+      ej("Exacta", "(2k² + 13k + 18) : (k + 2)", { filas: filasEj(["(2k² + 13k + 18) : (k + 2)"]) }),
+      ej("Con resto", "(x³ − 2x² + 5x − 1) : (x − 3)", { filas: filasEj(["(x³ − 2x² + 5x − 1) : (x − 3)"]) }),
+      ej("Desordenados", "(18 + 2k² + 13k) : (2 + k)", { filas: filasEj(["(18 + 2k² + 13k) : (2 + k)"]) }),
+      ej("Dividendo incompleto", "(x³ − 8) : (x − 2)", { filas: filasEj(["(x³ − 8) : (x − 2)"]) }),
+      ej("Divisor de segundo grado", "(2x⁴ − 3x³ + x − 5) : (x² − x + 2)", { filas: filasEj(["(2x⁴ − 3x³ + x − 5) : (x² − x + 2)"]) }),
+      ej("Con fracciones", "(3x³ + x² − 1) : (2x + 1)", { filas: filasEj(["(3x³ + x² − 1) : (2x + 1)"]) }),
+    ],
     raicesC: [
       ej("Raíces cúbicas de 8i", "z = 8i, n = 3", { filas: [{ nombre: "z", texto: "8i", n: "3", color: COLORES[0] }] }),
       ej("Raíces cuartas de −16", "w = −16, n = 4", { filas: [{ nombre: "w", texto: "-16", n: "4", color: COLORES[0] }] }),
@@ -15787,7 +16122,7 @@
   Object.keys(EJEMPLOS).forEach(function (k) { GEN[k].ejemplos = EJEMPLOS[k]; });
 
   // orden de las pestanas del panel (la primera es la que se abre por defecto)
-  var ORDEN = ["tabla", "razonamientos", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas"];
+  var ORDEN = ["tabla", "razonamientos", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas"];
   // nombre e icono (un simbolo) de cada generador en el menu desplegable
   // panel: titulo del panel cuando no es el nombre del item (los items solos
   // en su seccion no repiten el nombre de la seccion)
@@ -15807,6 +16142,7 @@
     bezout: { nombre: "Identidad de Bézout", icono: "as+bt" },
     valorAbsoluto: { nombre: "Expresiones con valor absoluto", icono: "|x|" },
     factorizacion: { nombre: "Factorización de polinomios", icono: "x²" },
+    divPolinomios: { nombre: "División de polinomios", icono: "x²÷" },
     inecuaciones2: { nombre: "Inecuaciones de segundo grado", icono: "+·−" },
     racionales: { nombre: "Inecuaciones racionales", icono: "+/−" },
     sucesiones: { nombre: "Sucesiones aritméticas y geométricas", icono: "aₙ" },
@@ -15829,7 +16165,7 @@
     { grupo: "Lógica proposicional", unidad: 1, items: ["tabla", "simpLogica", "razonamientos"] },
     { grupo: "Teoría de conjuntos", unidad: 2, items: ["conjuntos", "venn", "relaciones", "estructuras", "simpConjuntos"] },
     { grupo: "Álgebra de Boole", unidad: 3, items: ["boole", "simpBoole"] },
-    { grupo: "Sistemas numéricos", unidad: 5, items: ["recta", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "inecuaciones2", "racionales", "sucesiones", "induccion"] },
+    { grupo: "Sistemas numéricos", unidad: 5, items: ["recta", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion"] },
     { grupo: "Funciones", unidad: 6, items: ["funcion", "analisis"] },
     { grupo: "Números complejos", unidad: 7, items: ["complejos", "raicesC"] },
     { grupo: "Otros", icono: "⋯", items: ["plantillas", "hojas", "solucion"] },

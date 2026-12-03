@@ -114,6 +114,7 @@ RECTA REAL CON INTERVALOS (prototipo)
                                         Identidad de Bezout,
                                         Expresiones con valor absoluto,
                                         Factorizacion de polinomios,
+                                        Division de polinomios,
                                         Inecuaciones de segundo grado,
                                         Inecuaciones racionales,
                                         Sucesiones aritmeticas y geometricas
@@ -813,6 +814,21 @@ FACTORIZACION DE POLINOMIOS DE 2.º GRADO (prototipo)
   con "Escribir qué se hace en cada paso".
 - Igual que los otros: "Ejemplo", "Restablecer", y si seleccionas una
   factorizacion ya insertada se edita en vivo.
+
+DIVISION DE POLINOMIOS (prototipo)
+- En el menu del boton, en "Sistemas numericos", elegi "Division de
+  polinomios".
+- Cada fila es una division: (2k² + 13k + 18) : (k + 2), con o sin
+  parentesis, o como fracción: (x³ − 1)/(x − 1). Hasta grado 12, con
+  coeficientes enteros, fracciones o decimales.
+- Si un polinomio no esta ordenado, antes de dividir se ordena de mayor
+  a menor grado (y se juntan los semejantes), paso a paso.
+- El dividendo va a la izquierda, el divisor en la caja y el cociente
+  debajo. Cada producto se escribe con los signos cambiados y se suma,
+  hasta llegar al resto (si es 0, con un arco y un circulito debajo).
+  Al final: dividendo = (divisor)(cociente) + resto.
+- Opciones: las notas de cada paso, el 0 del termino que se cancela,
+  completar el dividendo con ceros y bajar el termino siguiente.
 
 SUCESIONES ARITMETICAS Y GEOMETRICAS (prototipo)
 - En el menu del boton, en "Sistemas numericos", elegi "Sucesiones
