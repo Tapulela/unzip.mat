@@ -16193,6 +16193,7 @@
   // ------------------------------------------------- insertar / reemplazar
   var vinculo = null;     // gid del dibujo que se esta editando
   var seleccionado = null; // ultimo dibujo generado visto en la seleccion
+  var anclaVista = null;  // id del ancla cuyas opciones muestra el panel
   var turno = 0;
 
   function datosDe(e) { return e && e.customData && e.customData.pizarra; }
@@ -16312,6 +16313,7 @@
       var grupos = {};
       grupos[gid] = true;
       vinculo = seleccionado = gid;
+      anclaVista = nuevos[0].id;
       A.updateScene({
         elements: resto.concat(nuevos),
         appState: Object.assign({ selectedElementIds: sel, selectedGroupIds: grupos, editingGroupId: null }, vista),
@@ -17055,12 +17057,19 @@
     panel.el.classList.toggle("oscuro", st.theme === "dark");
     var sel = generadoSeleccionado(A, st), gid = sel.gid, tipo = sel.tipo;
     visto = gid;
-    if (gid === seleccionado) return; // solo se reacciona cuando cambia la seleccion
+    var ancla = gid ? elementosDe(gid, A.getSceneElements()).filter(function (e) { return datosDe(e).eje; })[0] : null;
+    if (gid === seleccionado) {
+      // mismo dibujo: solo se recarga si es otra version que la del panel (cada
+      // redibujo tiene un ancla nueva; pasa al deshacer o rehacer), y no
+      // mientras se escribe en el panel
+      var foco = document.activeElement;
+      if (!ancla || ancla.id === anclaVista || (panel.el.contains(foco) && foco.type === "text")) return;
+    }
     seleccionado = gid;
     vinculo = gid;
+    anclaVista = ancla ? ancla.id : null;
     if (gid) {
       clearTimeout(panel.temporizador);
-      var ancla = elementosDe(gid, A.getSceneElements()).filter(function (e) { return datosDe(e).eje; })[0];
       if (ancla && datosDe(ancla).opciones) panel.cargar(tipo, datosDe(ancla).opciones);
       if (tipo !== panel.tipo) panel.mostrar(tipo);
     }
