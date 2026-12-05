@@ -5149,7 +5149,7 @@
     var coc = A.textoPoli(G.cociente, v);
     function factorR() { return itemsPiezasAn(A.piezasFactor(valQAn(G.raiz), v)); }
     if (G.tipo === "comun") {
-      L.push(LnF(N.fx, "=", [TF(v, C), TF("(" + coc + ")")], notaF("Sacar factor común " + v, C)));
+      L.push(LnF(N.fx, "=", sacadoF(v, coc, C), notaF("Sacar factor común " + v, C)));
     } else {
       if (G.escala !== 1)
         L.push(LnF(G.escala + "·" + N.fx, "=", A.textoPoli(G.entero, v),
@@ -5396,7 +5396,7 @@
       var s = [TF(v1 + "² + " + v1 + v2 + " + " + v2 + "²")];
       if (B.n) s = s.concat(mas(B), T("(" + v1 + " + " + v2 + ")"));
       if (C.n) s = s.concat(mas(C));
-      L.push(LnF(null, "=", ca.concat(T("(" + v1 + " − " + v2 + ")["), s, T("]")),
+      L.push(LnF(null, "=", sacadoF(ca.concat(T("(" + v1 + " − " + v2 + ")")), s, CP, "[", "]"),
         notaF(["Diferencia de cubos y de cuadrados;", "factor común " + (ca.length ? txq(a) + "·" : "") + "(" + v1 + " − " + v2 + ")"], CP)));
       var c1 = [TF("("), TF(v1 + " + "), FrF(T(v2).concat(B.n ? mas(B) : []), "2"), TF(")²")];
       var B3 = A.Q(B.n, B.d * 3);
@@ -5614,7 +5614,7 @@
       if (D.tipo === "poli") {
         ok = D.P.every(function (c, i) { return !c.n || i % 2 === (impar ? 1 : 0); });
         uno = T(A.textoPoli(D.P.map(function (c, i) { return i % 2 ? neg(c) : c; }), v));
-        dos = T("−(" + A.textoPoli(D.P, v) + ")");
+        dos = sacadoF("−", A.textoPoli(D.P, v), CR);
       } else if (D.tipo === "homo") {
         ok = impar && !D.h.n && !D.yh.n;
         uno = inversa(D.K, T("−" + v));
@@ -6121,6 +6121,61 @@
     return l;
   }
   function notaF(t, color) { return (Array.isArray(t) ? t : [t]).map(function (x) { return { t: x, color: color }; }); }
+  // separa los terminos: cada « + » / « − » que no esta entre parentesis
+  // queda como item propio (marcado con `sep`), con el color que tenia
+  function partirF(x) {
+    var out = [], prof = 0;
+    itF(x).forEach(function (it) {
+      if (typeof it.t !== "string") { out.push(it); return; }
+      var s = it.t, ini = 0;
+      var pieza = function (t, sep) {
+        if (!t) return;
+        var c = {};
+        for (var q in it) c[q] = it[q];
+        c.t = t;
+        if (sep) c.sep = true; else delete c.sep;
+        out.push(c);
+      };
+      for (var i = 0; i < s.length; i++) {
+        var ch = s[i];
+        if ("([{".indexOf(ch) >= 0) prof++;
+        else if (")]}".indexOf(ch) >= 0) prof--;
+        else if (!prof && (ch === "+" || ch === "−") && s[i - 1] === " " && s[i + 1] === " " && !it.tachar) {
+          pieza(s.slice(ini, i - 1));
+          pieza(" " + ch + " ", true);
+          ini = i + 2;
+          i++;
+        }
+      }
+      pieza(s.slice(ini));
+    });
+    return out;
+  }
+  // FACTOR COMUN: en el color del paso van solo el factor, los parentesis y
+  // los signos que separan los terminos de adentro (lo demas, sin color)
+  function sacadoF(factor, adentro, color, abre, cierra) {
+    return itF(factor).map(function (it) { var c = {}; for (var q in it) c[q] = it[q]; if (!c.color) c.color = color; return c; })
+      .concat([TF(abre || "(", color)], signosF(adentro, color), [TF(cierra || ")", color)]);
+  }
+  function signosF(x, color) {
+    return partirF(x).map(function (it) { return it.sep ? TF(it.t, color) : it; });
+  }
+  // llaves (sin texto) por encima de los terminos de la linea que se van a
+  // usar en el paso siguiente; `cuales`: indices de los terminos (todos si no
+  // se indica). Cada termino lleva su propia llave.
+  function llavesF(l, color, cuales) {
+    if (!l || l.marcar) return l;
+    l.der = partirF(l.der);
+    var ts = [], ini = -1;
+    l.der.forEach(function (it, i) {
+      if (it.sep) { if (ini >= 0) ts.push([ini, i - 1]); ini = -1; } else if (ini < 0) ini = i;
+    });
+    if (ini >= 0) ts.push([ini, l.der.length - 1]);
+    if (ts.length < 2) return l;
+    l.arriba = (l.arriba || []).concat((cuales || ts.map(function (t, k) { return k; })).filter(function (k) { return ts[k]; })
+      .map(function (k) { return { de: l.der[ts[k][0]], a: l.der[ts[k][1]], color: color }; }));
+    return l;
+  }
   // racional como item: 3, −4 o fraccion con barra
   function itemRac(r) {
     if (r.d === 1) return TF(frTexto(r));
@@ -6148,8 +6203,10 @@
     var tk = [];
     its.forEach(function (it) {
       if (typeof it.t !== "string" || it.tachar) { tk.push({ it: it }); return; }
+      var pos = 0;
       it.t.split(/([()\[\]])/).forEach(function (p) {
-        if (p) tk.push({ t: p, color: it.color, abre: p === "(" || p === "[", cierra: p === ")" || p === "]" });
+        if (p) tk.push({ t: p, color: it.color, abre: p === "(" || p === "[", cierra: p === ")" || p === "]", src: it, desde: pos });
+        pos += p.length;
       });
     });
     function texto(t, color) { return color ? { t: t, color: color } : { t: t }; }
@@ -6159,9 +6216,9 @@
       var out = [], armados = [];
       lista.forEach(function (x) {
         if (x.it) { out.push(x.it); return; }
-        var u = out[out.length - 1];
-        if (u && armados.indexOf(u) >= 0 && u.color === x.color) u.t += x.t;
-        else { var nt = texto(x.t, x.color); armados.push(nt); out.push(nt); }
+        var u = out[out.length - 1], o = { src: x.src, desde: x.desde, len: x.t.length };
+        if (u && armados.indexOf(u) >= 0 && u.color === x.color) { o.en = u.t.length; u.t += x.t; u.origen.push(o); }
+        else { var nt = texto(x.t, x.color); o.en = 0; nt.origen = [o]; armados.push(nt); out.push(nt); }
       });
       return out;
     }
@@ -6301,6 +6358,36 @@
       : [[ext, top], [inn, top], [inn, bot], [ext, bot]];
     agregar(trazo(pts, { strokeColor: c, strokeWidth: 1.5, roundness: ch === "(" || ch === ")" ? { type: 2 } : null }));
   }
+  // ANCLAS: un lugar dentro de un item (`off`: el caracter; sin off, el
+  // principio o, con `fin`, el final) cuya x se anota al dibujarlo, este donde
+  // este (adentro de una fraccion, de un parentesis alto...). Los textos que
+  // parentesisF rearma recuerdan de donde vino cada pedazo (`origen`).
+  var ANCLAS_F = null;
+  function anclaF(it, off, fin) {
+    var a = { off: off, fin: !!fin };
+    if (!ANCLAS_F.has(it)) ANCLAS_F.set(it, []);
+    ANCLAS_F.get(it).push(a);
+    return a;
+  }
+  // sin los espacios de adelante / de atras
+  function anclaIniF(it) { return anclaF(it, typeof it.t === "string" ? it.t.length - it.t.replace(/^\s+/, "").length : null, false); }
+  function anclaFinF(it) { return anclaF(it, typeof it.t === "string" ? it.t.replace(/\s+$/, "").length : null, true); }
+  // rango { de, o0, a, o1 } (o0/o1: caracter, o null si el item es entero)
+  function rangoAnclasF(r) { return [anclaF(r.de, r.o0, false), anclaF(r.a, r.o1, true)]; }
+  function registrarAnclasF(it, x, mid, m, tam, fuente) {
+    var poner = function (a, dx) { a.x = x + dx; a.top = mid - m.ar; a.bot = mid + m.ab; a.ok = true; };
+    (ANCLAS_F.get(it) || []).forEach(function (a) {
+      poner(a, a.off === null || typeof it.t !== "string" ? (a.fin ? m.w : 0) : medir(it.t.slice(0, a.off), tam, fuente));
+    });
+    if (typeof it.t !== "string") return;
+    (it.origen || []).forEach(function (o) {
+      (ANCLAS_F.get(o.src) || []).forEach(function (a) {
+        var off = a.off === null ? (a.fin ? o.src.t.length : 0) : a.off;
+        if (off < o.desde || off > o.desde + o.len) return;
+        poner(a, medir(it.t.slice(0, o.en + off - o.desde), tam, fuente));
+      });
+    });
+  }
   function dibujarItsF(its, x, mid, color, tam, fuente, agregar) {
     var lh = tam * fuente.lh;
     its = parentesisF(its, tam, fuente);
@@ -6404,9 +6491,218 @@
           else raya = { x0: xt0, x1: xt1, color: it.tachar };
         }
       }
+      if (ANCLAS_F) registrarAnclasF(it, x, mid, m, tam, fuente);
       x += m.w;
     });
     cerrarRaya();
+  }
+
+  // PROPIEDAD DISTRIBUTIVA, marcada: si la nota del paso siguiente dice
+  // «distributiva», en el renglon se buscan los productos «factor·(a + b)»,
+  // «(a + b)·factor» y «(a + b)(c + d)» que en el renglon siguiente ya no
+  // estan (los que se distribuyeron). Devuelve { color, marcas } con, por
+  // producto, los terminos del factor y los de la suma (como posiciones de
+  // caracteres: [item, desde, item, hasta]), o null.
+  var DIST_PASO = 0.3; // escalon de altura entre flechas de la distributiva
+  // dibuja la distributiva: corchete chico sobre cada termino del factor
+  // (rangos [x0, x1]) y flechas curvas a cada termino de la suma; las del
+  // 1.er termino del factor van arriba (yAr), las del 2.º abajo (yAb)...
+  function flechasDistF(agregar, factores, sumas, yAr, yAb, tam, color, pata) {
+    pata = tam * (pata || 0.18);
+    factores.forEach(function (xf, k) {
+      var arr = k % 2 === 0, sg = arr ? -1 : 1, y0 = arr ? yAr : yAb, xm = (xf[0] + xf[1]) / 2;
+      var yc = y0 + sg * tam * 0.1;
+      agregar(trazo([[xf[0], yc - sg * pata], [xf[0], yc], [xf[1], yc], [xf[1], yc - sg * pata]],
+        { strokeColor: color, strokeWidth: 1.5 }));
+      // de la mas cercana a la mas lejana, cada una un escalon mas alta
+      var centros = sumas.map(function (xt) { return (xt[0] + xt[1]) / 2; });
+      var orden = centros.map(function (c, j) { return j; }).sort(function (a, b) {
+        return Math.abs(centros[a] - xm) - Math.abs(centros[b] - xm);
+      });
+      centros.forEach(function (xe, j) {
+        // media elipse: sale y llega en vertical, suave arriba
+        var h = tam * (0.4 + DIST_PASO * orden.indexOf(j)), yf = y0 + sg * tam * 0.02, pts = [];
+        for (var q = 0; q <= 8; q++) {
+          var t = Math.PI * q / 8, u = (1 - Math.cos(t)) / 2;
+          pts.push([xm + (xe - xm) * u, yc + (yf - yc) * u + sg * h * Math.sin(t)]);
+        }
+        agregar(trazo(pts, { type: "arrow", endArrowhead: "arrow", strokeColor: color, strokeWidth: 1.5, roundness: { type: 2 } }));
+      });
+    });
+  }
+  var SUPER_DIST = /[⁰¹²³⁴⁵⁶⁷⁸⁹ⁿᵏ⁺⁻⁽⁾!]/;
+  function notaDistributivaF(nota) {
+    var r = null;
+    (nota || []).forEach(function (t) {
+      if (!r && /distributiva/i.test(t.t || "") && !/factor común|inversa/i.test(t.t || "")) r = t.color || TINTA;
+    });
+    return r;
+  }
+  function caracteresF(lst) {
+    var cs = [];
+    lst.forEach(function (it, i) {
+      if (typeof it.t === "string" && !it.tachar) for (var k = 0; k < it.t.length; k++) cs.push({ c: it.t[k], it: i, off: k });
+      else if (!it.marca) cs.push({ c: it.sup ? "²" : "□", it: i, off: 0, opaco: true });
+    });
+    return cs;
+  }
+  // texto plano (con lo de adentro de las fracciones, potencias...)
+  function planoItsDistF(lst) {
+    return lst.map(function (it) {
+      if (typeof it.t === "string") return it.t;
+      if (it.frac) return "[" + planoItsDistF(it.frac[0]) + "/" + planoItsDistF(it.frac[1]) + "]";
+      if (it.sup) return "^[" + planoItsDistF(it.sup) + "]";
+      if (it.raiz) return "√[" + planoItsDistF(it.raiz) + "]";
+      return "";
+    }).join("");
+  }
+  function planoDistF(l) {
+    var t = "";
+    [l.izq, l.der].forEach(function (lst) {
+      if (typeof lst === "string") t += lst;
+      else if (Array.isArray(lst)) t += planoItsDistF(lst);
+      t += "=";
+    });
+    return t.replace(/\s+/g, "");
+  }
+  // la lista y los numeradores de sus fracciones (las flechas van arriba)
+  function listasDistF(lst) {
+    var r = [lst];
+    lst.forEach(function (it) { if (it.frac) r = r.concat(listasDistF(it.frac[0])); });
+    return r;
+  }
+  function productosDistF(lst, sigPlano) {
+    var cs = caracteresF(lst), par = [], pila = [];
+    cs.forEach(function (c, i) {
+      if (c.c === "(" || c.c === "[") pila.push(i);
+      else if ((c.c === ")" || c.c === "]") && pila.length) { var p = pila.pop(); par[p] = i; par[i] = p; }
+    });
+    var esp = function (i) { return !cs[i] || cs[i].c === " "; };
+    // terminos de lo que hay entre p y q (exclusive), separados por « + » / « − »
+    var terminos = function (p, q) {
+      var ts = [], ini = p + 1, prof = 0;
+      for (var k = p + 1; k < q; k++) {
+        var c = cs[k].c;
+        if (c === "(" || c === "[") prof++;
+        else if (c === ")" || c === "]") prof--;
+        else if (!prof && (c === "+" || c === "−") && esp(k - 1) && esp(k + 1) && k > p + 1) {
+          ts.push([ini, k - 2]); ini = k + 2;
+        }
+      }
+      ts.push([ini, q - 1]);
+      return ts.filter(function (t) { return t[1] >= t[0]; });
+    };
+    var texto = function (a, b) {
+      var t = "";
+      for (var k = a; k <= b; k++) t += cs[k].opaco ? planoItsDistF([lst[cs[k].it]]) : cs[k].c;
+      return t.replace(/\s+/g, "");
+    };
+    // un factor «entero»: [desde, hasta] -> sus terminos (si es (a + b), cada uno)
+    var partes = function (a, b) {
+      if (cs[a].c === "(" && par[a] === b) { var ts = terminos(a, b); if (ts.length > 1) return ts; }
+      return [[a, b]];
+    };
+    var rango = function (t) {
+      var c0 = cs[t[0]], c1 = cs[t[1]];
+      return { de: lst[c0.it], o0: c0.opaco ? null : c0.off, a: lst[c1.it], o1: c1.opaco ? null : c1.off + 1 };
+    };
+    var res = [];
+    cs.forEach(function (c, p) {
+      if ((c.c !== "(" && c.c !== "[") || par[p] === undefined) return;
+      var q = par[p], ts = terminos(p, q);
+      if (ts.length < 2) return;
+      var tras = cs[q + 1];
+      if (tras && (SUPER_DIST.test(tras.c) || tras.opaco && tras.c === "²")) return; // potencia o factorial
+      var fa = null, fb = null;
+      // factor de la izquierda: lo pegado antes del parentesis (o « · »)
+      var e = p - 1;
+      if (cs[e] && cs[e].c === "·") e--;
+      else if (cs[e] && cs[e].c === " " && cs[e - 1] && cs[e - 1].c === "·") e -= 3;
+      if (cs[e] && cs[e].c !== " " && "([+−=<>≤≥".indexOf(cs[e].c) < 0) {
+        var s = e;
+        // «(a + b)(c + d)»: el factor es solo el parentesis de al lado
+        if ((cs[e].c === ")" || cs[e].c === "]") && par[e] !== undefined) s = par[e];
+        else while (s > 0) {
+          var ant = cs[s - 1];
+          if ((cs[s].c === ")" || cs[s].c === "]") && par[s] !== undefined) { s = par[s]; continue; }
+          if (ant.c === " " || ant.c === "(" || ant.c === "[" || ant.c === "=") break;
+          s--;
+        }
+        if ((cs[s].c === ")" || cs[s].c === "]") && par[s] !== undefined) s = par[s];
+        // «(a + b)(c + d)(…)»: lo de la derecha se distribuye con su vecino
+        if (texto(s, e) !== "−" && !(tras && (tras.c === "(" || tras.c === "[") && cs[p - 1].c !== ")")) { fa = s; fb = e; }
+      }
+      var desde = fa === null ? p : fa, hasta = q;
+      // factor de la derecha: lo pegado despues del parentesis (o de « · »)
+      var f = q + 1;
+      if (cs[f] && cs[f].c === "·") f++;
+      else if (cs[f] && cs[f].c === " " && cs[f + 1] && cs[f + 1].c === "·" && cs[f + 2] && cs[f + 2].c === " ") f += 3;
+      if (fa === null && cs[f] && cs[f].c !== " " && "+−=)]·(".indexOf(cs[f].c) < 0) {
+        var f0 = f;
+        while (cs[f + 1] && cs[f + 1].c !== " " && "()[]+−=".indexOf(cs[f + 1].c) < 0) f++;
+        fa = f0; fb = f; hasta = f;
+      }
+      if (fa === null) return;
+      if (sigPlano.indexOf(texto(desde, hasta)) >= 0) return; // no se distribuyo en este paso
+      res.push({ factor: partes(fa, fb).map(rango), suma: ts.map(rango) });
+    });
+    return res;
+  }
+  // FACTOR COMUN, marcado aunque el generador no lo indique: si la nota del
+  // paso siguiente dice «factor común», llaves sobre los terminos del renglon
+  // (de cada miembro o numerador) que en el renglon siguiente ya no estan
+  // como termino (los que se agruparon). Solo si son dos o mas.
+  function notaFactorComunF(nota) {
+    var r = null;
+    (nota || []).forEach(function (t) { if (!r && /factor común/i.test(t.t || "")) r = t.color || TINTA; });
+    return r;
+  }
+  function terminosListaF(lst) {
+    var cs = caracteresF(lst), ts = [], ini = 0, prof = 0;
+    var esp = function (k) { return !cs[k] || cs[k].c === " "; };
+    var cerrar = function (fin) {
+      var a = ini, b = fin;
+      while (a <= b && cs[a].c === " ") a++;
+      while (b >= a && cs[b].c === " ") b--;
+      if (a > b) return;
+      var t = "";
+      for (var k = a; k <= b; k++) t += cs[k].opaco ? planoItsDistF([lst[cs[k].it]]) : cs[k].c;
+      ts.push({ t: t.replace(/\s+/g, ""), rango: { de: lst[cs[a].it], o0: cs[a].opaco ? null : cs[a].off,
+        a: lst[cs[b].it], o1: cs[b].opaco ? null : cs[b].off + 1 } });
+    };
+    for (var k = 0; k < cs.length; k++) {
+      var c = cs[k].c;
+      if (c === "(" || c === "[") prof++;
+      else if (c === ")" || c === "]") prof--;
+      else if (!prof && (c === "+" || c === "−") && esp(k - 1) && esp(k + 1) && k > 0) { cerrar(k - 1); ini = k + 1; }
+      else if (!prof && (c === "=" || c === "<" || c === ">" || c === "≤" || c === "≥")) { cerrar(k - 1); ini = k + 1; }
+    }
+    cerrar(cs.length - 1);
+    return ts;
+  }
+  function factorComunF(l, sig) {
+    var color = sig && notaFactorComunF(sig.nota);
+    if (!color || l.arriba || l.marcar) return null;
+    var listas = function (x) { return (Array.isArray(x.izq) ? listasDistF(x.izq) : []).concat(listasDistF(x.der)); };
+    var quedan = {};
+    listas(sig).forEach(function (lst) { terminosListaF(lst).forEach(function (t) { quedan[t.t] = true; }); });
+    var mejor = null;
+    listas(l).forEach(function (lst) {
+      var ts = terminosListaF(lst);
+      if (ts.length < 2) return;
+      var van = ts.filter(function (t) { return !quedan[t.t]; });
+      if (van.length >= 2 && (!mejor || van.length > mejor.length)) mejor = van;
+    });
+    return mejor ? { color: color, rangos: mejor.map(function (t) { return t.rango; }) } : null;
+  }
+  function distributivaF(l, sig) {
+    var color = sig && notaDistributivaF(sig.nota);
+    if (!color) return null;
+    var sp = planoDistF(sig), marcas = [];
+    (Array.isArray(l.izq) ? listasDistF(l.izq) : []).concat(listasDistF(l.der)).forEach(function (lst) {
+      productosDistF(lst, sp).forEach(function (m) { marcas.push(m); });
+    });
+    return marcas.length ? { color: color, marcas: marcas } : null;
   }
 
   // Dibuja las lineas con los "=" alineados; la nota de cada paso va a la
@@ -6433,11 +6729,27 @@
     // renglon (no en el borde del bloque) y sus ramas cuelgan desde ahi: asi
     // queda igual con el desarrollo entero que partido entre hojas
     var xLlave = x;
+    // distributiva: flechas curvas del factor a cada termino (arriba; si el
+    // factor es una suma, las de su 2.º termino van abajo)
+    var fcom = lineas.map(function (l, i) { return factorComunF(l, lineas[i + 1]); });
+    var dist = lineas.map(function (l, i) {
+      var d = distributivaF(l, lineas[i + 1]);
+      if (d) {
+        d.arriba = true;
+        d.abajo = d.marcas.some(function (mk) { return mk.factor.length > 1; });
+        // flechas anidadas: la del termino mas lejano, mas alta (no se pisan)
+        var n = Math.max.apply(null, d.marcas.map(function (mk) { return mk.suma.length; }));
+        d.alto = tam * (0.6 + DIST_PASO * (n - 1));
+      }
+      return d;
+    });
     lineas.forEach(function (l, i) {
       if ((l.sub || l.corte) && i) yy += lh * 0.5;
+      if (dist[i]) yy += dist[i].alto;
+      if (fcom[i]) yy += tam * 0.65;
       if (arriba && l.nota) { yNota[i] = yy; yy += l.nota.length * hN + tam * 0.15; }
       // llaves por encima (`arriba`): lugar para la llave y su texto
-      if (l.arriba) yy += tam * 0.55 + hN;
+      if (l.arriba) yy += tam * 0.55 + (l.arriba.some(function (s) { return s.texto; }) ? hN : tam * 0.1);
       var xRel = x + grupos[l.grupo].w, xDer = xRel + wIg;
       var m = medirItsF(l.der, tam, fuente), xs = l.rama ? xLlave + tam * 4 : l.rel === null ? x : xDer + (l.sepCaja ? tam * 0.4 : 0);
       var xIni = xs;
@@ -6457,7 +6769,7 @@
       filas.push({ mid: yy + extra / 2 + m.ar, xs: xs, xRel: xRel, m: m, fin: xs + m.w, xL: xL });
       if (!l.libre) der = Math.max(der, xs + m.w); // los textos sueltos no corren las notas
       yy += m.ar + m.ab + extra + (m.ar + m.ab > lh + 2 ? lh * 0.45 : lh * 0.2) + (l.llave ? tam * 0.6 : 0)
-        + (l.marcar ? Math.max(tam * 2.8, l.marcar.texto.length * hN + tam * 1.6) : 0);
+        + (l.marcar ? Math.max(tam * 2.8, l.marcar.texto.length * hN + tam * 1.6) : 0) + (dist[i] && dist[i].abajo ? dist[i].alto : 0);
     });
     // bifurcaciones: llave debajo del renglon `llave`, tallo hasta la ultima
     // rama que le sigue y una flecha a cada rama
@@ -6485,6 +6797,17 @@
         var xna = l.rel ? f.xRel : l.izq ? x : f.xs;
         l.nota.forEach(function (t, j) { agregar(texto(xna, yNota[i] + j * hN, t.t, tamN, fuente, t.color, "left")); });
       }
+      // llaves y flechas: los items marcados guardan donde se dibujan (aunque
+      // esten adentro de una fraccion o de un parentesis)
+      ANCLAS_F = new Map();
+      var llavesL = (l.arriba || []).map(function (s) { return { s: s, a0: anclaIniF(s.de), a1: anclaFinF(s.a) }; });
+      if (fcom[i]) fcom[i].rangos.forEach(function (r) {
+        var an = rangoAnclasF(r);
+        llavesL.push({ s: { color: fcom[i].color }, a0: an[0], a1: an[1] });
+      });
+      var distL = dist[i] ? dist[i].marcas.map(function (mk) {
+        return { f: mk.factor.map(rangoAnclasF), s: mk.suma.map(rangoAnclasF) };
+      }) : [];
       // el miembro izquierdo, contra el «=» (alineado a la derecha de su columna)
       if (Array.isArray(l.izq)) dibujarItsF(l.izq, f.xRel - medirItsF(l.izq, tam, fuente).w - medir(" ", tam, fuente), f.mid, col, tam, fuente, agregar);
       else if (l.izq) agregar(texto(f.xRel - medir(l.izq + " ", tam, fuente), f.mid - lh / 2, l.izq, tam, fuente, col, "left"));
@@ -6500,24 +6823,35 @@
         agregar(trazo([[xt, f.mid], [f.xs - tam * 0.4, f.mid]], { type: "arrow", endArrowhead: "arrow", strokeColor: TINTA, strokeWidth: 1.5 }));
       }
       dibujarItsF(l.der, f.xs, f.mid, col, tam, fuente, agregar);
+      ANCLAS_F = null;
       // posicion de los terminos de..a (sin los espacios de adelante ni de atras)
       function tramoX(de, a) {
-        var k0 = l.der.indexOf(de), k1 = l.der.indexOf(a);
-        var antes = medirItsF(l.der.slice(0, k0), tam, fuente).w, primero = l.der[k0], ultimo = l.der[k1];
+        var lst = l.der, x0 = f.xs;
+        var k0 = lst.indexOf(de), k1 = lst.indexOf(a);
+        var antes = medirItsF(lst.slice(0, k0), tam, fuente).w, primero = lst[k0], ultimo = lst[k1];
         if (primero.t) antes += medir(primero.t.slice(0, primero.t.length - primero.t.replace(/^\s+/, "").length), tam, fuente);
-        var hasta = medirItsF(l.der.slice(0, k1 + 1), tam, fuente).w;
+        var hasta = medirItsF(lst.slice(0, k1 + 1), tam, fuente).w;
         if (ultimo.t) hasta -= medir(ultimo.t.slice(ultimo.t.replace(/\s+$/, "").length), tam, fuente);
-        return [f.xs + antes, f.xs + hasta];
+        return [x0 + antes, x0 + hasta];
       }
-      (l.arriba || []).forEach(function (s) {
+      llavesL.forEach(function (L1) {
         // llave por encima de los terminos, con el texto centrado arriba
-        var xx = tramoX(s.de, s.a), ya = f.mid - f.m.ar - tam * 0.12, pa = tam * 0.3;
+        var s = L1.s;
+        if (!L1.a0.ok || !L1.a1.ok) return;
+        var xx = [L1.a0.x, L1.a1.x], ya = f.mid - f.m.ar - tam * 0.12, pa = tam * 0.3;
         agregar(trazo([[xx[0], ya + pa], [xx[0], ya], [xx[1], ya], [xx[1], ya + pa]],
           { strokeColor: s.color, strokeWidth: 1.5 }));
+        if (!s.texto) return;
         // el texto no se separa de su llave al repartir en hojas
         var ta = texto((xx[0] + xx[1]) / 2, ya - tam * 0.1 - hN, s.texto, tamN, fuente, s.color, "center");
         ta.customData = { pizarraUne: tam * 1.1 }; // también con el título de arriba
         agregar(ta);
+      });
+      distL.forEach(function (mk) {
+        var ok = function (r) { return r[0].ok && r[1].ok; }, xr = function (r) { return [r[0].x, r[1].x]; };
+        if (!mk.f.every(ok) || !mk.s.every(ok)) return;
+        var yAr = f.mid - f.m.ar - tam * 0.08, yAb = f.mid + f.m.ab + tam * 0.08;
+        flechasDistF(agregar, mk.f.map(xr), mk.s.map(xr), yAr, yAb, tam, dist[i].color);
       });
       if (l.marcar) {
         var xx0 = tramoX(l.marcar.de, l.marcar.a), xa = xx0[0], xb = xx0[1];
@@ -6625,8 +6959,10 @@
     var env = function (its, corchete) { return pre ? [pre + (corchete ? "[" : "(")].concat(itF(its), [corchete ? "]" : ")"]) : itF(its); };
     var masC = frCero(C) ? "" : conSignoF(C, 0, v);
     L.push(LnF(nom, "=", poliF(a, b, c, v)));
-    if (pre) L.push(LnF(null, "=", [TF(pre, COLOR_PRODUCTO), "(" + poliF(fr(1), B, C, v) + ")"],
-      notaF("Sacar factor común " + frTexto(a), COLOR_PRODUCTO)));
+    if (pre) {
+      llavesF(L[0], COLOR_PRODUCTO);
+      L.push(LnF(null, "=", sacadoF(pre, poliF(fr(1), B, C, v), COLOR_PRODUCTO), notaF("Sacar factor común " + frTexto(a), COLOR_PRODUCTO)));
+    }
     var cuad, K;
     if (!frCero(B)) {
       var hs = cuadradoF(frTexto(h)), lin = textoPoli([[fr(1), 2], [B, 1]], v);
@@ -6739,7 +7075,8 @@
     var A = ent[0] / g * (ent[0] < 0 ? -1 : 1), Bq = ent[1] / g * (ent[0] < 0 ? -1 : 1), Cq = ent[2] / g * (ent[0] < 0 ? -1 : 1);
     var pre = prefijoF(k), Q = poliF(fr(A), fr(Bq), fr(Cq), v);
     if (pre) {
-      L.push(LnF(nom, "=", [TF(frTexto(k), COLOR_PRODUCTO), "(" + Q + ")"], notaF("Sacar factor común " + frTexto(k), COLOR_PRODUCTO)));
+      if (L.length === 1) llavesF(L[0], COLOR_PRODUCTO);
+      L.push(LnF(nom, "=", sacadoF(frTexto(k), Q, COLOR_PRODUCTO), notaF("Sacar factor común " + frTexto(k), COLOR_PRODUCTO)));
       L.push(LnF(null, null, "Factorizamos " + Q + ":"));
     }
     var cortar = function () { if (op.discriminante && L[inicio]) L[inicio].corte = true; };
@@ -6750,7 +7087,8 @@
     var ax2 = mono(A, 2), b1, b2t, fin;
     if (Cq === 0) {
       b1 = bin(A, Bq);
-      L.push(LnF(null, "=", [TF(v, COLOR_PRODUCTO), "(" + b1 + ")"], notaF("Sacar factor común " + v, COLOR_PRODUCTO)));
+      if (!pre && L.length === 1) llavesF(L[0], COLOR_PRODUCTO);
+      L.push(LnF(null, "=", sacadoF(v, b1, COLOR_PRODUCTO), notaF("Sacar factor común " + v, COLOR_PRODUCTO)));
       fin = pre + v + "(" + b1 + ")";
       L.push(LnF(nom, "=", fin, null, color));
       cortar();
@@ -6805,17 +7143,23 @@
       }
     }
     // a'x² + px + qx + c' y factor comun por grupos
-    L.push(LnF(null, "=", [ax2, TF(sig(p, 1) + sig(q, 1), COLOR_SUMA), sig(Cq, 0)],
-      notaF("Aplicar la propiedad distributiva", COLOR_SUMA)));
+    // cada factor comun de los grupos en su color: llaves sobre los terminos
+    // que se agrupan y, en el renglon siguiente, en ese color solo el factor,
+    // los parentesis y el signo de adentro
+    var CG1 = COLOR_CASO, CG2 = COLOR_B, CG3 = COLOR_PRODUCTO;
+    var lDist = LnF(null, "=", ax2 + sig(p, 1) + sig(q, 1) + sig(Cq, 0), notaF("Aplicar la propiedad distributiva", COLOR_B));
+    L.push(llavesF(lDist, CG1, [0, 1]));
     var g1 = mcdAbs(A, p), g2 = (q < 0 ? -1 : 1) * mcdAbs(q, Cq);
     b1 = bin(A / g1, p / g1); b2t = bin(q / g2, Cq / g2);
     var m1 = (g1 === 1 ? "" : g1) + v;
-    L.push(LnF(null, "=", [TF(m1 + "(" + b1 + ")", COLOR_PRODUCTO), sig(q, 1) + sig(Cq, 0)],
-      notaF("Sacar factor común " + m1, COLOR_PRODUCTO)));
-    L.push(LnF(null, "=", [m1 + "(" + b1 + ") + ", TF(pn(g2) + "(" + b2t + ")", COLOR_PRODUCTO)],
-      notaF("Sacar factor común " + frTexto(fr(g2)), COLOR_PRODUCTO)));
+    var gr1 = sacadoF(m1, b1, CG1);
+    L.push(llavesF(LnF(null, "=", gr1.concat([sig(q, 1) + sig(Cq, 0)]), notaF("Sacar factor común " + m1, CG1)), CG2, [1, 2]));
+    var gr2 = sacadoF(pn(g2), b2t, CG2);
+    var lG = LnF(null, "=", [m1 + "(" + b1 + ")", " + "].concat(gr2), notaF("Sacar factor común " + frTexto(fr(g2)), CG2));
+    lG.arriba = [{ de: lG.der[0], a: lG.der[0], color: CG3 }, { de: gr2[0], a: gr2[gr2.length - 1], color: CG3 }];
+    L.push(lG);
     var crudo = "(" + m1 + " + " + pn(g2) + ")", limpio = "(" + textoPoli([[fr(g1), 1], [fr(g2), 0]], v) + ")";
-    L.push(LnF(null, "=", [TF("(" + b1 + ")", COLOR_PRODUCTO), crudo], notaF("Sacar factor común (" + b1 + ")", COLOR_PRODUCTO)));
+    L.push(LnF(null, "=", [TF("(" + b1 + ")", CG3), crudo], notaF("Sacar factor común (" + b1 + ")", CG3)));
     if (limpio !== crudo) L.push(LnF(null, "=", "(" + b1 + ")" + limpio, notaF("Resolver los signos", COLOR_SUMA)));
     fin = pre + ("(" + b1 + ")" === limpio ? "(" + b1 + ")²" : "(" + b1 + ")" + limpio);
     L.push(LnF(nom, "=", fin, pre ? notaF("Volver a multiplicar por " + frTexto(k), COLOR_PRODUCTO) : null, color));
@@ -8225,12 +8569,19 @@
   function copiaCE(n, limpiar) {
     var c = {};
     for (var q in n) if (q !== "a" && q !== "b") c[q] = n[q];
-    if (limpiar) { delete c.color; delete c.tachar; }
+    if (limpiar) { delete c.color; delete c.tachar; delete c.marco; }
     if (n.a) c.a = copiaCE(n.a, limpiar);
     if (n.b) c.b = copiaCE(n.b, limpiar);
     return c;
   }
   function pintarCE(n, color) { n.color = color; if (n.a) pintarCE(n.a, color); if (n.b) pintarCE(n.b, color); return n; }
+  // lo de adentro de un factor comun: sus parentesis y los signos entre sus
+  // terminos van en el color del paso (los terminos, no)
+  function marcoCE(n, color) {
+    n.marco = color;
+    for (var x = n; x.k === "+" || x.k === "-"; x = x.a) x.marco = color;
+    return n;
+  }
   // recorre el arbol de abajo hacia arriba: f devuelve el nodo nuevo o nada
   function mapCE(n, f) {
     var c = {};
@@ -9064,7 +9415,7 @@
       var m = 0;
       while (D[m].n === 0n) m++;
       var resto = D.slice(m), xm = X + (m > 1 ? superindice(m) : "");
-      var fc = [TF(xm + " · (")].concat(itemsPolyCE(resto, X), [TF(")")]);
+      var fc = [TF(xm, COLOR_PRODUCTO), TF(" · "), TF("(", COLOR_PRODUCTO)].concat(signosF(itemsPolyCE(resto, X), COLOR_PRODUCTO), [TF(")", COLOR_PRODUCTO)]);
       var lf = ln(fc, "=", [TF("0")], [["Sacar factor común " + xm], COLOR_PRODUCTO]);
       lf.llave = true;
       L.push(ramaF(X, [TF("0")], notaF("Un producto es 0 si algún factor es 0", COLOR_PRODUCTO)));
@@ -9167,9 +9518,9 @@
         out.push(it);
         return;
       }
-      if (paren) T("(", c);
+      if (paren) T("(", x.marco || c);
       emitir(x, c);
-      if (paren) T(")", c);
+      if (paren) T(")", x.marco || c);
     }
     function emitir(x, c) {
       var col = x.color || c, it;
@@ -9195,7 +9546,7 @@
         case "neg": T("−", col); poner(x.a, col, suma(x.a) || x.a.k === "neg" || negativoCE(x.a)); return;
         case "+": case "-":
           poner(x.a, col, false);
-          T(x.k === "+" ? " + " : " − ", col);
+          T(x.k === "+" ? " + " : " − ", col || x.marco);
           poner(x.b, col, x.b.k === "neg" || negativoCE(x.b) || (x.k === "-" && suma(x.b)));
           return;
         case "·":
@@ -9406,7 +9757,7 @@
     var afuera = function (color) {
       return comunes.map(function (f) { var c = copiaCE(f, true); return color ? pintarCE(c, color) : c; });
     };
-    var sacado = afuera(COLOR_PRODUCTO).concat([dentro]).reduce(function (a, b) { return opCE("·", a, b); });
+    var sacado = afuera(COLOR_PRODUCTO).concat([marcoCE(copiaCE(dentro), COLOR_PRODUCTO)]).reduce(function (a, b) { return opCE("·", a, b); });
     var listo = afuera(null).concat([pintarCE(nuevo, COLOR_SUMA)]).reduce(function (a, b) { return opCE("·", a, b); });
     var igual = textoItemsCE(itemsCE(dentro, {})) === textoItemsCE(itemsCE(nuevo, {}));
     return { sacado: sacado, cuentas: igual ? null : listo, fin: copiaCE(listo, true),
@@ -11271,6 +11622,7 @@
         else xs.push(x);
       });
       r = xs.length === 1 ? xs[0] : { k: n.k, xs: xs };
+      if (n.marco && r.xs) r.marco = true;
     } else if (n.k === "not") r = { k: "not", a: planchar(n.a) };
     else if (n.a) r = { k: n.k, a: planchar(n.a), b: planchar(n.b) };
     else r = n;
@@ -11369,11 +11721,16 @@
       if (!r1.length || !r2.length) continue; // eso es absorcion
       var adentro = planchar({ k: n.k, xs: [juntar(dual, r1), juntar(dual, r2)] });
       if (!leySimplificacion(adentro)) continue;
-      var nuevo = { k: dual, xs: comunes.concat([adentro]) };
+      // marcado como en los otros generadores: el factor comun, los
+      // parentesis y los signos de adentro (no los terminos de adentro)
+      var marcado = planchar(adentro);
+      if (marcado.xs) { marcado = { k: marcado.k, xs: marcado.xs }; marcado.marco = true; }
+      var nuevo = { k: dual, xs: comunes.map(conMarca).concat([marcado]) };
       var otros = xs.slice();
       otros.splice(j, 1);
       otros[i] = nuevo;
-      return { n: juntar(n.k, otros), ley: "factor", op: n.k };
+      return { n: juntar(n.k, otros), ley: "factor", op: n.k, premarcado: true,
+        foco: { tipo: "factor", claves: [claveSimp(xs[i]), claveSimp(xs[j])] } };
     }
     return null;
   }
@@ -11391,7 +11748,8 @@
         var nuevo = { k: dual, xs: [{ k: n.k, xs: [xs[i], xs[j].xs[pos]] }, { k: n.k, xs: [xs[i], juntar(dual, resto)] }] };
         var otros = xs.filter(function (x, k) { return k !== i && k !== j; });
         otros.splice(Math.min(i, j), 0, nuevo);
-        return { n: juntar(n.k, otros), ley: "distributiva", op: n.k };
+        return { n: juntar(n.k, otros), ley: "distributiva", op: n.k,
+          foco: { tipo: "dist", claves: [claveSimp(xs[i]), claveSimp(xs[j])] } };
       }
     }
     return null;
@@ -11426,7 +11784,8 @@
         var otros = xs.filter(function (x, q) { return q !== i && q !== j; });
         otros.splice(Math.min(i, j), 0, repartido);
         var r = juntar(K, otros);
-        if (tamSimp(reducirSimp(planchar(r))) < tam) return { n: r, ley: "distributiva", op: K };
+        if (tamSimp(reducirSimp(planchar(r))) < tam) return { n: r, ley: "distributiva", op: K,
+          foco: { tipo: "dist", claves: [claveSimp(xs[i]), claveSimp(xs[j])] } };
       }
     }
     return null;
@@ -11486,26 +11845,31 @@
     var con = function (m) { var xs = n.xs.slice(); xs[k] = m; return { k: K, xs: xs }; };
     var p1 = con({ k: D, xs: tk.concat([conMarca({ k: "c", v: D === "and" })]) });
     var p2 = con({ k: D, xs: tk.concat([conMarca({ k: K, xs: [l, complementoSimp(l)] })]) });
-    var xs3 = n.xs.slice();
+    var xs3 = n.xs.slice(), suma = { k: K, xs: [l, complementoSimp(l)] };
     xs3.splice(k, 1, conMarca({ k: D, xs: ordenarLits([l].concat(tk)) }), conMarca({ k: D, xs: ordenarLits([complementoSimp(l)].concat(tk)) }));
-    return { pasos: [{ n: p1, ley: "identidad" }, { n: p2, ley: "complemento", op: K }, { n: { k: K, xs: xs3 }, ley: "distributiva" }] };
+    return { pasos: [{ n: p1, ley: "identidad" }, { n: p2, ley: "complemento", op: K },
+      { n: { k: K, xs: xs3 }, ley: "distributiva", foco: { tipo: "dist", claves: [tk.map(claveSimp), claveSimp(suma)] } }] };
   }
   // x'z + xy'z = x'z + x'y'z + xy'z = x'z + y'z(x' + x) (despues complemento e identidad)
   function consensoAgregar(n, j, l, C) {
     var K = n.k, D = dualSimp(K);
     var xs1 = n.xs.concat([conMarca({ k: D, xs: ordenarLits([l].concat(C)) })]);
     var xs2 = n.xs.slice();
-    xs2[j] = conMarca({ k: D, xs: C.concat([{ k: K, xs: [l, complementoSimp(l)] }]) });
-    return { pasos: [{ n: { k: K, xs: xs1 }, ley: "absorcion" }, { n: { k: K, xs: xs2 }, ley: "factor" }] };
+    // factor comun: en color solo C, los parentesis y el signo de adentro
+    xs2[j] = { k: D, xs: C.map(conMarca).concat([{ k: K, xs: [l, complementoSimp(l)], marco: true }]) };
+    return { pasos: [{ n: { k: K, xs: xs1 }, ley: "absorcion" }, { n: { k: K, xs: xs2 }, ley: "factor",
+      foco: { tipo: "factor", claves: [claveSimp(n.xs[j]), claveSimp(xs1[xs1.length - 1])] } }] };
   }
 
   // aplica la ley en el primer lugar donde se pueda (de afuera hacia adentro).
   // Devuelve { pasos: [{ n, ley, op }] }: una ley puede dar varios pasos seguidos
   // (el consenso desarrollado), que se escriben sin que otra ley se meta en el medio.
   // (las leyes de varios pasos marcan ellas mismas lo que cambia)
-  function comoPasos(r, o) { return r && (r.pasos ? r : { pasos: [{ n: marcarCambio(o, r.n), ley: r.ley, op: r.op }] }); }
+  function comoPasos(r, o) {
+    return r && (r.pasos ? r : { pasos: [{ n: r.premarcado ? r.n : marcarCambio(o, r.n), ley: r.ley, op: r.op, foco: r.foco }] });
+  }
   function envolverPasos(r, f) {
-    return { pasos: r.pasos.map(function (p) { return { n: f(p.n), ley: p.ley, op: p.op }; }) };
+    return { pasos: r.pasos.map(function (p) { return { n: f(p.n), ley: p.ley, op: p.op, foco: p.foco }; }) };
   }
   function aplicarLeySimp(n, ley) {
     var r = comoPasos(ley(n), n), h;
@@ -11542,7 +11906,7 @@
         if (pasos.error) return;
         var nuevo = planchar(p.n);
         if (!equivalentesSimp(arbol, nuevo, vars)) { pasos.error = true; return; }
-        if (imprimirSimp(nuevo, N) !== imprimirSimp(actual, N)) pasos.push({ n: nuevo, ley: p.ley, op: p.op });
+        if (imprimirSimp(nuevo, N) !== imprimirSimp(actual, N)) pasos.push({ n: nuevo, ley: p.ley, op: p.op, foco: p.foco });
         actual = nuevo;
       });
     }
@@ -11574,7 +11938,17 @@
   // escritura con los parentesis justos
   function precSimp(n) { return { iff: 0, imp: 1, or: 2, xor: 2, dif: 2, sdif: 2, and: 3, not: 4 }[n.k] === undefined ? 5 : { iff: 0, imp: 1, or: 2, xor: 2, dif: 2, sdif: 2, and: 3, not: 4 }[n.k]; }
   // pedazos de texto { t, m } (m: es parte de lo que cambio en el ultimo paso)
+  // cada pedazo guarda en `ini` / `fin` los nodos que empiezan o terminan ahi
+  // (para ubicar llaves y flechas sobre un nodo)
   function pedazosSimp(n, N, enMarca) {
+    var r = pedazosNodoSimp(n, N, enMarca);
+    if (r.length) {
+      (r[0].ini = r[0].ini || []).push(n);
+      (r[r.length - 1].fin = r[r.length - 1].fin || []).push(n);
+    }
+    return r;
+  }
+  function pedazosNodoSimp(n, N, enMarca) {
     var S = NOTACION_SIMP[N], m = !!(enMarca || n.marca);
     // en logica y conjuntos, entre operadores distintos siempre van parentesis
     // ((p ∧ q) ∨ r); en Boole alcanza con la precedencia (AB + C)
@@ -11583,12 +11957,12 @@
     function p(x, min) {
       var q = pedazosSimp(x, N, m);
       if (precSimp(x) >= Math.max(min, f)) return q;
-      var mx = m || !!x.marca;
+      var mx = m || !!x.marca || !!x.marco;
       return [{ t: "(", m: mx }].concat(q, [{ t: ")", m: mx }]);
     }
     function unir(listas, sep) {
       var out = [];
-      listas.forEach(function (l, i) { if (i && sep) out.push(T(sep)); out.push.apply(out, l); });
+      listas.forEach(function (l, i) { if (i && sep) out.push({ t: sep, m: m || !!n.marco }); out.push.apply(out, l); });
       return out;
     }
     switch (n.k) {
@@ -11610,6 +11984,36 @@
       case "iff": return unir([p(n.a, 1), p(n.b, 1)], S.iff);
     }
     return unir([p(n.a, 3), p(n.b, 3)], S[n.k]); // xor, dif, sdif
+  }
+  // hijos hermanos (de un mismo ∧/∨) con esas claves: cada clave puede ser
+  // una lista (un factor de varios literales); devuelve un grupo de nodos por
+  // clave, o null
+  function focoNodosSimp(arbol, claves) {
+    var grupos = claves.map(function (c) { return Array.isArray(c) ? c : [c]; }), res = null;
+    (function buscar(n) {
+      if (res || !n) return;
+      if (n.xs) {
+        var ks = n.xs.map(claveSimp), usados = [], ok = true;
+        var r = grupos.map(function (g) {
+          return g.map(function (c) {
+            for (var k = 0; k < ks.length; k++) if (usados.indexOf(k) < 0 && ks[k] === c) { usados.push(k); return n.xs[k]; }
+            ok = false;
+            return null;
+          });
+        });
+        if (ok) { res = r; return; }
+        n.xs.forEach(buscar);
+      } else { if (n.a) buscar(n.a); if (n.b) buscar(n.b); }
+    })(arbol);
+    return res;
+  }
+  function clonarSimp(n) {
+    var c = {};
+    for (var k in n) c[k] = n[k];
+    if (n.xs) c.xs = n.xs.map(clonarSimp);
+    if (n.a) c.a = clonarSimp(n.a);
+    if (n.b) c.b = clonarSimp(n.b);
+    return c;
   }
   function imprimirSimp(n, N) { return pedazosSimp(n, N).map(function (q) { return q.t; }).join(""); }
 
@@ -11640,11 +12044,19 @@
         var wMax = Math.max.apply(null, pasos.map(function (p) { return medir(imprimirSimp(p.n, N), tam, fuente); }));
         var xLey = xe + wMax + tam * 1.5;
         pasos.forEach(function (p, i) {
+          // copia con un nodo distinto por cada aparicion (una ley puede usar
+          // el mismo literal en dos lugares): asi se ubica cada uno
+          var arbol = clonarSimp(p.n);
+          // factor comun / distributiva en el paso siguiente: lugar arriba
+          // para las llaves o las flechas
+          var sigP = pasos[i + 1], foco = sigP && sigP.foco, nodos = foco && focoNodosSimp(arbol, foco.claves);
+          if (nodos && foco.tipo === "dist" && !nodos[1][0].xs) nodos = null;
+          if (nodos) y += foco.tipo === "dist" ? tam * (0.75 + DIST_PASO * (nodos[1][0].xs.length - 1)) : tam * 0.6;
           if (i === 0) { if (nom) agregar(texto(ox, y, nom + S.eq, tam, fuente, f.color, "left")); }
           else agregar(texto(x, y, S.eq, tam, fuente, TINTA, "left"));
           // la expresion, en tramos: lo que cambio en el color de la ley anterior
-          var tramos = [];
-          pedazosSimp(p.n, N).forEach(function (q) {
+          var tramos = [], pzs = pedazosSimp(arbol, N);
+          pzs.forEach(function (q) {
             var ult = tramos[tramos.length - 1];
             if (ult && ult.m === q.m) ult.t += q.t; else tramos.push({ t: q.t, m: q.m });
           });
@@ -11654,6 +12066,36 @@
             agregar(texto(xe + medir(hecho, tam, fuente), y, t.t, tam, fuente, c, "left"));
             hecho += t.t;
           });
+          if (nodos) {
+            // x de cada nodo: desde su primer pedazo hasta el ultimo (sin espacios)
+            // un grupo de nodos: desde el principio del primero hasta el final del ultimo
+            var rangoG = function (g) {
+              var rs = g.map(rango);
+              if (rs.some(function (r) { return !r; })) return null;
+              return [Math.min.apply(null, rs.map(function (r) { return r[0]; })), Math.max.apply(null, rs.map(function (r) { return r[1]; }))];
+            };
+            var rango = function (nd) {
+              var hecho2 = "", r = [null, null];
+              pzs.forEach(function (q) {
+                if ((q.ini || []).indexOf(nd) >= 0 && r[0] === null) r[0] = xe + medir(hecho2 + q.t.match(/^\s*/)[0], tam, fuente);
+                hecho2 += q.t;
+                if ((q.fin || []).indexOf(nd) >= 0) r[1] = xe + medir(hecho2.replace(/\s+$/, ""), tam, fuente);
+              });
+              return r[0] === null || r[1] === null ? null : r;
+            };
+            // separadas del texto y con patas largas: que no parezcan la raya del complemento
+            var cF = colorLey(i), yTop = y + (lh - tam) / 2 - tam * 0.12;
+            if (foco.tipo === "factor") {
+              nodos.forEach(function (g) {
+                var xx = rangoG(g), yb = yTop - tam * 0.1;
+                if (xx) agregar(trazo([[xx[0], yb + tam * 0.3], [xx[0], yb], [xx[1], yb], [xx[1], yb + tam * 0.3]],
+                  { strokeColor: cF, strokeWidth: 1.5 }));
+              });
+            } else {
+              var xF = rangoG(nodos[0]), xS = nodos[1][0].xs.map(rango);
+              if (xF && xS.every(Boolean)) flechasDistF(agregar, [xF], xS, yTop - tam * 0.1, y + lh, tam, cF, 0.3);
+            }
+          }
           // la ley que lleva al renglon siguiente
           if (op.leyes && i < pasos.length - 1) {
             var sig = pasos[i + 1];
@@ -12448,13 +12890,13 @@
   function escribirInd(n, libre) {
     var its = escribirNodoInd(n);
     // lo que se reemplazo (k + 1) va entre parentesis dentro de una operacion
-    if (n.sust && !libre && precInd(n) < 9) its = [TF("(")].concat(its, [TF(")")]);
+    if (n.sust && !libre && precInd(n) < 9) its = [TF("(", n.marco)].concat(its, [TF(")", n.marco)]);
     if (n.color) its.forEach(function (it) { if (!it.color) it.color = n.color; });
     return its;
   }
   function entreParInd(n, poner) {
     var its = escribirInd(n);
-    return poner && !(n.sust && precInd(n) < 9) ? [TF("(")].concat(its, [TF(")")]) : its;
+    return poner && !(n.sust && precInd(n) < 9) ? [TF("(", n.marco)].concat(its, [TF(")", n.marco)]) : its;
   }
   // en los exponentes, sin espacios alrededor de + y − (5ⁿ⁻¹, no 5ⁿ ⁻ ¹)
   function apretarInd(its) {
@@ -12474,9 +12916,9 @@
       case "var": return [TF(n.nom)];
       case "+":
         var der = escribirInd(n.b), negB = precInd(n.b) === 1.5;
-        return escribirInd(n.a).concat([TF(" + ")], negB ? [TF("(")].concat(der, [TF(")")]) : der);
+        return escribirInd(n.a).concat([TF(" + ", n.marcoSig)], negB ? [TF("(")].concat(der, [TF(")")]) : der);
       case "-":
-        return escribirInd(n.a).concat([TF(" − ")], entreParInd(n.b, precInd(n.b) <= 1.5));
+        return escribirInd(n.a).concat([TF(" − ", n.marcoSig)], entreParInd(n.b, precInd(n.b) <= 1.5));
       case "neg": return [TF("−")].concat(entreParInd(n.a, precInd(n.a) < 2));
       case "*":
         var I = entreParInd(n.a, precInd(n.a) < 1.5), D = entreParInd(n.b, precInd(n.b) < 2);
@@ -12685,9 +13127,82 @@
     return ok >= 4;
   }
   function pintInd(n, color) { var c = {}; for (var q in n) c[q] = n[q]; c.color = color; return c; }
+  // lo de adentro de un factor comun: sus parentesis y los signos entre sus
+  // terminos van en el color del paso (los terminos, no)
+  function marcoInd(n, color) {
+    var c = {};
+    for (var q in n) c[q] = n[q];
+    c.marco = color;
+    if (c.k === "+" || c.k === "-") { c.marcoSig = color; c.a = marcoSigInd(c.a, color); }
+    return c;
+  }
+  // llaves sobre los terminos `nodos` del miembro izquierdo de la linea `l`
+  // (los que se usan para sacar factor comun en el paso siguiente): se
+  // buscan por su texto, empezando y terminando donde empieza o termina un
+  // termino (al lado de un signo, del principio o de un parentesis)
+  function llavesIzqInd(l, nodos, color) {
+    if (!l || !nodos || nodos.length < 2) return;
+    // primero en el miembro izquierdo; si no estan ahi, en los numeradores
+    // y denominadores de sus fracciones (y despues en el derecho)
+    var listas = [];
+    var juntar = function (lst, poner) {
+      if (!Array.isArray(lst)) return;
+      listas.push({ lst: lst, poner: poner });
+      lst.forEach(function (it) {
+        if (it.frac) [0, 1].forEach(function (k) { juntar(it.frac[k], function (n) { it.frac[k] = n; }); });
+      });
+    };
+    juntar(l.izq, function (n) { l.izq = n; });
+    juntar(l.der, function (n) { l.der = n; });
+    for (var q = 0; q < listas.length; q++) {
+      var r = llavesListaInd(listas[q].lst, nodos, color);
+      if (r) { listas[q].poner(r.its); l.arriba = (l.arriba || []).concat(r.llaves); return; }
+    }
+  }
+  function llavesListaInd(lst, nodos, color) {
+    var its = [];
+    lst.forEach(function (it) {
+      if (typeof it.t !== "string" || it.tachar) { its.push(it); return; }
+      it.t.split(/( [+−] )/).forEach(function (t) {
+        if (!t) return;
+        var c = {};
+        for (var q in it) c[q] = it[q];
+        c.t = t;
+        if (/^ [+−] $/.test(t)) c.sep = true; else delete c.sep;
+        its.push(c);
+      });
+    });
+    var plano = function (it) { return planoItsInd([it]).replace(/\s+/g, ""); };
+    var usado = [], nuevas = [];
+    nodos.forEach(function (n) {
+      var txt = textoPlanoInd(esNegInd(n) ? negarInd(n) : n).replace(/\s+/g, "");
+      for (var i = 0; i < its.length; i++) {
+        if (usado[i] || its[i].sep || (i && !its[i - 1].sep && !/[(\[]$/.test(its[i - 1].t || ""))) continue;
+        var t = "", j = i;
+        for (; j < its.length && !usado[j]; j++) {
+          t += plano(its[j]);
+          if (t.replace(/^−/, "").length >= txt.length) break;
+        }
+        if (j >= its.length || (t !== txt && t !== "−" + txt)) continue;
+        if (j < its.length - 1 && !its[j + 1].sep && !/^[)\]]/.test(its[j + 1].t || "")) continue;
+        for (var q = i; q <= j; q++) usado[q] = true;
+        nuevas.push({ de: its[i], a: its[j], color: color });
+        return;
+      }
+    });
+    return nuevas.length < 2 ? null : { its: its, llaves: nuevas };
+  }
+  function marcoSigInd(n, color) {
+    if (n.k !== "+" && n.k !== "-") return n;
+    var c = {};
+    for (var q in n) c[q] = n[q];
+    c.marcoSig = color;
+    c.a = marcoSigInd(c.a, color);
+    return c;
+  }
   function limpioInd(n) {
     var c = copiar(n);
-    (function f(x) { delete x.color; delete x.sust; if (x.a) f(x.a); if (x.b) f(x.b); })(c);
+    (function f(x) { delete x.color; delete x.sust; delete x.marco; delete x.marcoSig; if (x.a) f(x.a); if (x.b) f(x.b); })(c);
     return c;
   }
   function esNegInd(t) {
@@ -12987,10 +13502,12 @@
       }
       // 2) factor comun b^(k+m0)
       var P = potN(b, m0), dentro = sumaNodosInd(gr.map(function (t) { return entreParSumaInd(t.cn); }));
-      gr[0].nodo = opInd("*", pintInd(P, COLOR_PRODUCTO), dentro);
+      var llavesP = gr.map(function (t) { return expNodo(t); });
+      gr[0].nodo = opInd("*", pintInd(P, COLOR_PRODUCTO), marcoInd(dentro, COLOR_PRODUCTO));
       gr.slice(1).forEach(function (t) { t.fuera = true; });
       ts = ts.filter(function (t) { return !t.fuera; });
       push(["Sacar factor común " + linInd(P)], COLOR_PRODUCTO);
+      pasos[pasos.length - 1].llaves = llavesP;
       // 3) lo de adentro: numeros (se suman) o polinomios (factor comun, distributiva...)
       C = gr.reduce(function (s, t) { return sumaP(s, t.cp); }, [fr(0)]);
       if (gr.every(function (t) { return cteP(t.cp); })) {
@@ -13130,7 +13647,8 @@
       });
       return sumaNodosInd(r);
     };
-    var pasos = [{ n: armar(opInd("*", pintInd(Fn, COLOR_PRODUCTO), dentro)), nota: ["Sacar factor común " + linInd(Fn)], color: COLOR_PRODUCTO }];
+    var pasos = [{ n: armar(opInd("*", pintInd(Fn, COLOR_PRODUCTO), marcoInd(dentro, COLOR_PRODUCTO))), nota: ["Sacar factor común " + linInd(Fn)], color: COLOR_PRODUCTO,
+      llaves: ts.filter(function (t, i) { return fsT[i].fs.some(function (f) { return f.key === clave; }); }) }];
     var suma = polyNodoInd(pD, "k");
     pasos.push({ n: armar(opInd("*", Fn, pintInd(suma, COLOR_SUMA))), nota: ["Sumar los términos semejantes"], color: COLOR_SUMA });
     // m·(m − 1)! = m!
@@ -13158,7 +13676,7 @@
       if (G.length) {
         var Gn = productoInd(fr(1), G);
         var dentro = sumaNodosInd(fsT.map(function (x) { return productoInd(x.c, juntarFsInd(x.fs, G, -1)); }));
-        pasos.push({ n: opInd("*", pintInd(Gn, COLOR_PRODUCTO), dentro), nota: ["Sacar factor común " + linInd(Gn)], color: COLOR_PRODUCTO });
+        pasos.push({ n: opInd("*", pintInd(Gn, COLOR_PRODUCTO), marcoInd(dentro, COLOR_PRODUCTO)), nota: ["Sacar factor común " + linInd(Gn)], color: COLOR_PRODUCTO, llaves: ts });
         var ex = expandirInd(dentro);
         ex.forEach(function (p) { pasos.push({ n: opInd("*", Gn, p.n), nota: p.nota, color: p.color }); });
         var ultimo = ex.length ? ex[ex.length - 1].n : dentro;
@@ -13227,27 +13745,27 @@
   }
   function sinColorInd(n) {
     var c = copiar(n);
-    (function f(x) { delete x.color; if (x.a) f(x.a); if (x.b) f(x.b); })(c);
+    (function f(x) { delete x.color; delete x.marco; delete x.marcoSig; if (x.a) f(x.a); if (x.b) f(x.b); })(c);
     return c;
   }
   // Traw: el miembro derecho sin tocar; el izquierdo tiene que terminar escrito igual
   function resolverInd(Sk, ak1, T, textoInicial, Traw) {
     var L0 = opInd("+", Sk, ak1), pasos = [], fallo = false, ult = textoInicial;
-    function paso(n, nota, color) {
+    function paso(n, nota, color, llaves) {
       if (fallo) return;
       if (!igualesInd(n, L0)) { fallo = true; return; }
       var t = textoPlanoInd(n);
       if (t === ult) return;
       ult = t;
-      pasos.push({ n: n, nota: nota, color: color });
+      pasos.push({ n: n, nota: nota, color: color, llaves: llaves });
     }
     try {
       var A = descomponerInd(Sk), B = descomponerInd(T), envolver = function (x) { return x; }, I = L0, F = T, hecho = null;
       if (A.tipo === "prod" && B.tipo === "prod" && frIgual(A.c, B.c)) {
         var t = escalarInd(frDiv(fr(1), A.c), ak1), ct = opInd("*", numInd(A.c), t);
         paso(opInd("+", Sk, pintInd(ct, COLOR_PRODUCTO)), ["Reescribimos " + linInd(ak1) + " = " + linInd(ct)], COLOR_PRODUCTO);
-        paso(opInd("*", pintInd(numInd(A.c), COLOR_PRODUCTO), opInd("+", A.cuerpo, t)),
-          ["Sacar factor común " + frTexto(A.c)], COLOR_PRODUCTO);
+        paso(opInd("*", pintInd(numInd(A.c), COLOR_PRODUCTO), marcoInd(opInd("+", A.cuerpo, t), COLOR_PRODUCTO)),
+          ["Sacar factor común " + frTexto(A.c)], COLOR_PRODUCTO, terminosSumaInd(Sk).concat([ct]));
         envolver = function (x) { return opInd("*", numInd(A.c), x); };
         I = opInd("+", A.cuerpo, t); F = B.cuerpo;
       } else if (A.tipo === "div" && B.tipo === "div" && frIgual(A.d, B.d)) {
@@ -13263,7 +13781,7 @@
       if (hecho === null) {
         var dentro = tieneExpInd(I) ? (tieneDenVarInd(I) ? fraccionPotenciaInd(I) : exponencialInd(I, F))
           : tieneFactInd(I) ? factorialInd(I) : polinomioInd(I, F);
-        if (dentro) dentro.forEach(function (p) { paso(envolver(p.n), p.nota, p.color); });
+        if (dentro) dentro.forEach(function (p) { paso(envolver(p.n), p.nota, p.color, p.llaves); });
         hecho = !!dentro;
       }
       // si quedo escrito distinto (orden, factores), el ultimo renglon es S(k + 1)
@@ -13376,6 +13894,7 @@
     if (op.resolver) {
       var res = resolverInd(limpioInd(Sk), limpioInd(ak1s), limpioInd(Tk1), planoItsInd(suma.its), sinColorInd(Sk1));
       res.pasos.forEach(function (p) {
+        if (p.llaves) llavesIzqInd(L[L.length - 1], p.llaves, p.color);
         L.push(LnF(escribirInd(p.n), "=", escribirInd(Sk1), notaF(p.nota, p.color)));
       });
       if (res.ok) {
