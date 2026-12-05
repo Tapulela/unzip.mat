@@ -1020,13 +1020,15 @@ PLANTILLAS
   - Combinatoria: las formulas del generador de combinatoria (Pn = n!,
     Vn,k = n! / (n − k)!, Cn,k, VRn,k, CRn,k y PRn(a, b, c)).
 - Cada grupo tiene "todas" y "ninguna" para marcar o desmarcar rapido.
-- Los dos operadores de las estructuras algebraicas se eligen en
-  "Operadores" (por defecto * y +), por ejemplo ∘ y △.
-- En "Con repeticion" se elige si las de combinatoria se escriben VR, CR,
-  PR o V', C', P'.
-- Opciones: notacion de R ("(x, y) ∈ R" o "x R y"), tamaño de texto,
-  fuente, escribir o no el nombre de la propiedad (y si va en color) y mas
-  espacio entre renglones.
+- Lo que se puede cambiar de cada grupo esta debajo de sus casillas,
+  bajo el mismo titulo:
+  - Relaciones binarias: "Notacion de R" ("(x, y) ∈ R" o "x R y").
+  - Estructuras algebraicas: "Operadores", los dos operadores (por
+    defecto * y +), por ejemplo ∘ y △.
+  - Combinatoria: "Con repeticion", si se escriben VR, CR, PR o
+    V', C', P'.
+- Opciones generales: tamaño de texto, fuente, escribir o no el nombre de
+  la propiedad (y si va en color) y mas espacio entre renglones.
 - "Ejemplo" inserta las definiciones de grupo abeliano. Si seleccionas unas
   plantillas ya insertadas, se editan en vivo.
 

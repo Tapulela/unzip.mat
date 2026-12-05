@@ -3981,8 +3981,12 @@
   function enR(a, b, n, no) {
     return n === "infija" ? (no ? "¬(" + a + " R " + b + ")" : a + " R " + b) : "(" + a + ", " + b + ") " + (no ? "∉" : "∈") + " R";
   }
+  // `opciones` (opcional): lo que se parametriza en ese grupo; el panel lo
+  // muestra debajo de sus casillas, bajo el mismo titulo
   var PLANTILLAS = [
-    { grupo: "Relaciones binarias (R ⊆ A × A)", items: [
+    { grupo: "Relaciones binarias (R ⊆ A × A)", opciones: function (ui) {
+      ui.seg("Notación de R", "notacion", [["par", "(x, y) ∈ R"], ["infija", "x R y"]]);
+    }, items: [
       ["reflexiva", "Reflexiva", function (n) { return "∀x: x ∈ A → " + enR("x", "x", n); }],
       ["simetrica", "Simétrica", function (n) { return "∀x, y ∈ A: " + enR("x", "y", n) + " → " + enR("y", "x", n); }],
       ["transitiva", "Transitiva", function (n) {
@@ -3995,7 +3999,12 @@
         return "∀x, y, z ∈ A: " + enR("x", "y", n) + " ∧ " + enR("y", "z", n) + " → " + enR("x", "z", n, true); }],
     ] },
     // `*` y `+` se reemplazan por los operadores elegidos (op1 y op2)
-    { grupo: "Estructuras algebraicas", items: [
+    { grupo: "Estructuras algebraicas", opciones: function (ui) {
+      ui.campos("Operadores", [
+        { clave: "op1", prefijo: "1.º", ancho: 44, titulo: "Primer operador de las estructuras algebraicas (por defecto *)" },
+        { clave: "op2", prefijo: "2.º", ancho: 44, titulo: "Segundo operador, el de la distributiva (por defecto +)" },
+      ]);
+    }, items: [
       ["lci", "L.C.I.", "∀x, y: x ∈ A ∧ y ∈ A → x * y ∈ A"],
       ["asociativa", "Asociativa", "∀x, y, z ∈ A: x * (y * z) = (x * y) * z"],
       ["neutro", "Elemento neutro", "∃e ∈ A / ∀x ∈ A: x * e = e * x = x"],
@@ -4037,7 +4046,9 @@
       ["ge_rm", "Razón (con aₘ y aₙ)", "r = √[n−m](aₙ / aₘ)"],
     ] },
     // las mismas formulas que escribe el generador de combinatoria
-    { grupo: "Combinatoria", items: [
+    { grupo: "Combinatoria", opciones: function (ui) {
+      ui.seg("Con repetición", "repeticion", [["R", "VR, CR, PR"], ["prima", "V', C', P'"]]);
+    }, items: [
       ["permutaciones", "Permutaciones", "Pₙ = n!"],
       ["variaciones", "Variaciones simples", "Vₙ,ₖ = n! / (n − k)!"],
       ["combinaciones", "Combinaciones simples", "Cₙ,ₖ = n! / (k! · (n − k)!)"],
@@ -16131,14 +16142,9 @@
             g.items.forEach(function (it) {
               ui.chk(typeof it.nombre === "function" ? it.nombre({}) : it.nombre, it.clave);
             });
+            if (g.opciones) g.opciones(ui);
           });
         });
-        ui.campos("Operadores", [
-          { clave: "op1", prefijo: "1.º", ancho: 44, titulo: "Primer operador de las estructuras algebraicas (por defecto *)" },
-          { clave: "op2", prefijo: "2.º", ancho: 44, titulo: "Segundo operador, el de la distributiva (por defecto +)" },
-        ]);
-        ui.seg("Notación de R", "notacion", [["par", "(x, y) ∈ R"], ["infija", "x R y"]]);
-        ui.seg("Con repetición", "repeticion", [["R", "VR, CR, PR"], ["prima", "V', C', P'"]]);
         ui.seg("Texto", "tamTexto", tam);
         ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
         ui.chk("Escribir el nombre de cada propiedad", "nombres");

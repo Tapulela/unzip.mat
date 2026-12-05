@@ -372,7 +372,9 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   la izquierda y la fórmula alineada. La pertenencia a R se puede escribir
   `(x, y) ∈ R` o `x R y`, y los dos operadores de las estructuras
   algebraicas se eligen (por defecto `*` y `+`); las de combinatoria con
-  repetición se escriben `VR` o `V'`.
+  repetición se escriben `VR` o `V'`. Cada una de esas opciones se muestra
+  debajo de las casillas de su grupo, bajo el mismo título (`opciones` del grupo
+  en `PLANTILLAS`).
   Todos los gráficos llevan un título (opción «Títulos», activada por
   defecto): «Tabla de verdad», «Circuito de interruptores», «Mapa de
   Karnaugh», «Circuito lógico», «Gráfico cartesiano», «Diagrama sagital»,
