@@ -6741,6 +6741,9 @@
       }
       if (fa === null) return;
       if (sigPlano.indexOf(texto(desde, hasta)) >= 0) return; // no se distribuyo en este paso
+      // «a(b + c(d + e))»: si lo que se distribuyo es el producto de adentro,
+      // el factor de afuera sigue multiplicando al parentesis en el siguiente
+      if (fa < p && /[(\[]/.test(texto(p + 1, q - 1)) && sigPlano.indexOf(texto(fa, fb) + "(") >= 0) return;
       res.push({ factor: partes(fa, fb).map(rango), suma: ts.map(rango) });
     });
     return res;
