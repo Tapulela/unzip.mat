@@ -16967,7 +16967,8 @@
   }
 
   // combinatoria al azar: varios cálculos, uno por fila.
-  // Fácil: una permutación y una variación o combinación con números chicos.
+  // Fácil: una permutación y una variación o combinación con números chicos, o V y C
+  //   con los mismos n y k (a veces con P k, si k ≥ 3).
   // Media: variación, combinación y una con repetición (VR o CR).
   // Difícil: combinación con n grande, permutación con repetición y VR o CR.
   function aleatorioCombinatoria(azar, dificultad) {
@@ -16979,7 +16980,17 @@
       return azar.elegir([true, false]) ? azar.entero(2, dif ? 4 : 5) + " VR " + azar.entero(dif ? 3 : 2, dif ? 5 : 4)
         : azar.entero(dif ? 4 : 3, dif ? 7 : 6) + " CR " + azar.entero(dif ? 3 : 2, 4);
     }
-    if (dificultad === "facil") return ["P " + azar.entero(3, 6), vc(4, 7, 2, 3)];
+    if (dificultad === "facil") {
+      if (azar.elegir([true, false])) {
+        var fs = ["P " + azar.entero(3, 7), vc(4, 9, 2, 4)];
+        return azar.elegir([true, false]) ? fs : [fs[1], fs[0]];
+      }
+      // V y C con los mismos n y k (y a veces P k, para ver que V = C · P)
+      var nf = azar.entero(4, 9), kf = azar.entero(2, Math.min(4, nf - 1)), l = [nf + " V " + kf, nf + " C " + kf];
+      if (azar.elegir([true, false])) l.reverse();
+      if (kf >= 3 && azar.elegir([true, false])) l.push("P " + kf);
+      return l;
+    }
     if (dificultad === "media") {
       var f = [vc(5, 9, 2, 4, "V"), vc(6, 10, 2, 4, "C"), rep()];
       return azar.elegir([true, false]) ? f : [f[1], f[0], f[2]];
@@ -18335,6 +18346,7 @@
       },
       contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
       aleatorio: aleatorioCombinatoria,
+      versionPractica: 2,
       agregarFila: "+ Cálculo",
       placeholder: "Ej: 6 V 2  ·  5 C 3  ·  P 4",
       simbolos: [["P", "P ", "Permutaciones: P 5"], ["V", " V ", "Variaciones: 6 V 2"], ["C", " C ", "Combinaciones: 6 C 2"],
