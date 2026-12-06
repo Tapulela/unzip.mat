@@ -79,26 +79,42 @@
       elegir: function (lista) { return lista[Math.floor(sig() * lista.length)]; },
     };
   }
-  // el ejercicio son los campos de la fila: { texto } (o más, como { texto, pedidos }
-  // en sucesiones); `aleatorio` puede devolver solo el texto
+  // el ejercicio es una lista de filas, cada una con sus campos: [{ texto }] (o más
+  // campos, como { texto, pedidos } en sucesiones; o varias filas, como los números
+  // y las operaciones de complejos). `aleatorio` puede devolver solo el texto, una
+  // fila o la lista.
   function ejercicioAleatorio(tipo, semilla, dificultad) {
     var azar = azarConSemilla(tipo + "|v" + VERSION_PRACTICA + "|" + dificultad + "|" + normalizarSemilla(semilla));
     var e = GEN[tipo].aleatorio(azar, dificultad);
-    return typeof e === "string" ? { texto: e } : e;
+    return (Array.isArray(e) ? e : [e]).map(function (f) { return typeof f === "string" ? { texto: f } : f; });
   }
-  // la fila tiene los campos del ejercicio `e`
+  // la fila tiene los campos de la fila del ejercicio `e`
   function esFilaDe(f, e) {
     if (!f || !e) return false;
     for (var k in e) if (f[k] !== e[k]) return false;
     return true;
+  }
+  // las filas son las del ejercicio (ni más ni menos)
+  function esEjercicioDe(filas, ej) {
+    return !!filas && !!ej && filas.length === ej.length && ej.every(function (e, i) { return esFilaDe(filas[i], e); });
+  }
+  // filas para el panel a partir del ejercicio: cada una conserva lo que no es del
+  // ejercicio (color, nombre) de la fila que estaba en su lugar
+  function filasDeEjercicio(ej, previas, gen) {
+    return ej.map(function (e, i) {
+      var f = previas && previas[i] ? copiar(previas[i]) : { color: colorFila(i) };
+      if (!f.color) f.color = colorFila(i);
+      if (gen.nombreFila && f.nombre === undefined) f.nombre = "";
+      for (var k in e) f[k] = e[k];
+      return f;
+    });
   }
   // primer párrafo del enunciado de un ejercicio de práctica, mientras la fila
   // siga siendo la que dio la semilla (si se edita, ya no es ese ejercicio)
   function encabezadoPractica(tipo, op) {
     var gen = GEN[tipo];
     if (!gen || !gen.aleatorio || !op.practica || !normalizarSemilla(op.semilla)) return null;
-    var f = (op.filas || [])[0];
-    if (op.filas.length !== 1 || !esFilaDe(f, ejercicioAleatorio(tipo, op.semilla, op.dificultad))) return null;
+    if (!esEjercicioDe(op.filas, ejercicioAleatorio(tipo, op.semilla, op.dificultad))) return null;
     var dif = DIFICULTADES.filter(function (d) { return d[0] === op.dificultad; })[0];
     return "Ejercicio de práctica (semilla " + normalizarSemilla(op.semilla) +
       (dif ? ", dificultad " + dif[1].toLowerCase() : "") + ").";
@@ -15884,6 +15900,35 @@
     return { texto: "2n − 1", suma: "n^2" };
   }
 
+  // números complejos al azar: varias filas (los números y las operaciones entre ellos).
+  // Fácil: dos números en forma binómica y su suma o resta.
+  // Media: uno en binómica y otro en polar (ángulo notable), y su producto o cociente.
+  // Difícil: una expresión con números escritos ahí mismo (inverso, potencia, i^n) y
+  //   una operación combinada entre filas.
+  function aleatorioComplejos(azar, dificultad) {
+    function sinCero(min, max) { var n = 0; while (!n) n = azar.entero(min, max); return n; }
+    function bin(a, b) {
+      var im = (Math.abs(b) === 1 ? "" : Math.abs(b)) + "i";
+      if (!a) return (b < 0 ? "−" : "") + im;
+      return (a < 0 ? "−" + -a : String(a)) + (b < 0 ? " − " : " + ") + im;
+    }
+    function fila(i, t) { return { nombre: "z" + "₁₂₃₄₅"[i], texto: t }; }
+    var ANG = [30, 45, 60, 90, 120, 135, 150, 180, 210, 225, 240, 270, 300, 315, 330];
+    if (dificultad === "facil") {
+      var z1 = bin(sinCero(-6, 6), sinCero(-6, 6)), z2 = bin(sinCero(-6, 6), sinCero(-6, 6));
+      return [fila(0, z1), fila(1, z2), fila(2, "z₁ " + azar.elegir(["+", "−"]) + " z₂")];
+    }
+    if (dificultad === "media") {
+      var w = bin(sinCero(-5, 5), sinCero(-5, 5)), pol = "[" + azar.entero(2, 6) + "; " + azar.elegir(ANG) + "°]";
+      return [fila(0, w), fila(1, pol), fila(2, "z₁ " + azar.elegir(["·", "/"]) + " z₂")];
+    }
+    var a = sinCero(-4, 4), b = sinCero(-4, 4), c = sinCero(-4, 4), d = sinCero(-4, 4);
+    var expr = azar.elegir(["1/(" + bin(a, b) + ")", "(" + bin(a, b) + ")^" + azar.entero(2, 3),
+      "i^" + azar.entero(5, 23), "(" + bin(a, b) + ") / (" + bin(c, d) + ")"]);
+    var comb = azar.elegir(["(z₁ + z₂) · z₃", "z₁ · z₂ − z₃", "z₁ · z₃ + z₂^−1", "2 · z₁ / z₂", "|z₁| · z₂"]);
+    return [fila(0, expr), fila(1, bin(c, d)), fila(2, "[" + azar.entero(2, 4) + "; " + azar.elegir(ANG) + "°]"), fila(3, comb)];
+  }
+
   // ====================================================== GENERADORES
   // Cada generador define su contenido (filas), opciones, panel y como dibujar.
   // contenido: claves que "Restablecer" no toca (lo que se grafica, no el aspecto).
@@ -17061,8 +17106,10 @@
         tamGrafico: "medio", posGrafico: "derecha",
         unidad: "grados", rango: "360", decimales: 2, notacionPolar: "corchetes",
         tamTexto: "M", fuente: "normal", titulos: true, colorResultado: true, notas: true,
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
-      contenido: ["filas"],
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioComplejos,
       agregarFila: "+ Número u operación",
       placeholder: "3 + 4i  ·  [5; 53°]  ·  1/(1 + i)  ·  z₁ · z₂",
       nombreFila: { porDefecto: nombreComplejo, titulo: "Nombre del número: z₁, z₂, w..." },
@@ -18474,14 +18521,12 @@
       // en vivo). Mientras se borra la semilla para escribir otra, la fila queda
       // como estaba y se recuerda que era el ejercicio (ultimoEjercicio).
       function esEjercicio() {
-        var f = op.filas || [];
-        return !!op.practica && f.length === 1 &&
-          (encabezadoPractica(tipo, op) !== null || esFilaDe(f[0], self.ultimoEjercicio));
+        return !!op.practica && (encabezadoPractica(tipo, op) !== null || esEjercicioDe(op.filas, self.ultimoEjercicio));
       }
       function regenerar() {
         if (!normalizarSemilla(op.semilla)) { self.guardar(); return; }
-        var e = self.ultimoEjercicio = ejercicioAleatorio(tipo, op.semilla, op.dificultad);
-        for (var k in e) op.filas[0][k] = e[k];
+        var ej = self.ultimoEjercicio = ejercicioAleatorio(tipo, op.semilla, op.dificultad);
+        op.filas = filasDeEjercicio(ej, op.filas, self.gen());
         self.pintarFilas();
         self.cambio();
       }
@@ -18513,10 +18558,9 @@
         clearTimeout(self.temporizador);
         if (!normalizarSemilla(op.semilla)) op.semilla = semillaNueva();
         op.semilla = normalizarSemilla(op.semilla);
-        var f = ejercicioAleatorio(tipo, op.semilla, op.dificultad);
-        f.color = (op.filas[0] || {}).color || colorFila(0);
-        if (self.gen().nombreFila) f.nombre = "";
-        op.filas = [f];
+        // colores de las filas que había; el nombre, el del ejercicio o el de su lugar
+        var previas = (op.filas || []).map(function (f) { return { color: f.color }; });
+        op.filas = filasDeEjercicio(ejercicioAleatorio(tipo, op.semilla, op.dificultad), previas, self.gen());
         op.practica = true;
         op.soloEnunciado = true;
         self.pintarTodo();
