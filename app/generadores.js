@@ -15822,6 +15822,68 @@
       pedidos: "a1, an, an > " + cota };
   }
 
+  // inducción al azar: { texto: a(n), suma: S(n) }, siempre una fórmula verdadera.
+  // Fácil: aritmética, a(n) = an + b. Media: potencias, c·rⁿ⁻¹, c·rⁿ o 1/rⁿ.
+  // Difícil: cuadrados, cubos, productos, telescópicas, n·2ⁿ, n·3ⁿ o potencias de −1.
+  function aleatorioInduccion(azar, dificultad) {
+    function lin(a, b) { return textoCuadratica(0, a, b).replace(/x/g, "n"); }
+    // coeficiente p/q reducido delante de una expresión (1 se omite)
+    function fraccion(p, q) { var g = mcd(p, q); return [p / g, q / g]; }
+    for (var vuelta = 0; vuelta < 100; vuelta++) {
+      if (dificultad === "facil") {
+        // Σ (ak + b) = n(an + a + 2b)/2
+        var a = azar.entero(1, 6), b = azar.entero(-(a - 1), 5), c = a + 2 * b;
+        if (!c) {
+          if (a % 2) continue;
+          return { texto: lin(a, b), suma: (a === 2 ? "" : a / 2) + "n^2" };
+        }
+        if (a === 1 && b === 0) return { texto: "n", suma: "n(n + 1)/2" };
+        var suma = a % 2 || c % 2 ? "n(" + lin(a, c) + ")/2" : "n(" + lin(a / 2, c / 2) + ")";
+        return { texto: lin(a, b), suma: suma };
+      }
+      if (dificultad === "media") {
+        var r = azar.entero(2, 5);
+        if (azar.entero(0, 3) === 0) {
+          // Σ 1/rᵏ = (1 − 1/rⁿ)/(r − 1)
+          return { texto: "1/" + r + "^n", suma: (r === 2 ? "" : "1/" + (r - 1)) + (r === 2 ? "1 − 1/2^n" : "(1 − 1/" + r + "^n)") };
+        }
+        // Σ c·rᵏ⁻¹⁺ᵉ = c·rᵉ(rⁿ − 1)/(r − 1)
+        var cc = azar.entero(1, 4), e = azar.entero(0, 1), f = fraccion(cc * Math.pow(r, e), r - 1);
+        var an = (cc === 1 ? "" : cc + "·") + r + (e ? "^n" : "^(n − 1)");
+        var sn = f[0] === 1 && f[1] === 1 ? r + "^n − 1" :
+          (f[1] === 1 ? f[0] : f[0] + "/" + f[1]) + "(" + r + "^n − 1)";
+        return { texto: an, suma: sn };
+      }
+      var caso = azar.entero(0, 9), k = azar.entero(1, 3), g;
+      if (caso <= 1) {
+        // Σ k·j² = k·n(n + 1)(2n + 1)/6
+        g = fraccion(k, 6);
+        return { texto: (k === 1 ? "" : k) + "n^2", suma: (g[0] === 1 ? "" : g[0]) + "n(n + 1)(2n + 1)" + (g[1] === 1 ? "" : "/" + g[1]) };
+      }
+      if (caso <= 3) {
+        // Σ k·j(j + 1) = k·n(n + 1)(n + 2)/3
+        g = fraccion(k, 3);
+        return { texto: (k === 1 ? "" : k) + "n(n + 1)", suma: (g[0] === 1 ? "" : g[0]) + "n(n + 1)(n + 2)" + (g[1] === 1 ? "" : "/" + g[1]) };
+      }
+      if (caso === 4) {
+        // Σ k·j³ = k·n²(n + 1)²/4
+        g = fraccion(k, 4);
+        return { texto: (k === 1 ? "" : k) + "n^3", suma: (g[0] === 1 ? "" : g[0]) + "n^2(n + 1)^2" + (g[1] === 1 ? "" : "/" + g[1]) };
+      }
+      if (caso === 5) return { texto: "(2n − 1)^2", suma: "n(2n − 1)(2n + 1)/3" };
+      if (caso === 6) {
+        // telescópicas: Σ 1/((mj − m + 1)(mj + 1)) = n/(mn + 1)
+        var m = azar.entero(1, 3);
+        return m === 1 ? { texto: "1/(n(n + 1))", suma: "n/(n + 1)" } :
+          { texto: "1/((" + lin(m, 1 - m) + ")(" + lin(m, 1) + "))", suma: "n/(" + lin(m, 1) + ")" };
+      }
+      if (caso === 7) return { texto: "n·2^n", suma: "(n − 1)·2^(n + 1) + 2" };
+      if (caso === 8) return { texto: "(−1)^(n + 1)·n^2", suma: "(−1)^(n + 1)·n(n + 1)/2" };
+      return { texto: "n·3^n", suma: "((2n − 1)·3^(n + 1) + 3)/4" };
+    }
+    return { texto: "2n − 1", suma: "n^2" };
+  }
+
   // ====================================================== GENERADORES
   // Cada generador define su contenido (filas), opciones, panel y como dibujar.
   // contenido: claves que "Restablecer" no toca (lo que se grafica, no el aspecto).
@@ -16882,8 +16944,10 @@
       defecto: {
         filas: [{ texto: "5^(n − 1)", suma: "1/4(5^n − 1)", color: COLORES[4] }],
         terminos: 3, potencias: true, resolver: true, notas: true, titulos: true, tamTexto: "L", fuente: "codigo",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
-      contenido: ["filas"],
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioInduccion,
       agregarFila: "+ Sucesión",
       placeholder: "Término general a(n). Ej: 5^(n − 1)",
       extrasFila: [
