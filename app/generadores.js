@@ -17276,6 +17276,78 @@
     return { filas: t, opciones: { nombres: N.slice(0, n).join(", "), variables: "x, y, z, w, v, t, s, r" } };
   }
 
+  // relaciones al azar: un conjunto A y una relación en A × A (por extensión o por
+  // comprensión) para representar y estudiar sus propiedades. Se descartan las vacías,
+  // las que son todo A × A y las de demasiados pares para dibujar.
+  // Fácil: A de 3 o 4 elementos y R por extensión (3 a 6 pares) o una condición simple
+  //   (x < y, y = x + 1, x divide a y...).
+  // Media: A de 4 o 5 elementos y R por comprensión, a veces de equivalencia
+  //   ((x − y) mod 3 = 0) o de orden (x divide a y).
+  // Difícil: A de 5 o 6 elementos (a veces con negativos), R en A × A más elaborada
+  //   (x² = y², x ≤ y ∧ y − x par...) y además B y una relación S ⊆ A × B.
+  function aleatorioRelaciones(azar, dificultad) {
+    function conjunto(min, max, cmin, cmax) {
+      var cant = azar.entero(cmin, cmax), l = [];
+      while (l.length < cant) { var v = azar.entero(min, max); if (l.indexOf(v) < 0) l.push(v); }
+      return l.sort(function (a, b) { return a - b; });
+    }
+    function texto(l) { return "{" + l.join(", ") + "}"; }
+    function porExtension(A) {
+      var cant = azar.entero(3, 6), l = [], vistos = {};
+      while (l.length < cant) {
+        var a = azar.elegir(A), b = azar.elegir(A), k = a + "," + b;
+        if (!vistos[k]) { vistos[k] = true; l.push([a, b]); }
+      }
+      l.sort(function (p, q) { return p[0] - q[0] || p[1] - q[1]; });
+      return "{" + l.map(function (p) { return "(" + p[0] + ", " + p[1] + ")"; }).join(", ") + "}";
+    }
+    function rel(cond) { return "(x, y) => " + cond; }
+    // cantidad de pares de cada relación, o null si alguna fila tiene errores
+    function pares(filas) {
+      var R = analizarRelaciones({ filas: filas.map(function (f) { return { nombre: f.nombre, texto: f.texto, base: f.base }; }) });
+      if (R.filas.some(function (f) { return f.errores.length || f.avisos.length; })) return null;
+      return R.filas.filter(function (f) { return f.rel; }).map(function (f) {
+        return { n: f.rel.pares.length, total: f.rel.A.lista.length * f.rel.B.lista.length };
+      });
+    }
+    function sirve(filas, maxPares) {
+      var P = pares(filas);
+      return !!P && P.every(function (p) { return p.n > 0 && p.n < p.total && p.n <= maxPares; });
+    }
+    var filas;
+    for (var intento = 0; intento < 300; intento++) {
+      var A, R, k;
+      if (dificultad === "facil") {
+        A = conjunto(1, 6, 3, 4);
+        k = azar.entero(4, 8);
+        R = azar.elegir([true, false]) ? porExtension(A)
+          : rel(azar.elegir(["x < y", "x <= y", "y == x + 1", "y % x == 0", "x + y == " + k, "x == y || x + y == " + k]));
+        filas = [{ nombre: "A", texto: texto(A), base: "" }, { nombre: "R", texto: R, base: "A × A" }];
+        if (sirve(filas, 10)) break;
+      } else if (dificultad === "media") {
+        A = conjunto(1, 9, 4, 5);
+        k = azar.entero(6, 12);
+        R = rel(azar.elegir(["(x - y) % 2 == 0", "(x - y) % 3 == 0", "x % 3 == y % 3", "(x + y) % 2 == 0", "y % x == 0",
+          "x <= y", "x + y < " + k, "x * y > " + (k + 4), "x < y && y < x + 3", "(x + y) % 3 == 0"]));
+        filas = [{ nombre: "A", texto: texto(A), base: "" }, { nombre: "R", texto: R, base: "A × A" }];
+        if (sirve(filas, 16)) break;
+      } else {
+        var neg = azar.elegir([true, false]);
+        A = neg ? conjunto(-3, 4, 5, 6) : conjunto(1, 9, 5, 6);
+        R = rel(azar.elegir(neg
+          ? ["x * x == y * y", "(x - y) % 2 == 0", "(x - y) % 3 == 0", "x * y > 0 || x == y", "x * x <= y * y", "x <= y && (y - x) % 2 == 0"]
+          : ["(x - y) % 3 == 0", "y % x == 0", "x <= y && (y - x) % 2 == 0", "x % 2 == y % 2 && x <= y", "(x + y) % 4 == 0",
+            "y % x == 0 && x != y"]));
+        var B = conjunto(neg ? -2 : 1, neg ? 9 : 16, 3, 5), k2 = azar.entero(3, 9);
+        var S = rel(azar.elegir(["y == 2 * x", "y == x * x", "x + y == " + k2, "y == x + 1", "y > x * x", "y < x + 2"]));
+        filas = [{ nombre: "A", texto: texto(A), base: "" }, { nombre: "R", texto: R, base: "A × A" },
+          { nombre: "B", texto: texto(B), base: "" }, { nombre: "S", texto: S, base: "A × B" }];
+        if (sirve(filas, 20)) break;
+      }
+    }
+    return filas;
+  }
+
   // gráfico de funciones al azar: las funciones (como código: x => ...), con los
   // puntos de la tabla de valores, y los ejes (opciones xMin, xMax, yAuto, yMin, yMax).
   // Fácil: una lineal o una parábola x² + k, con tabla de valores.
@@ -18003,8 +18075,10 @@
         tamTexto: "M", fuente: "normal", ancho: "medio",
         escribir: true, mostrarDef: true, traducirMod: false, dominio: false, propiedades: true, propDetalle: false, clases: false, clasesGrafo: true,
         cartesiano: true, sagital: true, grafo: true, hasse: false, titulos: true,
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
-      contenido: ["filas"],
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioRelaciones,
       agregarFila: "+ Conjunto o relación",
       placeholder: "{1, 2, 3}  o  (x, y) => x < y  o  {(1, 2)}",
       nombreFila: { porDefecto: nombreConj, titulo: "Nombre del conjunto o relación: A, B, R, S..." },
