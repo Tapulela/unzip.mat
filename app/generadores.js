@@ -15537,6 +15537,40 @@
     return "(x − 2)(x + 3) < 0";
   }
 
+  // inecuación racional al azar: (ax + b)/(cx + d) rel k, con numerador y
+  // denominador no proporcionales y sin que se anule la x del numerador al pasar k
+  // ((a − kc)x + (b − kd) sigue siendo lineal). Fácil: (x + p)/(x + q) rel 0;
+  // media: coeficientes cualesquiera con k = 0, o coeficientes 1 con k ≠ 0;
+  // difícil: coeficientes cualesquiera y k ≠ 0, a veces con k a la izquierda.
+  function aleatorioRacionales(azar, dificultad) {
+    function primos(p, q) { return mcd(Math.abs(p), Math.abs(q)) === 1; }
+    function sinCero(min, max) { var n = 0; while (!n) n = azar.entero(min, max); return n; }
+    var rel = azar.elegir(["<", ">", "≤", "≥"]);
+    for (var vuelta = 0; vuelta < 1000; vuelta++) {
+      var a = 1, b, c = 1, d, k = 0, izquierda = false;
+      if (dificultad === "facil") {
+        b = sinCero(-9, 9); d = sinCero(-9, 9);
+      } else if (dificultad === "media" && azar.entero(0, 1)) {
+        b = sinCero(-9, 9); d = sinCero(-9, 9); k = sinCero(-4, 4);
+      } else {
+        a = sinCero(-6, 6); b = sinCero(-9, 9); c = sinCero(-6, 6); d = sinCero(-9, 9);
+        if (!primos(a, b) || !primos(c, d) || Math.abs(a) * Math.abs(c) === 1) continue;
+        if (dificultad === "dificil") { k = sinCero(-5, 5); izquierda = azar.entero(0, 2) === 0; }
+      }
+      if (a * d === b * c || a === k * c) continue;
+      // un numerador o denominador con los dos términos negativos (−x − 1) se
+      // escribe cambiado de signo: la fracción cambia de signo, y con ella k y la
+      // desigualdad (−A/B < k equivale a A/B > −k)
+      var r = rel;
+      if (a < 0 && b < 0) a = -a, b = -b, k = -k, r = REL_INV[r];
+      if (c < 0 && d < 0) c = -c, d = -d, k = -k, r = REL_INV[r];
+      var frac = "(" + textoFactorLineal(a, b) + ")/(" + textoFactorLineal(c, d) + ")";
+      var num = k < 0 ? "−" + -k : String(k);
+      return izquierda ? num + " " + REL_INV[r] + " " + frac : frac + " " + r + " " + num;
+    }
+    return "(2x + 1)/(3 − 4x) < −2";
+  }
+
   // ====================================================== GENERADORES
   // Cada generador define su contenido (filas), opciones, panel y como dibujar.
   // contenido: claves que "Restablecer" no toca (lo que se grafica, no el aspecto).
@@ -16410,8 +16444,10 @@
       defecto: {
         filas: [{ texto: "(2x + 1)/(3 − 4x) < −2", color: "#e64980" }],
         notas: true, recta: true, colorLineas: true, tamTexto: "L", fuente: "codigo", estiloRecta: "rayado",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
-      contenido: ["filas"],
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioRacionales,
       agregarFila: "+ Inecuación",
       placeholder: "Ej: (2x + 1)/(3 − 4x) < −2",
       simbolos: [["/", "/", "Fracción: (2x + 1)/(3 − 4x)"], ["−", " − ", "Resta"], ["<", " < ", "Menor"], [">", " > ", "Mayor"],
