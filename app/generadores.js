@@ -16997,6 +16997,94 @@
     return { filas: filas, opciones: { nVars: nv, nombres: "p, q, r, s, t" } };
   }
 
+  // funciones de Boole al azar: una suma de productos (o sus índices) que se puede
+  // simplificar y cuya simplificada usa todas las variables. Fija nVars, los nombres
+  // A, B, C, D y si se agrupan unos o ceros.
+  // Fácil: tres variables, por sus minitérminos m(...) o una suma de tres productos.
+  // Media: tres variables, una suma de tres o cuatro productos (a veces uno con un
+  //   factor (X + Y)), o cuatro variables por sus minitérminos.
+  // Difícil: cuatro variables, una suma de cuatro o cinco productos (a veces uno con
+  //   una suma negada o un ⊕), o los maxitérminos M(...) agrupando los ceros.
+  function aleatorioBoole(azar, dificultad) {
+    var VARS = ["A", "B", "C", "D"];
+    function lit(v) { return v + (azar.entero(1, 2) === 1 ? "'" : ""); }
+    // k variables distintas de las nv primeras, en orden
+    function elegirVars(nv, k) {
+      var vs = VARS.slice(0, nv), r = [];
+      while (r.length < k) { var v = azar.elegir(vs); if (r.indexOf(v) < 0) r.push(v); }
+      return r.sort();
+    }
+    function producto(nv, k) { return elegirVars(nv, k).map(lit).join(""); }
+    // un producto con un factor compuesto: (X + Y)Z, (X + Y)'Z o (X ⊕ Y)Z
+    function especial(nv, ops) {
+      var v = elegirVars(nv, 3), o = azar.elegir(ops);
+      var par = "(" + lit(v[0]) + (o === "⊕" ? " ⊕ " : " + ") + lit(v[1]) + ")" + (o === "'" ? "'" : "");
+      return azar.elegir([true, false]) ? par + lit(v[2]) : lit(v[2]) + par;
+    }
+    function suma(nv, nt, kmin, kmax, ops) {
+      var ts = [];
+      if (ops) ts.push(especial(nv, ops));
+      while (ts.length < nt) { var t = producto(nv, azar.entero(kmin, kmax)); if (ts.indexOf(t) < 0) ts.push(t); }
+      // el especial en un lugar al azar
+      if (ops) { var j = azar.entero(0, nt - 1), e = ts[0]; ts[0] = ts[j]; ts[j] = e; }
+      return ts.join(" + ");
+    }
+    function indices(nv, letra, cmin, cmax) {
+      var total = 1 << nv, cant = azar.entero(cmin, cmax), l = [];
+      while (l.length < cant) { var m = azar.entero(0, total - 1); if (l.indexOf(m) < 0) l.push(m); }
+      return letra + "(" + l.sort(function (a, b) { return a - b; }).join(", ") + ")";
+    }
+    // la simplificada (agrupando unos o ceros): sus términos y cuántos literales tiene
+    function simplificada(valores, nv, fnc) {
+      var cob = coberturaLogica(valores, nv, fnc), lits = 0, usadas = 0;
+      cob.forEach(function (p) {
+        for (var j = 0; j < nv; j++) if (!(p.x & 1 << j)) { lits++; usadas |= 1 << j; }
+      });
+      return { terminos: cob.length, lits: lits, todas: usadas === (1 << nv) - 1 };
+    }
+    // sirve si no es constante, la simplificada usa todas las variables y es más corta
+    function sirve(t, nv, fnc) {
+      var r = analizarBoole(t, VARS.slice(0, nv));
+      if (r.error || r.valores.every(Boolean) || !r.valores.some(Boolean)) return false;
+      var s = simplificada(r.valores, nv, fnc);
+      if (!s.todas) return false;
+      if (r.indices) return s.terminos < r.lista.length;
+      var vs = VARS.slice(0, nv).every(function (v) { return t.indexOf(v) >= 0; });
+      return vs && s.lits < (t.match(/[A-D]/g) || []).length;
+    }
+    function buscar(nv, fnc, armar) {
+      var t;
+      for (var k = 0; k < 200; k++) { t = armar(); if (sirve(t, nv, fnc)) break; }
+      return t;
+    }
+    var nv, t, fnc = false;
+    if (dificultad === "facil") {
+      nv = 3;
+      t = azar.elegir([true, false])
+        ? buscar(3, false, function () { return indices(3, "m", 3, 5); })
+        : buscar(3, false, function () { return suma(3, 3, 2, 3); });
+    } else if (dificultad === "media") {
+      if (azar.elegir([true, false])) {
+        nv = 3;
+        var conPar = azar.entero(1, 3) === 1;
+        t = buscar(3, false, function () { return suma(3, azar.entero(3, 4), 2, 3, conPar ? ["+"] : null); });
+      } else {
+        nv = 4;
+        t = buscar(4, false, function () { return indices(4, "m", 5, 8); });
+      }
+    } else {
+      nv = 4;
+      if (azar.entero(1, 3) === 1) {
+        fnc = true;
+        t = buscar(4, true, function () { return indices(4, "M", 5, 8); });
+      } else {
+        var esp = azar.entero(1, 2) === 1;
+        t = buscar(4, false, function () { return suma(4, azar.entero(4, 5), 2, 4, esp ? ["'", "⊕"] : null); });
+      }
+    }
+    return { filas: [t], opciones: { nVars: nv, nombres: "A, B, C, D, E", agrupar: fnc ? "max" : "min" } };
+  }
+
   // gráfico de funciones al azar: las funciones (como código: x => ...), con los
   // puntos de la tabla de valores, y los ejes (opciones xMin, xMax, yAuto, yMin, yMax).
   // Fácil: una lineal o una parábola x² + k, con tabla de valores.
@@ -17503,8 +17591,10 @@
         tabla: true, minterminos: true, maxiterminos: false, karnaugh: true, agrupar: "min",
         simplificar: true, indices: true, circuito: true, soloNand: false, soloNor: false, circuitoDe: "ambas",
         compuertas: "altas", negacion: "prima", producto: "junto", tamTexto: "M", fuente: "normal", titulos: true,
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
-      contenido: ["filas", "nVars", "nombres"],
+      contenido: ["filas", "nVars", "nombres", "agrupar", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioBoole,
       agregarFila: "+ Función",
       placeholder: "AB + A'C  o  m(1, 3, 5)  o  M(0, 2)",
       nombreFila: { porDefecto: nombreBoole, titulo: "Nombre de la función: F, G, H..." },
