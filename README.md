@@ -443,9 +443,10 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   enunciado empieza con «Ejercicio de práctica (semilla S0, dificultad difícil).»
   mientras las filas sean las que dio la semilla. La misma semilla con la misma
   dificultad da siempre el mismo ejercicio: el azar es un mulberry32 sembrado con
-  el generador, la dificultad, `VERSION_PRACTICA` y la semilla (`azarConSemilla`),
-  así que si se cambia una receta de forma que cambien los ejercicios hay que
-  subir `VERSION_PRACTICA`. Cada generador tiene su `aleatorio(azar, dificultad)`
+  el generador, la dificultad, la versión y la semilla (`azarConSemilla`), así que
+  si se cambia una receta de forma que cambien los ejercicios hay que subir la
+  `versionPractica` de ese generador (Inducción va por la 2), y así no cambian
+  los ejercicios de los demás; `VERSION_PRACTICA` es la de todos. Cada generador tiene su `aleatorio(azar, dificultad)`
   (`aleatorioRecta`, `aleatorioBoole`...), que devuelve las filas y, si hace
   falta, opciones que fija el ejercicio (el universo en Conjuntos, las variables
   en Lógica y Boole, si se agrupan unos o ceros, par o terna en Estructuras); esas

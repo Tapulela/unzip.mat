@@ -37,9 +37,10 @@
   // ------------------------------------------- ejercicios de práctica (semilla)
   // Un generador con `aleatorio(azar, dificultad)` puede inventar un ejercicio:
   // devuelve el texto de una fila, que se resuelve como cualquier otra. El azar
-  // sale de la semilla (y del generador, la dificultad y VERSION_PRACTICA), así
-  // la misma semilla da siempre el mismo ejercicio. Si se cambia una receta de
-  // forma que cambien los ejercicios, hay que subir VERSION_PRACTICA.
+  // sale de la semilla (y del generador, la dificultad y la versión), así la
+  // misma semilla da siempre el mismo ejercicio. Si se cambia una receta de forma
+  // que cambien los ejercicios, hay que subir la `versionPractica` de ese
+  // generador (así no cambian los de los demás); VERSION_PRACTICA es la de todos.
   var VERSION_PRACTICA = 1;
   var DIFICULTADES = [["facil", "Fácil"], ["media", "Media"], ["dificil", "Difícil"]];
   var AYUDA_PRACTICA = "Elegí una semilla (o dejala vacía para una al azar) y la dificultad, y tocá «Insertar ejercicio»: " +
@@ -85,7 +86,8 @@
   // fila o la lista; o { filas, opciones } si el ejercicio también fija opciones
   // del generador (la operación en la recta real): quedan en ej.opciones.
   function ejercicioAleatorio(tipo, semilla, dificultad) {
-    var azar = azarConSemilla(tipo + "|v" + VERSION_PRACTICA + "|" + dificultad + "|" + normalizarSemilla(semilla));
+    var vg = GEN[tipo].versionPractica;
+    var azar = azarConSemilla(tipo + "|v" + VERSION_PRACTICA + (vg ? "." + vg : "") + "|" + dificultad + "|" + normalizarSemilla(semilla));
     var e = GEN[tipo].aleatorio(azar, dificultad), opciones = null;
     if (e && !Array.isArray(e) && e.filas) { opciones = e.opciones || null; e = e.filas; }
     var ej = (Array.isArray(e) ? e : [e]).map(function (f) { return typeof f === "string" ? { texto: f } : f; });
@@ -16714,93 +16716,149 @@
       pedidos: "a1, an, an > " + cota };
   }
 
-  // inducción al azar: { texto: a(n), suma: S(n) }, siempre una fórmula verdadera.
-  // Fácil: aritmética, a(n) = an + b. Media: potencias, c·rⁿ⁻¹, c·rⁿ o 1/rⁿ.
-  // Difícil: cuadrados, cubos, productos, telescópicas, n·2ⁿ, n·3ⁿ o potencias de −1.
+  // inducción al azar: { texto: a(n), suma: S(n) }, siempre una fórmula verdadera
+  // (sumas, divisibilidad o desigualdades), con los coeficientes al azar.
+  // Fácil: aritmética, a(n) = an + b, o bⁿ − 1 divisible por un divisor de b − 1.
+  // Media: geométricas c·rⁿ⁻¹⁺ᵉ, c/rⁿ; divisibilidad bⁿ − cⁿ, a·bⁿ⁻¹ + c;
+  //   desigualdades bⁿ > cn, bⁿ ≥ (b − 1)n + 1.
+  // Difícil: αn² + βn + γ, k·n², k·n(n + 1), k·n³, (2n − 1)², n(n + 1)(n + 2),
+  //   telescópicas, n·rⁿ, n·n!, potencias de −1, divisibilidad y desigualdades
+  //   más elaboradas (n! > bⁿ, 2ⁿ > n², b²ⁿ − 1...).
   function aleatorioInduccion(azar, dificultad) {
     function lin(a, b) { return textoCuadratica(0, a, b).replace(/x/g, "n"); }
     // coeficiente p/q reducido delante de una expresión (1 se omite)
     function fraccion(p, q) { var g = mcd(p, q); return [p / g, q / g]; }
-    for (var vuelta = 0; vuelta < 100; vuelta++) {
-      if (dificultad === "facil") {
-        // Σ (ak + b) = n(an + a + 2b)/2
-        var a = azar.entero(1, 6), b = azar.entero(-(a - 1), 5), c = a + 2 * b;
+    function textoFr(f) { return f[1] === 1 ? String(f[0]) : f[0] + "/" + f[1]; }
+    function divisoresDe(m) { var l = []; for (var d = 2; d <= m; d++) if (m % d === 0) l.push(d); return l; }
+    function potencia(r, e) { return r + (e === 0 ? "^(n − 1)" : e === 1 ? "^n" : "^(n + " + (e - 1) + ")"); }
+    function porK(k, expr) { return (k === 1 ? "" : k) + expr; }
+    // Σ (ak + b) = n(an + a + 2b)/2
+    function aritmetica() {
+      for (;;) {
+        var a = azar.entero(1, 9), b = azar.entero(-(a - 1), 9), c = a + 2 * b;
         if (!c) {
           if (a % 2) continue;
           return { texto: lin(a, b), suma: (a === 2 ? "" : a / 2) + "n^2" };
         }
         if (a === 1 && b === 0) return { texto: "n", suma: "n(n + 1)/2" };
-        var suma = a % 2 || c % 2 ? "n(" + lin(a, c) + ")/2" : "n(" + lin(a / 2, c / 2) + ")";
-        return { texto: lin(a, b), suma: suma };
+        return { texto: lin(a, b), suma: a % 2 || c % 2 ? "n(" + lin(a, c) + ")/2" : "n(" + lin(a / 2, c / 2) + ")" };
       }
-      if (dificultad === "media" && azar.entero(0, 4) === 0) {
-        // desigualdad: bⁿ > n o bⁿ ≥ (b − 1)n + 1
-        var bd = azar.entero(2, 5);
-        return azar.entero(0, 1) ? { texto: bd + "^n > n", suma: "" } : { texto: bd + "^n ≥ " + (bd === 2 ? "" : bd - 1) + "n + 1", suma: "" };
+    }
+    // bⁿ − 1, divisible por b − 1 (o por un divisor)
+    function potMenosUno(bmin, bmax) {
+      var b = azar.entero(bmin, bmax);
+      return { texto: b + "^n − 1", suma: "divisible por " + azar.elegir(divisoresDe(b - 1)) };
+    }
+    if (dificultad === "facil") return azar.entero(0, 3) === 0 ? potMenosUno(3, 11) : aritmetica();
+
+    if (dificultad === "media") {
+      var t = azar.entero(0, 9), r, c, b;
+      if (t === 0) {
+        b = azar.entero(2, 6);
+        var tipo = azar.entero(0, 2);
+        if (tipo === 0) return { texto: b + "^n > n", suma: "" };
+        if (tipo === 1 || b === 2) return { texto: b + "^n ≥ " + (b === 2 ? "" : b - 1) + "n + 1", suma: "" };
+        return { texto: b + "^n > " + azar.entero(2, b - 1) + "n", suma: "" };
       }
-      if (dificultad === "media" && azar.entero(0, 3) === 0) {
-        // divisibilidad: bⁿ − 1 por b − 1, o aⁿ − cⁿ por a − c
-        var bb = azar.entero(3, 9), cb = azar.entero(2, bb - 2);
-        return azar.entero(0, 1) ? { texto: bb + "^n − 1", suma: "divisible por " + (bb - 1) }
-          : { texto: bb + "^n − " + cb + "^n", suma: "divisible por " + (bb - cb) };
-      }
-      if (dificultad === "dificil" && azar.entero(0, 3) === 0) {
-        return azar.elegir([
-          { texto: "3^(2n + 2) − 8n − 9", suma: "divisible por 64" },
-          { texto: "10^n + 3·4^(n + 2) + 5", suma: "divisible por 9" },
-          { texto: "2^(2n + 1) + 1", suma: "divisible por 3" },
-          { texto: "11^(n + 2) + 12^(2n + 1)", suma: "divisible por 133" },
-          { texto: "5^(2n) − 1", suma: "divisible por 24" },
-          { texto: "n^3 + 2n", suma: "divisible por 3" },
-          { texto: "n^3 − n + 3", suma: "divisible por 3" },
-          { texto: "7^n − 3^n", suma: "divisible por 4" },
-          { texto: "2^n > n^2", suma: "n ≥ 5" },
-          { texto: "n! > 2^n", suma: "n ≥ 4" },
-          { texto: "2^n > n^3", suma: "n ≥ 10" },
-          { texto: "n! > 3^n", suma: "n ≥ 7" },
-        ]);
-      }
-      if (dificultad === "media") {
-        var r = azar.entero(2, 5);
-        if (azar.entero(0, 3) === 0) {
-          // Σ 1/rᵏ = (1 − 1/rⁿ)/(r − 1)
-          return { texto: "1/" + r + "^n", suma: (r === 2 ? "" : "1/" + (r - 1)) + (r === 2 ? "1 − 1/2^n" : "(1 − 1/" + r + "^n)") };
+      if (t <= 2) {
+        var d = azar.entero(0, 2);
+        if (d === 0) return potMenosUno(3, 13);
+        if (d === 1) {
+          // bⁿ − cⁿ divisible por un divisor de b − c
+          b = azar.entero(4, 11); c = azar.entero(2, b - 2);
+          return { texto: b + "^n − " + c + "^n", suma: "divisible por " + azar.elegir(divisoresDe(b - c)) };
         }
-        // Σ c·rᵏ⁻¹⁺ᵉ = c·rᵉ(rⁿ − 1)/(r − 1)
-        var cc = azar.entero(1, 4), e = azar.entero(0, 1), f = fraccion(cc * Math.pow(r, e), r - 1);
-        var an = (cc === 1 ? "" : cc + "·") + r + (e ? "^n" : "^(n − 1)");
-        var sn = f[0] === 1 && f[1] === 1 ? r + "^n − 1" :
-          (f[1] === 1 ? f[0] : f[0] + "/" + f[1]) + "(" + r + "^n − 1)";
-        return { texto: an, suma: sn };
+        // a·bⁿ⁻¹ + c divisible por d, con d | b − 1 y d | a + c
+        b = azar.entero(3, 17);
+        var dd = azar.elegir(divisoresDe(b - 1)), a = azar.entero(1, 9), cs = [];
+        for (c = 1; c <= 15; c++) if ((a + c) % dd === 0) cs.push(c);
+        return { texto: (a === 1 ? "" : a + "·") + b + "^(n − 1) + " + azar.elegir(cs), suma: "divisible por " + dd };
       }
-      var caso = azar.entero(0, 9), k = azar.entero(1, 3), g;
-      if (caso <= 1) {
-        // Σ k·j² = k·n(n + 1)(2n + 1)/6
-        g = fraccion(k, 6);
-        return { texto: (k === 1 ? "" : k) + "n^2", suma: (g[0] === 1 ? "" : g[0]) + "n(n + 1)(2n + 1)" + (g[1] === 1 ? "" : "/" + g[1]) };
+      r = azar.entero(2, 6);
+      if (t === 3) {
+        // Σ c/rᵏ = c/(r − 1)·(1 − 1/rⁿ)
+        c = azar.entero(1, 4);
+        var f = fraccion(c, r - 1);
+        return { texto: c + "/" + r + "^n", suma: f[0] === 1 && f[1] === 1 ? "1 − 1/" + r + "^n" : textoFr(f) + "(1 − 1/" + r + "^n)" };
       }
-      if (caso <= 3) {
-        // Σ k·j(j + 1) = k·n(n + 1)(n + 2)/3
-        g = fraccion(k, 3);
-        return { texto: (k === 1 ? "" : k) + "n(n + 1)", suma: (g[0] === 1 ? "" : g[0]) + "n(n + 1)(n + 2)" + (g[1] === 1 ? "" : "/" + g[1]) };
-      }
-      if (caso === 4) {
-        // Σ k·j³ = k·n²(n + 1)²/4
-        g = fraccion(k, 4);
-        return { texto: (k === 1 ? "" : k) + "n^3", suma: (g[0] === 1 ? "" : g[0]) + "n^2(n + 1)^2" + (g[1] === 1 ? "" : "/" + g[1]) };
-      }
-      if (caso === 5) return { texto: "(2n − 1)^2", suma: "n(2n − 1)(2n + 1)/3" };
-      if (caso === 6) {
-        // telescópicas: Σ 1/((mj − m + 1)(mj + 1)) = n/(mn + 1)
-        var m = azar.entero(1, 3);
+      // Σ c·rᵏ⁻¹⁺ᵉ = c·rᵉ(rⁿ − 1)/(r − 1)
+      c = azar.entero(1, 6);
+      var e = azar.entero(0, 2), g = fraccion(c * Math.pow(r, e), r - 1);
+      return { texto: (c === 1 ? "" : c + "·") + potencia(r, e), suma: g[0] === 1 && g[1] === 1 ? r + "^n − 1" : textoFr(g) + "(" + r + "^n − 1)" };
+    }
+
+    var caso = azar.entero(0, 17), k = azar.entero(1, 9), h;
+    if (caso >= 14) {
+      // Σ (αj² + βj + γ) = n(2αn² + 3(α + β)n + α + 3β + 6γ)/6, con el máximo común divisor simplificado
+      var al = azar.entero(1, 4), be = azar.entero(-4, 6), ga = azar.entero(-3, 6);
+      if (!be && !ga) be = azar.entero(1, 6);
+      var P = 2 * al, Q = 3 * (al + be), Rr = al + 3 * be + 6 * ga, D = 6;
+      var mm = mcd(mcd(mcd(P, Math.abs(Q)), Math.abs(Rr)), D);
+      P /= mm; Q /= mm; Rr /= mm; D /= mm;
+      var poli = textoCuadratica(P, Q, Rr).replace(/x/g, "n");
+      return { texto: textoCuadratica(al, be, ga).replace(/x/g, "n"), suma: "n(" + poli + ")" + (D === 1 ? "" : "/" + D) };
+    }
+    if (caso <= 2) {
+      var bb = azar.entero(2, 5), b2 = bb * bb;
+      return azar.elegir([
+        { texto: "3^(2n + 2) − 8n − 9", suma: "divisible por 64" },
+        { texto: "10^n + 3·4^(n + 2) + 5", suma: "divisible por 9" },
+        { texto: "2^(2n + 1) + 1", suma: "divisible por 3" },
+        { texto: "11^(n + 2) + 12^(2n + 1)", suma: "divisible por 133" },
+        { texto: "2^(n + 2) + 3^(2n + 1)", suma: "divisible por 7" },
+        { texto: "n^3 + 2n", suma: "divisible por 3" },
+        { texto: "n^3 − n + 3", suma: "divisible por 3" },
+        { texto: bb + "^(2n) − 1", suma: "divisible por " + azar.elegir(divisoresDe(b2 - 1)) },
+        { texto: "2^n > n^2", suma: "n ≥ 5" },
+        { texto: "2^n > n^3", suma: "n ≥ 10" },
+        { texto: "n! > 2^n", suma: "n ≥ 4" },
+        { texto: "n! > 3^n", suma: "n ≥ 7" },
+        { texto: "n! > 4^n", suma: "n ≥ 9" },
+      ]);
+    }
+    if (caso <= 4) {
+      // Σ k·j² = k·n(n + 1)(2n + 1)/6
+      h = fraccion(k, 6);
+      return { texto: porK(k, "n^2"), suma: (h[0] === 1 ? "" : h[0]) + "n(n + 1)(2n + 1)" + (h[1] === 1 ? "" : "/" + h[1]) };
+    }
+    if (caso <= 6) {
+      // Σ k·j(j + 1) = k·n(n + 1)(n + 2)/3
+      h = fraccion(k, 3);
+      return { texto: porK(k, "n(n + 1)"), suma: (h[0] === 1 ? "" : h[0]) + "n(n + 1)(n + 2)" + (h[1] === 1 ? "" : "/" + h[1]) };
+    }
+    if (caso === 7) {
+      // Σ k·j³ = k·n²(n + 1)²/4
+      k = azar.entero(1, 6); h = fraccion(k, 4);
+      return { texto: porK(k, "n^3"), suma: (h[0] === 1 ? "" : h[0]) + "n^2(n + 1)^2" + (h[1] === 1 ? "" : "/" + h[1]) };
+    }
+    if (caso === 8) {
+      return azar.elegir([
+        { texto: "(2n − 1)^2", suma: "n(2n − 1)(2n + 1)/3" },
+        { texto: "n(n + 2)", suma: "n(n + 1)(2n + 7)/6" },
+        { texto: "n(n + 1)(n + 2)", suma: "n(n + 1)(n + 2)(n + 3)/4" },
+        { texto: "(2n − 1)(2n + 1)", suma: "n(4n^2 + 6n − 1)/3" },
+      ]);
+    }
+    if (caso <= 10) {
+      // telescópicas
+      if (azar.elegir([true, false])) {
+        // Σ 1/((mj − m + 1)(mj + 1)) = n/(mn + 1)
+        var m = azar.entero(1, 6);
         return m === 1 ? { texto: "1/(n(n + 1))", suma: "n/(n + 1)" } :
           { texto: "1/((" + lin(m, 1 - m) + ")(" + lin(m, 1) + "))", suma: "n/(" + lin(m, 1) + ")" };
       }
-      if (caso === 7) return { texto: "n·2^n", suma: "(n − 1)·2^(n + 1) + 2" };
-      if (caso === 8) return { texto: "(−1)^(n + 1)·n^2", suma: "(−1)^(n + 1)·n(n + 1)/2" };
-      return { texto: "n·3^n", suma: "((2n − 1)·3^(n + 1) + 3)/4" };
+      // Σ 1/((j + c)(j + c + 1)) = n/((c + 1)(n + c + 1))
+      var cc = azar.entero(1, 5);
+      return { texto: "1/((n + " + cc + ")(n + " + (cc + 1) + "))", suma: "n/(" + (cc + 1) + "(n + " + (cc + 1) + "))" };
     }
-    return { texto: "2n − 1", suma: "n^2" };
+    if (caso === 11) {
+      // Σ j·rʲ = ((r − 1)n − 1)·rⁿ⁺¹ + r) / (r − 1)²
+      var rr = azar.entero(2, 7);
+      if (rr === 2) return { texto: "n·2^n", suma: "(n − 1)·2^(n + 1) + 2" };
+      return { texto: "n·" + rr + "^n", suma: "((" + lin(rr - 1, -1) + ")·" + rr + "^(n + 1) + " + rr + ")/" + (rr - 1) * (rr - 1) };
+    }
+    if (caso === 12) return { texto: "n·n!", suma: "(n + 1)! − 1" };
+    return { texto: "(−1)^(n + 1)·n^2", suma: "(−1)^(n + 1)·n(n + 1)/2" };
   }
 
   // números complejos al azar: varias filas (los números y las operaciones entre ellos).
@@ -18684,6 +18742,7 @@
       },
       contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
       aleatorio: aleatorioInduccion,
+      versionPractica: 2,
       agregarFila: "+ Sucesión",
       placeholder: "Término general a(n). Ej: 5^(n − 1)",
       extrasFila: [
