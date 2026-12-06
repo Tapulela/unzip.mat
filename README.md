@@ -434,6 +434,27 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   filas del ejemplo anterior), se mantiene el aspecto elegido y se inserta como
   dibujo nuevo. Se maneja también con el teclado (flechas, Enter, Escape). Los
   conjuntos están en `EJEMPLOS` (`{ nombre, descripcion, op }` por generador).
+  Modo «Practicar»: todos los generadores salvo Plantillas tienen arriba dos
+  pestañas, «Resolver» (se escribe lo que se resuelve) y «Practicar» (un ejercicio
+  al azar). Al practicar se elige una semilla (cinco letras y números; vacía = una
+  al azar, con el dado se pide otra) y la dificultad (Fácil, Media, Difícil), y
+  «Insertar ejercicio» inserta el enunciado con la resolución oculta («Ocultar la
+  resolución (solo el enunciado)»; al desmarcarla se dibuja la resolución). El
+  enunciado empieza con «Ejercicio de práctica (semilla S0, dificultad difícil).»
+  mientras las filas sean las que dio la semilla. La misma semilla con la misma
+  dificultad da siempre el mismo ejercicio: el azar es un mulberry32 sembrado con
+  el generador, la dificultad, `VERSION_PRACTICA` y la semilla (`azarConSemilla`),
+  así que si se cambia una receta de forma que cambien los ejercicios hay que
+  subir `VERSION_PRACTICA`. Cada generador tiene su `aleatorio(azar, dificultad)`
+  (`aleatorioRecta`, `aleatorioBoole`...), que devuelve las filas y, si hace
+  falta, opciones que fija el ejercicio (el universo en Conjuntos, las variables
+  en Lógica y Boole, si se agrupan unos o ceros, par o terna en Estructuras); esas
+  opciones están en `contenido`, para que «Restablecer» no las cambie. Las recetas
+  descartan los ejercicios que no sirven para practicar, con el mismo análisis que
+  usa el generador: funciones de Boole constantes o que no se simplifican,
+  conjuntos vacíos o iguales a U, datos de Venn que no se despejan de a una zona,
+  relaciones vacías o con demasiados pares para dibujar. Lo que se dibuja (tabla,
+  mapa, circuitos, diagramas, propiedades) sigue saliendo de las opciones del panel.
 
 - Hojas A4 (`app/hojas.js`), para armar material que se va a imprimir (por ejemplo,
   solucionarios): en el menú de Generadores, sección «Impresión» → «Hojas A4». «Agregar
