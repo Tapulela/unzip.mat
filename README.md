@@ -445,8 +445,8 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   dificultad da siempre el mismo ejercicio: el azar es un mulberry32 sembrado con
   el generador, la dificultad, la versión y la semilla (`azarConSemilla`), así que
   si se cambia una receta de forma que cambien los ejercicios hay que subir la
-  `versionPractica` de ese generador (Inducción, Raíces n-ésimas y Combinatoria
-  van por la 2), y así no cambian los ejercicios de los demás;
+  `versionPractica` de ese generador (Inducción, Raíces n-ésimas, Combinatoria
+  y Funciones van por la 2), y así no cambian los ejercicios de los demás;
   `VERSION_PRACTICA` es la de todos. Cada generador tiene su `aleatorio(azar, dificultad)`
   (`aleatorioRecta`, `aleatorioBoole`...), que devuelve las filas y, si hace
   falta, opciones que fija el ejercicio (el universo en Conjuntos, las variables

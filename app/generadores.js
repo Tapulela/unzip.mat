@@ -17498,7 +17498,8 @@
 
   // gráfico de funciones al azar: las funciones (como código: x => ...), con los
   // puntos de la tabla de valores, y los ejes (opciones xMin, xMax, yAuto, yMin, yMax).
-  // Fácil: una lineal o una parábola x² + k, con tabla de valores.
+  // Fácil: una lineal (pendiente entera o p/q, con la tabla en múltiplos de q) o una
+  //   parábola ±a·x² + k (a = 1, 2 o 1/2), con tabla de valores.
   // Media: una parábola (x − h)² + k y una recta, la parábola con tabla.
   // Difícil: una función por partes, |x − h| + k con una recta, una cúbica o una
   //   hipérbola 1/(x − h) + k (con el eje y manual).
@@ -17525,9 +17526,19 @@
       return o;
     }
     if (dificultad === "facil") {
-      var t = azar.elegir([true, false]) ? lin(sinCero(-3, 3), azar.entero(-4, 4))
-        : parabola(0, azar.entero(-4, 4), azar.elegir([true, false]));
-      return { filas: [fila("f", t, { puntos: puntos(0, 2) })], opciones: ejes(-4, 4) };
+      var tf = azar.entero(1, 3), bf = azar.entero(-5, 5);
+      if (tf === 1) return { filas: [fila("f", lin(sinCero(-3, 3), bf), { puntos: puntos(0, 2) })], opciones: ejes(-5, 5) };
+      if (tf === 2) {
+        // pendiente fraccionaria p/q: la tabla con x múltiplos de q, así los valores son enteros
+        var q = azar.elegir([2, 3]), p = azar.elegir(q === 2 ? [1, -1, 3, -3] : [1, -1, 2, -2]);
+        var tx = (p === 1 ? "x" : p === -1 ? "-x" : p + "*x") + "/" + q + mas(bf);
+        return { filas: [fila("f", tx, { puntos: [-2 * q, -q, 0, q, 2 * q].join(", ") })], opciones: ejes(-2 * q - 1, 2 * q + 1) };
+      }
+      // ±a·x² + k con a = 1, 2 o 1/2 (hacia abajo, k − a·x²)
+      var af = azar.elegir(["", "2*", "/2"]), kf = azar.entero(-4, 4), abajoF = azar.elegir([true, false]);
+      var cuadF = af === "/2" ? "x**2/2" : af + "x**2";
+      var tp = abajoF ? (kf || azar.elegir([1, 2, 3, 4])) + " - " + cuadF : cuadF + mas(kf);
+      return { filas: [fila("f", tp, { puntos: af === "/2" ? "-4, -2, 0, 2, 4" : puntos(0, 2) })], opciones: ejes(af === "/2" ? -5 : -4, af === "/2" ? 5 : 4) };
     }
     if (dificultad === "media") {
       var h = azar.entero(-2, 2), k = azar.entero(-4, 3), abajo = azar.elegir([true, false]);
@@ -17789,6 +17800,7 @@
       },
       contenido: ["filas", "xMin", "xMax", "yAuto", "yMin", "yMax", "semilla", "dificultad", "practica", "soloEnunciado"],
       aleatorio: aleatorioFuncion,
+      versionPractica: 2,
       agregarFila: "+ Función",
       placeholder: "Ej: x => x**2 - 3",
       // cada funcion tiene un nombre editable (f, g, h... o f(x), P(t))
