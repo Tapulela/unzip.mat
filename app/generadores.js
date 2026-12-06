@@ -16048,6 +16048,67 @@
     return [nc + " C " + azar.entero(3, nc - 3), "PR " + n + "; " + partes.filter(function (x) { return x > 1; }).join(", "), rep(true)];
   }
 
+  // análisis de funciones al azar: una función (con dominio y codominio cuando hace falta).
+  // Fácil: lineal, o cuadrática con raíces enteras.
+  // Media: cuadrática con raíces irracionales o coeficiente principal ±2, homográfica o
+  //   exponencial (con un cero entero).
+  // Difícil: cúbica con alguna raíz racional, logarítmica, homográfica biyectiva
+  //   (codominio ℝ − {asíntota}) o cuadrática restringida a [vértice, ∞) y biyectiva.
+  function aleatorioAnalisis(azar, dificultad) {
+    function sinCero(min, max) { var n = 0; while (!n) n = azar.entero(min, max); return n; }
+    function num(n) { return n < 0 ? "−" + -n : String(n); }
+    function xMas(h) { return h ? "x " + (h < 0 ? "− " + -h : "+ " + h) : "x"; }
+    function fila(t, dom, cod) { return { nombre: "f", texto: t, dominio: dom || "", codominio: cod || "" }; }
+    function cuadRaices(a, r1, r2) { return textoCuadratica(a, -a * (r1 + r2), a * r1 * r2); }
+    function dosRaices(min, max) {
+      var r1 = azar.entero(min, max), r2;
+      do r2 = azar.entero(min, max); while (r2 === r1);
+      return [r1, r2];
+    }
+    function homografica() {
+      for (;;) {
+        var a = sinCero(-3, 3), b = sinCero(-5, 5), c = sinCero(-4, 4);
+        if (a * c + b !== 0) return { t: "(" + textoPoliEnteros([b, a], "x") + ")/(" + textoPoliEnteros([-c, 1], "x") + ")", a: a };
+      }
+    }
+    if (dificultad === "facil") {
+      if (azar.elegir([true, false])) return fila(textoPoliEnteros([sinCero(-8, 8), sinCero(-4, 4)], "x"));
+      var r = dosRaices(-4, 4);
+      return fila(cuadRaices(azar.elegir([1, -1]), r[0], r[1]));
+    }
+    if (dificultad === "media") {
+      var tipo = azar.entero(1, 3);
+      if (tipo === 1) {
+        if (azar.elegir([true, false])) { var q = dosRaices(-3, 3); return fila(cuadRaices(azar.elegir([2, -2]), q[0], q[1])); }
+        for (;;) {
+          var a = azar.elegir([1, -1]), b = azar.entero(-6, 6), c = sinCero(-6, 6), D = b * b - 4 * a * c;
+          if (D > 0 && Math.round(Math.sqrt(D)) * Math.round(Math.sqrt(D)) !== D) return fila(textoCuadratica(a, b, c));
+        }
+      }
+      if (tipo === 2) return fila(homografica().t);
+      var base = azar.elegir([2, 3]), k = azar.elegir([1, 1, 5 - base]), h = azar.entero(-2, 2), m = azar.entero(1, base === 2 ? 3 : 2);
+      var v = k * Math.pow(base, m);
+      return fila((k === 1 ? "" : k + "·") + base + "^" + (h ? "(" + xMas(-h) + ")" : "x") + " − " + v);
+    }
+    var t2 = azar.entero(1, 4);
+    if (t2 === 1) {
+      // cúbica desde las raíces: a(x − r1)(x − r2)(x − r3), a veces con una raíz p/2
+      var R = [azar.entero(-3, 3), azar.entero(-3, 3)], P = [1];
+      var lin = azar.elegir([true, false]) ? [-azar.elegir([1, -1, 3, -3]), 2] : [-azar.entero(-3, 3), 1];
+      R.forEach(function (x) { P = multiplicarPolis(P, [-x, 1]); });
+      var sg = lin[1] === 2 ? 1 : azar.elegir([1, -1]);
+      P = multiplicarPolis(P, lin).map(function (x) { return x * sg; });
+      return fila(textoPoliEnteros(P, "x"));
+    }
+    if (t2 === 2) {
+      var hl = azar.entero(-3, 3), vl = sinCero(-3, 3), bl = azar.elegir(["₂", "₂", "₃"]);
+      return fila((azar.entero(1, 4) === 1 ? "−" : "") + "log" + bl + "(" + xMas(hl) + ")" + (vl < 0 ? " − " + -vl : " + " + vl));
+    }
+    if (t2 === 3) { var H = homografica(); return fila(H.t, "", "ℝ − {" + num(H.a) + "}"); }
+    var hv = azar.entero(-3, 3), kv = azar.entero(-5, 3);
+    return fila(textoCuadratica(1, -2 * hv, hv * hv + kv), "[" + num(hv) + ", ∞)", "[" + num(kv) + ", ∞)");
+  }
+
   // recta real al azar: dos filas de intervalos y la operación (unión o intersección).
   // Fácil: dos intervalos acotados con extremos enteros que se superponen.
   // Media: uno con infinito y otro acotado, a veces con extremos fraccionarios.
@@ -16297,8 +16358,10 @@
         filas: [{ nombre: "f", texto: "2x² − 3x + 1", color: COLORES[0], dominio: "", codominio: "" }],
         notas: true, elementos: true, inySobre: true, grafico: true, tamGrafico: "chico", gauss: true, formal: true, demos: true,
         tamTexto: "M", fuente: "normal",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
-      contenido: ["filas"],
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioAnalisis,
       agregarFila: "+ Función",
       placeholder: "Ej: 2x² − 3x + 1  ·  (2x + 1)/(x − 3)  ·  2^(x − 1) − 4  ·  log₂(x + 1)",
       nombreFila: { porDefecto: nombrePorDefecto, titulo: "Nombre de la función: f, g, h..." },
