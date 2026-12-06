@@ -79,9 +79,18 @@
       elegir: function (lista) { return lista[Math.floor(sig() * lista.length)]; },
     };
   }
+  // el ejercicio son los campos de la fila: { texto } (o más, como { texto, pedidos }
+  // en sucesiones); `aleatorio` puede devolver solo el texto
   function ejercicioAleatorio(tipo, semilla, dificultad) {
     var azar = azarConSemilla(tipo + "|v" + VERSION_PRACTICA + "|" + dificultad + "|" + normalizarSemilla(semilla));
-    return GEN[tipo].aleatorio(azar, dificultad);
+    var e = GEN[tipo].aleatorio(azar, dificultad);
+    return typeof e === "string" ? { texto: e } : e;
+  }
+  // la fila tiene los campos del ejercicio `e`
+  function esFilaDe(f, e) {
+    if (!f || !e) return false;
+    for (var k in e) if (f[k] !== e[k]) return false;
+    return true;
   }
   // primer párrafo del enunciado de un ejercicio de práctica, mientras la fila
   // siga siendo la que dio la semilla (si se edita, ya no es ese ejercicio)
@@ -89,7 +98,7 @@
     var gen = GEN[tipo];
     if (!gen || !gen.aleatorio || !op.practica || !normalizarSemilla(op.semilla)) return null;
     var f = (op.filas || [])[0];
-    if (!f || op.filas.length !== 1 || f.texto !== ejercicioAleatorio(tipo, op.semilla, op.dificultad)) return null;
+    if (op.filas.length !== 1 || !esFilaDe(f, ejercicioAleatorio(tipo, op.semilla, op.dificultad))) return null;
     var dif = DIFICULTADES.filter(function (d) { return d[0] === op.dificultad; })[0];
     return "Ejercicio de práctica (semilla " + normalizarSemilla(op.semilla) +
       (dif ? ", dificultad " + dif[1].toLowerCase() : "") + ").";
@@ -15203,6 +15212,17 @@
       return variasEn("Dada la función", "Dadas las funciones", F, tareas, "Para cada una");
     },
 
+    // el de cada sucesión, el mismo que redacta el generador (enunciadoSuc)
+    sucesiones: function (op) {
+      var P = [];
+      (op.filas || []).forEach(function (f) {
+        if (!String(f.texto || "").trim()) return;
+        var R = analizarSuc(f, op);
+        if (!R.error) P = P.concat(enunciadoSuc(R));
+      });
+      return P;
+    },
+
     racionales: function (op) {
       var E = filasValidas(op, leerInecuacionRacional).map(function (f) { return legibleEn(f.texto); });
       return pedirEn("resolver", E, "y escribir el conjunto solución como intervalo" + (op.recta ? ", representándolo en la recta real" : ""));
@@ -15400,13 +15420,17 @@
     // (un ejercicio de práctica siempre lleva su enunciado)
     var solo = !!(op.practica && op.soloEnunciado && gen.aleatorio && ENUNCIADOS[tipo]);
     var practica = encabezadoPractica(tipo, op);
-    if ((op.enunciado || solo || practica) && ENUNCIADOS[tipo]) {
+    // los generadores con enunciado propio (sucesiones) lo redactan ellos con su
+    // opción «enunciado»; acá solo se usa el común en la práctica
+    if (((op.enunciado && !gen.enunciadoPropio) || solo || practica) && ENUNCIADOS[tipo]) {
       try { parrafos = ENUNCIADOS[tipo](op); } catch (e) { parrafos = null; }
     }
     if (practica && parrafos && parrafos.length) parrafos = [practica].concat(parrafos);
     if (!parrafos || !parrafos.length) { gen.generar(op, ox, oy, agregar); return; }
-    var tmp = [];
-    gen.generar(op, ox, oy, function (e) { tmp.push(e); return e; });
+    var tmp, opG = op;
+    if (gen.enunciadoPropio && op.enunciado) { opG = copiar(op); opG.enunciado = false; } // no dos veces
+    tmp = [];
+    gen.generar(opG, ox, oy, function (e) { tmp.push(e); return e; });
     if (!tmp.length) return;
     var fuente = FUENTES[op.fuente] || FUENTES.normal;
     var tam = Math.max(20, TAMANOS[op.tamTexto || op.tamExtremos || op.tamNumeros] || 20);
@@ -15736,6 +15760,66 @@
     var p = sinCero(-6, 6), q = azar.elegir([1, 1, 2, -1]), r = sinCero(-6, 6);
     if (q === 1 && p === -r) r = r + 1 || 1;
     return abs(1, -p) + " + " + abs(q, r) + " " + rel + " " + azar.entero(2, 15);
+  }
+
+  // sucesión aritmética o geométrica al azar: { texto (datos), pedidos }.
+  // Fácil: a₁ y la razón; se piden un término, el término general y una suma.
+  // Media: un término que no es el primero y la razón; se piden a₁, aₙ, una suma
+  //   y qué término es un valor dado.
+  // Difícil: dos términos (la razón hay que calcularla); se pide a₁, aₙ y una
+  //   inecuación (o S∞ con 0 < r < 1).
+  function aleatorioSucesiones(azar, dificultad) {
+    function sinCero(min, max) { var n = 0; while (!n) n = azar.entero(min, max); return n; }
+    function num(n) { return n < 0 ? "−" + -n : String(n); }
+    var arit = azar.entero(0, 1) === 1, a1, d, r, n, k, m, v;
+    function termA(i) { return a1 + (i - 1) * d; }
+    function termG(i) { return a1 * Math.pow(r, i - 1); }
+    if (dificultad === "facil") {
+      if (arit) {
+        a1 = azar.entero(-10, 20); d = sinCero(-9, 9); n = azar.entero(8, 20);
+        return { texto: "a1 = " + num(a1) + ", d = " + num(d), pedidos: "a" + n + ", an, S" + n };
+      }
+      a1 = azar.entero(1, 6); r = azar.elegir([2, 3]); n = azar.entero(5, 7);
+      return { texto: "a1 = " + a1 + ", r = " + r, pedidos: "a" + n + ", an, S" + n };
+    }
+    if (dificultad === "media") {
+      k = azar.entero(3, 6);
+      if (arit) {
+        a1 = azar.entero(-15, 25); d = sinCero(-8, 8); n = azar.entero(10, 20); m = azar.entero(12, 40);
+        return { texto: "a" + k + " = " + num(termA(k)) + ", d = " + num(d),
+          pedidos: "a1, an, S" + n + ", an = " + num(termA(m)) };
+      }
+      a1 = sinCero(-5, 5); r = azar.elegir([2, 3, -2]); n = azar.entero(5, 8); m = azar.entero(k + 2, 10);
+      if (Math.abs(termG(m)) > 200000) m = k + 2;
+      return { texto: "a" + k + " = " + num(termG(k)) + ", r = " + num(r),
+        pedidos: "a1, an, S" + n + ", an = " + num(termG(m)) };
+    }
+    // difícil: dos términos (ninguno es a₁, que también hay que calcular). En una
+    // geométrica, separados por una cantidad impar de lugares: con una par, rᵐ⁻ᵏ
+    // daría dos razones posibles (±)
+    k = azar.entero(2, 4); m = k + (arit ? azar.entero(2, 4) : azar.elegir([1, 3]));
+    if (arit) {
+      a1 = azar.entero(-20, 30); d = sinCero(-7, 7);
+      var datosA = "aritmética: a" + k + " = " + num(termA(k)) + "; a" + m + " = " + num(termA(m));
+      if (d > 0) {
+        // cuántos términos sumar para pasar un valor (n entre 15 y 40)
+        var nS = azar.entero(15, 40), S = nS * (2 * a1 + (nS - 1) * d) / 2;
+        if (S <= 0) S = 100;
+        return { texto: datosA, pedidos: "a1, an, Sn > " + Math.round(S / 10) * 10 };
+      }
+      return { texto: datosA, pedidos: "a1, an, an < " + num(termA(azar.entero(20, 50)) + azar.entero(1, 3)) };
+    }
+    if (azar.entero(0, 2) === 0) {
+      // 0 < r < 1: a₁ múltiplo de una potencia de 2 para que los datos sean enteros
+      r = 0.5; a1 = azar.entero(1, 9) * Math.pow(2, m + 1);
+      return { texto: "geométrica: a" + k + " = " + termG(k) + "; a" + m + " = " + termG(m),
+        pedidos: "a1, an, S∞, an < 1" };
+    }
+    a1 = azar.entero(1, 6); r = azar.elegir([2, 3, 4, 5]);
+    if (termG(m) > 500000) { m = k + 2; }
+    var cota = Math.pow(10, Math.max(3, String(termG(m)).length + azar.entero(1, 2)));
+    return { texto: "geométrica: a" + k + " = " + termG(k) + "; a" + m + " = " + termG(m),
+      pedidos: "a1, an, an > " + cota };
   }
 
   // ====================================================== GENERADORES
@@ -16740,8 +16824,11 @@
       defecto: {
         filas: [{ texto: "a0 = 200, r = 3", pedidos: "a1, a6, S6, an > 100000", color: COLORES[0] }],
         tipo: "geometrica", inicio: "1", enunciado: false, notas: true, titulos: true, verificar: true, tamTexto: "L", fuente: "codigo",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
-      contenido: ["filas"],
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioSucesiones,
+      enunciadoPropio: true,
       agregarFila: "+ Sucesión",
       placeholder: "Datos. Ej: a0 = 200, r = 3  ·  a1 = 5, d = 2  ·  a2 = 10; a5 = 80",
       extrasFila: [
@@ -18297,7 +18384,7 @@
         if (practica) ui.arriba(function () { self.pintarPractica(ui, arriba); });
       }
       // enunciado redactado (común a los generadores que lo tienen; al practicar va siempre)
-      if (ENUNCIADOS[this.tipo] && !practica) ui.arriba(function () { ui.chk("Redactar el enunciado (datos y lo que se pide)", "enunciado"); });
+      if (ENUNCIADOS[this.tipo] && !practica && !this.gen().enunciadoPropio) ui.arriba(function () { ui.chk("Redactar el enunciado (datos y lo que se pide)", "enunciado"); });
       this.gen().opciones(ui, op);
     },
 
@@ -18325,11 +18412,12 @@
       function esEjercicio() {
         var f = op.filas || [];
         return !!op.practica && f.length === 1 &&
-          (encabezadoPractica(tipo, op) !== null || f[0].texto === self.ultimoEjercicio);
+          (encabezadoPractica(tipo, op) !== null || esFilaDe(f[0], self.ultimoEjercicio));
       }
       function regenerar() {
         if (!normalizarSemilla(op.semilla)) { self.guardar(); return; }
-        op.filas[0].texto = self.ultimoEjercicio = ejercicioAleatorio(tipo, op.semilla, op.dificultad);
+        var e = self.ultimoEjercicio = ejercicioAleatorio(tipo, op.semilla, op.dificultad);
+        for (var k in e) op.filas[0][k] = e[k];
         self.pintarFilas();
         self.cambio();
       }
@@ -18361,7 +18449,8 @@
         clearTimeout(self.temporizador);
         if (!normalizarSemilla(op.semilla)) op.semilla = semillaNueva();
         op.semilla = normalizarSemilla(op.semilla);
-        var f = { texto: ejercicioAleatorio(tipo, op.semilla, op.dificultad), color: (op.filas[0] || {}).color || colorFila(0) };
+        var f = ejercicioAleatorio(tipo, op.semilla, op.dificultad);
+        f.color = (op.filas[0] || {}).color || colorFila(0);
         if (self.gen().nombreFila) f.nombre = "";
         op.filas = [f];
         op.practica = true;
