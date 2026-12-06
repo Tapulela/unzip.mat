@@ -330,7 +330,30 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   fórmula no vale para algún n de 1 a 8, lo avisa debajo de la fila.
   También demuestra divisibilidad (`pasosDivInd`): la expresión en el término y
   `divisible por 3` en «Suma» (o `4^n − 1 divisible por 3`, `3 | 4^n − 1` en el
-  término). Paso 1 con las cuentas y «= 3·1»; hipótesis f(k) = 3q, q ∈ ℤ (en un
+  término). Por defecto («Divisibilidad: P(k) ⟶ P(k + 1)», `pasosDivPropInd`) se
+  escribe la proposición abierta P(n): ∃k ∈ ℤ / f(n) = d·k; el paso 1 reemplaza
+  P(1), hace las cuentas en el miembro izquierdo, divide por d en ambos miembros
+  (tachado) y verifica k entero; el paso 2 (P(k) ⟶ P(k + 1), con flecha dibujada)
+  escribe la hipótesis P(k): ∃p ∈ ℤ / f(k) = d·p (recuadro) y la tesis
+  P(k + 1): ∃q ∈ ℤ / f(k + 1) = d·q, y la demostración parte de la hipótesis:
+  multiplica ambos miembros por bᵅ (la potencia que más crece), distributiva,
+  producto de potencias de igual base, exponente como en P(k + 1), suma o resta
+  en ambos miembros lo que falta, semejantes, escribe el izquierdo como en
+  P(k + 1), factor común d y «= d(entero)» (sin potencias, suma f(k + 1) − f(k)).
+  Desigualdades (`pasosDesInd`): en el término `2^n > n^2` (o `2^n > n^2, n ≥ 5`,
+  `n! > 2^n para n ≥ 4`; el n inicial también en «Suma»: `n ≥ 5`). El lado que
+  crece más (n! o una potencia c·b^(αn + β)) va a la izquierda (si hace falta se
+  da vuelta la desigualdad); el otro es un polinomio o una potencia. P(n) con
+  la desigualdad; paso 1 con P(n₀) y las cuentas en los dos miembros; paso 2
+  P(k) ⟶ P(k + 1): desde la hipótesis multiplica ambos miembros por bᵅ (o por
+  k + 1, definición de factorial) y queda f(k + 1) > M·g(k); «Falta ver que
+  M·g(k) ≥ g(k + 1)»: la diferencia (polinomio) se desarrolla, se escribe con
+  factor común k (Horner: k(k − 2) − 1) y se acota de a una operación desde
+  k ≥ n₀; se suma g(k + 1) en ambos miembros (tachado) y por transitividad
+  queda la tesis. Con g potencia se compara M con Bᵞ. Si alguna cota da
+  negativa (3ⁿ > n² desde n = 1) o los dos lados son polinomios, queda para
+  completar a mano.
+  La otra forma de divisibilidad («Desarrollar f(k + 1)», `pasosDivInd`): paso 1 con las cuentas y «= 3·1»; hipótesis f(k) = 3q, q ∈ ℤ (en un
   recuadro) con la potencia de mayor crecimiento despejada (sumar/restar el
   resto en ambos miembros, tachado); paso 3 con potencias de igual base
   (4^(k+1) = 4·4^k), la hipótesis reemplazada, la distributiva, los semejantes y

@@ -6405,6 +6405,7 @@
     var lh = tam * fuente.lh;
     if (it.tabla) { var mt = medidasTablaF(it, tam, fuente); return { w: mt.w, ar: mt.alto / 2, ab: mt.alto / 2 }; }
     if (it.marca) return { w: tam * 1.6, ar: lh / 2, ab: lh / 2 };
+    if (it.flecha) return { w: tam * it.flecha, ar: lh / 2, ab: lh / 2 };
     if (it.sistema) {
       var ws = it.sistema.map(function (f) { return medirItsF(f, tam, fuente).w; });
       var h = it.sistema.length * lh;
@@ -6530,6 +6531,9 @@
             agregar(trazo([[xx, y0], [xx, y1]], { strokeColor: c, strokeWidth: k === (it.columnasFijas || 1) ? 2 : 1 }));
           });
         }
+      } else if (it.flecha) {
+        // flecha dibujada (P(k) ⟶ P(k + 1)), con un poco de aire a cada lado
+        agregar(linea(x + tam * 0.4, mid, [[0, 0], [m.w - tam * 0.8, 0]], { type: "arrow", endArrowhead: "arrow", strokeColor: c, strokeWidth: 1.5 }));
       } else if (it.marca === "ok") {
         var t = tam * 0.85, x0 = x + tam * 0.6;
         agregar(trazo([[x0, mid], [x0 + t * 0.35, mid + t * 0.35], [x0 + t, mid - t * 0.45]],
@@ -13941,7 +13945,14 @@
         if (b > 300n) errInd("Los números son demasiado grandes");
         return valBigDiv(n.a, env) ** b;
     }
-    errInd("Con divisibilidad no se puede usar factorial");
+    if (n.k === "!") {
+      a = valBigDiv(n.a, env);
+      if (a < 0n) errInd("El factorial es solo de naturales");
+      if (a > 300n) errInd("Los números son demasiado grandes");
+      for (b = 1n; a > 1n; a--) b *= a;
+      return b;
+    }
+    errInd("No se puede calcular");
   }
   // la expresion como terminos c·nʲ·b^(αn + β): { c, j, b (0: sin potencia), al, be, q }
   function claveDiv(t) { return [t.q ? 1 : 0, t.j, t.b, t.al, t.be].join(","); }
@@ -14001,7 +14012,7 @@
   function potDiv(t, nom) { return opInd("^", numInd(fr(t.b)), linealInd([fr(t.be), fr(t.al)], nom)); }
   function nodoDiv(t, nom) {
     var fs = [];
-    if (t.q) fs.push(varInd("q"));
+    if (t.q) fs.push(varInd(t.q === true ? "q" : t.q));
     if (t.j) fs.push(t.j === 1 ? varInd(nom) : opInd("^", varInd(nom), numInd(fr(t.j))));
     if (t.b) fs.push(potDiv(t, nom));
     var core = fs.reduce(function (r, f) { return r ? opInd("*", r, f) : f; }, null);
@@ -14045,7 +14056,196 @@
     return r;
   }
 
+  // Divisibilidad con la proposicion abierta (forma por defecto):
+  //   P(n): ∃k ∈ ℤ / f(n) = d·k
+  //   paso 1: P(1), las cuentas en el miembro izquierdo y k despejado (entero);
+  //   paso 2: P(k) ⟶ P(k + 1), hipotesis P(k): ∃p ∈ ℤ / f(k) = d·p y tesis
+  //     P(k + 1): ∃q ∈ ℤ / f(k + 1) = d·q. La demostracion parte de la
+  //     hipotesis: se multiplican ambos miembros por bᵅ (la potencia que mas
+  //     crece), distributiva, producto de potencias de igual base, se suma en
+  //     ambos miembros lo que falta para llegar a f(k + 1) y se saca factor comun d.
+  function pasosDivPropInd(R, op, color) {
+    var d = R.d, bloques = [], L = [];
+    var sec = function (t) { L = []; bloques.push(L); var l = LnF(null, null, itF(t).map(function (x) { if (!x.flecha) x.color = color; return x; })); l.sub = true; l.libre = true; L.push(l); };
+    var sub = function (t) { var l = libreF(LnF(null, null, TF(t, color))); l.corte = true; L.push(l); };
+    var txt = function (t, c) { L.push(libreF(LnF(null, null, TF(t, c || TINTA)))); };
+    var dv = function (letra) { return opInd("*", numInd(fr(d)), varInd(letra)); };
+    var prop = function (nombre, arg, letra, f) {
+      return [TF("P(")].concat(arg, [TF("): ∃" + letra + " ∈ ℤ / ")], escribirInd(f), [TF(" = ")], escribirInd(dv(letra)));
+    };
+    bloques.push(L);
+    L.push(LnF(null, null, prop("P", [TF("n")], "k", R.f), notaF("Proposición abierta, n ∈ ℕ", TINTA)));
+
+    // paso 1: P(1)
+    sec("Paso 1: Demostrar que P(1) es verdadera");
+    var x = sustInd(R.f, numInd(fr(1), COLOR_PRODUCTO));
+    L.push(LnF(null, null, prop("P", [TF("1", COLOR_PRODUCTO)], "k", x)));
+    var dk = escribirInd(dv("k"));
+    L.push(LnF(escribirInd(x), "=", dk, notaF("Reemplazar n = 1", COLOR_PRODUCTO)));
+    try {
+      for (var vuelta = 0; vuelta < 40; vuelta++) {
+        var p = prioListaInd(x);
+        if (!p) break;
+        var hechas = [];
+        x = reducirInd(x, p, hechas);
+        L.push(LnF(escribirInd(x), "=", dk, notaF(notaCuentaInd(hechas), p === 1 ? COLOR_SUMA : COLOR_PRODUCTO)));
+      }
+      var v = valInd(x), ds = String(d);
+      // dividir por d en ambos miembros (el d de d·k, tachado)
+      L.push(LnF([FrDivF(escribirInd(x), [TF(ds, COLOR_PRODUCTO)])], "=",
+        [FrDivF(tachS([TF(ds)]).concat([TF("k")]), tachS([TF(ds, COLOR_PRODUCTO)]))],
+        notaF("Dividir por " + d + " en ambos miembros", COLOR_PRODUCTO)));
+      var kv = frDiv(v, fr(d));
+      L.push(LnF(escribirInd(numInd(kv)), "=", [TF("k")], notaF("Resolver la división", COLOR_PRODUCTO)));
+      var lk = LnF([TF("k")], "=", escribirInd(numInd(kv)));
+      var ok = kv.d === 1;
+      lk.der.push(MarcaF(ok));
+      L.push(lk);
+      if (ok) {
+        txt("Existe un número k perteneciente a los enteros que satisface la ecuación,");
+        txt("por lo tanto es verdadera la proposición para n = 1.");
+      } else txt("No existe un k entero: P(1) es falsa.", COLOR_MAL);
+    } catch (e) {
+      if (!(e && e.msjInd)) throw e;
+      txt(e.msjInd, COLOR_MAL);
+    }
+
+    // paso 2: P(k) ⟶ P(k + 1)
+    sec([TF("Paso 2: Demostrar P(k)"), { flecha: 2.5 }, TF("P(k + 1)")]);
+    var kC = function () { return varInd("k", COLOR_HI); };
+    var k1 = function () { var s = opInd("+", varInd("k"), numInd(fr(1))); s.color = COLOR_PRODUCTO; return s; };
+    var fk = sustInd(R.f, kC()), T0 = sustInd(R.f, k1());
+    L.push(LnF(null, null, [TF("P(k)"), { flecha: 4 }, TF("P(k + 1)")]));
+    var lH = LnF(null, null, [TF("Hipótesis   ")].concat(prop("P", [TF("k", COLOR_HI)], "p", fk)));
+    lH.caja = COLOR_HI;
+    L.push(lH);
+    L.push(LnF(null, null, [TF("Tesis   ")].concat(prop("P", escribirInd(k1(), true), "q", T0))));
+    sub("Demostración");
+
+    var T = null;
+    try { T = terminosDiv(R.f); } catch (e) { if (!(e && e.msjInd)) throw e; }
+    var pots = T ? T.filter(function (t) { return t.b; }) : [];
+    if (pots.some(function (t) { return t.j; })) T = null;
+    var piv = pots.length ? pots.reduce(function (m, t) { return Math.pow(t.b, t.al) > Math.pow(m.b, m.al) ? t : m; }) : null;
+    var m = piv ? Math.pow(piv.b, piv.al) : 1;
+    // cada renglon (izquierdo = derecho) se controla con p = f(k)/d
+    var meta = null;
+    try {
+      meta = [1n, 2n, 3n, 4n].map(function (k) {
+        var f = valBigDiv(R.f, { n: k });
+        return f % BigInt(d) ? null : { k: k, p: f / BigInt(d) };
+      });
+      if (meta.some(function (z) { return !z; })) meta = null;
+    } catch (e) { if (!(e && e.msjInd)) throw e; }
+    var fallo = !op.resolver || !T || !meta;
+    var renglon = function (izq, der, nota, izqIts, derIts) {
+      if (fallo) return;
+      try {
+        if (!meta.every(function (z) { return valBigDiv(izq, { k: z.k, p: z.p }) === valBigDiv(der, { k: z.k, p: z.p }); })) fallo = true;
+      } catch (e) { if (!(e && e.msjInd)) throw e; fallo = true; }
+      if (!fallo) L.push(LnF(izqIts || escribirInd(izq), "=", derIts || escribirInd(der), nota));
+    };
+    var nk = function (t) { return nodoDiv(t, "k"); };
+    var sumaT = function (ts) { return sumaNodosInd(ts.map(nk)); };
+    var conSigno = function (t, f) { var r = f(nk(conCDiv(t, Math.abs(t.c)))); return t.c < 0 ? { k: "neg", a: r } : r; };
+    var dp = { c: d, j: 0, b: 0, al: 0, be: 0, q: "p" };
+    var otros = T ? T.filter(function (t) { return t !== piv; }) : [];
+    var izq = fk, der = dv("p");
+    renglon(limpioInd(fk), der, null, escribirInd(sustInd(R.f, varInd("k"))));
+    var delta = [], izqK1 = [];
+    if (!fallo && piv) {
+      var mN = function () { return pintInd(numInd(fr(m)), COLOR_PRODUCTO); };
+      // multiplicar por bᵅ
+      renglon(opInd("*", limpioInd(fk), mN()), opInd("*", dv("p"), mN()), notaF("Multiplicar ambos miembros por " + m, COLOR_PRODUCTO));
+      // distributiva
+      var izqD = sumaNodosInd(T.map(function (t) { return conSigno(t, function (a) { return opInd("*", a, numInd(fr(m))); }); }));
+      renglon(izqD, nodoDiv(conCDiv(dp, d * m), "k"), notaF("Aplicar la distributiva", COLOR_PRODUCTO));
+      // producto de potencias de igual base: b^(αk + β)·bᵅ = b^(αk + β + α)
+      var potSuma = function (t) {
+        var e = opInd("+", linealInd([fr(t.be), fr(t.al)], "k"), pintInd(numInd(fr(t.al)), COLOR_POT_DIV));
+        var pw = opInd("^", numInd(fr(t.b)), e), c = Math.abs(t.c);
+        var r = c === 1 ? pw : opInd("*", numInd(fr(c)), pw);
+        return t.c < 0 ? { k: "neg", a: r } : r;
+      };
+      var otrosM = otros.map(function (t) { return conCDiv(t, t.c * m); });
+      renglon(sumaNodosInd([potSuma(piv)].concat(otrosM.map(nk))), nodoDiv(conCDiv(dp, d * m), "k"),
+        notaF("Producto de potencias de igual base", COLOR_POT_DIV).concat(otros.length ? notaF("Resolver las multiplicaciones", COLOR_PRODUCTO) : []));
+      // el exponente, como en P(k + 1): k − 1 + 1 = (k + 1) − 1
+      var pwK1 = function () {
+        var e = sustInd(linealInd([fr(piv.be), fr(piv.al)], "n"), k1()), pw = opInd("^", numInd(fr(piv.b)), e), c = Math.abs(piv.c);
+        var r = c === 1 ? pw : opInd("*", numInd(fr(c)), pw);
+        return piv.c < 0 ? { k: "neg", a: r } : r;
+      };
+      var antes = textoPlanoInd(sumaNodosInd([potSuma(piv)])), despues = textoPlanoInd(sumaNodosInd([pwK1()]));
+      if (antes !== despues) {
+        renglon(sumaNodosInd([pwK1()].concat(otrosM.map(nk))), nodoDiv(conCDiv(dp, d * m), "k"),
+          notaF("Escribir " + linInd(opInd("+", linealInd([fr(piv.be), fr(piv.al)], "k"), numInd(fr(piv.al)))) + " = " +
+            linInd(sustInd(linealInd([fr(piv.be), fr(piv.al)], "n"), k1())), COLOR_PRODUCTO));
+      }
+      // lo que falta para f(k + 1)
+      otros.forEach(function (t) {
+        (t.b ? [conCDiv(t, t.c * Math.pow(t.b, t.al))] : t.j ? desarrolloK1Div(t) : [t]).forEach(function (x) { izqK1.push(x); delta.push(x); });
+        delta.push(conCDiv(t, -t.c * m));
+      });
+      delta = juntarDiv(delta);
+      var cabeza = pwK1(), resto0 = otrosM;
+      if (delta.length) {
+        var izqS = sumaNodosInd([cabeza].concat(resto0.map(nk), delta.map(nk)));
+        var derS = sumaNodosInd([nodoDiv(conCDiv(dp, d * m), "k")].concat(delta.map(nk)));
+        renglon(izqS, derS, notaF(notaSumarDiv(delta), COLOR_SUMA),
+          itsTerminosDiv([{ n: cabeza }].concat(resto0.map(function (t) { return { n: nk(t) }; }),
+            delta.map(function (t) { return { n: nk(t), color: COLOR_SUMA }; }))),
+          itsTerminosDiv([{ n: nodoDiv(conCDiv(dp, d * m), "k") }].concat(delta.map(function (t) { return { n: nk(t), color: COLOR_SUMA }; }))));
+        var juntos = juntarDiv(izqK1);
+        renglon(sumaNodosInd([cabeza].concat(juntos.map(nk))), derS, notaF("Sumar los términos semejantes", COLOR_SUMA));
+      }
+      der = sumaNodosInd([nodoDiv(conCDiv(dp, d * m), "k")].concat(delta.map(nk)));
+      delta = [conCDiv(dp, d * m)].concat(delta);
+    } else if (!fallo) {
+      // sin potencias: se suma f(k + 1) − f(k) en ambos miembros
+      var Pk = poliInd(limpioInd(sustInd(R.f, varInd("k")))), P1 = Pk && poliInd(limpioInd(T0));
+      if (!Pk || !P1 || Pk.concat(P1).some(function (c) { return c.d !== 1; })) fallo = true;
+      else {
+        for (var g = Math.max(P1.length, Pk.length) - 1; g >= 0; g--) {
+          var c = (P1[g] || fr(0)).n - (Pk[g] || fr(0)).n;
+          if (c) delta.push({ c: c, j: g, b: 0, al: 0, be: 0 });
+        }
+        var hiK = limpioInd(sustInd(R.f, varInd("k")));
+        var derS2 = sumaNodosInd([dv("p")].concat(delta.map(nk)));
+        renglon(sumaNodosInd([hiK].concat(delta.map(nk))), derS2, notaF(notaSumarDiv(delta), COLOR_SUMA),
+          escribirInd(hiK).concat(itsTerminosDiv([{ n: numInd(fr(0)) }].concat(delta.map(function (t) { return { n: nk(t), color: COLOR_SUMA }; }))).slice(1)),
+          itsTerminosDiv([{ n: dv("p") }].concat(delta.map(function (t) { return { n: nk(t), color: COLOR_SUMA }; }))));
+        renglon(polyNodoInd(P1, "k"), derS2, notaF("Sumar los términos semejantes", COLOR_SUMA));
+        der = derS2;
+        delta = [dp].concat(delta);
+      }
+    }
+    // el izquierdo, escrito como en P(k + 1); el derecho, d·(entero)
+    var adentro = null;
+    if (!fallo) {
+      var ultimo = L[L.length - 1];
+      if (planoItsInd(ultimo.izq) !== textoPlanoInd(T0)) renglon(limpioInd(T0), der, notaF("Escribir como en P(k + 1)", COLOR_PRODUCTO), escribirInd(T0));
+    }
+    if (!fallo && delta.every(function (t) { return t.c % d === 0; })) {
+      var ad = delta.map(function (t) { return conCDiv(t, t.c / d); });
+      adentro = sumaT(ad);
+      renglon(limpioInd(T0), opInd("*", pintInd(numInd(fr(d)), COLOR_PRODUCTO), ad.length > 1 ? marcoInd(adentro, COLOR_PRODUCTO) : adentro),
+        notaF("Sacar factor común " + d, COLOR_PRODUCTO), escribirInd(T0));
+    } else fallo = true;
+    if (!op.resolver) return bloques;
+    if (fallo) { txt("(El resto queda para completar a mano)", GUIA); return bloques; }
+    txt("Dado que p es un entero (por la hipótesis), " + linInd(adentro) + " también es entero:");
+    var lf = LnF(escribirInd(T0), "=", [TF(String(d) + "("), TF("entero", COLOR_A), TF(")")]);
+    lf.der.push(MarcaF(true));
+    L.push(lf);
+    txt("Partiendo de la hipótesis, se demostró que la expresión de P(k + 1) es igual a " + d + " por un entero,", color);
+    txt("es decir, que es múltiplo de " + d + ": la tesis es verdadera.", color);
+    L.push(libreF(LnF(null, null, [TF("Vale P(k)", color), { flecha: 2.5, color: color }, TF("P(k + 1) y, por inducción, P(n) es verdadera para todo n ∈ ℕ.", color)])));
+    return bloques;
+  }
+
   function pasosDivInd(R, op, color) {
+    if (op.formaDiv !== "desarrollo") return pasosDivPropInd(R, op, color);
     var d = R.d, bloques = [], L = [];
     var sec = function (t) { L = []; bloques.push(L); var l = LnF(null, null, TF(t, color)); l.sub = true; L.push(l); };
     bloques.push(L);
@@ -14216,7 +14416,272 @@
     return bloques;
   }
 
+  // ------------------------------------------------- desigualdades
+  // Una fila tambien puede ser una desigualdad: «2^n > n», «3^n ≥ 2n + 1»,
+  // «2^n > n^2, n ≥ 5», «n! > 2^n para n ≥ 4» (o el n inicial en «Suma»: «n ≥ 5»).
+  // Se escribe con la proposicion abierta P(n): f(n) > g(n), con f el lado que
+  // crece mas (una potencia c·b^(αn + β) o n!) y g un polinomio o una potencia:
+  //  - paso 1: P(n₀), con las cuentas en los dos miembros;
+  //  - paso 2: P(k) ⟶ P(k + 1). Se parte de la hipotesis y se multiplican ambos
+  //    miembros por bᵅ (o por k + 1 con el factorial): f(k + 1) > M·g(k). Falta
+  //    ver M·g(k) ≥ g(k + 1): la diferencia es un polinomio en k que se acota con
+  //    k ≥ n₀ (escrito como k(k − 2) − 1, de a una operacion), y por
+  //    transitividad queda la tesis f(k + 1) > g(k + 1).
+  var VOLTEAR_IND = { "<": ">", "≤": "≥", ">": "<", "≥": "≤" };
+  function desigualdadInd(fila) {
+    var t = String(fila.texto || "").trim().replace(/^P\s*\(\s*n\s*\)\s*:/, "").trim(), s = String(fila.suma || "").trim(), m, n0 = null;
+    t = t.replace(/>=/g, "≥").replace(/<=/g, "≤").replace(/\.$/, "");
+    m = /(?:[,;]\s*|\s+(?:para(?:\s+todo)?|si|con)\s+|\s*\()\s*n\s*(≥|>)\s*(\d+)\s*\)?\s*$/i.exec(t);
+    if (m) { n0 = +m[2] + (m[1] === ">" ? 1 : 0); t = t.slice(0, m.index).trim(); }
+    var r = /[<>≤≥]/.exec(t);
+    if (!r || /[<>≤≥]/.test(t.slice(r.index + 1))) return null;
+    var ms = /^(?:n\s*(≥|>=|>)\s*)?(\d+)$/.exec(s);
+    if (n0 === null && ms) n0 = +ms[2] + (ms[1] === ">" ? 1 : 0);
+    return { izq: t.slice(0, r.index).trim(), der: t.slice(r.index + 1).trim(), rel: r[0], n0: n0 === null ? 1 : n0 };
+  }
+  // tipo de cada lado: el factorial n!, una potencia c·b^(αn + β) o un polinomio
+  function ladoInd(a) {
+    if (a.k === "!" && a.a.k === "var") return { tipo: "fact", rango: 3 };
+    var T = null;
+    try { T = terminosDiv(a); } catch (e) { if (!(e && e.msjInd)) throw e; }
+    if (T && T.length === 1 && T[0].b && !T[0].j && T[0].c > 0) return { tipo: "pot", t: T[0], rango: 2 };
+    var p = poliInd(a);
+    if (p && p.every(function (c) { return c.d === 1; })) return { tipo: "poli", p: p, rango: 1 };
+    return null;
+  }
+  function analizarDesInd(D) {
+    var A = leerInd(D.izq, "el miembro izquierdo"), B = leerInd(D.der, "el miembro derecho");
+    if (A.error) return { error: A.error };
+    if (B.error) return { error: B.error };
+    var f = A.arbol, g = B.arbol, rel = D.rel, lf = ladoInd(f), lg = ladoInd(g);
+    // el lado que crece mas va a la izquierda
+    var crece = function (l) { return !l ? 0 : l.tipo === "pot" ? l.rango + Math.pow(l.t.b, l.t.al) / 1e6 : l.rango; };
+    if (crece(lg) > crece(lf)) { var x = f; f = g; g = x; x = lf; lf = lg; lg = x; rel = VOLTEAR_IND[rel]; }
+    var R = { des: true, f: f, g: g, rel: rel, n0: D.n0, lf: lf, lg: lg };
+    try {
+      for (var n = D.n0; n < D.n0 + 8; n++) {
+        var a = valBigDiv(f, { n: BigInt(n) }), b = valBigDiv(g, { n: BigInt(n) });
+        var ok = rel === ">" ? a > b : rel === "≥" ? a >= b : rel === "<" ? a < b : a <= b;
+        if (!ok) { R.aviso = "No vale para n = " + n + ": da " + a + " y " + b; break; }
+      }
+    } catch (e) {
+      if (!(e && e.msjInd)) throw e;
+      R.aviso = e.msjInd;
+    }
+    return R;
+  }
+
+  function pasosDesInd(R, op, color) {
+    var bloques = [], L = [], n0 = R.n0, rel = R.rel;
+    var sec = function (t) { L = []; bloques.push(L); var l = LnF(null, null, itF(t).map(function (x) { if (!x.flecha) x.color = color; return x; })); l.sub = true; l.libre = true; L.push(l); };
+    var sub = function (t, c) { var l = libreF(LnF(null, null, itF(t).map(function (x) { x.color = x.color || c || color; return x; }))); l.corte = true; L.push(l); };
+    var txt = function (t, c) { L.push(libreF(LnF(null, null, TF(t, c || TINTA)))); };
+    var numN = function (v, c) { return numInd(fr(v), c); };
+    var desde = n0 === 1 ? "n ∈ ℕ" : "n ≥ " + n0;
+    bloques.push(L);
+    L.push(LnF(null, null, [TF("P(n): ")].concat(escribirInd(R.f), [TF(" " + rel + " ")], escribirInd(R.g)),
+      notaF("Proposición abierta, " + desde, TINTA)));
+
+    // paso 1: P(n₀), las cuentas en los dos miembros
+    sec("Paso 1: Demostrar que P(" + n0 + ") es verdadera");
+    var izq = sustInd(R.f, numN(n0, COLOR_PRODUCTO)), der = sustInd(R.g, numN(n0, COLOR_PRODUCTO));
+    L.push(LnF(null, null, [TF("P("), TF(String(n0), COLOR_PRODUCTO), TF("): ")].concat(escribirInd(izq), [TF(" " + rel + " ")], escribirInd(der))));
+    L.push(LnF(escribirInd(izq), rel, escribirInd(der), notaF("Reemplazar n = " + n0, COLOR_PRODUCTO)));
+    try {
+      for (var vuelta = 0; vuelta < 40; vuelta++) {
+        var p = Math.max(prioListaInd(izq), prioListaInd(der));
+        if (!p) break;
+        var hechas = [];
+        izq = reducirInd(izq, p, hechas);
+        der = reducirInd(der, p, hechas);
+        L.push(LnF(escribirInd(izq), rel, escribirInd(der), notaF(notaCuentaInd(hechas), p === 1 ? COLOR_SUMA : COLOR_PRODUCTO)));
+      }
+      var va = valInd(izq), vb = valInd(der), dif = frValor(frRes(va, vb));
+      var ok1 = rel === ">" ? dif > 0 : rel === "≥" ? dif >= 0 : rel === "<" ? dif < 0 : dif <= 0;
+      L[L.length - 1].der.push(MarcaF(ok1));
+      if (ok1) txt("Es verdadera la proposición para n = " + n0 + ".");
+      else txt("No se cumple para n = " + n0 + ": P(" + n0 + ") es falsa.", COLOR_MAL);
+    } catch (e) {
+      if (!(e && e.msjInd)) throw e;
+      txt(e.msjInd, COLOR_MAL);
+    }
+
+    // paso 2: P(k) ⟶ P(k + 1)
+    sec([TF("Paso 2: Demostrar P(k)"), { flecha: 2.5 }, TF("P(k + 1)")]);
+    var kC = function () { return varInd("k", COLOR_HI); };
+    var k1 = function () { var s = opInd("+", varInd("k"), numInd(fr(1))); s.color = COLOR_PRODUCTO; return s; };
+    var k1n = function () { var s = opInd("+", varInd("k"), numInd(fr(1))); s.sust = true; return s; };
+    var fK1 = sustInd(R.f, k1()), gK1 = sustInd(R.g, k1()), gK1n = sustInd(R.g, k1n()), fk = sustInd(R.f, varInd("k")), gk = sustInd(R.g, varInd("k"));
+    L.push(LnF(null, null, [TF("P(k)"), { flecha: 4 }, TF("P(k + 1)")]));
+    var lH = LnF(null, null, [TF("Hipótesis   P("), TF("k", COLOR_HI), TF("): ")].concat(escribirInd(sustInd(R.f, kC())),
+      [TF(" " + rel + " ")], escribirInd(sustInd(R.g, kC())), [TF(", con k ≥ " + n0)]));
+    lH.caja = COLOR_HI;
+    L.push(lH);
+    L.push(LnF(null, null, [TF("Tesis   P(")].concat(escribirInd(k1(), true), [TF("): ")], escribirInd(fK1, true), [TF(" " + rel + " ")], escribirInd(gK1, true))));
+    sub("Demostración");
+
+    var lf = R.lf, lg = R.lg;
+    var fallo = !op.resolver || R.aviso || !lf || !lg || lf.tipo === "poli" || lg.tipo === "fact" || (rel !== ">" && rel !== "≥");
+    var fin = function () {
+      if (op.resolver) txt("(El resto queda para completar a mano)", GUIA);
+      return bloques;
+    };
+    if (fallo) return fin();
+    // control con numeros: cada arbol en k contra su valor esperado
+    var ks = [0, 1, 2, 3].map(function (i) { return BigInt(n0 + i); });
+    var igual = function (a, b) {
+      try { return ks.every(function (k) { return valBigDiv(a, { k: k }) === valBigDiv(b, { k: k }); }); }
+      catch (e) { if (e && e.msjInd) return false; throw e; }
+    };
+    var mul = function (a, b) { return opInd("*", a, b); };
+    var sumaP = function (p, q, s) {
+      var r = [];
+      for (var i = 0; i < Math.max(p.length, q.length); i++) r.push(frSuma(p[i] || fr(0), s < 0 ? frNeg(q[i] || fr(0)) : q[i] || fr(0)));
+      while (r.length > 1 && frCero(r[r.length - 1])) r.pop();
+      return r;
+    };
+
+    // multiplicar ambos miembros por M (bᵅ o k + 1)
+    var Mnum = lf.tipo === "pot" ? Math.pow(lf.t.b, lf.t.al) : null;
+    var Mn = function (c) { return Mnum ? numN(Mnum, c) : (function () { var s = k1n(); if (c) s.color = c; return s; })(); };
+    var Mtxt = Mnum ? String(Mnum) : "k + 1";
+    L.push(LnF(escribirInd(fk), rel, escribirInd(gk)));
+    L.push(LnF(escribirInd(mul(fk, Mn(COLOR_PRODUCTO))), rel, escribirInd(mul(gk, Mn(COLOR_PRODUCTO))),
+      notaF(["Multiplicar ambos miembros por " + Mtxt, "(positivo: la desigualdad no cambia)"], COLOR_PRODUCTO)));
+    // A = M·g(k), escrito como se lo deja
+    var A, Ap = null;
+    if (lg.tipo === "poli") {
+      Ap = Mnum ? lg.p.map(function (c) { return frMul(c, fr(Mnum)); }) : sumaP([fr(0)].concat(lg.p), lg.p, 1);
+      A = polyNodoInd(Ap, "k");
+    } else {
+      A = Mnum ? nodoDiv(conCDiv(lg.t, lg.t.c * Mnum), "k") : mul(k1n(), nodoDiv(lg.t, "k"));
+    }
+    var notasM = [], izqM;
+    if (lf.tipo === "pot") {
+      var t = lf.t, e = opInd("+", linealInd([fr(t.be), fr(t.al)], "k"), pintInd(numN(t.al), COLOR_POT_DIV));
+      var pw = opInd("^", numN(t.b), e);
+      izqM = t.c === 1 ? pw : mul(numN(t.c), pw);
+      notasM = notaF("Producto de potencias de igual base", COLOR_POT_DIV);
+    } else {
+      izqM = sustInd(R.f, k1n());
+      notasM = notaF("Definición de factorial: k!·(k + 1) = (k + 1)!", COLOR_POT_DIV);
+    }
+    var multiPoli = lg.tipo === "poli" && (Mnum ? monomiosInd(lg.p, "k").length > 1 : true);
+    if (lg.tipo === "poli") notasM = notasM.concat(notaF(multiPoli ? "Aplicar la distributiva" : "Multiplicar", COLOR_PRODUCTO));
+    else if (Mnum) notasM = notasM.concat(notaF("Multiplicar", COLOR_PRODUCTO));
+    if (!igual(izqM, limpioInd(sustInd(R.f, k1n()))) || !igual(A, mul(Mn(), gk))) return fin();
+    L.push(LnF(escribirInd(izqM), rel, escribirInd(A), notasM));
+    if (textoPlanoInd(izqM) !== textoPlanoInd(limpioInd(fK1))) {
+      L.push(LnF(escribirInd(fK1, true), rel, escribirInd(A), notaF("Escribir el exponente como en P(k + 1)", COLOR_PRODUCTO)));
+    }
+
+    // falta ver que A ≥ g(k + 1); la diferencia se acota con k ≥ n₀
+    var relc = null;
+    var cotas = function (h) {
+      // h: coeficientes enteros (por grado). Se escribe h de a una operacion (Horner)
+      var d = h.length - 1, v = h[d].n, E;
+      if (d === 0) return v;
+      if (v <= 0) return null;
+      L.push(LnF([TF("k")], "≥", [TF(String(n0))], notaF("Usar k ≥ " + n0 + " (hipótesis)", COLOR_HI)));
+      E = varInd("k"); v = n0;
+      if (h[d].n !== 1) {
+        L.push(LnF(escribirInd(mul(numN(h[d].n, COLOR_PRODUCTO), varInd("k"))), "≥", escribirInd(mul(numN(h[d].n, COLOR_PRODUCTO), numN(n0))),
+          notaF("Multiplicar por " + h[d].n + " en ambos miembros", COLOR_PRODUCTO)));
+        E = mul(numN(h[d].n), varInd("k")); v = h[d].n * n0;
+        L.push(LnF(escribirInd(E), "≥", [TF(String(v))], notaF("Resolver la multiplicación", COLOR_PRODUCTO)));
+      }
+      for (var i = d - 1; i >= 0; i--) {
+        if (i < d - 1) {
+          if (v < 0) return null;
+          var vE = v;
+          E = mul(varInd("k"), E); v = n0 * vE;
+          L.push(LnF(escribirInd(E), "≥", escribirInd(mul(numN(n0), numN(vE))),
+            notaF(["Multiplicar k ≥ " + n0 + " por " + linInd(E.b) + " ≥ " + vE, "(positivos)"], COLOR_PRODUCTO)));
+          L.push(LnF(escribirInd(E), "≥", [TF(String(v))], notaF("Resolver la multiplicación", COLOR_PRODUCTO)));
+        }
+        var a = h[i].n;
+        if (!a) continue;
+        var nuevo = a > 0 ? opInd("+", E, pintInd(numN(a), COLOR_SUMA)) : opInd("-", E, pintInd(numN(-a), COLOR_SUMA));
+        var dv = a > 0 ? opInd("+", numN(v), pintInd(numN(a), COLOR_SUMA)) : opInd("-", numN(v), pintInd(numN(-a), COLOR_SUMA));
+        L.push(LnF(escribirInd(nuevo), "≥", escribirInd(dv), notaF((a > 0 ? "Sumar " : "Restar ") + Math.abs(a) + " en ambos miembros", COLOR_SUMA)));
+        E = a > 0 ? opInd("+", E, numN(a)) : opInd("-", E, numN(-a)); v += a;
+        L.push(LnF(escribirInd(E), "≥", [TF(String(v))], notaF(a > 0 ? "Resolver la suma" : "Resolver la resta", COLOR_SUMA)));
+      }
+      return v;
+    };
+    // h como k(k − 2) − 1 (Horner), para escribirlo antes de acotar
+    var hornerNodo = function (h) {
+      var d = h.length - 1, E = h[d].n === 1 ? varInd("k") : mul(numN(h[d].n), varInd("k"));
+      for (var i = d - 1; i >= 0; i--) {
+        if (i < d - 1) E = mul(varInd("k"), E);
+        if (h[i].n) E = h[i].n > 0 ? opInd("+", E, numN(h[i].n)) : opInd("-", E, numN(-h[i].n));
+      }
+      return E;
+    };
+    if (lg.tipo === "poli") {
+      var Pg1 = poliInd(limpioInd(gK1n)), h = Pg1 && sumaP(Ap, Pg1, -1);
+      if (!h || h.some(function (c) { return c.d !== 1; })) return fin();
+      var difN = opInd("-", A, gK1n);
+      sub([TF("Falta ver que ")].concat(escribirInd(A), [TF(" ≥ ")], escribirInd(gK1n, true), [TF(":")]), TINTA);
+      var hN = polyNodoInd(h, "k");
+      if (!igual(hN, difN)) return fin();
+      L.push(LnF(escribirInd(difN), "=", escribirInd(hN), notaF("Desarrollar y sumar los términos semejantes", COLOR_PRODUCTO)));
+      if (h.length > 2) L.push(LnF(escribirInd(difN), "=", escribirInd(hornerNodo(h)), notaF("Sacar factor común k", COLOR_PRODUCTO)));
+      var v = cotas(h);
+      if (v === null || v < 0) return fin();
+      relc = v > 0 ? ">" : "≥";
+      L.push(LnF(escribirInd(difN), relc, [TF("0")], notaF(h.length > 1 ? (v > 0 ? "Como " + v + " > 0" : "Es mayor o igual que 0")
+        : "Es " + (v > 0 ? "positivo" : "cero"), TINTA)));
+      var gIts = entreParInd(gK1n, precInd(gK1n) <= 1.5);
+      L.push(LnF(escribirInd(A).concat(tachS([TF(" − ")].concat(gIts)), tachS([TF(" + ", COLOR_SUMA)].concat(gIts.map(function (x) { var c = copiar(x); c.color = COLOR_SUMA; return c; })))),
+        relc, [TF("0 "), TF("+ ", COLOR_SUMA)].concat(escribirInd(gK1n, true).map(function (x) { var c = copiar(x); c.color = COLOR_SUMA; return c; })),
+        notaF("Sumar " + linInd(gK1n) + " en ambos miembros", COLOR_SUMA)));
+      L.push(LnF(escribirInd(A), relc, escribirInd(gK1n, true), notaF("Simplificar", TINTA)));
+    } else {
+      // g potencia: g(k + 1) = Bᵞ·g(k); se compara M con Bᵞ
+      var tg = lg.t, Bg = Math.pow(tg.b, tg.al), gkN = nodoDiv(tg, "k");
+      sub([TF("Falta ver que ")].concat(escribirInd(A), [TF(" ≥ ")], escribirInd(gK1n, true), [TF(":")]), TINTA);
+      var gRe = mul(numN(Bg, COLOR_POT_DIV), gkN);
+      if (!igual(gRe, gK1n)) return fin();
+      L.push(LnF(escribirInd(gK1n, true), "=", escribirInd(gRe), notaF("Producto de potencias de igual base", COLOR_POT_DIV)));
+      if (Mnum) {
+        if (Mnum < Bg) return fin();
+        relc = Mnum > Bg ? ">" : "≥";
+        L.push(LnF([TF(String(Mnum))], relc, [TF(String(Bg))], notaF("Comparar " + Mnum + " con " + Bg, TINTA)));
+      } else {
+        // k + 1 ≥ n₀ + 1 ≥ Bᵞ
+        L.push(LnF([TF("k")], "≥", [TF(String(n0))], notaF("Usar k ≥ " + n0 + " (hipótesis)", COLOR_HI)));
+        L.push(LnF(escribirInd(opInd("+", varInd("k"), pintInd(numN(1), COLOR_SUMA))), "≥",
+          escribirInd(opInd("+", numN(n0), pintInd(numN(1), COLOR_SUMA))), notaF("Sumar 1 en ambos miembros", COLOR_SUMA)));
+        if (n0 + 1 < Bg) return fin();
+        relc = n0 + 1 > Bg ? ">" : "≥";
+        L.push(LnF(escribirInd(opInd("+", varInd("k"), numN(1))), "≥", [TF(String(n0 + 1))].concat(n0 + 1 > Bg ? [TF(" > " + Bg)] : []),
+          notaF("Resolver la suma", COLOR_SUMA)));
+        relc = n0 + 1 > Bg ? ">" : "≥";
+      }
+      var pos = linInd(gkN);
+      L.push(LnF(escribirInd(mul(Mn(), pintInd(gkN, COLOR_PRODUCTO))), relc, escribirInd(mul(numN(Bg), pintInd(gkN, COLOR_PRODUCTO))),
+        notaF(["Multiplicar ambos miembros por " + pos, "(positivo: la desigualdad no cambia)"], COLOR_PRODUCTO)));
+      L.push(LnF(escribirInd(A), relc, escribirInd(gK1n, true), notaF("Escribir como en P(k + 1)", COLOR_PRODUCTO)));
+    }
+
+    // transitividad: f(k + 1) rel A relc g(k + 1)
+    var estricto = rel === ">" || relc === ">";
+    if (rel === ">" && !estricto) return fin();
+    sub("Por transitividad:", TINTA);
+    L.push(LnF(escribirInd(fK1, true), rel, escribirInd(A).concat([TF(" " + relc + " ")], escribirInd(gK1n, true))));
+    var lf2 = LnF(escribirInd(fK1, true), rel, escribirInd(gK1n, true));
+    lf2.der.push(MarcaF(true));
+    L.push(lf2);
+    txt("Partiendo de la hipótesis, se llegó a la tesis: P(k + 1) es verdadera.", color);
+    L.push(libreF(LnF(null, null, [TF("Vale P(k)", color), { flecha: 2.5, color: color },
+      TF("P(k + 1) y, por inducción, P(n) es verdadera para todo " + desde + ".", color)])));
+    return bloques;
+  }
+
   function analizarInd(fila) {
+    var Q = desigualdadInd(fila);
+    if (Q) return analizarDesInd(Q);
     var D = divisorInd(fila);
     if (D) {
       var F = leerInd(D.expr, "la expresión");
@@ -14346,7 +14811,7 @@
         agregar(texto(ox, y, "Demostración por inducción", ts, fuente, fila.color, "left"));
         y += ts * fuente.lh + lh * 0.4;
       }
-      (R.div ? pasosDivInd : pasosInd)(R, op, fila.color).forEach(function (b) {
+      (R.des ? pasosDesInd : R.div ? pasosDivInd : pasosInd)(R, op, fila.color).forEach(function (b) {
         y = dibujarBloqueF(b, ox + (op.titulos ? tam : 0), y, op, agregar) + lh * 0.8;
       });
       y += lh * 1.2;
@@ -15676,11 +16141,18 @@
     induccion: function (op) {
       var L = (op.filas || []).filter(function (f) { var R = analizarInd(f); return !R.error && !R.aviso; })
         .map(function (f) {
+          var Q = desigualdadInd(f);
+          if (Q) return legibleEn(Q.izq) + " " + Q.rel + " " + legibleEn(Q.der) + (Q.n0 === 1 ? "" : " (n ≥ " + Q.n0 + ")");
           var D = divisorInd(f);
           if (D) return legibleEn(D.expr) + " es divisible por " + D.d;
           return "la suma de los n primeros términos de aₙ = " + legibleEn(f.texto) + " es Sₙ = " + legibleEn(f.suma);
         });
       if (!L.length) return [];
+      var solo = (op.filas || []).filter(function (f) { var R = analizarInd(f); return !R.error && !R.aviso; })[0];
+      var Q1 = solo && desigualdadInd(solo);
+      if (L.length === 1 && Q1 && Q1.n0 !== 1) {
+        return ["Demostrar por inducción matemática que " + L[0].replace(/ \(n ≥ \d+\)$/, "") + " para todo n ≥ " + Q1.n0 + "."];
+      }
       if (L.length === 1) return ["Demostrar por inducción matemática que, para todo n ∈ ℕ, " + L[0] + "."];
       return ["Demostrar por inducción matemática que, para todo n ∈ ℕ:"].concat(letrasEn(L));
     },
@@ -16261,6 +16733,11 @@
         var suma = a % 2 || c % 2 ? "n(" + lin(a, c) + ")/2" : "n(" + lin(a / 2, c / 2) + ")";
         return { texto: lin(a, b), suma: suma };
       }
+      if (dificultad === "media" && azar.entero(0, 4) === 0) {
+        // desigualdad: bⁿ > n o bⁿ ≥ (b − 1)n + 1
+        var bd = azar.entero(2, 5);
+        return azar.entero(0, 1) ? { texto: bd + "^n > n", suma: "" } : { texto: bd + "^n ≥ " + (bd === 2 ? "" : bd - 1) + "n + 1", suma: "" };
+      }
       if (dificultad === "media" && azar.entero(0, 3) === 0) {
         // divisibilidad: bⁿ − 1 por b − 1, o aⁿ − cⁿ por a − c
         var bb = azar.entero(3, 9), cb = azar.entero(2, bb - 2);
@@ -16277,6 +16754,10 @@
           { texto: "n^3 + 2n", suma: "divisible por 3" },
           { texto: "n^3 − n + 3", suma: "divisible por 3" },
           { texto: "7^n − 3^n", suma: "divisible por 4" },
+          { texto: "2^n > n^2", suma: "n ≥ 5" },
+          { texto: "n! > 2^n", suma: "n ≥ 4" },
+          { texto: "2^n > n^3", suma: "n ≥ 10" },
+          { texto: "n! > 3^n", suma: "n ≥ 7" },
         ]);
       }
       if (dificultad === "media") {
@@ -17804,6 +18285,7 @@
       defecto: {
         filas: [{ texto: "5^(n − 1)", suma: "1/4(5^n − 1)", color: COLORES[4] }],
         terminos: 3, potencias: true, resolver: true, notas: true, titulos: true, tamTexto: "L", fuente: "codigo",
+        formaDiv: "proposicion",
         semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
       contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
@@ -17812,9 +18294,10 @@
       placeholder: "Término general a(n). Ej: 5^(n − 1)",
       extrasFila: [
         { clave: "suma", etiqueta: "Suma",
-          placeholder: "Suma de los n primeros (1/4(5^n − 1)) o «divisible por 3»",
+          placeholder: "Suma (1/4(5^n − 1)), «divisible por 3» o «n ≥ 5»",
           titulo: "Fórmula de la suma de los n primeros términos, S(n): 1/4(5^n − 1), (5^n − 1)/4, n(n + 1)/2... " +
-            "Para demostrar divisibilidad, escribí «divisible por 3» (y en el término, la expresión: 4^n − 1)",
+            "Para demostrar divisibilidad, escribí «divisible por 3» (y en el término, la expresión: 4^n − 1). " +
+            "Para una desigualdad (2^n > n^2 en el término), el n inicial: «n ≥ 5» (vacío: desde n = 1)",
           errores: function (f) {
             var R = analizarInd(f);
             return R.error ? (R.enSuma ? [R.error] : []) : R.aviso ? [R.aviso] : [];
@@ -17830,8 +18313,14 @@
         "Con «Resolver el paso 3» se sigue hasta llegar a S(k + 1): factor común, potencias de igual base, " +
         "denominador común, factoriales; si no sabe seguir, lo deja indicado (cada renglón se controla con números). " +
         "Divisibilidad: en el término la expresión (4^n − 1) y en «Suma» «divisible por 3» (o en el término solo: " +
-        "«4^n − 1 divisible por 3», «3 | 4^n − 1»). Se escribe la hipótesis f(k) = 3q con la potencia despejada y el " +
-        "paso 3 con potencias de igual base (4^(k + 1) = 4·4^k), la hipótesis, la distributiva y el factor común 3. " +
+        "«4^n − 1 divisible por 3», «3 | 4^n − 1»). Con «P(k) ⟶ P(k + 1)» (por defecto) se escribe la proposición abierta P(n): ∃k ∈ ℤ / 4^n − 1 = 3k, " +
+        "el paso 1 con P(1) y k despejado, y el paso 2 parte de la hipótesis P(k), multiplica ambos miembros por la " +
+        "potencia, suma lo que falta y llega a la tesis P(k + 1) = 3·(entero). Con «Desarrollar f(k + 1)», la hipótesis " +
+        "f(k) = 3q con la potencia despejada y el paso 3 hasta 3·(…). " +
+        "Desigualdades: en el término 2^n > n^2 (o 2^n > n^2, n ≥ 5) y en «Suma» el n inicial (n ≥ 5). Se escribe " +
+        "P(n), el paso 1 con P(n₀) y el paso 2 parte de la hipótesis: multiplica por la base (o por k + 1 con n!), " +
+        "acota la diferencia con k ≥ n₀ y llega a la tesis por transitividad. Lado izquierdo: una potencia o n!; " +
+        "derecho: un polinomio o una potencia. " +
         "Si la fórmula no vale para algún n, se avisa debajo de la fila. " +
         "Seleccioná una demostración ya insertada para editarla.",
       erroresFila: function (t, op, i) {
@@ -17849,6 +18338,9 @@
           ui.chk("Resolver el paso 3 (hasta llegar a S(k + 1))", "resolver");
           ui.chk("Escribir qué se hace en cada paso", "notas");
         });
+        ui.seg("Divisibilidad", "formaDiv", [["proposicion", "P(k) ⟶ P(k + 1)",
+          "P(n): ∃k ∈ ℤ / f(n) = d·k; se parte de la hipótesis P(k) y se llega a la tesis P(k + 1)"],
+          ["desarrollo", "Desarrollar f(k + 1)", "Se trabaja f(k + 1) hasta escribirlo como d·(…)"]]);
         ui.seg("Texto", "tamTexto", tam);
         ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
         ui.chk("Título", "titulos");
@@ -18422,11 +18914,18 @@
       ej("Factoriales", "Σ k·k! = (n + 1)! − 1 (definición de factorial)", { filas: filasEj([{ texto: "n·n!", suma: "(n + 1)! − 1" }]) }),
       ej("Divisibilidad: una potencia", "4ⁿ − 1 es divisible por 3 (despejar 4ᵏ y factor común)", {
         filas: filasEj([{ texto: "4^n − 1", suma: "divisible por 3" }]) }),
+      ej("Divisibilidad: con coeficiente", "7·16ⁿ⁻¹ + 3 es divisible por 5 (multiplicar la hipótesis por 16)", {
+        filas: filasEj([{ texto: "7·16^(n − 1) + 3", suma: "divisible por 5" }]) }),
       ej("Divisibilidad: dos potencias", "5ⁿ − 2ⁿ es divisible por 3", { filas: filasEj([{ texto: "5^n − 2^n", suma: "divisible por 3" }]) }),
       ej("Divisibilidad: potencia y polinomio", "3²ⁿ⁺² − 8n − 9 es divisible por 64", {
         filas: filasEj([{ texto: "3^(2n + 2) − 8n − 9", suma: "divisible por 64" }]) }),
       ej("Divisibilidad: polinomio", "n³ + 2n es divisible por 3 (agrupar la hipótesis)", {
         filas: filasEj([{ texto: "n^3 + 2n", suma: "divisible por 3" }]) }),
+      ej("Desigualdad: potencia y lineal", "2ⁿ > n (multiplicar la hipótesis por 2 y transitividad)", {
+        filas: filasEj([{ texto: "2^n > n", suma: "" }]) }),
+      ej("Desigualdad: desde n = 5", "2ⁿ > n² para n ≥ 5 (acotar k(k − 2) − 1 con k ≥ 5)", {
+        filas: filasEj([{ texto: "2^n > n^2", suma: "n ≥ 5" }]) }),
+      ej("Desigualdad: factorial", "n! > 2ⁿ para n ≥ 4 (multiplicar por k + 1)", { filas: filasEj([{ texto: "n! > 2^n", suma: "n ≥ 4" }]) }),
     ],
     plantillas: [
       ej("Grupo abeliano", "L.C.I., asociativa, neutro, inverso y conmutativa",
