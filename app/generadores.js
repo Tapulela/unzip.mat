@@ -6192,8 +6192,15 @@
   }
   // sin limpiar, el factor a se escribe siempre (tambien 1 y −1)
   function factorizadoX(a, R1, R2, vari, limpio) {
-    var f1 = "(" + factorX(R1, vari, limpio) + ")", f2 = "(" + factorX(R2, vari, limpio) + ")";
-    return (limpio ? prefijoF(a) : frTexto(a)) + (f1 === f2 ? f1 + "²" : f1 + f2);
+    var f1 = factorX(R1, vari, limpio), f2 = factorX(R2, vari, limpio);
+    return (limpio ? prefijoF(a) : frTexto(a)) + (f1 === f2 ? "(" + f1 + ")²" : dosFactores(f1, f2, vari));
+  }
+  // el producto de dos factores lineales: con la raíz 0, el factor x va adelante y
+  // sin paréntesis (x(x − 7), no (x − 7)(x))
+  function dosFactores(f1, f2, vari) {
+    if (f2 === vari && f1 !== vari) return vari + "(" + f1 + ")";
+    if (f1 === vari && f2 !== vari) return vari + "(" + f2 + ")";
+    return "(" + f1 + ")(" + f2 + ")";
   }
 
   // ------------------------------------------- renglones con fracciones
@@ -7113,7 +7120,7 @@
       final = pre + dif;
       if (rz.m === 1) {
         var r1 = frRes(h, rz.coef), r2 = frSuma(h, rz.coef);
-        final = pre + "(" + textoPoli([[fr(1), 1], [r1, 0]], v) + ")(" + textoPoli([[fr(1), 1], [r2, 0]], v) + ")";
+        final = pre + dosFactores(textoPoli([[fr(1), 1], [r1, 0]], v), textoPoli([[fr(1), 1], [r2, 0]], v), v);
         // con fracciones, primero el resultado sin simplificar (x − 18/12)
         var dd = h.d * rz.coef.d / mcdAbs(h.d, rz.coef.d);
         if (dd !== 1) {
@@ -7126,9 +7133,12 @@
             var n = r.n * (dd / r.d);
             return n === 0 ? [v] : [v + (n < 0 ? " + " : " − "), TF(Math.abs(n) + "/" + dd, COLOR_SUMA)];
           };
-          var medio = pre + "(" + sinSimp(frNeg(r1)) + ")(" + sinSimp(frNeg(r2)) + ")";
-          if (medio !== final && medio !== pre + dif) L.push(LnF(null, "=",
-            [pre + "("].concat(sinSimpIts(frNeg(r1)), [")("], sinSimpIts(frNeg(r2)), [")"]),
+          var medio = pre + dosFactores(sinSimp(frNeg(r1)), sinSimp(frNeg(r2)), v);
+          // con la raíz 0, el factor x adelante
+          var rA = r1.n ? r1 : r2, rB = r1.n ? r2 : r1;
+          var itsMedio = rB.n ? [pre + "("].concat(sinSimpIts(frNeg(r1)), [")("], sinSimpIts(frNeg(r2)), [")"])
+            : [pre + v + "("].concat(sinSimpIts(frNeg(rA)), [")"]);
+          if (medio !== final && medio !== pre + dif) L.push(LnF(null, "=", itsMedio,
             notaF("Sumar las fracciones de cada factor", COLOR_SUMA)));
         }
         if (final !== pre + dif) L.push(LnF(null, "=", TF(final, dd !== 1 ? undefined : COLOR_SUMA), dd !== 1 ? notaF("Simplificar", TINTA)
@@ -16426,7 +16436,8 @@
     return t.map(function (p, i) { return (i ? (p.neg ? " − " : " + ") : (p.neg ? "−" : "")) + p.s; }).join("");
   }
   // polinomio de 2.º grado al azar. Se arma desde las raíces, para que salgan
-  // números razonables: fácil, a = 1 y raíces enteras; media, raíces racionales
+  // números razonables: fácil, a = 1 (a veces −1) y raíces enteras, o incompleto
+  // (diferencia de cuadrados x² − 25 o sin término independiente x² − 7x); media, raíces racionales
   // ((px − q)(rx − s)); difícil, raíces irracionales, sin raíces reales,
   // trinomio cuadrado perfecto o con factor común.
   function aleatorioFactorizacion(azar, dificultad) {
@@ -16435,9 +16446,21 @@
     for (var vuelta = 0; vuelta < 1000; vuelta++) {
       var a, b, c, r1, r2, d;
       if (dificultad === "facil") {
-        r1 = azar.entero(-9, 9); r2 = azar.entero(-9, 9);
-        if (!r1 || !r2) continue;
-        a = 1; b = -(r1 + r2); c = r1 * r2;
+        var tipoF = azar.entero(1, 10);
+        if (tipoF === 1) {
+          // diferencia de cuadrados: x² − 25
+          var nc = azar.entero(1, 12);
+          a = 1; b = 0; c = -nc * nc;
+        } else if (tipoF === 2) {
+          // sin término independiente: x² − 7x
+          a = azar.elegir([1, 1, -1]); b = azar.entero(-15, 15); c = 0;
+          if (!b) continue;
+        } else {
+          // raíces enteras, a veces con a = −1
+          r1 = azar.entero(-12, 12); r2 = azar.entero(-12, 12);
+          if (!r1 || !r2) continue;
+          a = tipoF === 3 ? -1 : 1; b = -a * (r1 + r2); c = a * r1 * r2;
+        }
       } else if (dificultad === "media") {
         var p = azar.entero(1, 6), q = azar.entero(-7, 7), r = azar.entero(1, 4), s = azar.entero(-7, 7);
         if (!q || !s || p * r === 1 || !primos(p, q) || !primos(r, s)) continue;
@@ -16464,7 +16487,7 @@
           a = k; b = -k * (r1 + r2); c = k * r1 * r2;
         }
       }
-      if (b === 0 && dificultad !== "dificil") continue;
+      if (b === 0 && dificultad === "media") continue;
       if (Math.abs(a) > 36 || Math.abs(b) > 90 || Math.abs(c) > 90) continue;
       return textoCuadratica(a, b, c);
     }
@@ -18747,6 +18770,7 @@
       },
       contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
       aleatorio: aleatorioFactorizacion,
+      versionPractica: 2,
       agregarFila: "+ Polinomio",
       placeholder: "Ej: 6x² − 7x − 3",
       nombreFila: { porDefecto: nombrePoli, titulo: "Nombre del polinomio: P, Q, R... o P(x)" },

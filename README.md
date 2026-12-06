@@ -446,7 +446,7 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   el generador, la dificultad, la versión y la semilla (`azarConSemilla`), así que
   si se cambia una receta de forma que cambien los ejercicios hay que subir la
   `versionPractica` de ese generador (Inducción, Raíces n-ésimas, Combinatoria,
-  Funciones y Razonamiento deductivo van por la 2), y así no cambian los
+  Funciones, Razonamiento deductivo y Factorización van por la 2), y así no cambian los
   ejercicios de los demás;
   `VERSION_PRACTICA` es la de todos. Cada generador tiene su `aleatorio(azar, dificultad)`
   (`aleatorioRecta`, `aleatorioBoole`...), que devuelve las filas y, si hace
