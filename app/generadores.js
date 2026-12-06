@@ -15080,7 +15080,10 @@
       if (op.simplificar) t.push("simplificarla y escribirla en forma normal " + (op.forma === "fnc" ? "conjuntiva (FNC)" : "disyuntiva (FND)"));
       if (op.interruptores) t.push("dibujar el circuito de interruptores" +
         (op.circuitoDe === "simple" ? " de la expresión simplificada" : op.circuitoDe === "ambas" ? " de la expresión dada y de la simplificada" : ""));
-      return variasEn("Dada la proposición", "Dadas las proposiciones", E, t, "para cada una");
+      var r = variasEn("Dada la proposición", "Dadas las proposiciones", E, t, "para cada una");
+      // ejercicio de práctica con dos proposiciones: se comparan sus columnas
+      if (op.practica && E.length === 2 && op.mostrarTabla) r.push("Indicar si son lógicamente equivalentes.");
+      return r;
     },
 
     boole: function (op) {
@@ -16055,6 +16058,59 @@
     return [nc + " C " + azar.entero(3, nc - 3), "PR " + n + "; " + partes.filter(function (x) { return x > 1; }).join(", "), rep(true)];
   }
 
+  // tablas de verdad al azar: una proposición (o dos, para comparar) armada como un
+  // árbol de conectivos. Fija también nVars y los nombres p, q, r (las filas los usan).
+  // Fácil: dos variables, dos conectivos (∧, ∨, →).
+  // Media: dos o tres variables, tres conectivos (también ↔), a veces una negación de
+  //   un paréntesis.
+  // Difícil: tres variables, cuatro o cinco conectivos (también ⊻), o dos
+  //   proposiciones para comparar sus columnas (a veces equivalentes).
+  function aleatorioTabla(azar, dificultad) {
+    var VARS = ["p", "q", "r"];
+    // árbol con `n` conectivos binarios; devuelve { t, comp } (comp: si es compuesta)
+    function arbol(n, nv, ops, negar) {
+      if (!n) {
+        var v = VARS[azar.entero(0, nv - 1)];
+        return { t: (azar.entero(1, 4) === 1 ? "¬" : "") + v, comp: false };
+      }
+      var izq = azar.entero(0, n - 1), a = arbol(izq, nv, ops, negar), b;
+      // los dos lados distintos (sin «p ∧ p»)
+      for (var k = 0; k < 30; k++) { b = arbol(n - 1 - izq, nv, ops, negar); if (b.t !== a.t) break; }
+      var o = azar.elegir(ops), t = envolver(a, n) + " " + o + " " + envolver(b, n);
+      if (negar && n < 3 && azar.entero(1, 5) === 1) return { t: "¬(" + t + ")", comp: false, neg: true };
+      return { t: t, comp: true, prof: Math.max(a.prof || 0, b.prof || 0) + 1 };
+    }
+    // paréntesis para las subexpresiones compuestas: ( ) adentro y [ ] si ya tiene paréntesis
+    function envolver(x) {
+      if (!x.comp) return x.t;
+      return /[()]/.test(x.t) ? "[" + x.t + "]" : "(" + x.t + ")";
+    }
+    function usa(t, nv) { for (var i = 0; i < nv; i++) if (t.indexOf(VARS[i]) < 0) return false; return true; }
+    function prop(n, nv, ops, negar) {
+      for (;;) {
+        var x = arbol(n, nv, ops, negar);
+        if (usa(x.t, nv)) return x.t;
+      }
+    }
+    var nv, filas;
+    if (dificultad === "facil") { nv = 2; filas = [prop(2, 2, ["∧", "∨", "→"])]; }
+    else if (dificultad === "media") { nv = azar.elegir([2, 3]); filas = [prop(3, nv, ["∧", "∨", "→", "↔"], true)]; }
+    else if (azar.elegir([true, false])) { nv = 3; filas = [prop(azar.entero(4, 5), 3, ["∧", "∨", "→", "↔", "⊻"], true)]; }
+    else {
+      nv = azar.elegir([2, 3]);
+      // dos formas de la misma ley (equivalentes) o una ley mal aplicada
+      var L = nv === 2 ? [["p → q", "¬p ∨ q", "p ∨ ¬q"], ["¬(p ∧ q)", "¬p ∨ ¬q", "¬p ∧ ¬q"], ["¬(p ∨ q)", "¬p ∧ ¬q", "¬p ∨ ¬q"],
+        ["p ↔ q", "(p → q) ∧ (q → p)", "(p → q) ∨ (q → p)"], ["p → q", "¬q → ¬p", "q → p"], ["p ⊻ q", "¬(p ↔ q)", "¬p ↔ ¬q"]]
+        : [["p ∧ (q ∨ r)", "(p ∧ q) ∨ (p ∧ r)", "(p ∧ q) ∨ r"], ["p ∨ (q ∧ r)", "(p ∨ q) ∧ (p ∨ r)", "(p ∨ q) ∧ r"],
+          ["(p ∧ q) → r", "p → (q → r)", "(p → q) → r"], ["p → (q ∧ r)", "(p → q) ∧ (p → r)", "(p → q) ∨ r"],
+          ["(p ∨ q) → r", "(p → r) ∧ (q → r)", "(p → r) ∨ (q → r)"]];
+      var l = azar.elegir(L);
+      filas = [l[0], azar.entero(1, 3) === 1 ? l[2] : l[1]];
+      if (azar.elegir([true, false])) filas.reverse();
+    }
+    return { filas: filas, opciones: { nVars: nv, nombres: "p, q, r, s, t" } };
+  }
+
   // gráfico de funciones al azar: las funciones (como código: x => ...), con los
   // puntos de la tabla de valores, y los ejes (opciones xMin, xMax, yAuto, yMin, yMax).
   // Fácil: una lineal o una parábola x² + k, con tabla de valores.
@@ -16496,8 +16552,10 @@
         colorResultado: true, clasificar: false, ocultar: false,
         mostrarTabla: true, simplificar: false, forma: "fnd",
         interruptores: false, diseno: "abierto", circuitoDe: "original", titulos: true,
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
-      contenido: ["filas", "nVars", "nombres"],
+      contenido: ["filas", "nVars", "nombres", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioTabla,
       agregarFila: "+ Expresión",
       placeholder: "Ej: (p → q) ∧ ¬r",
       simbolos: [["¬", "¬", "Negación"], ["∧", " ∧ ", "Conjunción (y)"], ["∨", " ∨ ", "Disyunción (o)"],
