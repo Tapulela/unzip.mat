@@ -12230,12 +12230,86 @@
     return function (t) { var l = leerSimp(t, N); return l.error ? [l.error] : []; };
   }
 
+  // expresiones al azar para simplificar: un árbol con variables (a veces negadas) y
+  // operaciones de la notación, que el motor de pasos lleve hasta la expresión más
+  // corta (no más larga que la mínima suma de productos o producto de sumas, por
+  // ejemplo la consensada), ahorrando al menos dos variables. Sin «p ∧ p», «A ⊕ A'»
+  // ni nada entre dos apariciones de la misma variable sola, ni ∧ adentro de ∧ (o ∨
+  // adentro de ∨), que serían paréntesis de más.
+  // Fácil: dos variables, dos o tres operaciones (sin ↔ ni Δ), de dos a cuatro pasos.
+  // Media: dos o tres variables, tres o cuatro operaciones, de tres a siete pasos.
+  // Difícil: tres variables, cuatro o cinco operaciones (también ⊕ y Δ), de cinco a
+  //   catorce pasos.
+  function aleatorioSimp(N) {
+    var VARS = N === "logica" ? ["p", "q", "r"] : ["A", "B", "C"];
+    var OPS = {
+      logica: { facil: ["and", "or", "imp"], media: ["and", "or", "imp", "iff"], dificil: ["and", "or", "imp", "iff"] },
+      boole: { facil: ["and", "or"], media: ["and", "or"], dificil: ["and", "or", "xor"] },
+      conj: { facil: ["and", "or", "dif"], media: ["and", "or", "dif"], dificil: ["and", "or", "dif", "sdif"] },
+    }[N];
+    function literales(n) {
+      return n.k === "v" ? 1 : n.k === "c" ? 0 : n.xs ? n.xs.reduce(function (s, x) { return s + literales(x); }, 0)
+        : n.k === "not" ? literales(n.a) : literales(n.a) + literales(n.b);
+    }
+    // cuántas variables tiene la mínima suma de productos o producto de sumas (0 si es constante)
+    function minimo(arbol, vars) {
+      var nv = vars.length, val = [];
+      for (var m = 0; m < 1 << nv; m++) {
+        var env = {};
+        vars.forEach(function (v, i) { env[v] = !!(m >> i & 1); });
+        val.push(evalSimp(arbol, env));
+      }
+      if (val.every(Boolean) || !val.some(Boolean)) return 0;
+      return Math.min.apply(null, [false, true].map(function (fnc) {
+        var l = 0;
+        coberturaLogica(val, nv, fnc).forEach(function (p) { for (var j = 0; j < nv; j++) if (!(p.x & 1 << j)) l++; });
+        return l;
+      }));
+    }
+    return function (azar, dificultad) {
+      var nv = dificultad === "facil" ? 2 : dificultad === "media" ? azar.elegir([2, 3]) : 3;
+      var vs = VARS.slice(0, nv), ops = OPS[dificultad];
+      var pasosMin = { facil: 2, media: 3, dificil: 5 }[dificultad], pasosMax = { facil: 4, media: 7, dificil: 14 }[dificultad];
+      function variable(n) { return n.k === "v" ? n.n : n.k === "not" && n.a.k === "v" ? n.a.n : null; }
+      function arbol(n) {
+        if (!n) {
+          var v = { k: "v", n: azar.elegir(vs) };
+          return azar.entero(1, 3) === 1 ? { k: "not", a: v } : v;
+        }
+        var i = azar.entero(0, n - 1), a = arbol(i), b;
+        // los dos lados no son la misma variable sola (sin «p ∨ p» ni «A ∩ A'»)
+        for (var k = 0; k < 30; k++) { b = arbol(n - 1 - i); if (!variable(a) || variable(a) !== variable(b)) break; }
+        // sin ∧ adentro de ∧ ni ∨ adentro de ∨ (la asociativa no se escribe)
+        var o = azar.elegir(ops.filter(function (x) { return x !== a.k && x !== b.k || x !== "and" && x !== "or"; }));
+        // dos variables solas con ∧ o ∨, en orden alfabético
+        if ((o === "and" || o === "or") && variable(a) && variable(b) && variable(a) > variable(b)) { var c = a; a = b; b = c; }
+        var t = o === "and" || o === "or" ? { k: o, xs: [a, b] } : { k: o, a: a, b: b };
+        return n < 3 && azar.entero(1, 4) === 1 ? { k: "not", a: t } : t;
+      }
+      var txt, nops = { facil: [2, 3], media: [3, 4], dificil: [4, 5] }[dificultad];
+      for (var k = 0; k < 400; k++) {
+        txt = imprimirSimp(arbol(azar.entero(nops[0], nops[1])), N);
+        var l = leerSimp(txt, N);
+        if (l.error || l.vars.length < nv) continue;
+        var pasos = simplificarPasos(l.arbol, l.vars, N, "paso");
+        if (pasos.error || pasos.length - 1 < pasosMin || pasos.length - 1 > pasosMax) continue;
+        var fin = literales(pasos[pasos.length - 1].n), min = minimo(l.arbol, l.vars);
+        if (fin > min || literales(l.arbol) - fin < 2) continue;
+        // pocas que den una constante, salvo en las difíciles
+        if (!min && dificultad !== "dificil" && azar.entero(1, 2) === 1) continue;
+        break;
+      }
+      return [N === "boole" ? { nombre: "F", texto: txt } : { texto: txt }];
+    };
+  }
+
   function genSimp(N, cfg) {
     return {
       titulo: "Simplificación", dibujo: "desarrollo", femenino: false, clave: cfg.clave,
       defecto: { filas: cfg.filas, tamTexto: "M", fuente: "normal", titulos: true, leyes: true, colores: true, aclaracion: true,
-        consenso: "paso" },
-      contenido: ["filas"],
+        consenso: "paso", semilla: "", dificultad: "media", practica: false, soloEnunciado: false },
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioSimp(N),
       agregarFila: "+ Expresión",
       placeholder: cfg.placeholder,
       nombreFila: cfg.nombreFila,
