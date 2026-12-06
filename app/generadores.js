@@ -17085,6 +17085,85 @@
     return { filas: [t], opciones: { nVars: nv, nombres: "A, B, C, D, E", agrupar: fnc ? "max" : "min" } };
   }
 
+  // conjuntos al azar: un universo finito {1, 2, ..., n}, conjuntos dados por extensión
+  // o por comprensión, y operaciones a hallar. Fija el universo (y apaga la función de
+  // los elementos). Se descartan los que tienen un conjunto (dado o hallado) vacío o
+  // igual a U, dos dados iguales o dos resultados iguales.
+  // Fácil: U = {1, ..., 10}, A y B por extensión, dos operaciones simples (∪, ∩, −, ').
+  // Media: U de 12 o 15, A por comprensión y B por extensión, tres operaciones (también
+  //   Δ y complementos combinados).
+  // Difícil: U de 15 o 20, A y B por comprensión (una compuesta), C por extensión, tres
+  //   operaciones con los tres conjuntos (a veces el conjunto de partes).
+  function aleatorioConjuntos(azar, dificultad) {
+    function extension(n, cmin, cmax) {
+      var cant = azar.entero(cmin, cmax), l = [];
+      while (l.length < cant) { var v = azar.entero(1, n); if (l.indexOf(v) < 0) l.push(v); }
+      return "{" + l.sort(function (a, b) { return a - b; }).join(", ") + "}";
+    }
+    function simple(n) {
+      var k = azar.entero(3, n - 3);
+      return azar.elegir(["x => x % 2 == 0", "x => x % 2 == 1", "x => x % 3 == 0", "x => x % 4 == 0",
+        "x => x > " + k, "x => x < " + k, "x => x >= " + azar.entero(2, k) + " && x <= " + (k + azar.entero(2, 4))]);
+    }
+    function compuesta(n) {
+      var k = azar.entero(4, n - 4), m = azar.elegir([2, 3]);
+      return azar.elegir(["x => x % " + m + " == 0 && x > " + k, "x => x % " + m + " == 1 && x < " + k,
+        "x => x % 5 == 0 || x < " + azar.entero(3, 6), "x => 12 % x == 0", "x => " + (azar.elegir([2, 3]) * 6) + " % x == 0 && x > 1"]);
+    }
+    function elegirVarias(lista, k) {
+      var l = lista.slice(), r = [];
+      while (r.length < k) r.push(l.splice(azar.entero(0, l.length - 1), 1)[0]);
+      return r;
+    }
+    // filas con sus nombres; sirve si cada conjunto tiene elementos, no es U y no repite otro
+    function armar(n, dados, ops) {
+      var nombres = ["A", "B", "C", "D", "E", "F", "G"];
+      var filas = dados.concat(ops).map(function (t, i) { return { nombre: nombres[i], texto: t }; });
+      var op = { universo: "finito", universoTexto: "1, 2, ..., " + n, conCero: false, conFuncion: false, filas: filas };
+      var R = analizarConjuntos(op), vistos = {};
+      var ok = R.filas.every(function (f) {
+        if (f.errores.length || !f.conj || !f.conj.lista) return false;
+        var l = f.conj.lista, k = l.map(function (e) { return e.k; }).join("|");
+        if (!l.length || (f.conj.deU && l.length === n) || vistos[k]) return false;
+        // el conjunto de partes, de un conjunto de uno a tres elementos
+        if (/^P\(/.test(filas[R.filas.indexOf(f)].texto) && (l.length < 2 || l.length > 8)) return false;
+        vistos[k] = true;
+        return true;
+      });
+      return ok ? filas : null;
+    }
+    function buscar(hacer) {
+      var r = null, ultimo;
+      for (var k = 0; k < 300 && !r; k++) { ultimo = hacer(); r = armar.apply(null, ultimo); }
+      return { n: ultimo[0], filas: r || ultimo[1].concat(ultimo[2]).map(function (t, i) {
+        return { nombre: ["A", "B", "C", "D", "E", "F", "G"][i], texto: t };
+      }) };
+    }
+    var e;
+    if (dificultad === "facil") {
+      e = buscar(function () {
+        return [10, [extension(10, 3, 6), extension(10, 3, 6)],
+          elegirVarias(["A ∪ B", "A ∩ B", "A − B", "B − A", "A'", "B'"], 2)];
+      });
+    } else if (dificultad === "media") {
+      e = buscar(function () {
+        var n = azar.elegir([12, 15]);
+        return [n, [simple(n), extension(n, 4, 6)],
+          elegirVarias(["A ∪ B", "A ∩ B", "A − B", "B − A", "A Δ B", "(A ∪ B)'", "A' ∩ B", "A ∩ B'"], 3)];
+      });
+    } else {
+      e = buscar(function () {
+        var n = azar.elegir([15, 20]), dados = [simple(n), compuesta(n)];
+        if (azar.elegir([true, false])) dados.reverse();
+        var ops = elegirVarias(["(A ∪ B) ∩ C'", "(A Δ B) − C", "A' ∩ (B ∪ C)", "(A ∩ B) ∪ (B − C)", "(A − C) Δ B",
+          "(A ∪ C)' ∩ B"], azar.entero(1, 3) === 1 ? 2 : 3);
+        if (ops.length === 2) ops.push(azar.elegir(["P(A ∩ C)", "P(B ∩ C)"]));
+        return [n, dados.concat([extension(n, 4, 7)]), ops];
+      });
+    }
+    return { filas: e.filas, opciones: { universo: "finito", universoTexto: "1, 2, ..., " + e.n, conCero: false, conFuncion: false } };
+  }
+
   // gráfico de funciones al azar: las funciones (como código: x => ...), con los
   // puntos de la tabla de valores, y los ejes (opciones xMin, xMax, yAuto, yMin, yMax).
   // Fácil: una lineal o una parábola x² + k, con tabla de valores.
@@ -17660,8 +17739,10 @@
         ],
         mostrar: "todos", limite: 10, tamTexto: "M", fuente: "normal", ancho: "medio",
         escribirU: true, mostrarDef: true, cardinal: false, traducirMod: false,
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
-      contenido: ["filas", "universo", "universoTexto", "conCero", "conFuncion"],
+      contenido: ["filas", "universo", "universoTexto", "conCero", "conFuncion", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioConjuntos,
       agregarFila: "+ Conjunto",
       placeholder: "{1, 2, 3}  o  x => x > 2  o  A ∪ B",
       nombreFila: { porDefecto: nombreConj, titulo: "Nombre del conjunto: A, B, C..." },
