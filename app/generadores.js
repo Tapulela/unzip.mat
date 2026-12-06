@@ -794,7 +794,7 @@
     if (!m) return nom;
     var cuerpo = m[2].trim().replace(/Math\./g, "")
       .replace(/\*\*\s*2(?![\d.])/g, "²").replace(/\*\*\s*3(?![\d.])/g, "³")
-      .replace(/\s*\*\s*/g, "·").replace(/-/g, "−");
+      .replace(/\s*\*\*\s*/g, "^").replace(/\s*\*\s*/g, "·").replace(/-/g, "−");
     return nom + " = " + cuerpo;
   }
   function nombrePorDefecto(i) { return NOMBRES[i % NOMBRES.length]; }
@@ -14993,7 +14993,8 @@
       .replace(/&/g, "∧").replace(/\|/g, "∨").replace(/\s+/g, " ");
   }
   function funcionEn(nombre, codigo) {
-    return textoFuncion(nombre, codigo).replace(/\bsin\b/g, "sen").replace(/\bsqrt\b/g, "√").replace(/\bPI\b/g, "π");
+    return textoFuncion(nombre, codigo).replace(/\bsin\b/g, "sen").replace(/\bsqrt\b/g, "√").replace(/\bPI\b/g, "π")
+      .replace(/\babs\(([^()]*)\)/g, "|$1|").replace(/(\d)·(?=[a-zA-Z(|])/g, "$1");
   }
   function filasValidas(op, leer) {
     return (op.filas || []).filter(function (f) {
@@ -15057,10 +15058,16 @@
         return t;
       });
       if (!F.length) return [];
-      var marcar = filasValidas(op, compilar).some(function (f) { return String(f.puntos || "").trim(); });
+      // la tabla de valores, con los x de cada función (si no se leen, «con los puntos indicados»)
+      var V = filasValidas(op, compilar).filter(function (f) { return String(f.puntos || "").trim(); });
+      var T = V.map(function (f) {
+        var P = leerPuntos(f.puntos);
+        if (!P.length || P.some(function (p) { return p.error; })) return null;
+        return (F.length > 1 ? "de " + (f.nombre || "f") + " " : "") + "con x = " + unirY(P.map(function (p) { return legibleEn(p.texto); }));
+      });
       var r = capEn("graficar " + (F.length > 1 ? "las funciones " : "la función ") + unirY(F) +
         " para x entre " + legibleEn(op.xMin) + " y " + legibleEn(op.xMax));
-      if (marcar) r += ", armando una tabla de valores con los puntos indicados";
+      if (V.length) r += ", armando una tabla de valores " + (T.every(Boolean) ? unirY(T) : "con los puntos indicados");
       return [r + "."];
     },
 
@@ -16048,6 +16055,66 @@
     return [nc + " C " + azar.entero(3, nc - 3), "PR " + n + "; " + partes.filter(function (x) { return x > 1; }).join(", "), rep(true)];
   }
 
+  // gráfico de funciones al azar: las funciones (como código: x => ...), con los
+  // puntos de la tabla de valores, y los ejes (opciones xMin, xMax, yAuto, yMin, yMax).
+  // Fácil: una lineal o una parábola x² + k, con tabla de valores.
+  // Media: una parábola (x − h)² + k y una recta, la parábola con tabla.
+  // Difícil: una función por partes, |x − h| + k con una recta, una cúbica o una
+  //   hipérbola 1/(x − h) + k (con el eje y manual).
+  function aleatorioFuncion(azar, dificultad) {
+    function sinCero(min, max) { var n = 0; while (!n) n = azar.entero(min, max); return n; }
+    function mas(b) { return b ? (b < 0 ? " - " + -b : " + " + b) : ""; }
+    function lin(a, b) { return (a === 1 ? "x" : a === -1 ? "-x" : a + "*x") + mas(b); }
+    function xMenos(h) { return h ? "(x" + mas(-h) + ")" : "x"; }
+    // ±(x − h)² + k; hacia abajo se escribe k − (x − h)² (en JS, -x**2 no vale)
+    function parabola(h, k, abajo) {
+      var cuad = (h ? xMenos(h) : "x") + "**2";
+      if (!abajo) return cuad + mas(k);
+      return (k || azar.elegir([1, 2, 3, 4])) + " - " + cuad;
+    }
+    function puntos(c, r) { var p = []; for (var x = c - r; x <= c + r; x++) p.push(x); return p.join(", "); }
+    function fila(nombre, t, extra) {
+      var f = { nombre: nombre, texto: "x => " + t, dominio: "", puntos: "" };
+      for (var k in extra || {}) f[k] = extra[k];
+      return f;
+    }
+    function ejes(a, b, y) {
+      var o = { xMin: String(a), xMax: String(b), yAuto: !y };
+      if (y) { o.yMin = String(y[0]); o.yMax = String(y[1]); }
+      return o;
+    }
+    if (dificultad === "facil") {
+      var t = azar.elegir([true, false]) ? lin(sinCero(-3, 3), azar.entero(-4, 4))
+        : parabola(0, azar.entero(-4, 4), azar.elegir([true, false]));
+      return { filas: [fila("f", t, { puntos: puntos(0, 2) })], opciones: ejes(-4, 4) };
+    }
+    if (dificultad === "media") {
+      var h = azar.entero(-2, 2), k = azar.entero(-4, 3), abajo = azar.elegir([true, false]);
+      var par = parabola(h, abajo ? k + 4 : k, abajo);
+      return { filas: [fila("f", par, { puntos: puntos(h, 2) }), fila("g", lin(sinCero(-2, 2), azar.entero(-3, 3)))],
+        opciones: ejes(-5, 5) };
+    }
+    var tipo = azar.entero(1, 4);
+    if (tipo === 1) {
+      var c = azar.entero(-1, 2), a1 = sinCero(-2, 2), b1 = azar.entero(-2, 3);
+      return { filas: [fila("f", lin(a1, b1), { dominio: "x < " + c }),
+        fila("f", parabola(0, azar.entero(-3, 3), azar.elegir([true, false])), { dominio: "x ≥ " + c })],
+        opciones: ejes(-4, 4) };
+    }
+    if (tipo === 2) {
+      var ha = azar.entero(-2, 2), ka = azar.entero(-3, 1);
+      return { filas: [fila("f", "abs(x" + mas(-ha) + ")" + mas(ka), { puntos: puntos(ha, 2) }),
+        fila("g", lin(azar.elegir([1, -1, 2, -2]), azar.entero(-2, 3)))], opciones: ejes(-5, 5) };
+    }
+    if (tipo === 3) {
+      var r = azar.entero(1, 2);
+      return { filas: [fila("f", (azar.elegir([true, false]) ? "x**3 - " + (r === 1 ? "x" : r * r + "*x") : (r === 1 ? "x" : r * r + "*x") + " - x**3"), { puntos: puntos(0, r + 1) })],
+        opciones: ejes(-3, 3) };
+    }
+    var hh = azar.entero(-2, 2), kh = azar.entero(-2, 2);
+    return { filas: [fila("f", "1/" + xMenos(hh) + mas(kh))], opciones: ejes(-5, 5, [-5, 5]) };
+  }
+
   // análisis de funciones al azar: una función (con dominio y codominio cuando hace falta).
   // Fácil: lineal, o cuadrática con raíces enteras.
   // Media: cuadrática con raíces irracionales o coeficiente principal ±2, homográfica o
@@ -16277,8 +16344,10 @@
         tamano: "medio", escalaIgual: false, tamNumeros: "S", fuente: "normal", grosor: "normal",
         cuadricula: true, cuadrada: true, soloEnteros: false, ocultarNumeros: false,
         referencia: true, posReferencia: "derecha", marcarExtremos: true, titulos: true,
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
-      contenido: ["filas", "xMin", "xMax", "yAuto", "yMin", "yMax"],
+      contenido: ["filas", "xMin", "xMax", "yAuto", "yMin", "yMax", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioFuncion,
       agregarFila: "+ Función",
       placeholder: "Ej: x => x**2 - 3",
       // cada funcion tiene un nombre editable (f, g, h... o f(x), P(t))
