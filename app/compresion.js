@@ -413,14 +413,14 @@
   // Devuelve { blob, tipo, detalle } o null si no conviene cambiarla.
   // src: dataURL o URL de la imagen; antes: bytes del archivo original;
   // anchoVisible: ancho mas grande con que se muestra (0 = no achicar por eso);
-  // ladoMax: lado mas largo permitido (0 = sin limite).
-  async function comprimirArchivo(src, antes, anchoVisible, ladoMax) {
+  // limite: function (w, h) -> escala maxima (<= 1), o null si no hay limite.
+  async function comprimirArchivo(src, antes, anchoVisible, limite) {
     var img = await cargarImagen(src);
     var w = img.naturalWidth, h = img.naturalHeight;
     if (!w || !h) return null;
     var escala = 1;
     if (anchoVisible && w > anchoVisible * ESCALA_MAXIMA) escala = (anchoVisible * ESCALA_MAXIMA) / w;
-    if (ladoMax && Math.max(w, h) * escala > ladoMax) escala = ladoMax / Math.max(w, h);
+    if (limite) escala = Math.min(escala, limite(w, h));
     var cw = Math.max(1, Math.round(w * escala)), chh = Math.max(1, Math.round(h * escala));
     var canvas = document.createElement("canvas");
     canvas.width = cw;
@@ -533,25 +533,42 @@
   // ---------- Imagenes pegadas o insertadas ----------
   // El bundle llama a window.__pizarraComprimirAlPegar(file) al empezar initializeImage
   // (pegar, arrastrar o la herramienta de imagen), antes de calcular el id del archivo.
-  // Se achica al mismo lado maximo que usa Excalidraw (LADO_MAX_PEGAR) y se comprime
-  // como arriba; si no queda al menos un AHORRO_MINIMO mas chica, se deja la original.
+  // Excalidraw achica toda imagen a 1440 px en el lado MAS LARGO: una captura larga
+  // (un apunte de 1000 x 15000) quedaba de 96 px de ancho, ilegible. Aca se limita
+  // en cambio el lado mas CORTO (LADO_CORTO_PEGAR), el area (AREA_MAX_PEGAR) y el
+  // lado mas largo (LADO_LARGO_PEGAR, por los limites del canvas). Una imagen comun
+  // queda parecida a antes y una larga conserva su ancho.
+  // Se comprime como arriba; si no queda al menos un AHORRO_MINIMO mas chica, se deja
+  // la original. En los dos casos el archivo lleva __pizarraLadoMax, que el bundle usa
+  // en lugar de los 1440 de Excalidraw (initializeImage, editado en assets/index-*.js).
   // La bandera window.__comprimirAlPegar la define opciones.js (Preferencias).
-  var LADO_MAX_PEGAR = 1440;
+  var LADO_CORTO_PEGAR = 1440, AREA_MAX_PEGAR = 16e6, LADO_LARGO_PEGAR = 16000;
+  function limitePegar(w, h) {
+    return Math.min(1, LADO_CORTO_PEGAR / Math.min(w, h), Math.sqrt(AREA_MAX_PEGAR / (w * h)),
+      LADO_LARGO_PEGAR / Math.max(w, h));
+  }
   var TIPOS_PEGAR = { "image/png": 1, "image/jpeg": 1, "image/webp": 1, "image/bmp": 1 };
   window.__pizarraComprimirAlPegar = async function (file) {
-    if (!window.__comprimirAlPegar || !file || !TIPOS_PEGAR[file.type] ||
-        typeof CompressionStream === "undefined") return file;
+    if (!file || !TIPOS_PEGAR[file.type]) return file;
     var url = null;
     try {
       var t0 = performance.now();
       url = URL.createObjectURL(file);
-      var r = await comprimirArchivo(url, file.size, 0, LADO_MAX_PEGAR);
+      var img = await cargarImagen(url);
+      var w = img.naturalWidth, h = img.naturalHeight;
+      if (!w || !h) return file;
+      var ladoMax = Math.ceil(Math.max(w, h) * limitePegar(w, h));
+      file.__pizarraLadoMax = ladoMax;
+      if (!window.__comprimirAlPegar || typeof CompressionStream === "undefined") return file;
+      var r = await comprimirArchivo(url, file.size, 0, limitePegar);
       if (!r) return file;
       var ext = r.tipo === "image/jpeg" ? ".jpg" : r.tipo === "image/webp" ? ".webp" : ".png";
       var nombre = (file.name || "imagen").replace(/\.[^.]*$/, "") + ext;
       console.info("compresion.js: imagen pegada " + kb(file.size) + " → " + kb(r.blob.size) +
         " (" + r.detalle + ") en " + Math.round(performance.now() - t0) + " ms");
-      return new File([r.blob], nombre, { type: r.tipo });
+      var nuevo = new File([r.blob], nombre, { type: r.tipo });
+      nuevo.__pizarraLadoMax = ladoMax;
+      return nuevo;
     } catch (e) {
       console.warn("compresion.js: no se pudo comprimir la imagen pegada", e);
       return file;
