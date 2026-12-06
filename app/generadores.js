@@ -17164,6 +17164,118 @@
     return { filas: e.filas, opciones: { universo: "finito", universoTexto: "1, 2, ..., " + e.n, conCero: false, conFuncion: false } };
   }
 
+  // diagramas de Venn al azar: se inventa el cardinal de cada zona y se eligen tantos
+  // datos como zonas, de forma que todas se calculen despejando de a una (sin
+  // sistemas). Fija los nombres A, B (C) y las variables.
+  // Fácil: dos conjuntos; U, |A|, |B| y |A ∩ B|, a veces con uno cambiado por |A ∪ B|,
+  //   solo A, A − B o ninguno.
+  // Media: tres conjuntos; U, los cardinales de cada uno, de cada intersección y de los
+  //   tres, con uno o dos cambiados por una zona (solo A, solo A y B, ninguno) o una unión.
+  // Difícil: tres conjuntos; ocho datos de todo tipo (uniones, diferencias, complementos,
+  //   A y B pero no C), con a lo sumo dos zonas dadas directamente, en cualquier orden.
+  function aleatorioVenn(azar, dificultad) {
+    var N = ["A", "B", "C"];
+    function mezclar(l) {
+      l = l.slice();
+      for (var i = l.length - 1; i > 0; i--) { var j = azar.entero(0, i), t = l[i]; l[i] = l[j]; l[j] = t; }
+      return l;
+    }
+    // un dato: su texto y la prueba de qué zonas suma (zona = máscara: bit i, dentro del conjunto i)
+    function D(t, f, directo) { return { t: t, f: f, directo: !!directo }; }
+    function pool(n) {
+      var Z = (1 << n) - 1, l = [D("U", function () { return true; })], i, j;
+      for (i = 0; i < n; i++) (function (a) {
+        var x = N[a];
+        l.push(D("|" + x + "|", function (z) { return z & 1 << a; }));
+        l.push(D("solo " + x, function (z) { return z === 1 << a; }, true));
+        for (j = 0; j < n; j++) if (j !== a) (function (b) {
+          l.push(D("|" + x + " − " + N[b] + "|", function (z) { return (z & 1 << a) && !(z & 1 << b); }));
+          if (b < a) return;
+          var y = N[b], m = 1 << a | 1 << b;
+          l.push(D("|" + x + " ∩ " + y + "|", function (z) { return (z & m) === m; }));
+          l.push(D("|" + x + " ∪ " + y + "|", function (z) { return z & m; }));
+          l.push(D("(" + x + " ∪ " + y + ")'", function (z) { return !(z & m); }));
+          if (n === 3) l.push(D(azar.elegir(["solo " + x + " y " + y, x + " y " + y + " pero no " + N[3 - a - b]]),
+            function (z) { return z === m; }, true));
+        })(j);
+      })(i);
+      l.push(D("ninguno", function (z) { return z === 0; }, true));
+      if (n === 3) {
+        l.push(D("los tres", function (z) { return z === Z; }, true));
+        l.push(D("|A ∪ B ∪ C|", function (z) { return z !== 0; }));
+      }
+      return l;
+    }
+    function buscarDato(l, t) { return l.filter(function (d) { return d.t === t; })[0]; }
+    // se calcula todo despejando de a una zona
+    function despejable(datos, n) {
+      var Z = 1 << n, conocida = [], cuantas = 0, hubo = true;
+      var listas = datos.map(function (d) {
+        var r = [];
+        for (var z = 0; z < Z; z++) if (d.f(z)) r.push(z);
+        return r;
+      });
+      while (hubo) {
+        hubo = false;
+        listas.forEach(function (l) {
+          var f = l.filter(function (z) { return !conocida[z]; });
+          if (f.length === 1) { conocida[f[0]] = true; cuantas++; hubo = true; }
+        });
+      }
+      return cuantas === Z;
+    }
+    function zonas(n) {
+      var v = [];
+      for (var z = 0; z < 1 << n; z++) {
+        var b = contarBits(z);
+        v.push(z === 0 ? azar.entero(0, 3) * azar.entero(0, 4) : b === 1 ? azar.entero(4, 20) : b === 2 ? azar.entero(1, 10) : azar.entero(1, 6));
+      }
+      return v;
+    }
+    function filas(datos, v, n) {
+      return datos.map(function (d) {
+        var s = 0;
+        for (var z = 0; z < 1 << n; z++) if (d.f(z)) s += v[z];
+        return d.t + " = " + s;
+      });
+    }
+    // los datos de la forma clásica, con k cambiados por otros del pool
+    function cambiar(clasicos, l, k, n) {
+      for (;;) {
+        var r = clasicos.slice(), libres = l.filter(function (d) { return r.indexOf(d) < 0; });
+        for (var j = 0; j < k; j++) {
+          var i = azar.entero(1, r.length - 1);
+          r[i] = libres.splice(azar.entero(0, libres.length - 1), 1)[0];
+        }
+        if (despejable(r, n)) return r;
+      }
+    }
+    function prueba(texto, n) {
+      var op = { nombres: N.slice(0, n).join(", "), variables: "x, y, z, w, v, t, s, r", filas: texto.map(function (t) { return { texto: t }; }) };
+      var R = resolverVenn(op);
+      return !R.error && !R.avisos.length && !Object.keys(R.avisosFila).length && !R.faltan.length;
+    }
+    var n = dificultad === "facil" ? 2 : 3, l = pool(n), datos, v, t;
+    for (var intento = 0; intento < 100; intento++) {
+      v = zonas(n);
+      if (dificultad === "facil") {
+        datos = ["U", "|A|", "|B|", "|A ∩ B|"].map(function (x) { return buscarDato(l, x); });
+        if (azar.elegir([true, false])) datos = cambiar(datos, l.filter(function (d) {
+          return ["|A ∪ B|", "solo A", "solo B", "|A − B|", "|B − A|", "ninguno"].indexOf(d.t) >= 0;
+        }), 1, 2);
+      } else if (dificultad === "media") {
+        datos = ["U", "|A|", "|B|", "|C|", "|A ∩ B|", "|A ∩ C|", "|B ∩ C|", "los tres"].map(function (x) { return buscarDato(l, x); });
+        datos = cambiar(datos, l.filter(function (d) { return d.directo || /^\|[ABC] ∪ [ABC]\|$/.test(d.t); }), azar.entero(1, 2), 3);
+      } else {
+        do datos = mezclar(l).slice(0, 8);
+        while (datos.filter(function (d) { return d.directo; }).length > 2 || !despejable(datos, 3));
+      }
+      t = filas(datos, v, n);
+      if (prueba(t, n)) break;
+    }
+    return { filas: t, opciones: { nombres: N.slice(0, n).join(", "), variables: "x, y, z, w, v, t, s, r" } };
+  }
+
   // gráfico de funciones al azar: las funciones (como código: x => ...), con los
   // puntos de la tabla de valores, y los ejes (opciones xMin, xMax, yAuto, yMin, yMax).
   // Fácil: una lineal o una parábola x² + k, con tabla de valores.
@@ -17822,8 +17934,10 @@
         tamano: "medio", tamTexto: "M", fuente: "normal", cardinales: "datos", trazos: "distintos",
         colores: false, datos: true, referencias: true, ecuaciones: false, pasos: true,
         variableYValor: false, textos: "derecha", titulos: true,
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
-      contenido: ["filas", "nombres", "variables"],
+      contenido: ["filas", "nombres", "variables", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioVenn,
       agregarFila: "+ Dato",
       placeholder: "Ej: |A| = 23  ·  solo A = 8  ·  A ∩ B − C = x",
       simbolos: [["| |", "|", "Barras del cardinal: |A ∩ B| = 11"], ["∩", " ∩ ", "Intersección"], ["∪", " ∪ ", "Unión"],
