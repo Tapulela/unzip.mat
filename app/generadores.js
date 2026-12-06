@@ -15929,6 +15929,36 @@
     return [fila(0, expr), fila(1, bin(c, d)), fila(2, "[" + azar.entero(2, 4) + "; " + azar.elegir(ANG) + "°]"), fila(3, comb)];
   }
 
+  // raíces n-ésimas al azar: el módulo es una potencia n-ésima exacta (m^n), salvo en
+  // difícil con a ± ai, así la raíz del módulo da entera.
+  // Fácil: un real o imaginario puro (−27, 16i), raíces cuadradas o cúbicas.
+  // Media: forma polar con un ángulo notable, raíces cuadradas, cúbicas o cuartas.
+  // Difícil: a ± ai (módulo a·raíz de 2) o polar/trigonométrica con índices de 5 a 8.
+  function aleatorioRaicesC(azar, dificultad) {
+    var ANG = [30, 45, 60, 90, 120, 135, 150, 180, 210, 225, 240, 270, 300, 315, 330];
+    var n, rho, t;
+    if (dificultad === "facil") {
+      n = azar.elegir([2, 2, 3, 3, 4]);
+      rho = Math.pow(azar.entero(n === 2 ? 2 : 1, n === 2 ? 9 : n === 3 ? 4 : 3), n);
+      var sg = azar.elegir(["", "−"]);
+      t = sg + (azar.elegir([true, false]) ? rho : (rho === 1 ? "" : rho) + "i");
+    } else if (dificultad === "media") {
+      n = azar.elegir([2, 3, 3, 4]);
+      rho = Math.pow(azar.entero(n === 2 ? 2 : 1, n === 2 ? 6 : 3), n);
+      t = "[" + rho + "; " + azar.elegir(ANG) + "°]";
+    } else if (azar.elegir([true, false])) {
+      n = azar.entero(2, 5);
+      var a = azar.entero(1, 4), s1 = azar.elegir(["", "−"]), s2 = azar.elegir([" + ", " − "]);
+      t = s1 + a + s2 + (a === 1 ? "" : a) + "i";
+    } else {
+      n = azar.elegir([5, 6, 7, 8]);
+      rho = Math.pow(n <= 6 ? azar.entero(2, 3) : 2, n);
+      var ang = azar.elegir(ANG);
+      t = azar.elegir([true, false]) ? "[" + rho + "; " + ang + "°]" : rho + "(cos " + ang + "° + i sen " + ang + "°)";
+    }
+    return { nombre: "z", texto: t, n: String(n) };
+  }
+
   // ====================================================== GENERADORES
   // Cada generador define su contenido (filas), opciones, panel y como dibujar.
   // contenido: claves que "Restablecer" no toca (lo que se grafica, no el aspecto).
@@ -17046,8 +17076,10 @@
         columnas: 1,
         tamGrafico: "medio", posGrafico: "derecha", unidad: "grados", rango: "360", decimales: 2,
         notacionPolar: "corchetes", tamTexto: "M", fuente: "normal", titulos: true, notas: true,
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
-      contenido: ["filas"],
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioRaicesC,
       agregarFila: "+ Raíz",
       placeholder: "Número: 8i  ·  1 + i  ·  [16; 60°]",
       nombreFila: { porDefecto: nombreRaizC, titulo: "Nombre del número: z, w, z₁..." },
