@@ -15683,6 +15683,29 @@
     return "12, 18, 30";
   }
 
+  // identidad de Bézout al azar: la dificultad es la cantidad de divisiones del
+  // algoritmo de Euclides (fácil 3, media 4 o 5, difícil 6 a 8). Se elige un par
+  // coprimo y, la mitad de las veces, se lo multiplica por el mcd (2 a 12).
+  function aleatorioBezout(azar, dificultad) {
+    var conf = {
+      facil: { pasos: [3, 3], max: 120 },
+      media: { pasos: [4, 5], max: 600 },
+      dificil: { pasos: [6, 8], max: 3000 },
+    }[dificultad] || {};
+    for (var vuelta = 0; vuelta < 5000; vuelta++) {
+      var g = azar.entero(0, 1) ? 1 : azar.entero(2, 12);
+      var hasta = Math.floor(conf.max / g);
+      if (hasta < 10) continue;
+      var a = azar.entero(Math.ceil(hasta / 3), hasta), b = azar.entero(2, a - 1);
+      if (mcd(a, b) !== 1) continue;
+      var n = 0, x = a, y = b;
+      while (y) { var r = x % y; x = y; y = r; n++; }
+      if (n < conf.pasos[0] || n > conf.pasos[1]) continue;
+      return a * g + ", " + b * g;
+    }
+    return "252, 198";
+  }
+
   // ====================================================== GENERADORES
   // Cada generador define su contenido (filas), opciones, panel y como dibujar.
   // contenido: claves que "Restablecer" no toca (lo que se grafica, no el aspecto).
@@ -16428,8 +16451,10 @@
         filas: [{ texto: "252, 198", color: COLORES[0] }],
         mSustitucion: true, mTabla: false, despejes: true, verificar: true, notas: true, titulos: true,
         tamTexto: "L", fuente: "codigo",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
-      contenido: ["filas"],
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioBezout,
       agregarFila: "+ Números",
       placeholder: "Ej: 252, 198",
       simbolos: [],
