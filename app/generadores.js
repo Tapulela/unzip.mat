@@ -16890,32 +16890,78 @@
     return [fila(0, expr), fila(1, bin(c, d)), fila(2, "[" + azar.entero(2, 4) + "; " + azar.elegir(ANG) + "°]"), fila(3, comb)];
   }
 
-  // raíces n-ésimas al azar: el módulo es una potencia n-ésima exacta (m^n), salvo en
-  // difícil con a ± ai, así la raíz del módulo da entera.
-  // Fácil: un real o imaginario puro (−27, 16i), raíces cuadradas o cúbicas.
-  // Media: forma polar con un ángulo notable, raíces cuadradas, cúbicas o cuartas.
-  // Difícil: a ± ai (módulo a·raíz de 2) o polar/trigonométrica con índices de 5 a 8.
+  // raíces n-ésimas al azar: el módulo es una potencia n-ésima exacta (m^n), así la
+  // raíz del módulo da entera (salvo a ± ai en difícil y las ternas pitagóricas, cuyo
+  // argumento no es notable).
+  // Fácil: un real o imaginario puro (−27, 16i) o un binómico de ángulo notable
+  //   (2 + 2√3i), raíces cuadradas, cúbicas o cuartas.
+  // Media: forma polar o trigonométrica con un ángulo notable en grados, binómico de
+  //   ángulo notable, o una terna pitagórica (−7 + 24i) con raíces cuadradas.
+  // Difícil: a ± ai, polar o trigonométrica con índices de 5 a 8, ángulos en radianes
+  //   (kπ/6, kπ/4) o un binómico de ángulo notable con índice 5 o 6.
   function aleatorioRaicesC(azar, dificultad) {
     var ANG = [30, 45, 60, 90, 120, 135, 150, 180, 210, 225, 240, 270, 300, 315, 330];
-    var n, rho, t;
+    function signo() { return azar.elegir(["", "−"]); }
+    // m^n con m entre mín y máx
+    function potencia(n, min, max) { return Math.pow(azar.entero(min, max), n); }
+    // real o imaginario puro
+    function puro(rho) { return signo() + (azar.elegir([true, false]) ? rho : (rho === 1 ? "" : rho) + "i"); }
+    // binómico de módulo rho (par) y ángulo notable: k ± k√3i o k√3 ± ki, con k = rho/2
+    function notable(rho) {
+      var k = rho / 2, r3 = (k === 1 ? "" : k) + "√3", kk = String(k), s2 = azar.elegir([" + ", " − "]);
+      return azar.elegir([true, false]) ? signo() + kk + s2 + r3 + "i" : signo() + r3 + s2 + (k === 1 ? "" : k) + "i";
+    }
+    function polar(rho, ang) {
+      return azar.elegir([true, false]) ? "[" + rho + "; " + ang + "]" : rho + "(cos " + ang + " + i sen " + ang + ")";
+    }
+    // ángulo en radianes: kπ/6 o kπ/4 (sin los múltiplos de π/2)
+    function radianes() {
+      var q = azar.elegir([6, 4, 3]), p;
+      do p = azar.entero(1, 2 * q - 1); while ((p * 2) % q === 0);
+      var g = mcd(p, q);
+      p /= g; q /= g;
+      return (p === 1 ? "" : p) + "π" + (q === 1 ? "" : "/" + q);
+    }
+    var n, t;
     if (dificultad === "facil") {
-      n = azar.elegir([2, 2, 3, 3, 4]);
-      rho = Math.pow(azar.entero(n === 2 ? 2 : 1, n === 2 ? 9 : n === 3 ? 4 : 3), n);
-      var sg = azar.elegir(["", "−"]);
-      t = sg + (azar.elegir([true, false]) ? rho : (rho === 1 ? "" : rho) + "i");
+      if (azar.entero(1, 5) <= 3) {
+        n = azar.elegir([2, 2, 3, 3, 4]);
+        t = puro(potencia(n, 1, n === 2 ? 15 : n === 3 ? 6 : 5));
+      } else {
+        n = azar.elegir([2, 2, 3, 4]);
+        t = notable(Math.pow(n === 2 ? azar.elegir([2, 4, 6, 8]) : n === 3 ? azar.elegir([2, 4]) : 2, n));
+      }
     } else if (dificultad === "media") {
-      n = azar.elegir([2, 3, 3, 4]);
-      rho = Math.pow(azar.entero(n === 2 ? 2 : 1, n === 2 ? 6 : 3), n);
-      t = "[" + rho + "; " + azar.elegir(ANG) + "°]";
-    } else if (azar.elegir([true, false])) {
-      n = azar.entero(2, 5);
-      var a = azar.entero(1, 4), s1 = azar.elegir(["", "−"]), s2 = azar.elegir([" + ", " − "]);
-      t = s1 + a + s2 + (a === 1 ? "" : a) + "i";
+      var c = azar.entero(1, 20);
+      if (c <= 11) {
+        n = azar.elegir([2, 3, 3, 4, 5, 6]);
+        t = polar(potencia(n, n === 2 ? 2 : n >= 5 ? 2 : 1, n === 2 ? 9 : n === 3 ? 4 : n === 4 ? 3 : 2), azar.elegir(ANG) + "°");
+      } else if (c <= 16) {
+        n = azar.entero(2, 4);
+        t = notable(Math.pow(azar.elegir(n === 2 ? [2, 4, 6, 8] : n === 3 ? [2, 4] : [2]), n));
+      } else {
+        n = 2;
+        // ternas pitagóricas con hipotenusa cuadrada (25, 100, 169): la raíz del módulo es entera
+        var P = azar.elegir([[7, 24], [15, 20], [28, 96], [60, 80], [119, 120]]);
+        if (azar.elegir([true, false])) P = [P[1], P[0]];
+        t = signo() + P[0] + azar.elegir([" + ", " − "]) + P[1] + "i";
+      }
     } else {
-      n = azar.elegir([5, 6, 7, 8]);
-      rho = Math.pow(n <= 6 ? azar.entero(2, 3) : 2, n);
-      var ang = azar.elegir(ANG);
-      t = azar.elegir([true, false]) ? "[" + rho + "; " + ang + "°]" : rho + "(cos " + ang + "° + i sen " + ang + "°)";
+      var d = azar.entero(1, 20);
+      if (d <= 6) {
+        n = azar.entero(2, 6);
+        var a = azar.entero(1, 6);
+        t = signo() + a + azar.elegir([" + ", " − "]) + (a === 1 ? "" : a) + "i";
+      } else if (d <= 11) {
+        n = azar.elegir([5, 6, 7, 8]);
+        t = polar(Math.pow(n <= 6 ? azar.entero(2, 3) : 2, n), azar.elegir(ANG) + "°");
+      } else if (d <= 16) {
+        n = azar.entero(3, 6);
+        t = polar(potencia(n, 2, n === 3 ? 4 : n === 4 ? 3 : 2), radianes());
+      } else {
+        n = azar.elegir([5, 6]);
+        t = notable(Math.pow(2, n));
+      }
     }
     return { nombre: "z", texto: t, n: String(n) };
   }
@@ -18814,6 +18860,7 @@
       },
       contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
       aleatorio: aleatorioRaicesC,
+      versionPractica: 2,
       agregarFila: "+ Raíz",
       placeholder: "Número: 8i  ·  1 + i  ·  [16; 60°]",
       nombreFila: { porDefecto: nombreRaizC, titulo: "Nombre del número: z, w, z₁..." },
