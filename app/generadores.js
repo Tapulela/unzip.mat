@@ -34,6 +34,67 @@
   function copiar(o) { return JSON.parse(JSON.stringify(o)); }
   function colorFila(i) { return COLORES[i % COLORES.length]; }
 
+  // ------------------------------------------- ejercicios de práctica (semilla)
+  // Un generador con `aleatorio(azar, dificultad)` puede inventar un ejercicio:
+  // devuelve el texto de una fila, que se resuelve como cualquier otra. El azar
+  // sale de la semilla (y del generador, la dificultad y VERSION_PRACTICA), así
+  // la misma semilla da siempre el mismo ejercicio. Si se cambia una receta de
+  // forma que cambien los ejercicios, hay que subir VERSION_PRACTICA.
+  var VERSION_PRACTICA = 1;
+  var DIFICULTADES = [["facil", "Fácil"], ["media", "Media"], ["dificil", "Difícil"]];
+  var AYUDA_PRACTICA = "Elegí una semilla (o dejala vacía para una al azar) y la dificultad, y tocá «Insertar ejercicio»: " +
+    "se inserta el enunciado y queda el lugar de la resolución. La misma semilla con la misma dificultad da siempre " +
+    "el mismo ejercicio. Con el ejercicio seleccionado, al cambiar la semilla o la dificultad se redibuja, y al " +
+    "desmarcar «Ocultar la resolución» se muestra la resolución.";
+  var LETRAS_SEMILLA = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // sin 0/O ni 1/I
+  function semillaNueva() {
+    var s = "";
+    for (var i = 0; i < 5; i++) s += LETRAS_SEMILLA[Math.floor(Math.random() * LETRAS_SEMILLA.length)];
+    return s;
+  }
+  function normalizarSemilla(s) { return String(s || "").trim().toUpperCase(); }
+  // texto -> entero de 32 bits (mezcla de murmur3)
+  function hashTexto(s) {
+    var h = 1779033703 ^ s.length;
+    for (var i = 0; i < s.length; i++) {
+      h = Math.imul(h ^ s.charCodeAt(i), 3432918353);
+      h = h << 13 | h >>> 19;
+    }
+    h = Math.imul(h ^ h >>> 16, 2246822507);
+    h = Math.imul(h ^ h >>> 13, 3266489909);
+    return (h ^ h >>> 16) >>> 0;
+  }
+  // generador pseudoaleatorio (mulberry32) a partir de un texto
+  function azarConSemilla(semilla) {
+    var a = hashTexto(semilla);
+    function sig() {
+      a = a + 0x6D2B79F5 | 0;
+      var t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    }
+    return {
+      real: sig,
+      entero: function (min, max) { return min + Math.floor(sig() * (max - min + 1)); },
+      elegir: function (lista) { return lista[Math.floor(sig() * lista.length)]; },
+    };
+  }
+  function ejercicioAleatorio(tipo, semilla, dificultad) {
+    var azar = azarConSemilla(tipo + "|v" + VERSION_PRACTICA + "|" + dificultad + "|" + normalizarSemilla(semilla));
+    return GEN[tipo].aleatorio(azar, dificultad);
+  }
+  // primer párrafo del enunciado de un ejercicio de práctica, mientras la fila
+  // siga siendo la que dio la semilla (si se edita, ya no es ese ejercicio)
+  function encabezadoPractica(tipo, op) {
+    var gen = GEN[tipo];
+    if (!gen || !gen.aleatorio || !op.practica || !normalizarSemilla(op.semilla)) return null;
+    var f = (op.filas || [])[0];
+    if (!f || op.filas.length !== 1 || f.texto !== ejercicioAleatorio(tipo, op.semilla, op.dificultad)) return null;
+    var dif = DIFICULTADES.filter(function (d) { return d[0] === op.dificultad; })[0];
+    return "Ejercicio de práctica (semilla " + normalizarSemilla(op.semilla) +
+      (dif ? ", dificultad " + dif[1].toLowerCase() : "") + ").";
+  }
+
   // -------------------------------------------------------------- numeros
   // Evalua un numero escrito: enteros, decimales, fracciones, π, √, potencias.
   // Ej: "1/2", "-3/2", "2π/3", "√2", "1+√2", "0,5", "-2pi".
@@ -15334,9 +15395,15 @@
   // dibuja el generador y, si se pidió, el enunciado encima de todo
   function generarConEnunciado(tipo, op, ox, oy, agregar) {
     var gen = GEN[tipo], parrafos = null;
-    if (op.enunciado && ENUNCIADOS[tipo]) {
+    // práctica: «soloEnunciado» oculta la resolución (se dibuja igual, para que el
+    // enunciado quede en el mismo lugar cuando después se muestre)
+    // (un ejercicio de práctica siempre lleva su enunciado)
+    var solo = !!(op.practica && op.soloEnunciado && gen.aleatorio && ENUNCIADOS[tipo]);
+    var practica = encabezadoPractica(tipo, op);
+    if ((op.enunciado || solo || practica) && ENUNCIADOS[tipo]) {
       try { parrafos = ENUNCIADOS[tipo](op); } catch (e) { parrafos = null; }
     }
+    if (practica && parrafos && parrafos.length) parrafos = [practica].concat(parrafos);
     if (!parrafos || !parrafos.length) { gen.generar(op, ox, oy, agregar); return; }
     var tmp = [];
     gen.generar(op, ox, oy, function (e) { tmp.push(e); return e; });
@@ -15348,7 +15415,68 @@
     var alto = dibujarEnunciado(parrafos, 0, 0, tam, fuente, ancho, function (e) { textos.push(e); return e; });
     var dy = b.y0 - alto - tam * fuente.lh * 0.8;
     textos.forEach(function (e) { e.x += b.x0; e.y += dy; agregar(e); });
-    tmp.forEach(agregar);
+    // con la resolución oculta, un rectángulo invisible le reserva el lugar (así
+    // el ejercicio no se inserta encima de otro dibujo y queda espacio para resolverlo)
+    if (solo) agregar(base("rectangle", {
+      x: b.x0, y: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0, strokeColor: "transparent",
+    }));
+    else tmp.forEach(agregar);
+  }
+
+  // ax² + bx + c (enteros) como se escribe en la fila: 6x² − 7x − 3
+  function textoCuadratica(a, b, c) {
+    var t = [];
+    [[a, "x²"], [b, "x"], [c, ""]].forEach(function (m) {
+      if (!m[0]) return;
+      var v = Math.abs(m[0]);
+      t.push({ neg: m[0] < 0, s: (v === 1 && m[1] ? "" : String(v)) + m[1] });
+    });
+    return t.map(function (p, i) { return (i ? (p.neg ? " − " : " + ") : (p.neg ? "−" : "")) + p.s; }).join("");
+  }
+  // polinomio de 2.º grado al azar. Se arma desde las raíces, para que salgan
+  // números razonables: fácil, a = 1 y raíces enteras; media, raíces racionales
+  // ((px − q)(rx − s)); difícil, raíces irracionales, sin raíces reales,
+  // trinomio cuadrado perfecto o con factor común.
+  function aleatorioFactorizacion(azar, dificultad) {
+    function primos(p, q) { return mcd(Math.abs(p), Math.abs(q)) === 1; }
+    function esCuadrado(n) { var r = Math.round(Math.sqrt(n)); return r * r === n; }
+    for (var vuelta = 0; vuelta < 1000; vuelta++) {
+      var a, b, c, r1, r2, d;
+      if (dificultad === "facil") {
+        r1 = azar.entero(-9, 9); r2 = azar.entero(-9, 9);
+        if (!r1 || !r2) continue;
+        a = 1; b = -(r1 + r2); c = r1 * r2;
+      } else if (dificultad === "media") {
+        var p = azar.entero(1, 6), q = azar.entero(-7, 7), r = azar.entero(1, 4), s = azar.entero(-7, 7);
+        if (!q || !s || p * r === 1 || !primos(p, q) || !primos(r, s)) continue;
+        a = p * r; b = -(p * s + q * r); c = q * s;
+        if (azar.entero(0, 3) === 0) a = -a, b = -b, c = -c;
+      } else {
+        var caso = azar.elegir(["irracional", "irracional", "sinRaices", "perfecto", "comun"]);
+        if (caso === "irracional") {
+          a = azar.entero(1, 3); b = azar.entero(-9, 9); c = azar.entero(-9, 9);
+          d = b * b - 4 * a * c;
+          if (!c || d <= 0 || esCuadrado(d)) continue;
+        } else if (caso === "sinRaices") {
+          a = azar.entero(1, 4); b = azar.entero(-8, 8); c = azar.entero(1, 12);
+          if (b * b - 4 * a * c >= 0) continue;
+          if (azar.entero(0, 2) === 0) a = -a, b = -b, c = -c;
+        } else if (caso === "perfecto") {
+          var m = azar.entero(1, 5), n = azar.entero(-9, 9);
+          if (!n || !primos(m, n)) continue;
+          a = m * m; b = -2 * m * n; c = n * n;
+        } else {
+          var k = azar.entero(2, 5) * (azar.entero(0, 1) ? 1 : -1);
+          r1 = azar.entero(-6, 6); r2 = azar.entero(-6, 6);
+          if (!r1 || !r2) continue;
+          a = k; b = -k * (r1 + r2); c = k * r1 * r2;
+        }
+      }
+      if (b === 0 && dificultad !== "dificil") continue;
+      if (Math.abs(a) > 36 || Math.abs(b) > 90 || Math.abs(c) > 90) continue;
+      return textoCuadratica(a, b, c);
+    }
+    return "x² − 5x + 6";
   }
 
   // ====================================================== GENERADORES
@@ -16257,8 +16385,10 @@
         filas: [{ nombre: "", texto: "6x² − 7x − 3", color: COLORES[0] }],
         mFormula: true, mCompletar: true, mDescomposicion: true, discriminante: true, notas: true, titulos: true,
         tamTexto: "L", fuente: "codigo",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
-      contenido: ["filas"],
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioFactorizacion,
       agregarFila: "+ Polinomio",
       placeholder: "Ej: 6x² − 7x − 3",
       nombreFila: { porDefecto: nombrePoli, titulo: "Nombre del polinomio: P, Q, R... o P(x)" },
@@ -17293,6 +17423,8 @@
     ".pz-gen .seg button{border:0;background:transparent;color:inherit;padding:3px 9px;cursor:pointer;font:inherit}",
     ".pz-gen .seg button+button{border-left:1px solid #c9c8d1}",
     ".pz-gen .seg button.activo{background:#6965db;color:#fff}",
+    ".pz-gen .seg.modo-panel{display:flex;grid-column:1/3;justify-self:stretch;margin-bottom:4px}",
+    ".pz-gen .seg.modo-panel button{flex:1;padding:5px 9px}",
     ".pz-gen .opc-op{margin:4px 0 6px}",
     ".pz-gen .campos{display:flex;gap:10px;align-items:center}",
     ".pz-gen .campos input{width:56px;padding:3px 5px;border:1px solid #c9c8d1;border-radius:6px;",
@@ -17574,6 +17706,11 @@
       if (this.el && tipo === this.tipo) this.pintarTodo();
     },
 
+    // modo en los generadores con ejercicios al azar: «Resolver» (se escribe lo que
+    // se resuelve) o «Practicar» (semilla y dificultad). Es parte del dibujo
+    // (op.practica): un ejercicio seleccionado abre el panel en «Practicar».
+    practicando: function () { return !!(this.gen().aleatorio && this.op.practica); },
+
     pintarTodo: function () {
       var self = this, gen = this.gen();
       this.el.querySelector(".titulo-gen").textContent = MENU_GEN[this.tipo].panel || MENU_GEN[this.tipo].nombre;
@@ -17604,12 +17741,14 @@
       menuEjemplos.cerrar();
       var bEj = this.el.querySelector(".ejemplo");
       bEj.title = "Elegí un ejemplo para insertarlo como dibujo nuevo";
-      bEj.style.display = gen.ejemplos && gen.ejemplos.length ? "" : "none";
+      var practica = this.practicando();
+      bEj.style.display = gen.ejemplos && gen.ejemplos.length && !practica ? "" : "none";
       this.el.querySelector(".restablecer").title =
         "Vuelve el aspecto a los valores predeterminados (lo que se grafica se mantiene)";
-      this.el.querySelector(".ayuda").textContent = gen.ayuda;
-      this.el.querySelector(".filas").style.display = gen.sinFilas ? "none" : "";
-      sim.style.display = gen.sinFilas ? "none" : "";
+      this.el.querySelector(".ayuda").textContent = practica ? AYUDA_PRACTICA : gen.ayuda;
+      // al practicar, lo que se resuelve sale de la semilla: no se muestran las filas
+      this.el.querySelector(".filas").style.display = gen.sinFilas || practica ? "none" : "";
+      sim.style.display = gen.sinFilas || practica ? "none" : "";
       this.pintarFilas();
       this.pintarOpciones();
       this.modo();
@@ -17861,9 +18000,107 @@
           revisar();
         },
       };
-      // enunciado redactado (común a los generadores que lo tienen)
-      if (ENUNCIADOS[this.tipo]) ui.arriba(function () { ui.chk("Redactar el enunciado (datos y lo que se pide)", "enunciado"); });
+      // práctica: ejercicio al azar a partir de una semilla (generadores con «aleatorio»)
+      var practica = this.practicando();
+      if (this.gen().aleatorio) {
+        // selector de modo, arriba de todo
+        var sw = document.createElement("div");
+        sw.className = "seg modo-panel";
+        [[false, "Resolver", "Escribís lo que se resuelve y se dibuja la resolución"],
+          [true, "Practicar", "Un ejercicio al azar a partir de una semilla, con la resolución oculta"]].forEach(function (m) {
+          var b = document.createElement("button");
+          b.textContent = m[1];
+          b.title = m[2];
+          b.className = practica === m[0] ? "activo" : "";
+          b.onclick = function () {
+            if (self.practicando() === m[0]) return;
+            // con un ejercicio seleccionado se redibuja: en «Resolver» queda como
+            // una resolución común (sin encabezado de práctica ni nada oculto)
+            self.op.practica = m[0];
+            self.pintarTodo();
+            self.cambio();
+          };
+          sw.appendChild(b);
+        });
+        arriba.appendChild(sw);
+        if (practica) ui.arriba(function () { self.pintarPractica(ui, arriba); });
+      }
+      // enunciado redactado (común a los generadores que lo tienen; al practicar va siempre)
+      if (ENUNCIADOS[this.tipo] && !practica) ui.arriba(function () { ui.chk("Redactar el enunciado (datos y lo que se pide)", "enunciado"); });
       this.gen().opciones(ui, op);
+    },
+
+    // sección «Práctica»: semilla, dificultad, insertar un ejercicio al azar y
+    // ocultar o mostrar su resolución (en el dibujo seleccionado, en vivo)
+    pintarPractica: function (ui, destino) {
+      var self = this, op = this.op, tipo = this.tipo;
+      if (!op.dificultad) op.dificultad = "media";
+      var l = document.createElement("span");
+      l.textContent = "Semilla";
+      destino.appendChild(l);
+      var d = document.createElement("div");
+      d.className = "campos";
+      d.innerHTML = '<input type="text" class="semilla" spellcheck="false" autocomplete="off">' +
+        '<button class="b dado" title="Otra semilla al azar">🎲</button>';
+      var inp = d.querySelector("input");
+      inp.style.width = "90px";
+      inp.placeholder = "al azar";
+      inp.title = "La misma semilla (con la misma dificultad) da siempre el mismo ejercicio";
+      inp.value = op.semilla || "";
+      // Si la fila es el ejercicio de la semilla, al cambiar la semilla o la
+      // dificultad pasa a ser el nuevo (con un ejercicio seleccionado, se redibuja
+      // en vivo). Mientras se borra la semilla para escribir otra, la fila queda
+      // como estaba y se recuerda que era el ejercicio (ultimoEjercicio).
+      function esEjercicio() {
+        var f = op.filas || [];
+        return !!op.practica && f.length === 1 &&
+          (encabezadoPractica(tipo, op) !== null || f[0].texto === self.ultimoEjercicio);
+      }
+      function regenerar() {
+        if (!normalizarSemilla(op.semilla)) { self.guardar(); return; }
+        op.filas[0].texto = self.ultimoEjercicio = ejercicioAleatorio(tipo, op.semilla, op.dificultad);
+        self.pintarFilas();
+        self.cambio();
+      }
+      function cambiarSemilla(s) {
+        var era = esEjercicio();
+        op.semilla = s;
+        if (era) regenerar(); else self.guardar();
+      }
+      inp.oninput = function () { cambiarSemilla(inp.value); };
+      d.querySelector(".dado").onclick = function () { cambiarSemilla(inp.value = semillaNueva()); };
+      destino.appendChild(d);
+      ui.seg("Dificultad", "dificultad", DIFICULTADES);
+      [].forEach.call(destino.lastChild.children, function (b) {
+        var elegir = b.onclick;
+        b.onclick = function () {
+          var era = esEjercicio();
+          elegir.apply(this, arguments);
+          if (era) regenerar();
+        };
+      });
+      var bs = document.createElement("div");
+      bs.className = "botones";
+      bs.style.gridColumn = "1/3";
+      bs.style.marginTop = "0";
+      bs.innerHTML = '<button class="b insertar-ejercicio">Insertar ejercicio</button>';
+      // inserta el ejercicio de la semilla (si no hay, una nueva) como dibujo nuevo,
+      // con la resolución oculta
+      bs.querySelector("button").onclick = function () {
+        clearTimeout(self.temporizador);
+        if (!normalizarSemilla(op.semilla)) op.semilla = semillaNueva();
+        op.semilla = normalizarSemilla(op.semilla);
+        var f = { texto: ejercicioAleatorio(tipo, op.semilla, op.dificultad), color: (op.filas[0] || {}).color || colorFila(0) };
+        if (self.gen().nombreFila) f.nombre = "";
+        op.filas = [f];
+        op.practica = true;
+        op.soloEnunciado = true;
+        self.pintarTodo();
+        self.guardar();
+        aplicar(tipo, op, true);
+      };
+      destino.appendChild(bs);
+      ui.chk("Ocultar la resolución (solo el enunciado)", "soloEnunciado");
     },
 
     guardar: function () {
@@ -17888,6 +18125,11 @@
       this.el.querySelector(".copia").style.display = vinculo ? "" : "none";
       this.el.querySelector(".copia").title = gen.plural ? "Inserta una copia" :
         "Inserta otr" + (fem ? "a " : "o ") + dibujo + " igual";
+      // al practicar se inserta con «Insertar ejercicio» y los cambios van en vivo
+      if (this.practicando()) {
+        this.el.querySelector(".insertar").style.display = "none";
+        this.el.querySelector(".copia").style.display = "none";
+      } else this.el.querySelector(".insertar").style.display = "";
     },
 
     alternar: function (abrir) {
