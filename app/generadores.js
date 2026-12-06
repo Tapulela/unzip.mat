@@ -15706,6 +15706,38 @@
     return "252, 198";
   }
 
+  // ecuación o inecuación con valor absoluto al azar (todo lineal, coeficientes enteros).
+  // Fácil: |x + b| rel c (c > 0). Media: |ax + b| rel c, a veces con un número
+  // sumado afuera (|ax + b| + d rel e) o el número a la izquierda. Difícil: con x
+  // afuera (|ax + b| rel cx + d) o con dos valores absolutos (|x − p| + |qx + r| rel c).
+  function aleatorioValorAbsoluto(azar, dificultad) {
+    function sinCero(min, max) { var n = 0; while (!n) n = azar.entero(min, max); return n; }
+    // |−E| = |E|: si los dos términos son negativos (|−2x − 6|), se escribe |2x + 6|
+    function abs(a, b) { return "|" + (a < 0 && b < 0 ? textoFactorLineal(-a, -b) : textoFactorLineal(a, b)) + "|"; }
+    function num(n) { return n < 0 ? "−" + -n : String(n); }
+    var rel = azar.elegir(["=", "=", "<", ">", "≤", "≥"]);
+    if (dificultad === "facil") return abs(1, sinCero(-9, 9)) + " " + rel + " " + azar.entero(1, 9);
+    if (dificultad === "media") {
+      var A = abs(sinCero(-5, 5) || 1, sinCero(-9, 9)), caso = azar.entero(0, 2);
+      if (caso === 0) return A + " " + rel + " " + azar.entero(1, 12);
+      if (caso === 1) {
+        var d = sinCero(-9, 9), e = azar.entero(-5, 15);
+        return A + (d < 0 ? " − " + -d : " + " + d) + " " + rel + " " + num(e);
+      }
+      return azar.entero(1, 12) + " " + ({ "=": "=", "<": ">", ">": "<", "≤": "≥", "≥": "≤" })[rel] + " " + A;
+    }
+    if (azar.entero(0, 1)) {
+      // con x afuera: |ax + b| rel cx + d
+      var a = sinCero(-4, 4), c = sinCero(-3, 3);
+      if (a === c || a === -c) c = c > 0 ? c + 1 : c - 1; // que no se anule la x en ningún caso
+      return abs(a, sinCero(-9, 9)) + " " + rel + " " + textoCuadratica(0, c, azar.entero(-9, 9));
+    }
+    // dos valores absolutos
+    var p = sinCero(-6, 6), q = azar.elegir([1, 1, 2, -1]), r = sinCero(-6, 6);
+    if (q === 1 && p === -r) r = r + 1 || 1;
+    return abs(1, -p) + " + " + abs(q, r) + " " + rel + " " + azar.entero(2, 15);
+  }
+
   // ====================================================== GENERADORES
   // Cada generador define su contenido (filas), opciones, panel y como dibujar.
   // contenido: claves que "Restablecer" no toca (lo que se grafica, no el aspecto).
@@ -16494,8 +16526,10 @@
         filas: [{ texto: "|x + 7/4| = 9/4", color: "#e64980" }],
         modoAbs: "resolver", casos: "noEstricto", renglones: 4, notas: true, recta: true,
         tamTexto: "L", fuente: "codigo", colorLineas: true, estiloRecta: "rayado",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
-      contenido: ["filas"],
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioValorAbsoluto,
       agregarFila: "+ Ecuación",
       placeholder: "Ej: |x + 7/4| = 9/4",
       simbolos: [["|", "|", "Barra del valor absoluto: |x + 1|"], ["−", " − ", "Resta"], ["·", "·", "Producto"],
