@@ -16058,6 +16058,60 @@
     return [nc + " C " + azar.entero(3, nc - 3), "PR " + n + "; " + partes.filter(function (x) { return x > 1; }).join(", "), rep(true)];
   }
 
+  // razonamientos al azar: formas conocidas (válidas y falacias) con las letras A, B,
+  // C, D reemplazadas por variables al azar (y en media y difícil, a veces negadas o, en
+  // difícil, una proposición compuesta). Se sabe de antemano si cada forma es válida.
+  // Fácil: un razonamiento de dos premisas (MP, MT, SD, SH... o una falacia).
+  // Media: dos razonamientos, al menos uno de tres premisas.
+  // Difícil: dos razonamientos de tres o cuatro premisas, con las premisas desordenadas.
+  var FORMAS_RAZ = {
+    v2: ["A → B, A ∴ B", "A → B, ¬B ∴ ¬A", "A ∨ B, ¬A ∴ B", "A → B, B → C ∴ A → C", "A, B ∴ A ∧ B", "A ∧ B ∴ B"],
+    f2: ["A → B, B ∴ A", "A → B, ¬A ∴ ¬B", "A ∨ B, A ∴ ¬B", "A → B, B → C ∴ C → A"],
+    v3: ["A → B, B → C, A ∴ C", "A ∨ B, A → C, ¬C ∴ B", "A → B, ¬B, A ∨ C ∴ C", "A ∧ B, A → C ∴ C",
+      "A → B, A → C, A ∴ B ∧ C", "A → B, C → D, A ∨ C ∴ B ∨ D", "A → B, C → D, ¬B ∨ ¬D ∴ ¬A ∨ ¬C"],
+    f3: ["A → B, B → C, C ∴ A", "A ∨ B, A → C, C ∴ ¬B", "A → B, C → B, B ∴ A ∨ C", "A → B, B → C, ¬A ∴ ¬C"],
+    v4: ["A → B, B → C, C → D, A ∴ D", "A ∨ B, A → C, B → D, ¬C ∴ D", "A → (B ∧ C), A, C → D ∴ D",
+      "A ∨ B, ¬A, B → C, C → D ∴ D"],
+    f4: ["A → B, B → C, C → D, D ∴ A", "A ∨ B, A → C, B → D, C ∴ ¬D", "A → B, B → C, C → D, ¬A ∴ ¬D"],
+  };
+  function aleatorioRazonamientos(azar, dificultad) {
+    function negar(x) { return /^¬[a-z]$/.test(x) ? x.slice(1) : "¬" + x; }
+    function mezclar(l) {
+      l = l.slice();
+      for (var i = l.length - 1; i > 0; i--) { var j = azar.entero(0, i), t = l[i]; l[i] = l[j]; l[j] = t; }
+      return l;
+    }
+    // la forma con sus letras reemplazadas; pNeg: probabilidad (1 en pNeg) de negar cada una
+    function armar(forma, pNeg, compuesta, desordenar) {
+      var letras = (forma.match(/[A-D]/g) || []).filter(function (x, i, a) { return a.indexOf(x) === i; });
+      var vars = mezclar(["p", "q", "r", "s"]), M = {}, otra = "t";
+      letras.forEach(function (L, i) { M[L] = pNeg && azar.entero(1, pNeg) === 1 ? "¬" + vars[i] : vars[i]; });
+      if (compuesta) {
+        var L = azar.elegir(letras), v = M[L].replace("¬", "");
+        M[L] = "(" + v + " " + azar.elegir(["∧", "∨"]) + " " + otra + ")";
+      }
+      var t = forma.replace(/¬([A-D])/g, function (m, L) { return negar(M[L]); }).replace(/[A-D]/g, function (L) { return M[L]; });
+      if (desordenar) {
+        var partes = t.split(" ∴ ");
+        t = mezclar(partes[0].split(", ")).join(", ") + " ∴ " + partes[1];
+      }
+      return t;
+    }
+    function forma(grupos) {
+      var g = azar.elegir(grupos);
+      return azar.elegir(FORMAS_RAZ[g]);
+    }
+    if (dificultad === "facil") return [armar(forma(["v2", "v2", "f2"]), 0)];
+    if (dificultad === "media") {
+      var a = armar(forma(["v3", "v3", "f3"]), 4), b;
+      do b = armar(forma(["v2", "f2", "v3", "f3"]), 4); while (b === a);
+      return azar.elegir([true, false]) ? [a, b] : [b, a];
+    }
+    var c = armar(forma(["v4", "v4", "f4"]), 3, azar.entero(1, 3) === 1, true), d;
+    do d = armar(forma(["v3", "f3", "v4"]), 3, azar.entero(1, 3) === 1, true); while (d === c);
+    return azar.elegir([true, false]) ? [c, d] : [d, c];
+  }
+
   // tablas de verdad al azar: una proposición (o dos, para comparar) armada como un
   // árbol de conectivos. Fija también nVars y los nombres p, q, r (las filas los usan).
   // Fácil: dos variables, dos conectivos (∧, ∨, →).
@@ -17581,8 +17635,10 @@
         filas: [{ texto: "p → q, ¬q ∴ ¬p", color: COLORES[0] }],
         mTabla: true, mCondicional: true, mAbreviado: true, mDemostracion: true, reglas: true, titulos: true,
         valores: "VF", tamTexto: "M", fuente: "codigo",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
-      contenido: ["filas"],
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioRazonamientos,
       agregarFila: "+ Razonamiento",
       placeholder: "Ej: p → q, ¬q ∴ ¬p",
       simbolos: [["¬", "¬", "Negación"], ["∧", " ∧ ", "Conjunción"], ["∨", " ∨ ", "Disyunción"],
