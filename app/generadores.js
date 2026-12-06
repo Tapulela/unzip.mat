@@ -15571,6 +15571,86 @@
     return "(2x + 1)/(3 − 4x) < −2";
   }
 
+  // polinomio de coeficientes enteros co[g] (grado g) como se escribe en la fila:
+  // 2x⁴ − 3x² + 1; con `desordenar` (azar), los términos en otro orden
+  var SUPERINDICES = ["", "", "²", "³", "⁴", "⁵", "⁶", "⁷", "⁸", "⁹"];
+  function textoPoliEnteros(co, v, desordenar) {
+    var t = [];
+    for (var g = co.length - 1; g >= 0; g--) {
+      if (!co[g]) continue;
+      var a = Math.abs(co[g]);
+      t.push({ neg: co[g] < 0, s: (a === 1 && g ? "" : String(a)) + (g ? v + SUPERINDICES[g] : "") });
+    }
+    if (desordenar && t.length > 2) {
+      // otro orden que no sea el ordenado (ni del todo ni con el primero en su lugar)
+      for (var vuelta = 0; vuelta < 10; vuelta++) {
+        var u = t.slice();
+        for (var i = u.length - 1; i > 0; i--) { var j = desordenar.entero(0, i), x = u[i]; u[i] = u[j]; u[j] = x; }
+        if (u[0] !== t[0]) { t = u; break; }
+      }
+    }
+    return t.map(function (p, i) { return (i ? (p.neg ? " − " : " + ") : (p.neg ? "−" : "")) + p.s; }).join("");
+  }
+  function multiplicarPolis(A, B) {
+    var C = [];
+    for (var i = 0; i < A.length; i++) for (var j = 0; j < B.length; j++) C[i + j] = (C[i + j] || 0) + A[i] * B[j];
+    return C;
+  }
+  // cociente y resto de P : D (enteros, D mónico): [Q, R]
+  function dividirPolisMonico(P, D) {
+    var R = P.slice(), gD = D.length - 1, Q = [];
+    for (var g = R.length - 1; g >= gD; g--) {
+      var c = R[g];
+      Q[g - gD] = c;
+      for (var i = 0; i <= gD; i++) R[g - gD + i] -= c * D[i];
+    }
+    return [Q, R.slice(0, gD)];
+  }
+  // división de polinomios al azar (todo con enteros).
+  // Fácil: (dividendo de grado 2 o 3 completo) : (x − a), exacta o con resto.
+  // Media: dividendo de grado 3 o 4, a veces incompleto, por x − a; o completo por
+  //   ax − b, armado como divisor · cociente + resto para que el cociente sea entero.
+  // Difícil: dividendo de grado 4 o 5 incompleto por un divisor de grado 2, a veces
+  //   desordenado o con otra letra.
+  function aleatorioDivPolinomios(azar, dificultad) {
+    function sinCero(min, max) { var n = 0; while (!n) n = azar.entero(min, max); return n; }
+    function principal() { return sinCero(1, 3) * (azar.entero(0, 4) ? 1 : -1); }
+    function chico(c) { return Math.abs(c) <= 60; }
+    for (var vuelta = 0; vuelta < 1000; vuelta++) {
+      var D, P = [], v = "x", desordenar = null, g, huecos = 0;
+      if (dificultad === "facil" || (dificultad === "media" && azar.entero(0, 2) === 0)) {
+        // dividendo = divisor · cociente + resto
+        D = dificultad === "facil" ? [sinCero(-5, 5), 1] : [sinCero(-5, 5), azar.entero(2, 3)];
+        if (mcd(Math.abs(D[0]), D[1]) !== 1) continue;
+        var gQ = dificultad === "facil" ? azar.entero(1, 2) : 2, Q = [];
+        Q[gQ] = principal();
+        for (g = gQ - 1; g >= 0; g--) Q[g] = azar.entero(-5, 5);
+        P = multiplicarPolis(D, Q);
+        P[0] += azar.entero(0, 2) ? azar.entero(-9, 9) : 0;
+        if (P.some(function (c) { return !c; })) continue; // completo
+      } else {
+        // divisor mónico: cualquier dividendo entero da cociente y resto enteros
+        var gP;
+        if (dificultad === "media") { D = [sinCero(-6, 6), 1]; gP = azar.entero(3, 4); }
+        else {
+          D = [azar.entero(-5, 5), azar.entero(-4, 4), 1]; gP = azar.entero(4, 5);
+          v = azar.elegir(["x", "x", "x", "k", "t", "a"]);
+          if (azar.entero(0, 2) === 0) desordenar = azar;
+        }
+        P[gP] = principal();
+        for (g = gP - 1; g >= 0; g--) P[g] = azar.entero(0, 3) ? azar.entero(-9, 9) : 0;
+        for (g = 1; g < gP; g++) if (!P[g]) huecos++;
+        if (dificultad === "dificil" ? !huecos || huecos > 2 : huecos > 1) continue;
+        if (P.filter(function (c) { return c; }).length < 3) continue;
+        var QR = dividirPolisMonico(P, D);
+        if (!QR[0].every(chico) || !QR[1].every(chico)) continue;
+      }
+      if (!P.every(chico)) continue;
+      return "(" + textoPoliEnteros(P, v, desordenar) + ") : (" + textoPoliEnteros(D, v) + ")";
+    }
+    return "(2x² + 13x + 18) : (x + 2)";
+  }
+
   // ====================================================== GENERADORES
   // Cada generador define su contenido (filas), opciones, panel y como dibujar.
   // contenido: claves que "Restablecer" no toca (lo que se grafica, no el aspecto).
@@ -16526,8 +16606,10 @@
         filas: [{ texto: "(2k² + 13k + 18) : (k + 2)", color: COLORES[0] }],
         notas: true, ordenar: true, ceros: true, completar: true, bajar: false, marcarResto: true, final: true, titulos: false,
         tamTexto: "L", fuente: "codigo",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
-      contenido: ["filas"],
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioDivPolinomios,
       agregarFila: "+ División",
       placeholder: "Ej: (2k² + 13k + 18) : (k + 2)",
       simbolos: [["x²", "x²", "x al cuadrado (también x^2 o x2)"], ["x³", "x³", "x al cubo (también x^3 o x3)"],
