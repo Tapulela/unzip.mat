@@ -250,7 +250,18 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   definición general, la expresión original (sin cuantificadores) y los
   reemplazos con la definición, sin resolver. En
   cada paso se reemplazan todas las operaciones de más adentro (operandos
-  compuestos entre paréntesis), hasta que no queda ninguna.
+  compuestos entre paréntesis), hasta que no queda ninguna. Con «Resolver»
+  (por defecto) cada propiedad sigue hasta decidir si se cumple: los miembros
+  se desarrollan (distributiva, términos semejantes) y se comparan, con
+  contraejemplo si no son iguales; en el neutro y el inverso se despeja e (o x',
+  con e ya reemplazado) operando en ambos miembros con tachado, factor común y
+  división (con la condición, x ≠ −1); con e elevado a una potencia se igualan
+  los coeficientes de cada potencia de x. La L.C.I., el neutro y el inverso se
+  controlan en el conjunto (ℕ desde 1, ℕ₀, ℤ, ℚ, ℝ, con ⁺ o sin elementos:
+  ℝ − {−1}) con justificación o contraejemplo, y con las cinco propiedades
+  marcadas cierra con la clasificación (semigrupo, monoide, grupo abeliano).
+  Solo resuelve definiciones polinómicas (se puede dividir por números; `x/y`,
+  `sin`, `|x|` quedan sin resolver, con un aviso). Es `analizarEst`.
   **Combinatoria** resuelve un cálculo por fila (`6 V 2`, `6 C 2`, `P 5`,
   `3 VR 2`, `4 CR 2`, `PR 6; 3, 2`): nombre, fórmula general, reemplazo con
   factoriales y resolución paso a paso, simplificando
@@ -446,7 +457,7 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   el generador, la dificultad, la versión y la semilla (`azarConSemilla`), así que
   si se cambia una receta de forma que cambien los ejercicios hay que subir la
   `versionPractica` de ese generador (Inducción, Raíces n-ésimas, Combinatoria,
-  Funciones, Razonamiento deductivo y Factorización van por la 2), y así no cambian los
+  Funciones, Razonamiento deductivo, Factorización y Análisis de funciones van por la 2), y así no cambian los
   ejercicios de los demás;
   `VERSION_PRACTICA` es la de todos. Cada generador tiene su `aleatorio(azar, dificultad)`
   (`aleatorioRecta`, `aleatorioBoole`...), que devuelve las filas y, si hace

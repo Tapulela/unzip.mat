@@ -8164,33 +8164,33 @@
   var PRE_INVERSO = function (S) { return "∀x ∈ " + S + ", ∃x' ∈ " + S + " / "; };
   var PROPIEDADES_EST = [
     { clave: "lci", titulo: function () { return "Estudio de la ley de composición interna"; }, reemplazar: true,
-      lados: function (o) { return [o(0, "x", "y")]; },
+      resolver: "lci", lados: function (o) { return [o(0, "x", "y")]; },
       pre: function (S) { return "∀x, y: x ∈ " + S + " ∧ y ∈ " + S + " → "; }, suf: function (S) { return " ∈ " + S; } },
-    { clave: "asociativa", titulo: function () { return "Estudio de la asociatividad"; },
+    { clave: "asociativa", titulo: function () { return "Estudio de la asociatividad"; }, resolver: "igualdad",
       lados: function (o) { return [o(0, "x", o(0, "y", "z")), o(0, o(0, "x", "y"), "z")]; },
       pre: function (S) { return "∀x, y, z ∈ " + S + ": "; } },
-    { clave: "conmutativa", titulo: function () { return "Estudio de la conmutatividad"; },
+    { clave: "conmutativa", titulo: function () { return "Estudio de la conmutatividad"; }, resolver: "igualdad",
       lados: function (o) { return [o(0, "x", "y"), o(0, "y", "x")]; },
       pre: function (S) { return "∀x, y ∈ " + S + ": "; } },
     { clave: "neutro", titulo: function () { return "Estudio del elemento neutro"; },
       lados: function (o) { return [o(0, "x", "e"), o(0, "e", "x"), { v: "x" }]; }, pre: PRE_NEUTRO,
       sub: [
-        { titulo: function () { return "Elemento neutro por derecha"; },
+        { titulo: function () { return "Elemento neutro por derecha"; }, resolver: "neutro", lado: "derecha",
           lados: function (o) { return [o(0, "x", "e"), { v: "x" }]; }, pre: PRE_NEUTRO },
-        { titulo: function () { return "Elemento neutro por izquierda"; },
+        { titulo: function () { return "Elemento neutro por izquierda"; }, resolver: "neutro", lado: "izquierda",
           lados: function (o) { return [o(0, "e", "x"), { v: "x" }]; }, pre: PRE_NEUTRO },
       ] },
     { clave: "inverso", titulo: function () { return "Estudio del elemento inverso"; },
       lados: function (o) { return [o(0, "x", "x'"), o(0, "x'", "x"), { v: "e" }]; }, pre: PRE_INVERSO,
       sub: [
-        { titulo: function () { return "Elemento inverso por derecha"; },
+        { titulo: function () { return "Elemento inverso por derecha"; }, resolver: "inverso", lado: "derecha",
           lados: function (o) { return [o(0, "x", "x'"), { v: "e" }]; }, pre: PRE_INVERSO },
-        { titulo: function () { return "Elemento inverso por izquierda"; },
+        { titulo: function () { return "Elemento inverso por izquierda"; }, resolver: "inverso", lado: "izquierda",
           lados: function (o) { return [o(0, "x'", "x"), { v: "e" }]; }, pre: PRE_INVERSO },
       ] },
   ];
   var DISTRIBUTIVA = {
-    clave: "distributiva",
+    clave: "distributiva", resolver: "igualdad",
     titulo: function (defs) { return "Estudio de la distributividad de " + defs[0].op + " respecto de " + defs[1].op; },
     lados: function (o) { return [o(0, "x", o(1, "y", "z")), o(1, o(0, "x", "y"), o(0, "x", "z"))]; },
     pre: function (S) { return "∀x, y, z ∈ " + S + ": "; },
@@ -8228,6 +8228,698 @@
     return res;
   }
 
+  // ------------------------------------- resolucion de las propiedades
+  // Con «Resolver», cada propiedad sigue hasta decidir si se cumple. Los
+  // miembros se desarrollan (distributiva, terminos semejantes) y se comparan;
+  // en el neutro y el inverso se despeja e (o x') con las operaciones en
+  // ambos miembros escritas y lo que se cancela tachado. La L.C.I., el valor
+  // del neutro y el inverso se controlan en el conjunto (ℕ, ℕ₀, ℤ, ℚ, ℝ, con
+  // ⁺ o sin algunos elementos: ℝ − {−1}), con contraejemplo si no se cumple.
+  // La definicion tiene que ser un polinomio en las dos variables (con
+  // coeficientes racionales; se puede dividir por numeros); si no, queda el
+  // desarrollo sin resolver.
+
+  // monomio: { c: fr, e: { x: 2, y: 1 } }; polinomio: lista de monomios
+  var ORDEN_VARS_EST = ["x", "y", "z", "e", "x'"];
+  function monoEst(c, e) { return { c: c, e: e || {} }; }
+  function claveMonoEst(e) { return Object.keys(e).sort().map(function (v) { return v + "^" + e[v]; }).join("·"); }
+  function mulMonoEst(a, b) {
+    var e = {}, v;
+    for (v in a.e) e[v] = a.e[v];
+    for (v in b.e) e[v] = (e[v] || 0) + b.e[v];
+    return monoEst(frMul(a.c, b.c), e);
+  }
+  function negMonoEst(t) { return monoEst(frNeg(t.c), t.e); }
+  function gradoEst(t, v) {
+    if (v) return t.e[v] || 0;
+    var g = 0;
+    for (var k in t.e) g += t.e[k];
+    return g;
+  }
+  function ordenVarEst(v) { var i = ORDEN_VARS_EST.indexOf(v); return i < 0 ? 99 : i; }
+  function ordenarEst(p) {
+    return p.slice().sort(function (a, b) {
+      var d = gradoEst(b) - gradoEst(a);
+      if (d) return d;
+      for (var i = 0; i < ORDEN_VARS_EST.length; i++) {
+        var v = ORDEN_VARS_EST[i], q = (b.e[v] || 0) - (a.e[v] || 0);
+        if (q) return q;
+      }
+      return 0;
+    });
+  }
+  // suma los semejantes (sin los que dan 0) y ordena (salvo `sinOrdenar`:
+  // quedan en el orden en que aparecen); `n`: cuantos terminos de la lista se
+  // juntaron en cada monomio
+  function juntarEst(lista, sinOrdenar) {
+    var m = {}, orden = [];
+    lista.forEach(function (t) {
+      var k = claveMonoEst(t.e);
+      if (!m[k]) { m[k] = { c: fr(0), e: t.e, n: 0 }; orden.push(k); }
+      m[k].c = frSuma(m[k].c, t.c);
+      m[k].n++;
+    });
+    var r = orden.map(function (k) { return m[k]; }).filter(function (t) { return !frCero(t.c); });
+    return sinOrdenar ? r : ordenarEst(r);
+  }
+  function restaEst(P, Q) { return juntarEst(P.concat(Q.map(negMonoEst))); }
+  function escalarEst(P, c) { return P.map(function (t) { return monoEst(frMul(t.c, c), t.e); }); }
+  function constanteEst(P) { return P.every(function (t) { return !gradoEst(t); }); }
+  function valorConstEst(P) { return P.length ? P[0].c : fr(0); }
+  function evalEst(P, vals) {
+    return P.reduce(function (s, t) {
+      var r = t.c;
+      for (var v in t.e) for (var k = 0; k < t.e[v]; k++) r = frMul(r, vals[v]);
+      return frSuma(s, r);
+    }, fr(0));
+  }
+  // P = c·Q para algun numero c (Q no nulo)? devuelve c o null
+  function proporcionEst(P, Q) {
+    if (!Q.length) return null;
+    var c = frDiv(valorConstEst(juntarEst(P.filter(function (t) { return claveMonoEst(t.e) === claveMonoEst(Q[0].e); }))), Q[0].c);
+    return restaEst(P, escalarEst(Q, c)).length ? null : c;
+  }
+
+  // arbol de la definicion: { n: fr } numero, { v } variable, { s: [{ neg, t }] }
+  // suma, { p: [...] } producto, { d: [num, den] } cociente, { pot: [base, k] }.
+  // Solo con las dos variables de la operacion; null si no se puede leer.
+  function leerArbolEst(txt, vars) {
+    var s = String(txt).replace(/[-–]/g, "−").replace(/[×*]/g, "·").replace(/÷|:/g, "/"), i = 0, err = false;
+    var SUPS = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+    function esp() { while (i < s.length && /\s/.test(s[i])) i++; }
+    function suma() {
+      esp();
+      var ts = [], neg = false;
+      if (s[i] === "−" || s[i] === "+") { neg = s[i] === "−"; i++; }
+      ts.push({ neg: neg, t: producto() });
+      for (;;) {
+        esp();
+        if (s[i] !== "+" && s[i] !== "−") break;
+        var ng = s[i] === "−";
+        i++;
+        ts.push({ neg: ng, t: producto() });
+      }
+      return ts.length === 1 && !ts[0].neg ? ts[0].t : { s: ts };
+    }
+    function producto() {
+      var acc = potencia();
+      for (;;) {
+        esp();
+        var c = s[i];
+        if (c === "·") { i++; acc = mult(acc, potencia()); }
+        else if (c === "/") { i++; acc = { d: [acc, potencia()] }; }
+        else if (c && new RegExp("[0-9(" + LETRAS_EST + "]").test(c)) acc = mult(acc, potencia());
+        else return acc;
+      }
+    }
+    function mult(a, b) { return { p: (a.p ? a.p : [a]).concat([b]) }; }
+    function potencia() {
+      var b = atomo();
+      for (;;) {
+        var m = new RegExp("^[" + SUPS + "]+").exec(s.slice(i));
+        if (m) {
+          i += m[0].length;
+          b = { pot: [b, +m[0].split("").map(function (c) { return SUPS.indexOf(c); }).join("")] };
+          continue;
+        }
+        var m2 = /^\s*\^\s*(?:(\d+)|\(\s*(\d+)\s*\))/.exec(s.slice(i));
+        if (m2) { i += m2[0].length; b = { pot: [b, +(m2[1] || m2[2])] }; continue; }
+        if (/^\s*\^/.test(s.slice(i))) err = true;
+        return b;
+      }
+    }
+    function atomo() {
+      esp();
+      var c = s[i], resto = s.slice(i);
+      if (c === "(") {
+        i++;
+        var r = suma();
+        esp();
+        if (s[i] === ")") i++; else err = true;
+        return r;
+      }
+      if (c === "−") { i++; return { s: [{ neg: true, t: potencia() }] }; }
+      var m = /^\d+(?:[.,]\d+)?/.exec(resto);
+      if (m) {
+        i += m[0].length;
+        var partes = m[0].split(/[.,]/), dec = partes[1] || "";
+        return { n: fr(+(partes[0] + dec), Math.pow(10, dec.length)) };
+      }
+      var run = new RegExp("^[" + LETRAS_EST + "]+").exec(resto);
+      var id = new RegExp("^" + IDENT_EST).exec(resto);
+      if (!id || (run && FUNCIONES_TXT[run[0].toLowerCase()]) || vars.indexOf(id[0]) < 0) { err = true; i = s.length; return { n: fr(0) }; }
+      i += id[0].length;
+      return { v: id[0] };
+    }
+    var arbol = suma();
+    esp();
+    return err || i < s.length ? null : arbol;
+  }
+  function sustituirEst(t, a, A, b, B) {
+    var f = function (x) { return sustituirEst(x, a, A, b, B); };
+    if (t.v !== undefined) return t.v === a ? A : t.v === b ? B : t;
+    if (t.s) return { s: t.s.map(function (x) { return { neg: x.neg, t: f(x.t) }; }) };
+    if (t.p) return { p: t.p.map(f) };
+    if (t.d) return { d: t.d.map(f) };
+    if (t.pot) return { pot: [f(t.pot[0]), t.pot[1]] };
+    return t;
+  }
+  // nodo de la propiedad ({ v } o { k, a, b }) -> arbol de la expresion, con
+  // las operaciones reemplazadas por su definicion (y e por su valor en `vals`)
+  function arbolEst(n, defs, vals) {
+    if (n.v !== undefined) return vals[n.v] ? { n: vals[n.v] } : { v: n.v };
+    var d = defs[n.k];
+    return sustituirEst(d.arbol, d.a, arbolEst(n.a, defs, vals), d.b, arbolEst(n.b, defs, vals));
+  }
+  // terminos del arbol desarrollado (distributiva, sin parentesis), SIN juntar
+  // los semejantes; info.dist: si hubo que distribuir. null si no es polinomio.
+  function terminosEst(n, info) {
+    if (n.v !== undefined) { var e = {}; e[n.v] = 1; return [monoEst(fr(1), e)]; }
+    if (n.s) {
+      var out = [];
+      for (var i = 0; i < n.s.length; i++) {
+        var ts = terminosEst(n.s[i].t, info);
+        if (!ts) return null;
+        out = out.concat(n.s[i].neg ? ts.map(negMonoEst) : ts);
+      }
+      return out;
+    }
+    if (n.p || n.pot) {
+      var fs = n.p || [];
+      if (n.pot) { if (n.pot[1] > 8) return null; for (var k = 0; k < n.pot[1]; k++) fs = fs.concat([n.pot[0]]); }
+      var acc = [monoEst(fr(1))];
+      for (var j = 0; j < fs.length; j++) {
+        var f = terminosEst(fs[j], info);
+        if (!f) return null;
+        if (j && (acc.length > 1 || f.length > 1)) info.dist = true;
+        var nuevo = [];
+        acc.forEach(function (a) { f.forEach(function (b) { nuevo.push(mulMonoEst(a, b)); }); });
+        acc = nuevo;
+      }
+      return acc;
+    }
+    if (n.d) {
+      var num = terminosEst(n.d[0], info), den = num && terminosEst(n.d[1], info);
+      if (!den) return null;
+      den = juntarEst(den);
+      if (!den.length || !constanteEst(den)) return null;
+      if (num.length > 1) info.dist = true;
+      return escalarEst(num, frDiv(fr(1), den[0].c));
+    }
+    return [monoEst(n.n)];
+  }
+
+  function textoMonoEst(e) {
+    return Object.keys(e).sort(function (a, b) { return ordenVarEst(a) - ordenVarEst(b) || (a < b ? -1 : 1); })
+      .map(function (v) { return v + (e[v] > 1 ? String(e[v]).split("").map(function (c) { return SUPER[c]; }).join("") : ""); }).join("");
+  }
+  // un termino sin signo, en texto: 3xy, x/2, 5
+  function textoAbsEst(t) {
+    var a = frAbs(t.c), mono = textoMonoEst(t.e), num = (a.n === 1 && mono ? "" : String(a.n)) + mono;
+    return a.d === 1 ? num : num + "/" + a.d;
+  }
+  function textoTsEst(ts) {
+    if (!ts.length) return "0";
+    return ts.map(function (t, k) {
+      var neg = t.c.n < 0;
+      return (k ? (neg ? " − " : " + ") : neg ? "−" : "") + textoAbsEst(t);
+    }).join("");
+  }
+  // items de una suma de terminos; cada termino puede tener color y tachado.
+  // Los coeficientes fraccionarios van con barra: 3xy/2
+  function itemsEst(ts) {
+    if (!ts.length) return [TF("0")];
+    var out = [];
+    ts.forEach(function (t, k) {
+      var neg = t.c.n < 0, a = frAbs(t.c), mono = textoMonoEst(t.e);
+      var signo = k ? (neg ? " − " : " + ") : neg ? "−" : "";
+      var it = function (s) { var r = TF(s, t.color); if (t.tachar) r.tachar = COLOR_TACHADO; return r; };
+      var num = (a.n === 1 && mono ? "" : String(a.n)) + mono;
+      if (signo) out.push(it(signo));
+      out.push(a.d === 1 ? it(num) : FrF([it(num)], [it(String(a.d))]));
+    });
+    return out;
+  }
+  function colorEst(t, color) { var c = monoEst(t.c, t.e); c.color = color; return c; }
+  function itemNumEst(v, color) {
+    var a = frAbs(v), s = v.n < 0 ? "−" : "";
+    if (a.d === 1) return [TF(s + a.n, color)];
+    return (s ? [TF(s, color)] : []).concat([FrF([TF(String(a.n), color)], [TF(String(a.d), color)])]);
+  }
+  // numero como operando: los negativos y las fracciones entre parentesis
+  function operandoNumEst(v) { var t = frTexto(v); return v.n < 0 || v.d !== 1 ? "(" + t + ")" : t; }
+
+  // conjunto: ℕ (desde 1), ℕ₀, ℤ, ℚ o ℝ, con ⁺ (positivos) y sin algunos
+  // elementos (ℝ − {−1}). null si no se reconoce (A, B...).
+  function leerConjuntoEst(S) {
+    var t = String(S || "").replace(/\s/g, "").replace(/[-–]/g, "−").replace(/\\/g, "−");
+    var m = /^(ℕ₀|ℕ0|ℕ|ℤ|ℚ|ℝ)(⁺|\+|>0)?(?:−\{([^}]*)\})?$/.exec(t);
+    if (!m) return null;
+    var base = { "ℕ₀": "N0", "ℕ0": "N0", "ℕ": "N", "ℤ": "Z", "ℚ": "Q", "ℝ": "R" }[m[1]], excl = [];
+    if (m[3]) {
+      var ok = m[3].split(/[;,](?=\s*[−\d])/).every(function (x) {
+        var q = /^(−)?(\d+)(?:\/(\d+))?$/.exec(x.trim());
+        if (!q) return false;
+        excl.push(fr((q[1] ? -1 : 1) * +q[2], q[3] ? +q[3] : 1));
+        return true;
+      });
+      if (!ok) return null;
+    }
+    return { base: base, pos: !!m[2], excl: excl };
+  }
+  function contieneEst(C, v) {
+    if (C.base !== "Q" && C.base !== "R" && v.d !== 1) return false;
+    if (C.base === "N" && v.n < 1) return false;
+    if (C.base === "N0" && v.n < 0) return false;
+    if (C.pos && v.n <= 0) return false;
+    return !C.excl.some(function (a) { return frIgual(a, v); });
+  }
+  // valores para buscar contraejemplos (los mas simples primero); en ℤ son
+  // −6..6 seguidos: un polinomio de grado ≤ 12 que da entero en todos ellos
+  // da entero en todo ℤ
+  function muestrasEst(C) {
+    var l;
+    if (!C || C.base === "Z") l = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6].map(function (n) { return fr(n); });
+    else if (C.base === "N" || C.base === "N0") { l = []; for (var n = 0; n <= 13; n++) l.push(fr(n)); }
+    else l = [0, 1, -1, 2, -2, 3, -3, [1, 2], [-1, 2], 4, -4, 5, -5, 6, -6, [1, 3], [3, 2]].map(function (x) {
+      return Array.isArray(x) ? fr(x[0], x[1]) : fr(x);
+    });
+    return C ? l.filter(function (v) { return contieneEst(C, v); }) : l;
+  }
+  // primera combinacion de valores (de a una variable por lugar, los mas
+  // simples primero) que cumple pred
+  function buscarEst(vars, muestras, pred) {
+    var n = muestras.length, maxS = (n - 1) * vars.length;
+    for (var s = 0; s <= maxS; s++) {
+      var idx = vars.map(function () { return 0; });
+      var encontrado = (function rec(k, resto) {
+        if (k === vars.length - 1) {
+          if (resto >= n) return null;
+          idx[k] = resto;
+          var vals = {};
+          vars.forEach(function (v, j) { vals[v] = muestras[idx[j]]; });
+          return pred(vals) ? vals : null;
+        }
+        for (var i = 0; i < n && i <= resto; i++) {
+          idx[k] = i;
+          var r = rec(k + 1, resto - i);
+          if (r) return r;
+        }
+        return null;
+      })(0, s);
+      if (encontrado) return encontrado;
+    }
+    return null;
+  }
+  // raices racionales de un polinomio en x; irr: si tiene raices reales no racionales (grado 2)
+  function raicesEst(P) {
+    var cs = [], grado = 0;
+    P.forEach(function (t) { grado = Math.max(grado, gradoEst(t, "x")); });
+    for (var g = 0; g <= grado; g++) cs.push(fr(0));
+    P.forEach(function (t) { cs[gradoEst(t, "x")] = frSuma(cs[gradoEst(t, "x")], t.c); });
+    var res = [], ceros = 0;
+    while (cs.length > 1 && frCero(cs[0])) { cs.shift(); ceros++; }
+    if (ceros) res.push(fr(0));
+    if (cs.length < 2) return { rac: res, irr: false };
+    var mcmD = cs.reduce(function (m, c) { return m * c.d / mcdAbs(m, c.d); }, 1);
+    var ent = cs.map(function (c) { return c.n * mcmD / c.d; });
+    var divs = function (n) { var r = []; n = Math.abs(n); for (var k = 1; k <= Math.min(n, 5000); k++) if (n % k === 0) r.push(k); return r; };
+    var ev = function (x) { return cs.reduceRight(function (acc, c) { return frSuma(frMul(acc, x), c); }, fr(0)); };
+    divs(ent[0]).forEach(function (p) {
+      divs(ent[ent.length - 1]).forEach(function (q) {
+        [fr(p, q), fr(-p, q)].forEach(function (r) {
+          if (frCero(ev(r)) && !res.some(function (x) { return frIgual(x, r); })) res.push(r);
+        });
+      });
+    });
+    var irr = false;
+    if (cs.length === 3 && res.length - (ceros ? 1 : 0) === 0) {
+      var D = frRes(frMul(cs[1], cs[1]), frMul(fr(4), frMul(cs[2], cs[0])));
+      irr = D.n > 0;
+    }
+    return { rac: res, irr: irr };
+  }
+  var NOMBRE_CONJ_EST = { N: "naturales", N0: "naturales", Z: "enteros", Q: "racionales", R: "reales" };
+
+  // ¿P(x, y) ∈ C para todos x, y ∈ C? { ok, porque } | { ok: false, vals, valor } | null
+  function cerradoEst(P, C, op) {
+    var vars = ["x", "y"], mu = muestrasEst(C);
+    var c = buscarEst(vars, mu, function (vals) { return !contieneEst(C, evalEst(P, vals)); });
+    if (c) return { ok: false, vals: c, valor: evalEst(P, c) };
+    // ℝ − {a}: x * y = a con x, y ≠ a? se despeja y de x * y = a
+    for (var k = 0; k < C.excl.length; k++) {
+      var a = C.excl[k], Q = restaEst(P, [monoEst(a)]);
+      if (Q.some(function (t) { return gradoEst(t, "y") > 1; })) continue;
+      var A = juntarEst(Q.filter(function (t) { return gradoEst(t, "y"); }).map(function (t) {
+        return monoEst(t.c, t.e.x ? { x: t.e.x } : {});
+      }));
+      var B = juntarEst(Q.filter(function (t) { return !gradoEst(t, "y"); }));
+      for (var j = 0; j < mu.length; j++) {
+        var Ax = evalEst(A, { x: mu[j] });
+        if (frCero(Ax)) continue;
+        var yv = frDiv(frNeg(evalEst(B, { x: mu[j] })), Ax);
+        if (contieneEst(C, yv)) { var vs = { x: mu[j], y: yv }; return { ok: false, vals: vs, valor: evalEst(P, vs) }; }
+      }
+    }
+    var enteros = P.every(function (t) { return t.c.d === 1; }), noNeg = P.every(function (t) { return t.c.n >= 0; });
+    var nombre = NOMBRE_CONJ_EST[C.base];
+    if (C.excl.length) {
+      // P − a = c·(x − a)ⁱ·(y − a)ʲ: no se anula si x, y ≠ a
+      if (C.excl.length > 1 || C.pos || (C.base !== "Q" && C.base !== "R")) return null;
+      var a1 = C.excl[0], Q1 = restaEst(P, [monoEst(a1)]), gx = 0, gy = 0;
+      Q1.forEach(function (t) { gx = Math.max(gx, gradoEst(t, "x")); gy = Math.max(gy, gradoEst(t, "y")); });
+      var lin = function (v) { var e = {}; e[v] = 1; return juntarEst([monoEst(fr(1), e), monoEst(frNeg(a1))]); };
+      var F = [monoEst(fr(1))], fac = "";
+      var mulP = function (X, Y) { var r = []; X.forEach(function (p) { Y.forEach(function (q) { r.push(mulMonoEst(p, q)); }); }); return juntarEst(r); };
+      for (var ix = 0; ix < gx; ix++) { F = mulP(F, lin("x")); fac += "(" + textoTsEst(lin("x")) + ")"; }
+      for (var iy = 0; iy < gy; iy++) { F = mulP(F, lin("y")); fac += "(" + textoTsEst(lin("y")) + ")"; }
+      var cf = (gx || gy) && proporcionEst(Q1, F);
+      if (!cf) return null;
+      var cTxt = frUno(cf) ? "" : frIgual(cf, fr(-1)) ? "−" : frTexto(cf);
+      return { ok: true, porque: "x " + op + " y − " + operandoNumEst(a1) + " = " + textoTsEst(Q1) + " = " + cTxt + fac +
+        " ≠ 0 porque x ≠ " + frTexto(a1) + " e y ≠ " + frTexto(a1) };
+    }
+    if (C.base === "Z" && !C.pos) return { ok: true, porque: enteros ? "Sumas, restas y productos de enteros son enteros"
+      : "Da un entero para todo x, y ∈ ℤ" };
+    if (C.base === "N" || C.base === "N0" || C.pos) {
+      if (!noNeg || !P.length) return null;
+      return { ok: true, porque: "Sumas y productos de " + (C.pos && C.base !== "N" && C.base !== "N0" ? nombre + " positivos son positivos"
+        : "naturales son naturales") };
+    }
+    return { ok: true, porque: "Sumas, restas y productos" + (enteros ? "" : " (y cocientes por números ≠ 0)") +
+      " de " + nombre + " son " + nombre };
+  }
+
+  // renglones libres (conclusiones): texto y una marca dibujada
+  function libreEst(its, marca, primero) {
+    var l = LnF(null, null, itF(its).concat(marca ? [{ marca: marca }] : []));
+    if (primero) l.sub = true;
+    return l;
+  }
+
+  // desarrolla los miembros (arboles) hasta polinomios ordenados: un renglon
+  // con la distributiva (o sin parentesis) y otro con los semejantes sumados
+  function normalizarEst(arboles, actual, poner, ordenar) {
+    var info = {}, exp = [];
+    for (var k = 0; k < arboles.length; k++) {
+      var t = terminosEst(arboles[k], info);
+      if (!t) return null;
+      exp.push(t);
+    }
+    // sin espacios ni «·», y las letras de cada termino ordenadas (ex = xe)
+    var plano = function (s) {
+      return s.replace(/[\s·]/g, "").split(/([+−=()])/).map(function (t) { return t.split("").sort().join(""); }).join("");
+    };
+    var tExp = exp.map(textoTsEst).join("=");
+    if (plano(tExp) !== plano(actual)) {
+      poner(exp.map(itemsEst), notaF(info.dist ? "Aplicar la distributiva" : "Quitar los paréntesis", COLOR_PRODUCTO));
+    }
+    var jun = exp.map(function (ts) { return juntarEst(ts, !ordenar); });
+    if (plano(jun.map(textoTsEst).join("=")) !== plano(tExp)) {
+      var sumo = jun.some(function (P, k) { return P.length < exp[k].length; });
+      poner(jun.map(function (P) { return itemsEst(P.map(function (t) { return t.n > 1 ? colorEst(t, COLOR_SUMA) : t; })); }),
+        notaF(sumo ? "Sumar los términos semejantes" : "Ordenar los términos", sumo ? COLOR_SUMA : TINTA));
+    }
+    return jun;
+  }
+
+  // despeja u de L = R (lineal en u): pasa los terminos en ambos miembros
+  // (tachando lo que se cancela), saca factor comun u y divide. Devuelve
+  // { valor: { num, den } } (den null: polinomio), { todos }, { nunca } o
+  // { error } si u aparece con potencias.
+  function despejarEst(L0, R0, u, Ls) {
+    if (L0.concat(R0).some(function (t) { return gradoEst(t, u) > 1; })) return { error: true };
+    var conU = function (t) { return gradoEst(t, u) > 0; };
+    var mover = L0.filter(function (t) { return !conU(t); }).concat(R0.filter(conU)).map(negMonoEst);
+    var L = L0, R = R0;
+    if (mover.length) {
+      var lado = function (orig) {
+        // un miembro nulo se escribe: 0 − x
+        if (!orig.length) orig = [monoEst(fr(0))];
+        var ts = orig.map(function (t) { return monoEst(t.c, t.e); }).concat(mover.map(function (t) { return colorEst(t, COLOR_SUMA); }));
+        for (var j = orig.length; j < ts.length; j++) {
+          for (var i = 0; i < orig.length; i++) {
+            if (!ts[i].tachar && claveMonoEst(ts[i].e) === claveMonoEst(ts[j].e) && frIgual(ts[i].c, frNeg(ts[j].c))) {
+              ts[i].tachar = ts[j].tachar = true;
+              break;
+            }
+          }
+        }
+        return ts;
+      };
+      var restas = [], sumas = [];
+      mover.forEach(function (t) { (t.c.n < 0 ? restas : sumas).push(textoAbsEst(t)); });
+      var y = function (l) { return l.length > 1 ? l.slice(0, -1).join(", ") + " y " + l[l.length - 1] : l[0]; };
+      var partes = [];
+      if (restas.length) partes.push("restar " + y(restas));
+      if (sumas.length) partes.push("sumar " + y(sumas));
+      var nota = partes.join(restas.length > 1 ? ", y " : " y ");
+      var Lx = lado(L0), Rx = lado(R0);
+      Ls.push(LnF(itemsEst(Lx), "=", itemsEst(Rx), notaF(nota.charAt(0).toUpperCase() + nota.slice(1) + " en ambos miembros", COLOR_SUMA)));
+      L = juntarEst(Lx, true);
+      R = juntarEst(Rx, true);
+      Ls.push(LnF(itemsEst(L), "=", itemsEst(R), notaF("Calcular", TINTA)));
+    }
+    if (!L.length) return R.length ? { nunca: true } : { todos: true };
+    // A: lo que multiplica a u
+    var A = juntarEst(L.map(function (t) { var e = {}; for (var v in t.e) if (v !== u) e[v] = t.e[v]; return monoEst(t.c, e); }));
+    var uIt = [TF(u)];
+    if (A.length > 1) {
+      Ls.push(LnF(sacadoF(uIt, itemsEst(A), COLOR_PRODUCTO), "=", itemsEst(R), notaF("Sacar factor común " + u, COLOR_PRODUCTO)));
+    }
+    var tach = function (its) { return its.map(function (it) { var c = {}; for (var q in it) c[q] = it[q]; if (typeof c.t === "string") c.tachar = COLOR_TACHADO; return c; }); };
+    var pintar = function (its, color) { return its.map(function (it) { var c = {}; for (var q in it) c[q] = it[q]; if (typeof c.t === "string") c.color = color; return c; }); };
+    if (constanteEst(A)) {
+      var c = valorConstEst(A);
+      if (frUno(c)) return { valor: { num: R, den: null } };
+      var V = juntarEst(escalarEst(R, frDiv(fr(1), c)), true);
+      if (frIgual(c, fr(-1))) {
+        Ls.push(LnF(uIt, "=", itemsEst(V), notaF("Multiplicar ambos miembros por −1", COLOR_PRODUCTO)));
+      } else if (c.d !== 1) {
+        Ls.push(LnF(uIt, "=", itemsEst(V), notaF("Multiplicar ambos miembros por " + frTexto(frDiv(fr(1), c)), COLOR_PRODUCTO)));
+      } else {
+        var cT = frTexto(c);
+        Ls.push(LnF([FrDivF(tach([TF(cT)]).concat(uIt), tach(pintar([TF(cT)], COLOR_PRODUCTO)), COLOR_PRODUCTO)], "=",
+          [FrDivF(itemsEst(R), pintar([TF(cT)], COLOR_PRODUCTO), COLOR_PRODUCTO)],
+          notaF("Dividir ambos miembros por " + cT, COLOR_PRODUCTO)));
+        Ls.push(LnF(uIt, "=", itemsEst(V), notaF(R.length > 1 ? "Distribuir la división" : "Calcular", TINTA)));
+      }
+      return { valor: { num: V, den: null } };
+    }
+    // A con variables: se divide por A (si no se anula)
+    var tA = textoTsEst(A), r = raicesEst(A), cond = "";
+    var soloX = A.every(function (t) { return Object.keys(t.e).every(function (v) { return v === "x"; }); });
+    if (soloX && r.rac.length && !r.irr) cond = " (" + r.rac.map(function (z) { return "x ≠ " + frTexto(z); }).join(", ") + ")";
+    else cond = " (" + tA + " ≠ 0)";
+    var izqNum = A.length > 1 ? uIt.concat(tach([TF("(")].concat(itemsEst(A), [TF(")")]))) : tach(itemsEst(A)).concat(uIt);
+    Ls.push(LnF([FrDivF(izqNum, tach(pintar(itemsEst(A), COLOR_PRODUCTO)), COLOR_PRODUCTO)], "=",
+      [FrDivF(itemsEst(R), pintar(itemsEst(A), COLOR_PRODUCTO), COLOR_PRODUCTO)],
+      notaF(["Dividir ambos miembros por " + (A.length > 1 ? "(" + tA + ")" : tA), cond.trim()], COLOR_PRODUCTO)));
+    if (!R.length) { Ls.push(LnF(uIt, "=", [TF("0")], notaF("Calcular", TINTA))); return { valor: { num: [], den: null } }; }
+    var k = proporcionEst(R, A);
+    if (k) { Ls.push(LnF(uIt, "=", itemNumEst(k), notaF("Simplificar", TINTA))); return { valor: { num: [monoEst(k)], den: null } }; }
+    // sin fracciones adentro de la fraccion, y el denominador con el primer
+    // coeficiente positivo: (1/3)/(3x) = 1/(9x)
+    var todos = R.concat(A), m = todos.reduce(function (acc, t) { return acc * t.c.d / mcdAbs(acc, t.c.d); }, 1);
+    var g = todos.reduce(function (acc, t) { return mcdAbs(acc, t.c.n * m / t.c.d); }, 0) || 1;
+    var f = fr(A[0].c.n < 0 ? -m : m, g), Rn = juntarEst(escalarEst(R, f), true), An = juntarEst(escalarEst(A, f));
+    Ls.push(LnF(uIt, "=", [FrF(itemsEst(Rn), itemsEst(An))], notaF("Simplificar", TINTA)));
+    return { valor: { num: Rn, den: An } };
+  }
+  function itemsValorEst(V) { return V.den ? [FrF(itemsEst(V.num), itemsEst(V.den))] : itemsEst(V.num); }
+  function textoValorEst(V) { return V.den ? "(" + textoTsEst(V.num) + ")/(" + textoTsEst(V.den) + ")" : textoTsEst(V.num); }
+
+  // ¿x' = V(x) ∈ C para todo x ∈ C? { ok: true } | { ok: false, its } (por que no) | null
+  function inversoEnEst(V, C, S) {
+    var mu = muestrasEst(C);
+    if (V.den) {
+      var r = raicesEst(V.den);
+      for (var i = 0; i < r.rac.length; i++) {
+        if (contieneEst(C, r.rac[i]) && !frCero(evalEst(V.num, { x: r.rac[i] })))
+          return { ok: false, its: [TF("x = " + frTexto(r.rac[i]) + " no tiene inverso (se anula el denominador)")] };
+      }
+      if (r.irr && C.base === "R" && !C.pos && !C.excl.length)
+        return { ok: false, its: [TF("Los x que anulan " + textoTsEst(V.den) + " no tienen inverso")] };
+    }
+    var valor = function (x) {
+      var d = V.den ? evalEst(V.den, { x: x }) : fr(1);
+      return frCero(d) ? null : frDiv(evalEst(V.num, { x: x }), d);
+    };
+    var c = buscarEst(["x"], mu, function (vals) { var v = valor(vals.x); return v && !contieneEst(C, v); });
+    if (c) return { ok: false, its: [TF("Para x = " + frTexto(c.x) + ": x' = ")].concat(itemNumEst(valor(c.x)), [TF(" ∉ " + S)]) };
+    // x' no puede dar un elemento excluido
+    for (var k = 0; k < C.excl.length; k++) {
+      var a = C.excl[k], Q = restaEst(V.num, V.den ? escalarEst(V.den, a) : [monoEst(a)]);
+      if (!Q.length) return { ok: false, its: [TF("x' = " + frTexto(a) + " ∉ " + S)] };
+      if (constanteEst(Q)) continue;
+      var rq = raicesEst(Q), mala = rq.rac.filter(function (z) { return contieneEst(C, z) && valor(z); })[0];
+      if (mala) return { ok: false, its: [TF("Para x = " + frTexto(mala) + ": x' = " + frTexto(a) + " ∉ " + S)] };
+      if (rq.irr && C.base === "R") return null;
+      if (C.base === "R" && Q.some(function (t) { return gradoEst(t, "x") > 2; })) return null;
+    }
+    var poli = !V.den, noNeg = V.num.concat(V.den || []).every(function (t) { return t.c.n >= 0; });
+    if (C.base === "Z" && !C.pos) return poli ? { ok: true } : null; // en −6..6 dio entero
+    if (C.base === "N" || C.base === "N0" || C.pos) return noNeg && V.num.length ? { ok: true } : null;
+    return { ok: true };
+  }
+
+  // analiza una propiedad: los renglones del desarrollo (como lineas con
+  // notas) y lo que se concluye. ctx.e0: el neutro (para el inverso).
+  // null si la operacion no se puede resolver.
+  function analizarEst(p, defs, S, C, ctx) {
+    var sinPoli = { motivo: "Sin resolver: solo se resuelven operaciones polinómicas (se puede dividir por números)" };
+    if (!p.resolver) return null;
+    if (defs.some(function (d) { return !d.arbol; })) return sinPoli;
+    if (p.resolver === "inverso" && !ctx.e0) return { motivo: "Sin resolver: no se pudo determinar el elemento neutro" };
+    var o = function (k, a, b) {
+      var h = function (x) { return typeof x === "string" ? { v: x } : x; };
+      return { k: k, a: h(a), b: h(b) };
+    };
+    var lados = p.lados(o), r = desarrollarPropiedad(p, defs, S, defs), L = [], vals = {};
+    var partir = function (s) { var k = s.indexOf(" = "); return [s.slice(0, k), s.slice(k + 3)]; };
+    r.desarrollo.forEach(function (s, i) {
+      if (lados.length === 1 && i) L.push(LnF(null, "=", s.slice(2)));
+      else { var pr = partir(s); L.push(LnF(pr[0], "=", pr[1])); }
+    });
+    var ultimo = r.desarrollo[r.desarrollo.length - 1];
+    var actual = lados.length === 1 ? (r.desarrollo.length > 1 ? ultimo.slice(2) : partir(ultimo)[1]) : ultimo;
+    if (p.resolver === "inverso") {
+      vals.e = ctx.e0;
+      var izq = partir(ultimo)[0];
+      L.push(LnF(izq, "=", itemNumEst(ctx.e0, COLOR_DATO), notaF("Reemplazar e = " + frTexto(ctx.e0) + " (el neutro)", COLOR_DATO)));
+      actual = izq + "=" + frTexto(ctx.e0);
+    }
+    var arboles = lados.map(function (n) { return arbolEst(n, defs, vals); });
+    var poner = lados.length > 1
+      ? function (its, nota) { L.push(LnF(its[0], "=", its[1], nota)); }
+      : function (its, nota) { L.push(LnF(null, "=", its[0], nota)); };
+    // en la L.C.I. alcanza con la definicion: el polinomio se arma sin escribirlo
+    var N = normalizarEst(arboles, actual, p.resolver === "lci" ? function () {} : poner, p.resolver === "igualdad");
+    if (!N) return sinPoli;
+    var op = defs[0].op, res = null;
+    if (p.resolver === "lci") {
+      if (!C) return { lineas: L, res: null };
+      var cz = cerradoEst(N[0], C, op);
+      if (!cz) L.push(libreEst("No se pudo decidir si el resultado está siempre en " + S, null, true));
+      else if (cz.ok) {
+        L.push(libreEst(cz.porque, null, true));
+        L.push(libreEst("∴ " + op + " es ley de composición interna en " + S, "ok"));
+      } else {
+        var xs = operandoNumEst(cz.vals.x), ys = operandoNumEst(cz.vals.y);
+        L.push(libreEst("Contraejemplo: x = " + frTexto(cz.vals.x) + ", y = " + frTexto(cz.vals.y), null, true));
+        L.push(libreEst([TF(xs + " " + op + " " + ys + " = " + reemplazar(defs[0], xs, ys) + " = ")]
+          .concat(itemNumEst(cz.valor), [TF(" ∉ " + S)]), "mal"));
+        L.push(libreEst("∴ " + op + " no es ley de composición interna en " + S));
+      }
+      res = cz ? cz.ok : null;
+    } else if (p.resolver === "igualdad") {
+      var nombre = p.clave === "distributiva" ? "distributiva respecto de " + defs[1].op : p.clave;
+      if (!restaEst(N[0], N[1]).length) {
+        L.push(libreEst("Los dos miembros son iguales: " + op + " es " + nombre, "ok", true));
+        res = true;
+      } else {
+        L.push(libreEst("Los miembros no son iguales: " + op + " no es " + nombre, null, true));
+        var vs = ["x", "y", "z"].filter(function (v) { return N[0].concat(N[1]).some(function (t) { return t.e[v]; }) ||
+          JSON.stringify(lados).indexOf('"' + v + '"') >= 0; });
+        var ce = buscarEst(vs, muestrasEst(C), function (vv) { return !frIgual(evalEst(N[0], vv), evalEst(N[1], vv)); });
+        if (ce) {
+          var numerico = function (n) {
+            if (n.v !== undefined) return { v: ce[n.v] ? operandoNumEst(ce[n.v]) : n.v };
+            return { k: n.k, a: numerico(n.a), b: numerico(n.b) };
+          };
+          L.push(libreEst("Contraejemplo: " + vs.map(function (v) { return v + " = " + frTexto(ce[v]); }).join(", ")));
+          L.push(libreEst([TF(imprimirEstructura(numerico(lados[0]), defs, true) + " = ")].concat(itemNumEst(evalEst(N[0], ce)),
+            [TF(" ≠ ")], itemNumEst(evalEst(N[1], ce)), [TF(" = " + imprimirEstructura(numerico(lados[1]), defs, true))]), "mal"));
+        }
+        res = false;
+      }
+    } else {
+      var u = p.resolver === "neutro" ? "e" : "x'", lado = p.lado;
+      var D = despejarEst(N[0], N[1], u, L);
+      if (D.error && p.resolver === "neutro") return { lineas: L, res: coeficientesEst(restaEst(N[0], N[1]), C, S, lado, L) };
+      if (D.error) { L.push(libreEst("No se puede despejar " + u + " (aparece elevado a una potencia)", null, true)); return { lineas: L, res: null }; }
+      if (p.resolver === "neutro") {
+        if (D.todos) { L.push(libreEst("Vale para todo e: todos los elementos son neutros por " + lado, "ok", true)); res = { ok: true, todos: true }; }
+        else if (D.nunca) { L.push(libreEst("La igualdad no se cumple: no existe neutro por " + lado, "mal", true)); res = { ok: false }; }
+        else if (D.valor.den || !constanteEst(D.valor.num)) {
+          L.push(libreEst("e depende de x: no existe neutro por " + lado, "mal", true));
+          res = { ok: false };
+        } else {
+          var e0 = valorConstEst(D.valor.num);
+          if (!C) { L.push(libreEst([TF("Neutro por " + lado + ": e = ")].concat(itemNumEst(e0)), "ok", true)); res = { ok: true, e0: e0 }; }
+          else if (contieneEst(C, e0)) {
+            L.push(libreEst([TF("e = ")].concat(itemNumEst(e0), [TF(" ∈ " + S + ": existe neutro por " + lado)]), "ok", true));
+            res = { ok: true, e0: e0 };
+          } else {
+            L.push(libreEst([TF("e = ")].concat(itemNumEst(e0), [TF(" ∉ " + S + ": no existe neutro por " + lado)]), "mal", true));
+            res = { ok: false };
+          }
+        }
+      } else {
+        if (D.todos) { L.push(libreEst("Vale para todo x': todo elemento tiene inverso por " + lado, "ok", true)); res = { ok: true }; }
+        else if (D.nunca) { L.push(libreEst("La igualdad no se cumple: no hay inverso por " + lado, "mal", true)); res = { ok: false }; }
+        else if (!C) { res = { ok: true, V: D.valor }; }
+        else {
+          var iv = inversoEnEst(D.valor, C, S);
+          if (!iv) { L.push(libreEst("No se pudo decidir si x' está siempre en " + S, null, true)); res = null; }
+          else if (iv.ok) {
+            L.push(libreEst([TF("x' = ")].concat(itemsValorEst(D.valor), [TF(" ∈ " + S + " para todo x ∈ " + S)]), "ok", true));
+            res = { ok: true, V: D.valor };
+          } else {
+            L.push(libreEst(iv.its, "mal", true));
+            L.push(libreEst("∴ No todo elemento tiene inverso por " + lado));
+            res = { ok: false };
+          }
+        }
+      }
+    }
+    return { lineas: L, res: res };
+  }
+  // neutro con e elevado a una potencia: Q(x, e) = 0 para todo x, asi que
+  // el coeficiente de cada potencia de x (un polinomio en e) tiene que ser 0
+  function coeficientesEst(Q, C, S, lado, L) {
+    var grupos = {};
+    Q.forEach(function (t) {
+      var k = gradoEst(t, "x"), e = {};
+      for (var v in t.e) if (v !== "x") e[v === "e" ? "x" : v] = t.e[v]; // en e (como x, para las raices)
+      (grupos[k] = grupos[k] || []).push(monoEst(t.c, e));
+    });
+    var ks = Object.keys(grupos).map(Number).sort(function (a, b) { return b - a; });
+    var enE = function (P) { return textoTsEst(P.map(function (t) { return monoEst(t.c, t.e.x ? { e: t.e.x } : {}); })); };
+    var pot = function (k) { return k ? "x" + (k > 1 ? String(k).split("").map(function (c) { return SUPER[c]; }).join("") : "") : "término independiente"; };
+    L.push(libreEst("Para que valga para todo x, cada coeficiente tiene que ser 0:", null, true));
+    ks.forEach(function (k) { L.push(libreEst(pot(k) + ":  " + enE(juntarEst(grupos[k])) + " = 0")); });
+    var imposible = ks.filter(function (k) { return constanteEst(juntarEst(grupos[k])); })[0];
+    if (imposible !== undefined) {
+      L.push(libreEst("La del " + pot(imposible) + " es imposible: no existe neutro por " + lado, "mal"));
+      return { ok: false };
+    }
+    var cand = raicesEst(juntarEst(grupos[ks[0]])).rac.filter(function (r) {
+      return ks.every(function (k) { return frCero(evalEst(juntarEst(grupos[k]), { x: r })); });
+    });
+    if (!cand.length) { L.push(libreEst("No hay un e que las cumpla a todas: no existe neutro por " + lado, "mal")); return { ok: false }; }
+    var es = cand.filter(function (r) { return !C || contieneEst(C, r); });
+    var lista = [];
+    cand.forEach(function (r, i) { lista = lista.concat(i ? [TF(i === cand.length - 1 ? " y " : ", ")] : [], itemNumEst(r)); });
+    L.push(libreEst([TF(cand.length > 1 ? "Las cumplen e = " : "Las cumple e = ")].concat(lista)));
+    if (!es.length) { L.push(libreEst((cand.length > 1 ? "Ninguno está en " : "No está en ") + S + ": no existe neutro por " + lado, "mal")); return { ok: false }; }
+    L.push(libreEst([TF((C ? "En " + S + ", " : "") + (es.length > 1 ? "son neutros por " + lado + ": e = " : "existe neutro por " + lado + ": e = "))]
+      .concat([].concat.apply([], es.map(function (r, i) { return (i ? [TF(" y ")] : []).concat(itemNumEst(r)); }))), "ok"));
+    return { ok: true, e0: es[0], es: es };
+  }
+
+  // neutro de los dos lados: { ok, e0 } o null si no se pudo decidir
+  function neutroBilateralEst(rd, ri) {
+    if (!rd || !ri) return null;
+    if (rd.ok === false || ri.ok === false) return { ok: false };
+    if (rd.todos && ri.todos) return null;
+    if (rd.todos) return ri;
+    if (ri.todos) return rd;
+    // con potencias puede haber varios por un lado: sirve uno que este en los dos
+    var comun = (rd.es || [rd.e0]).filter(function (a) { return (ri.es || [ri.e0]).some(function (b) { return frIgual(a, b); }); });
+    return comun.length ? { ok: true, e0: comun[0] } : { ok: false };
+  }
+
   // par ordenado (A, *): una operacion; terna ordenada (A, *, ∘): dos
   function cantidadOpsEst(op) { return op.tipo === "terna" ? 2 : 1; }
 
@@ -8239,7 +8931,9 @@
     var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20;
     var lh = tam * fuente.lh, sangria = Math.round(tam * 1.5), y = oy, finTexto = oy;
     var filas = op.filas.slice(0, cantidadOpsEst(op)).map(function (f) {
-      return { f: f, d: leerOperacion(f.texto) };
+      var d = leerOperacion(f.texto);
+      if (!d.error) d.arbol = leerArbolEst(d.der, [d.a, d.b]);
+      return { f: f, d: d };
     }).filter(function (x) { return !x.d.error; });
     if (!filas.length) return;
     // el conjunto es el de la estructura: se escribe en la primera fila
@@ -8279,24 +8973,86 @@
       renglones.forEach(function (s, i) { linea(x + sangria + (alinear ? maxAntes - antes[i] : 0), s, TINTA); });
       guia([[x + dx, y0], [x + dx, finTexto + 2]], color, 1);
     }
-    function definiciones(x, p, defs, genericos, color) {
+    // renglones con notas (los del desarrollo resuelto), con su linea
+    var opF = { fuente: op.fuente, tamTexto: op.tamTexto, notas: true };
+    function renglones(x, lineas) {
+      var yf = dibujarBloqueF(lineas, x, y, opF, agregar);
+      finTexto = yf - lh * 0.2;
+      y = yf + 6;
+    }
+    function definicionF(x, etiqueta, lineas, color) {
+      linea(x, etiqueta, color);
+      var y0 = finTexto + 2;
+      renglones(x + sangria, lineas);
+      guia([[x + dx, y0], [x + dx, finTexto + 2]], color, 1);
+    }
+    var C = op.resolver ? leerConjuntoEst(S) : null;
+    // devuelve lo que se concluyo (con «Resolver»)
+    function definiciones(x, p, defs, genericos, color, ctx) {
       var r = desarrollarPropiedad(p, defs, S, genericos);
       if (op.general) definicion(x, "Definición general:", [r.general], color);
       definicion(x, "Definición aplicada:", r.aplicada, color);
+      var a = op.resolver ? analizarEst(p, defs, S, C, ctx || {}) : null;
+      if (a && a.lineas) { definicionF(x, "Desarrollo:", a.lineas, color); return a.res; }
       if (r.desarrollo.length > 1 || r.desarrollo[0].indexOf(" = ") >= 0) definicion(x, "Desarrollo:", r.desarrollo, color);
+      if (a && a.motivo) renglones(x, [libreEst(a.motivo)]);
+      return null;
+    }
+    // el neutro sin escribirlo (para el inverso, si no se pidio el neutro)
+    function neutroCalladoEst(defs) {
+      var neutro = PROPIEDADES_EST.filter(function (p) { return p.clave === "neutro"; })[0];
+      var rs = neutro.sub.map(function (s) { var a = analizarEst(s, defs, S, C, {}); return a && a.lineas ? a.res : null; });
+      return neutroBilateralEst(rs[0], rs[1]);
     }
     function propiedades(x, fila, i) {
-      var defs = [fila.d], gen = [GENERICOS_EST[i]], color = fila.f.color;
+      var defs = [fila.d], gen = [GENERICOS_EST[i]], color = fila.f.color, res = {};
       PROPIEDADES_EST.forEach(function (p) {
         if (!op[p.clave]) return;
         seccion(x, p.titulo(), color, function (x2) {
-          if (!p.sub) return definiciones(x2, p, defs, gen, color);
+          if (!p.sub) { res[p.clave] = definiciones(x2, p, defs, gen, color); return; }
           if (op.general) definicion(x2, "Definición general:", [desarrollarPropiedad(p, defs, S, gen).general], color);
-          p.sub.forEach(function (s) {
-            seccion(x2, s.titulo(), color, function (x3) { definiciones(x3, s, defs, gen, color); });
+          var ctx = {};
+          if (p.clave === "inverso" && op.resolver && fila.d.arbol) {
+            var n = res.neutro !== undefined ? res.neutro : neutroCalladoEst(defs);
+            if (n && n.ok === false) {
+              renglones(x2, [libreEst("No existe elemento neutro: no se puede hablar de inversos", "mal")]);
+              res.inverso = { ok: false };
+              return;
+            }
+            ctx.e0 = n && n.e0;
+          }
+          var rs = p.sub.map(function (s) {
+            var r = null;
+            seccion(x2, s.titulo(), color, function (x3) { r = definiciones(x3, s, defs, gen, color, ctx); });
+            return r;
           });
+          if (!op.resolver || !fila.d.arbol) return;
+          if (p.clave === "neutro") {
+            var nb = res.neutro = neutroBilateralEst(rs[0], rs[1]);
+            if (nb && nb.ok) renglones(x2, [libreEst([TF("El elemento neutro es e = ")].concat(itemNumEst(nb.e0)), "ok")]);
+            else if (nb) renglones(x2, [libreEst("No existe elemento neutro (tiene que ser el mismo por derecha y por izquierda)", "mal")]);
+          } else if (rs[0] && rs[1]) {
+            var ok = rs[0].ok && rs[1].ok;
+            res.inverso = { ok: ok };
+            if (ok && rs[0].V) renglones(x2, [libreEst([TF("Todo x ∈ " + S + " tiene inverso: x' = ")].concat(itemsValorEst(rs[0].V)), "ok")]);
+            else if (ok) renglones(x2, [libreEst("Todo x ∈ " + S + " tiene inverso", "ok")]);
+            else renglones(x2, [libreEst("No todo elemento de " + S + " tiene inverso", "mal")]);
+          }
         });
       });
+      return res;
+    }
+    // con todas las propiedades resueltas: semigrupo, monoide, grupo...
+    function clasificar(x, fila, res) {
+      var cl = ["lci", "asociativa", "conmutativa", "neutro", "inverso"];
+      if (!op.resolver || !C || cl.some(function (k) { return !op[k] || res[k] === null || res[k] === undefined; })) return;
+      var est = "(" + S + ", " + fila.d.op + ")", conm = res.conmutativa, t, ok = true;
+      if (!res.lci) { t = est + " no es una estructura algebraica: " + fila.d.op + " no es L.C.I."; ok = false; }
+      else if (!res.asociativa) { t = est + " no es semigrupo: " + fila.d.op + " no es asociativa"; ok = false; }
+      else if (!res.neutro.ok) t = est + " es un semigrupo" + (conm ? " conmutativo" : "") + " (sin neutro)";
+      else if (!res.inverso.ok) t = est + " es un monoide" + (conm ? " conmutativo" : "") + " (no todos tienen inverso)";
+      else t = est + " es un grupo" + (conm ? " abeliano" : " (no abeliano)");
+      renglones(x, [libreEst("Conclusión: " + t, ok ? "ok" : "mal", true)]);
     }
     // un par (A, *): la operacion escrita y todas sus propiedades
     function estudioPar(x, fila, i) {
@@ -8306,7 +9062,7 @@
             ",  con " + fila.d.a + ", " + fila.d.b + " ∈ " + S, fila.f.color);
           y += lh * 0.6;
         }
-        propiedades(x2, fila, i);
+        clasificar(x2, fila, propiedades(x2, fila, i));
       });
     }
     if (!terna) return estudioPar(ox, filas[0], 0);
@@ -17671,11 +18427,13 @@
   }
 
   // análisis de funciones al azar: una función (con dominio y codominio cuando hace falta).
-  // Fácil: lineal, o cuadrática con raíces enteras.
+  // Fácil: lineal (a veces con pendiente fraccionaria), cuadrática con raíces enteras,
+  //   cuadrado perfecto o incompleta (x² − 9, 4 − x², x² + 1).
   // Media: cuadrática con raíces irracionales o coeficiente principal ±2, homográfica o
-  //   exponencial (con un cero entero).
+  //   exponencial de base 2, 3, 1/2 o 1/3 (con un cero entero, a veces restada: 8 − 2ˣ).
   // Difícil: cúbica con alguna raíz racional, logarítmica, homográfica biyectiva
-  //   (codominio ℝ − {asíntota}) o cuadrática restringida a [vértice, ∞) y biyectiva.
+  //   (codominio ℝ − {asíntota}), cuadrática restringida a [vértice, ∞) y biyectiva o
+  //   exponencial biyectiva (codominio la imagen).
   function aleatorioAnalisis(azar, dificultad) {
     function sinCero(min, max) { var n = 0; while (!n) n = azar.entero(min, max); return n; }
     function num(n) { return n < 0 ? "−" + -n : String(n); }
@@ -17689,30 +18447,45 @@
     }
     function homografica() {
       for (;;) {
-        var a = sinCero(-3, 3), b = sinCero(-5, 5), c = sinCero(-4, 4);
+        var a = sinCero(-3, 3), b = sinCero(-6, 6), c = sinCero(-5, 5);
         if (a * c + b !== 0) return { t: "(" + textoPoliEnteros([b, a], "x") + ")/(" + textoPoliEnteros([-c, 1], "x") + ")", a: a };
       }
     }
     if (dificultad === "facil") {
-      if (azar.elegir([true, false])) return fila(textoPoliEnteros([sinCero(-8, 8), sinCero(-4, 4)], "x"));
-      var r = dosRaices(-4, 4);
+      var tf = azar.entero(1, 10);
+      if (tf <= 3) return fila(textoPoliEnteros([sinCero(-10, 10), sinCero(-5, 5)], "x"));
+      if (tf === 4) {
+        // pendiente fraccionaria: 1/2x − 3
+        var pf = azar.elegir(["1/2", "1/3", "3/2", "2/3"]), bf = sinCero(-6, 6);
+        return fila((azar.elegir([true, false]) ? "−" : "") + pf + "x " + (bf < 0 ? "− " + -bf : "+ " + bf));
+      }
+      if (tf === 5) {
+        // incompleta: x² − 9, 4 − x², x² + 1
+        // c del mismo signo que a: sin ceros; si no, c = ∓n² y los ceros son ±n
+        var sf = azar.elegir([1, -1]), nf = azar.entero(1, 5);
+        return fila(textoCuadratica(sf, 0, azar.entero(1, 3) === 1 ? sf * azar.entero(1, 9) : -sf * nf * nf));
+      }
+      if (tf === 6) { var hf = sinCero(-5, 5); return fila(cuadRaices(azar.elegir([1, -1]), hf, hf)); }
+      var r = dosRaices(-5, 5);
       return fila(cuadRaices(azar.elegir([1, -1]), r[0], r[1]));
     }
     if (dificultad === "media") {
       var tipo = azar.entero(1, 3);
       if (tipo === 1) {
-        if (azar.elegir([true, false])) { var q = dosRaices(-3, 3); return fila(cuadRaices(azar.elegir([2, -2]), q[0], q[1])); }
+        if (azar.elegir([true, false])) { var q = dosRaices(-4, 4); return fila(cuadRaices(azar.elegir([2, -2]), q[0], q[1])); }
         for (;;) {
-          var a = azar.elegir([1, -1]), b = azar.entero(-6, 6), c = sinCero(-6, 6), D = b * b - 4 * a * c;
+          var a = azar.elegir([1, -1, 1, -1, 2, -2]), b = azar.entero(-7, 7), c = sinCero(-6, 6), D = b * b - 4 * a * c;
           if (D > 0 && Math.round(Math.sqrt(D)) * Math.round(Math.sqrt(D)) !== D) return fila(textoCuadratica(a, b, c));
         }
       }
       if (tipo === 2) return fila(homografica().t);
-      var base = azar.elegir([2, 3]), k = azar.elegir([1, 1, 5 - base]), h = azar.entero(-2, 2), m = azar.entero(1, base === 2 ? 3 : 2);
-      var v = k * Math.pow(base, m);
-      return fila((k === 1 ? "" : k + "·") + base + "^" + (h ? "(" + xMas(-h) + ")" : "x") + " − " + v);
+      // k·bˣ⁻ʰ − v con v = k·bᵐ (el cero es x = h + m); con base 1/b, v = k·bᵐ y el cero es x = h − m
+      var bb = azar.elegir([2, 2, 3]), inv = azar.entero(1, 3) === 1, k = azar.elegir([1, 1, 5 - bb]);
+      var h = azar.entero(-2, 2), m = azar.entero(1, bb === 2 ? 3 : 2), v = k * Math.pow(bb, m);
+      var pot = (k === 1 ? "" : k + "·") + (inv ? "(1/" + bb + ")" : bb) + "^" + (h ? "(" + xMas(-h) + ")" : "x");
+      return fila(azar.entero(1, 4) === 1 ? v + " − " + pot : pot + " − " + v);
     }
-    var t2 = azar.entero(1, 4);
+    var t2 = azar.entero(1, 5);
     if (t2 === 1) {
       // cúbica desde las raíces: a(x − r1)(x − r2)(x − r3), a veces con una raíz p/2
       var R = [azar.entero(-3, 3), azar.entero(-3, 3)], P = [1];
@@ -17727,6 +18500,13 @@
       return fila((azar.entero(1, 4) === 1 ? "−" : "") + "log" + bl + "(" + xMas(hl) + ")" + (vl < 0 ? " − " + -vl : " + " + vl));
     }
     if (t2 === 3) { var H = homografica(); return fila(H.t, "", "ℝ − {" + num(H.a) + "}"); }
+    if (t2 === 5) {
+      // exponencial biyectiva: el codominio es la imagen, (c, ∞) o (−∞, c)
+      var be = azar.elegir(["2", "3", "(1/2)"]), he = azar.entero(-2, 2), ce = sinCero(-5, 5), resta = azar.elegir([true, false]);
+      var pe = be + "^" + (he ? "(" + xMas(-he) + ")" : "x");
+      return fila(resta ? num(ce) + " − " + pe : pe + (ce < 0 ? " − " + -ce : " + " + ce), "",
+        resta ? "(−∞, " + num(ce) + ")" : "(" + num(ce) + ", ∞)");
+    }
     var hv = azar.entero(-3, 3), kv = azar.entero(-5, 3);
     return fila(textoCuadratica(1, -2 * hv, hv * hv + kv), "[" + num(hv) + ", ∞)", "[" + num(kv) + ", ∞)");
   }
@@ -17987,6 +18767,7 @@
       },
       contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
       aleatorio: aleatorioAnalisis,
+      versionPractica: 2,
       agregarFila: "+ Función",
       placeholder: "Ej: 2x² − 3x + 1  ·  (2x + 1)/(x − 3)  ·  2^(x − 1) − 4  ·  log₂(x + 1)",
       nombreFila: { porDefecto: nombrePorDefecto, titulo: "Nombre de la función: f, g, h..." },
@@ -18396,7 +19177,7 @@
       defecto: {
         tipo: "par",
         filas: [{ texto: "x * y = x + y - 3", conjunto: "ℤ", color: COLORES[0] }],
-        lci: true, asociativa: true, conmutativa: false, neutro: true, inverso: true, distributiva: true,
+        lci: true, asociativa: true, conmutativa: false, neutro: true, inverso: true, distributiva: true, resolver: true,
         tamTexto: "M", fuente: "normal", titulos: true, general: true, escribirOperacion: true, guias: true,
         semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
@@ -18423,6 +19204,8 @@
         "reemplazando la operación por su definición paso a paso, sin resolver, alineado en el «=». El neutro y el inverso tienen su definición general y " +
         "una subsección por derecha y otra por izquierda. Cada par (A, *) es su propia sección. " +
         "La distributiva (solo en la terna) es de la primera operación respecto de la segunda. " +
+        "Con «Resolver» cada propiedad sigue hasta decidir si se cumple (con justificación o contraejemplo, " +
+        "despejando e y x'), en ℕ, ℕ₀, ℤ, ℚ, ℝ, ℝ⁺ o ℝ − {−1}; solo con definiciones polinómicas. " +
         "Seleccioná un desarrollo ya insertado para editarlo.",
       erroresFila: function (t) { var d = leerOperacion(t); return d.error ? [d.error] : []; },
       posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 200 }; },
@@ -18438,6 +19221,7 @@
           ui.chk("Elemento neutro (por derecha y por izquierda)", "neutro");
           ui.chk("Elemento inverso (por derecha y por izquierda)", "inverso");
           if (op.tipo === "terna") ui.chk("Distributividad de la 1.ª operación respecto de la 2.ª", "distributiva");
+          ui.chk("Resolver: analizar si se cumple cada propiedad (con justificación o contraejemplo)", "resolver");
         });
         ui.seg("Texto", "tamTexto", tam);
         ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));

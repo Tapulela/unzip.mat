@@ -566,6 +566,25 @@ ESTRUCTURAS ALGEBRAICAS (prototipo)
   existencia de neutro (x * e = e * x = x), de inverso
   (x * x' = x' * x = e) y, con dos filas, distributividad de la primera
   operacion sobre la segunda.
+- "Resolver" (marcado de entrada): ademas de escribir, analiza si cada
+  propiedad se cumple:
+      asociativa, conmutativa, distributiva: desarrolla los dos miembros
+        (distributiva, terminos semejantes) y los compara; si no son
+        iguales da un contraejemplo (1 * (0 * 0) = 2 ≠ 4 = (1 * 0) * 0)
+      L.C.I.: justifica ("sumas, restas y productos de enteros son
+        enteros") o da un contraejemplo (1 * 2 = 3/2 ∉ ℤ)
+      neutro: despeja e en x * e = x (restar en ambos miembros con
+        tachado, factor comun, dividir); si e depende de x no hay neutro;
+        controla que e este en el conjunto
+      inverso: reemplaza e por el neutro, despeja x' y controla que este
+        en el conjunto para todo x (por ejemplo, x = −1 no tiene inverso)
+  Con las cinco propiedades marcadas termina con la conclusion: grupo
+  abeliano, monoide, semigrupo...
+  Conjuntos que entiende: ℕ (desde 1), ℕ₀, ℤ, ℚ, ℝ, con ⁺ (ℝ⁺) o sin
+  algunos elementos (ℝ − {−1}). Con "A" u otro nombre resuelve igual,
+  pero sin controlar la pertenencia.
+  Solo resuelve operaciones polinomicas (se puede dividir por numeros:
+  (x + y)/2); con x/y, sin, |x|... deja el desarrollo con un aviso.
 - Opciones: escribir la operacion, los titulos y la definicion general;
   tamaño de texto y fuente.
 - Igual que los otros: "Ejemplo" (dos operaciones), "Restablecer", y si
