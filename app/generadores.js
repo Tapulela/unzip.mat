@@ -17348,6 +17348,39 @@
     return filas;
   }
 
+  // estructuras algebraicas al azar: la operación (o las dos de una terna) con sus
+  // coeficientes al azar y el conjunto. Fija el tipo (par o terna).
+  // Fácil: par (A, *) en ℤ, ℚ o ℝ con una operación lineal: x + y ± k, kx + ky, x − y ± k...
+  // Media: par con una operación con producto: x + y + kxy, kxy, (x + y)/k,
+  //   xy − kx − ky + c...
+  // Difícil: terna (A, ⊙, ⊕): ⊕ «suma corrida» (x + y − k) y ⊙ un «producto»
+  //   (x + y − kxy, kxy...), para ver también la distributiva de ⊙ respecto de ⊕.
+  function aleatorioEstructuras(azar, dificultad) {
+    function mas(k) { return k < 0 ? " - " + -k : " + " + k; }
+    function coef(k, v) { return (k === 1 ? "" : k === -1 ? "-" : k) + v; }
+    var v = azar.elegir([["x", "y"], ["x", "y"], ["a", "b"]]), x = v[0], y = v[1], xy = x + y;
+    var k = azar.entero(1, 5), s = azar.elegir([-1, 1]), c = azar.entero(2, 6);
+    var conj = azar.elegir(["ℤ", "ℚ", "ℝ"]);
+    function op(sim, def) { return x + " " + sim + " " + y + " = " + def; }
+    if (dificultad === "facil") {
+      var sim = azar.elegir(["*", "∘", "△", "⊕"]);
+      var def = azar.elegir([x + " + " + y + mas(s * k), x + " + " + y + mas(s * k), coef(c, x) + " + " + coef(c, y),
+        x + " - " + y + mas(s * k), coef(c, x) + " + " + y]);
+      return { filas: [{ texto: op(sim, def), conjunto: conj }], opciones: { tipo: "par" } };
+    }
+    if (dificultad === "media") {
+      var simM = azar.elegir(["*", "∘", "△", "⊕"]);
+      var defM = azar.elegir([x + " + " + y + (s < 0 ? " - " : " + ") + coef(k, xy),
+        coef(c, xy), "(" + x + " + " + y + ")/" + c, xy + " - " + coef(k, x) + " - " + coef(k, y) + mas(k * k + 1),
+        x + " + " + y + " + " + xy, coef(c, xy) + mas(s * k), "(" + x + " + " + y + ")/" + c + mas(s * k)]);
+      return { filas: [{ texto: op(simM, defM), conjunto: conj }], opciones: { tipo: "par" } };
+    }
+    var suma = op("⊕", x + " + " + y + mas(-k));
+    var prod = op("⊙", azar.elegir([x + " + " + y + " - " + coef(1, xy), x + " + " + y + " - " + coef(c, xy),
+      coef(c, xy), xy + " - " + coef(k, x) + " - " + coef(k, y) + mas(k * k + k)]));
+    return { filas: [{ texto: prod, conjunto: conj }, { texto: suma, conjunto: "" }], opciones: { tipo: "terna" } };
+  }
+
   // gráfico de funciones al azar: las funciones (como código: x => ...), con los
   // puntos de la tabla de valores, y los ejes (opciones xMin, xMax, yAuto, yMin, yMax).
   // Fácil: una lineal o una parábola x² + k, con tabla de valores.
@@ -18135,8 +18168,10 @@
         filas: [{ texto: "x * y = x + y - 3", conjunto: "ℤ", color: COLORES[0] }],
         lci: true, asociativa: true, conmutativa: false, neutro: true, inverso: true, distributiva: true,
         tamTexto: "M", fuente: "normal", titulos: true, general: true, escribirOperacion: true, guias: true,
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
-      contenido: ["filas", "tipo"],
+      contenido: ["filas", "tipo", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioEstructuras,
       agregarFila: "+ Operación",
       maxFilas: cantidadOpsEst,
       minFilas: cantidadOpsEst,
