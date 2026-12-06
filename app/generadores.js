@@ -15651,6 +15651,38 @@
     return "(2x² + 13x + 18) : (x + 2)";
   }
 
+  // MCM y MCD al azar: cada número es un factor común g (producto de primos) por
+  // factores propios, así comparten primos y el MCD no es trivial (en difícil, a
+  // veces es 1). Fácil: 2 números hasta 150 con 2, 3, 5 y 7; media: 3 números
+  // hasta 400 con los mismos primos; difícil: 3 o 4 números hasta 3000, también con 11 y 13.
+  function aleatorioMcm(azar, dificultad) {
+    var conf = {
+      facil: { cant: [2, 2], max: 150, primos: [2, 3, 5, 7], expG: 2, extra: [1, 2] },
+      media: { cant: [3, 3], max: 400, primos: [2, 3, 5, 7], expG: 2, extra: [1, 3] },
+      dificil: { cant: [3, 4], max: 3000, primos: [2, 3, 5, 7, 11, 13], expG: 3, extra: [2, 4] },
+    }[dificultad] || {};
+    for (var vuelta = 0; vuelta < 1000; vuelta++) {
+      // factor común: uno o dos primos (en difícil, a veces ninguno: coprimos entre todos)
+      var g = 1, k = dificultad === "dificil" && azar.entero(0, 9) === 0 ? 0 : azar.entero(1, 2);
+      for (var i = 0; i < k; i++) {
+        var pr = azar.elegir(conf.primos.slice(0, 3)), e = azar.entero(1, conf.expG);
+        for (var j = 0; j < e; j++) g *= pr;
+      }
+      var cant = azar.entero(conf.cant[0], conf.cant[1]), nums = [];
+      for (i = 0; i < cant; i++) {
+        var n = g, m = azar.entero(conf.extra[0], conf.extra[1]);
+        for (j = 0; j < m; j++) n *= azar.elegir(conf.primos);
+        nums.push(n);
+      }
+      var distintos = nums.filter(function (x, i) { return nums.indexOf(x) === i; }).length === nums.length;
+      if (!distintos || nums.some(function (x) { return x < 4 || x > conf.max; })) continue;
+      // que ninguno divida a todos los demás (si no, el MCD sale de mirar)
+      if (nums.some(function (x) { return nums.every(function (y) { return y % x === 0; }); })) continue;
+      return nums.sort(function (a, b) { return a - b; }).join(", ");
+    }
+    return "12, 18, 30";
+  }
+
   // ====================================================== GENERADORES
   // Cada generador define su contenido (filas), opciones, panel y como dibujar.
   // contenido: claves que "Restablecer" no toca (lo que se grafica, no el aspecto).
@@ -16356,8 +16388,10 @@
         filas: [{ texto: "12, 18, 30", color: COLORES[0] }],
         mcm: true, mcd: true, tablas: true, regla: true, notacion: "mayus", producto: "punto",
         tamTexto: "M", fuente: "normal", titulos: true, colorResultado: true, recuadro: false,
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
-      contenido: ["filas"],
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioMcm,
       agregarFila: "+ Números",
       placeholder: "Ej: 12, 18, 30",
       simbolos: [],
