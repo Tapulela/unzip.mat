@@ -15959,6 +15959,34 @@
     return { nombre: "z", texto: t, n: String(n) };
   }
 
+  // combinatoria al azar: varios cálculos, uno por fila.
+  // Fácil: una permutación y una variación o combinación con números chicos.
+  // Media: variación, combinación y una con repetición (VR o CR).
+  // Difícil: combinación con n grande, permutación con repetición y VR o CR.
+  function aleatorioCombinatoria(azar, dificultad) {
+    function vc(nMin, nMax, kMin, kMax, tipo) {
+      var n = azar.entero(nMin, nMax), k = azar.entero(kMin, Math.min(kMax, n - 1));
+      return n + " " + (tipo || azar.elegir(["V", "C"])) + " " + k;
+    }
+    function rep(dif) {
+      return azar.elegir([true, false]) ? azar.entero(2, dif ? 4 : 5) + " VR " + azar.entero(dif ? 3 : 2, dif ? 5 : 4)
+        : azar.entero(dif ? 4 : 3, dif ? 7 : 6) + " CR " + azar.entero(dif ? 3 : 2, 4);
+    }
+    if (dificultad === "facil") return ["P " + azar.entero(3, 6), vc(4, 7, 2, 3)];
+    if (dificultad === "media") {
+      var f = [vc(5, 9, 2, 4, "V"), vc(6, 10, 2, 4, "C"), rep()];
+      return azar.elegir([true, false]) ? f : [f[1], f[0], f[2]];
+    }
+    var partes = [], m = azar.entero(2, 3);
+    for (var i = 0; i < m; i++) partes.push(azar.entero(1, 3));
+    if (Math.max.apply(null, partes) < 2) partes[0] = azar.entero(2, 3);
+    if (azar.elegir([true, false])) partes.push(1);
+    var n = partes.reduce(function (a, b) { return a + b; }, 0);
+    while (n < 5) { var x = azar.entero(1, 3); partes.push(x); n += x; }
+    var nc = azar.entero(8, 12);
+    return [nc + " C " + azar.entero(3, nc - 3), "PR " + n + "; " + partes.filter(function (x) { return x > 1; }).join(", "), rep(true)];
+  }
+
   // ====================================================== GENERADORES
   // Cada generador define su contenido (filas), opciones, panel y como dibujar.
   // contenido: claves que "Restablecer" no toca (lo que se grafica, no el aspecto).
@@ -16571,8 +16599,10 @@
         desarrollo: "simplificar", fracciones: "barra", disposicion: "abajo", notacion: "sub", repeticion: "R",
         tamTexto: "M", fuente: "normal", titulos: true, formula: true, tachar: true,
         colorResultado: true, recuadro: false, notas: true,
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
-      contenido: ["filas"],
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioCombinatoria,
       agregarFila: "+ Cálculo",
       placeholder: "Ej: 6 V 2  ·  5 C 3  ·  P 4",
       simbolos: [["P", "P ", "Permutaciones: P 5"], ["V", " V ", "Variaciones: 6 V 2"], ["C", " C ", "Combinaciones: 6 C 2"],
