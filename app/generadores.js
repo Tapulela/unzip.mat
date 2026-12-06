@@ -15479,6 +15479,64 @@
     return "x² − 5x + 6";
   }
 
+  // factor lineal ax + b (enteros, a ≠ 0): si a < 0 < b va primero el número (3 − 6x)
+  function textoFactorLineal(a, b) {
+    if (a < 0 && b > 0) return b + " − " + (a === -1 ? "" : -a) + "x";
+    return textoCuadratica(0, a, b);
+  }
+  // inecuación de 2.º grado al azar, con dos raíces distintas: fácil, factorizada
+  // (x − p)(x − q) con raíces enteras; media, factorizada con raíces racionales
+  // (5x − 2)(3 − 6x), a veces con un número adelante o con el 0 a la izquierda;
+  // difícil, desarrollada (raíces racionales o irracionales), a veces con
+  // términos en los dos miembros.
+  function aleatorioInecuaciones2(azar, dificultad) {
+    function primos(p, q) { return mcd(Math.abs(p), Math.abs(q)) === 1; }
+    function esCuadrado(n) { var r = Math.round(Math.sqrt(n)); return r * r === n; }
+    var rel = azar.elegir(["<", ">", "≤", "≥"]);
+    for (var vuelta = 0; vuelta < 1000; vuelta++) {
+      if (dificultad === "facil") {
+        var r1 = azar.entero(-9, 9), r2 = azar.entero(-9, 9);
+        if (!r1 || !r2 || r1 === r2) continue;
+        return "(" + textoFactorLineal(1, -r1) + ")(" + textoFactorLineal(1, -r2) + ") " + rel + " 0";
+      }
+      if (dificultad === "media") {
+        // (p x − q)(r x − s), raíces q/p y s/r distintas; cada factor puede ir al revés (−p x + q)
+        var p = azar.entero(1, 6), q = azar.entero(-7, 7), r = azar.entero(1, 6), s = azar.entero(-7, 7);
+        if (!q || !s || !primos(p, q) || !primos(r, s) || q * r === s * p || p * r === 1) continue;
+        var f1 = azar.entero(0, 2) ? [p, -q] : [-p, q], f2 = azar.entero(0, 2) ? [r, -s] : [-r, s];
+        var k = azar.elegir([1, 1, 1, 1, 2, 3, -1, -2]);
+        // un factor con los dos términos negativos (−5x − 3) se escribe con el signo afuera
+        [f1, f2].forEach(function (f) { if (f[0] < 0 && f[1] < 0) f[0] = -f[0], f[1] = -f[1], k = -k; });
+        var lado = (k === 1 ? "" : k === -1 ? "−" : k < 0 ? "−" + -k : String(k)) +
+          "(" + textoFactorLineal(f1[0], f1[1]) + ")(" + textoFactorLineal(f2[0], f2[1]) + ")";
+        return azar.entero(0, 3) ? lado + " " + rel + " 0" : "0 " + rel + " " + lado;
+      }
+      var a, b, c;
+      if (azar.entero(0, 1)) {
+        // raíces racionales distintas
+        var m = azar.entero(1, 4), n = azar.entero(-7, 7), u = azar.entero(1, 3), w = azar.entero(-7, 7);
+        if (!n || !w || !primos(m, n) || !primos(u, w) || n * u === w * m) continue;
+        a = m * u; b = -(m * w + n * u); c = n * w;
+      } else {
+        // raíces irracionales
+        a = azar.entero(1, 3); b = azar.entero(-9, 9); c = azar.entero(-9, 9);
+        var d = b * b - 4 * a * c;
+        if (!c || d <= 0 || esCuadrado(d)) continue;
+      }
+      if (azar.entero(0, 3) === 0) a = -a, b = -b, c = -c;
+      if (Math.abs(a) > 12 || Math.abs(b) > 40 || Math.abs(c) > 60) continue;
+      // a veces con términos en el segundo miembro: P − (dx + e) = ax² + bx + c
+      if (azar.entero(0, 2) === 0) {
+        var dx = azar.entero(-5, 5), e = azar.entero(-9, 9);
+        if (!dx && !e) continue;
+        if (!(b + dx) && !(c + e)) continue;
+        return textoCuadratica(a, b + dx, c + e) + " " + rel + " " + textoCuadratica(0, dx, e);
+      }
+      return textoCuadratica(a, b, c) + " " + rel + " 0";
+    }
+    return "(x − 2)(x + 3) < 0";
+  }
+
   // ====================================================== GENERADORES
   // Cada generador define su contenido (filas), opciones, panel y como dibujar.
   // contenido: claves que "Restablecer" no toca (lo que se grafica, no el aspecto).
@@ -16316,8 +16374,10 @@
       defecto: {
         filas: [{ texto: "0 < (5x − 2)(3 − 6x)", color: "#e64980" }],
         notas: true, recta: true, colorLineas: true, tamTexto: "L", fuente: "codigo", estiloRecta: "rayado",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
-      contenido: ["filas"],
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioInecuaciones2,
       agregarFila: "+ Inecuación",
       placeholder: "Ej: (5x − 2)(3 − 6x) > 0  ·  x² − 5x + 6 ≤ 0",
       simbolos: [["x²", "x²", "x al cuadrado (también x^2)"], ["−", " − ", "Resta"], ["<", " < ", "Menor"], [">", " > ", "Mayor"],
