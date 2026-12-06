@@ -327,7 +327,18 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   (k = 1…9, fracciones exactas): si alguno no da lo mismo, o no hay estrategia
   (por ejemplo con dos potencias con k en un mismo término, como 2ⁿ·3ⁿ), se corta y queda «(El resto queda para completar a
   mano)». Si la
-  fórmula no vale para algún n de 1 a 8, lo avisa debajo de la fila. Los
+  fórmula no vale para algún n de 1 a 8, lo avisa debajo de la fila.
+  También demuestra divisibilidad (`pasosDivInd`): la expresión en el término y
+  `divisible por 3` en «Suma» (o `4^n − 1 divisible por 3`, `3 | 4^n − 1` en el
+  término). Paso 1 con las cuentas y «= 3·1»; hipótesis f(k) = 3q, q ∈ ℤ (en un
+  recuadro) con la potencia de mayor crecimiento despejada (sumar/restar el
+  resto en ambos miembros, tachado); paso 3 con potencias de igual base
+  (4^(k+1) = 4·4^k), la hipótesis reemplazada, la distributiva, los semejantes y
+  el factor común d (sirve con varias potencias, como 11^(n+2) + 12^(2n+1) por
+  133, y con un polinomio, como 3^(2n+2) − 8n − 9 por 64). Sin potencias
+  (n³ + 2n) se desarrolla f(k + 1) y se agrupa f(k). Cada renglón se controla
+  con BigInt (q = f(k)/d); si lo que sobra no es múltiplo de d (n³ − n por 6),
+  queda para completar a mano. Los
   exponentes son un ítem propio de `dibujarBloqueF` (`{ sup: [...] }`, más chico
   y subido), que también admite el miembro izquierdo como ítems y llaves por
   encima de los términos (`arriba`).

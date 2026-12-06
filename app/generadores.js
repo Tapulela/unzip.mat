@@ -13904,7 +13904,335 @@
     return { pasos: pasos, ok: !fallo && ult === meta };
   }
 
+  // ------------------------------------------------- divisibilidad
+  // Una fila tambien puede pedir que una expresion sea divisible por d:
+  // «4^n − 1 divisible por 3», «3 | 4^n − 1» o la expresion en el termino y
+  // «divisible por 3» en «Suma». Se escribe el paso 1 (n = 1, las cuentas y
+  // el multiplo de d), la hipotesis f(k) = d·q (q ∈ ℤ) con una potencia
+  // despejada y el paso 3: potencias de igual base (b^(k+1) = b·b^k), la
+  // hipotesis reemplazada, la distributiva, los semejantes y el factor comun d.
+  // Sin potencias (n³ + 2n), f(k + 1) se desarrolla y se agrupa f(k).
+  var COLOR_POT_DIV = "#0c8599";
+  function divisorInd(fila) {
+    var t = String(fila.texto || "").trim(), s = String(fila.suma || "").trim(), m;
+    var pal = "(?:es\\s+)?(?:divisible\\s+por|m[uú]ltiplo\\s+de|div)";
+    if ((m = new RegExp("^(.*?)\\s*" + pal + "\\s*(\\d+)\\s*\\.?$", "i").exec(t)) && m[1]) return { expr: m[1], d: +m[2] };
+    if ((m = /^(\d+)\s*[|∣]\s*(.+)$/.exec(t))) return { expr: m[2], d: +m[1] };
+    m = new RegExp("^" + pal + "\\s*(\\d+)\\s*\\.?$|^(\\d+)\\s*[|∣]$|^[|∣]\\s*(\\d+)$", "i").exec(s);
+    return m ? { expr: t, d: +(m[1] || m[2] || m[3]) } : null;
+  }
+  // valor entero exacto (BigInt) con las variables de `env` ({ n }, { k, q })
+  function valBigDiv(n, env) {
+    var a, b;
+    switch (n.k) {
+      case "num": if (n.v.d !== 1) errInd("Tiene que dar un número entero para cada n"); return BigInt(n.v.n);
+      case "var": if (env[n.nom] === undefined) errInd("Falta un valor"); return env[n.nom];
+      case "neg": return -valBigDiv(n.a, env);
+      case "+": return valBigDiv(n.a, env) + valBigDiv(n.b, env);
+      case "-": return valBigDiv(n.a, env) - valBigDiv(n.b, env);
+      case "*": return valBigDiv(n.a, env) * valBigDiv(n.b, env);
+      case "/":
+        a = valBigDiv(n.a, env); b = valBigDiv(n.b, env);
+        if (!b || a % b) errInd("Tiene que dar un número entero para cada n");
+        return a / b;
+      case "^":
+        b = valBigDiv(n.b, env);
+        if (b < 0n) errInd("Tiene que dar un número entero para cada n");
+        if (b > 300n) errInd("Los números son demasiado grandes");
+        return valBigDiv(n.a, env) ** b;
+    }
+    errInd("Con divisibilidad no se puede usar factorial");
+  }
+  // la expresion como terminos c·nʲ·b^(αn + β): { c, j, b (0: sin potencia), al, be, q }
+  function claveDiv(t) { return [t.q ? 1 : 0, t.j, t.b, t.al, t.be].join(","); }
+  function juntarDiv(ts) {
+    // misma base y mismo α: todas a la potencia de β menor (3^(n+1) = 3·3ⁿ)
+    var minB = {};
+    ts.forEach(function (t) { if (t.b) { var g = t.b + "," + t.al; minB[g] = minB[g] === undefined ? t.be : Math.min(minB[g], t.be); } });
+    var r = [];
+    ts.forEach(function (t0) {
+      var t = { c: t0.c, j: t0.j, b: t0.b, al: t0.al, be: t0.be, q: t0.q };
+      if (t.b) { var m = minB[t.b + "," + t.al]; t.c *= Math.pow(t.b, t.be - m); t.be = m; }
+      var g = r.filter(function (x) { return claveDiv(x) === claveDiv(t); })[0];
+      if (g) g.c += t.c; else r.push(t);
+    });
+    r.forEach(function (t) { if (!isFinite(t.c) || Math.abs(t.c) > 9e15) errInd("Los números son demasiado grandes"); });
+    return r.filter(function (t) { return t.c !== 0; });
+  }
+  function terminosDiv(n) {
+    var mul = function (A, B) {
+      if (!A || !B) return null;
+      var r = [];
+      for (var i = 0; i < A.length; i++) for (var j = 0; j < B.length; j++) {
+        var x = A[i], y = B[j];
+        if (x.b && y.b && x.b !== y.b) return null;
+        r.push({ c: x.c * y.c, j: x.j + y.j, b: x.b || y.b, al: x.al + y.al, be: x.be + y.be });
+      }
+      return juntarDiv(r);
+    };
+    var neg = function (A) { return A && A.map(function (t) { return { c: -t.c, j: t.j, b: t.b, al: t.al, be: t.be }; }); };
+    var A = n.a ? terminosDiv(n.a) : null, B;
+    switch (n.k) {
+      case "num": return n.v.d === 1 ? [{ c: n.v.n, j: 0, b: 0, al: 0, be: 0 }] : null;
+      case "var": return [{ c: 1, j: 1, b: 0, al: 0, be: 0 }];
+      case "neg": return neg(A);
+      case "+": B = terminosDiv(n.b); return A && B && juntarDiv(A.concat(B));
+      case "-": B = terminosDiv(n.b); return A && B && juntarDiv(A.concat(neg(B)));
+      case "*": return mul(A, terminosDiv(n.b));
+      case "/":
+        if (!A || tieneVarInd(n.b)) return null;
+        var D = valInd(n.b);
+        if (D.d !== 1 || !D.n || A.some(function (t) { return t.c % D.n; })) return null;
+        return A.map(function (t) { return { c: t.c / D.n, j: t.j, b: t.b, al: t.al, be: t.be }; });
+      case "^":
+        if (!tieneVarInd(n.b)) {
+          var e = valInd(n.b), r = [{ c: 1, j: 0, b: 0, al: 0, be: 0 }];
+          if (e.d !== 1 || e.n < 0 || e.n > 8) return null;
+          for (var q = 0; q < e.n && r; q++) r = mul(r, A);
+          return r;
+        }
+        if (tieneVarInd(n.a)) return null;
+        var b = valInd(n.a), p = poliInd(n.b);
+        if (b.d !== 1 || b.n < 2 || !p || gradoInd(p) !== 1 || p[1].d !== 1 || p[1].n < 1 || p[0].d !== 1) return null;
+        return [{ c: 1, j: 0, b: b.n, al: p[1].n, be: p[0].n }];
+    }
+    return null;
+  }
+  function potDiv(t, nom) { return opInd("^", numInd(fr(t.b)), linealInd([fr(t.be), fr(t.al)], nom)); }
+  function nodoDiv(t, nom) {
+    var fs = [];
+    if (t.q) fs.push(varInd("q"));
+    if (t.j) fs.push(t.j === 1 ? varInd(nom) : opInd("^", varInd(nom), numInd(fr(t.j))));
+    if (t.b) fs.push(potDiv(t, nom));
+    var core = fs.reduce(function (r, f) { return r ? opInd("*", r, f) : f; }, null);
+    if (!core) return numInd(fr(t.c));
+    return t.c === 1 ? core : t.c === -1 ? { k: "neg", a: core } : opInd("*", numInd(fr(t.c)), core);
+  }
+  function conCDiv(t, c) { return { c: c, j: t.j, b: t.b, al: t.al, be: t.be, q: t.q }; }
+  // terminos uno detras de otro (sin juntar), cada uno con su color y tachado
+  function itsTerminosDiv(lst) {
+    var its = [];
+    lst.forEach(function (x, i) {
+      var neg = esNegInd(x.n), a = neg ? negarInd(x.n) : x.n;
+      var parte = (i ? [TF(neg ? " − " : " + ")] : neg ? [TF("−")] : []).concat(escribirInd(a));
+      if (x.color) parte.forEach(function (it) { if (!it.color) it.color = x.color; });
+      its = its.concat(x.tach ? tachS(parte) : parte);
+    });
+    return its;
+  }
+  function notaSumarDiv(ts) {
+    if (ts.every(function (t) { return t.c < 0; })) {
+      return "Restar " + linInd(sumaNodosInd(ts.map(function (t) { return nodoDiv(conCDiv(t, -t.c), "k"); }))) + " en ambos miembros";
+    }
+    var s = linInd(sumaNodosInd(ts.map(function (t) { return nodoDiv(t, "k"); })));
+    return "Sumar " + (ts.length > 1 && ts.some(function (t) { return t.c < 0; }) ? "(" + s + ")" : s) + " en ambos miembros";
+  }
+  // c·(k + 1)ʲ (lo reemplazado entre parentesis, como al reemplazar n = k + 1)
+  function poliK1Div(t) {
+    var s = opInd("+", varInd("k"), numInd(fr(1)));
+    s.sust = true;
+    var x = t.j === 1 ? s : opInd("^", s, numInd(fr(t.j)));
+    return t.c === 1 ? x : t.c === -1 ? { k: "neg", a: x } : opInd("*", numInd(fr(t.c)), x);
+  }
+  // c·(k + 1)ʲ desarrollado, monomio por monomio (sin juntar con los otros terminos)
+  function desarrolloK1Div(t) {
+    var r = [];
+    for (var i = t.j; i >= 0; i--) {
+      var comb = 1;
+      for (var x = 0; x < i; x++) comb = comb * (t.j - x) / (x + 1);
+      r.push({ c: t.c * comb, j: i, b: 0, al: 0, be: 0 });
+    }
+    return r;
+  }
+
+  function pasosDivInd(R, op, color) {
+    var d = R.d, bloques = [], L = [];
+    var sec = function (t) { L = []; bloques.push(L); var l = LnF(null, null, TF(t, color)); l.sub = true; L.push(l); };
+    bloques.push(L);
+    L.push(LnF(null, null, escribirInd(R.f).concat([TF(" es divisible por " + d)]), notaF("Para todo n ∈ ℕ", TINTA)));
+    var dq = function () { return opInd("*", numInd(fr(d)), varInd("q")); };
+
+    // paso 1: n = 1, las cuentas de a una y el multiplo de d
+    sec("Paso 1: Probar para n = 1");
+    var x = sustInd(R.f, numInd(fr(1), COLOR_PRODUCTO)), izq = escribirInd(x), notaR = notaF("Reemplazar n = 1", COLOR_PRODUCTO);
+    var hay = false;
+    try {
+      for (var vuelta = 0; vuelta < 40; vuelta++) {
+        var p = prioListaInd(x);
+        if (!p) break;
+        var hechas = [];
+        x = reducirInd(x, p, hechas);
+        var nc = notaF(notaCuentaInd(hechas), p === 1 ? COLOR_SUMA : COLOR_PRODUCTO);
+        L.push(hay ? LnF(null, "=", escribirInd(x), nc) : LnF(izq, "=", escribirInd(x), notaR.concat(nc)));
+        hay = true;
+      }
+      if (!hay) L.push(LnF(izq, null, [], notaR));
+      var v = valInd(x);
+      if (v.d === 1 && v.n % d === 0) {
+        var lm = LnF(null, "=", escribirInd(opInd("*", pintInd(numInd(fr(d)), COLOR_PRODUCTO), numInd(fr(v.n / d)))),
+          notaF("Escribir como múltiplo de " + d, COLOR_PRODUCTO));
+        lm.der.push(MarcaF(true));
+        L.push(lm);
+      } else {
+        L[L.length - 1].der.push(MarcaF(false));
+        L.push(libreF(LnF(null, null, TF("No es divisible por " + d + ": no se cumple para n = 1", COLOR_MAL))));
+      }
+    } catch (e) {
+      if (!(e && e.msjInd)) throw e;
+      L.push(libreF(LnF(null, null, TF(e.msjInd, COLOR_MAL))));
+    }
+
+    // paso 2: f(k) = d·q y, si hay potencias, la potencia mayor despejada
+    sec("Paso 2: Plantear para n = k (hipótesis de inducción)");
+    L[0].libre = true; // el titulo largo no corre las notas del despeje
+    var lHi = LnF(null, null, escribirInd(sustInd(R.f, varInd("k"))).concat([TF(" = ")], escribirInd(dq()), [TF(", con q ∈ ℤ")]));
+    lHi.caja = COLOR_HI;
+    L.push(lHi);
+    var T = null;
+    try { T = terminosDiv(R.f); } catch (e) { if (!(e && e.msjInd)) throw e; }
+    var pots = T ? T.filter(function (t) { return t.b; }) : [];
+    if (pots.some(function (t) { return t.j; })) T = null;
+    var piv = null, resto = [], negResto = [];
+    if (T && pots.length) {
+      piv = pots.reduce(function (m, t) { return Math.pow(t.b, t.al) > Math.pow(m.b, m.al) ? t : m; });
+      resto = T.filter(function (t) { return t !== piv; });
+      negResto = resto.map(function (t) { return conCDiv(t, -t.c); });
+      if (resto.length) {
+        L.push(LnF(itsTerminosDiv([{ n: nodoDiv(piv, "k") }].concat(
+          resto.map(function (t) { return { n: nodoDiv(t, "k"), tach: true }; }),
+          negResto.map(function (t) { return { n: nodoDiv(t, "k"), color: COLOR_SUMA, tach: true }; }))), "=",
+        itsTerminosDiv([{ n: dq() }].concat(negResto.map(function (t) { return { n: nodoDiv(t, "k"), color: COLOR_SUMA }; }))),
+        notaF(notaSumarDiv(negResto), COLOR_SUMA)));
+        L.push(LnF(escribirInd(nodoDiv(piv, "k")), "=",
+          escribirInd(sumaNodosInd([dq()].concat(negResto.map(function (t) { return nodoDiv(t, "k"); })))), notaF("Simplificar", TINTA)));
+      }
+    }
+
+    // paso 3: n = k + 1, hasta escribirlo como d·(…)
+    sec("Paso 3: Probar para n = k + 1");
+    var k1 = function () { var s = opInd("+", varInd("k"), numInd(fr(1))); s.color = COLOR_PRODUCTO; return s; };
+    var T0 = sustInd(R.f, k1()), notaK1 = notaF("Reemplazar n = k + 1", COLOR_PRODUCTO);
+    var meta = null;
+    try {
+      var f1 = function (k) { return valBigDiv(R.f, { n: k }); };
+      meta = [1n, 2n, 3n, 4n].map(function (k) {
+        var fk = f1(k);
+        return fk % BigInt(d) ? null : { k: k, q: fk / BigInt(d), v: f1(k + 1n) };
+      });
+      if (meta.some(function (m) { return !m; })) meta = null;
+    } catch (e) { if (!(e && e.msjInd)) throw e; }
+    var vale = function (n) {
+      if (!meta) return false;
+      try { return meta.every(function (m) { return valBigDiv(n, { k: m.k, q: m.q }) === m.v; }); }
+      catch (e) { if (e && e.msjInd) return false; throw e; }
+    };
+    var cadena = [], fallo = !op.resolver || !T || !meta;
+    var paso = function (n, nota) {
+      if (fallo) return;
+      if (!vale(n)) { fallo = true; return; }
+      cadena.push({ n: n, nota: nota });
+    };
+    var semejantes = [], hayDist = false, desarrollo = false;
+    if (!fallo && piv) {
+      // potencias de igual base: b^(α(k + 1) + β) = b^α · b^(αk + β)
+      var bA = function (t) { return Math.pow(t.b, t.al); };
+      paso(sumaNodosInd(T.map(function (t) {
+        if (!t.b) return t.j ? poliK1Div(t) : nodoDiv(t, "k");
+        var f = pintInd(numInd(fr(bA(t))), COLOR_POT_DIV), abs = nodoDiv(conCDiv(t, Math.abs(t.c)), "k");
+        var r = opInd("*", f, t === piv ? nodoDiv(t, "k") : abs);
+        return t !== piv && t.c < 0 ? { k: "neg", a: r } : r;
+      })), notaK1.concat(notaF("Producto de potencias de igual base", COLOR_POT_DIV)));
+      // la hipotesis: la potencia despejada se reemplaza por d·q − (resto)
+      var hiN = pintInd(sumaNodosInd([dq()].concat(negResto.map(function (t) { return nodoDiv(t, "k"); }))), COLOR_HI);
+      paso(sumaNodosInd(T.map(function (t) {
+        if (t === piv) return opInd("*", numInd(fr(bA(t))), hiN);
+        if (!t.b) return t.j ? poliK1Div(t) : nodoDiv(t, "k");
+        var r = opInd("*", numInd(fr(bA(t))), nodoDiv(conCDiv(t, Math.abs(t.c)), "k"));
+        return t.c < 0 ? { k: "neg", a: r } : r;
+      })), notaF("Aplicar hipótesis de inducción", COLOR_HI));
+      // distributiva (y los binomios desarrollados)
+      T.forEach(function (t) {
+        if (t === piv) {
+          semejantes.push({ c: bA(t) * d, j: 0, b: 0, al: 0, be: 0, q: true });
+          negResto.forEach(function (r) { semejantes.push(conCDiv(r, r.c * bA(t))); });
+          if (negResto.length) hayDist = true;
+        } else if (t.b) semejantes.push(conCDiv(t, t.c * bA(t)));
+        else if (t.j) {
+          desarrolloK1Div(t).forEach(function (m) { semejantes.push(m); });
+          if (t.j > 1) desarrollo = true; else if (t.c !== 1) hayDist = true;
+        } else semejantes.push(t);
+      });
+    } else if (!fallo) {
+      // sin potencias: f(k + 1) desarrollado = (f(k)) + lo que sobra
+      var Pk = poliInd(limpioInd(sustInd(R.f, varInd("k")))), P1 = Pk && poliInd(limpioInd(T0));
+      if (!Pk || !P1) fallo = true;
+      else {
+        paso(polyNodoInd(P1, "k"), notaK1.concat(notaF(gradoInd(P1) > 1 ? "Desarrollar y sumar los términos semejantes"
+          : "Aplicar la distributiva y sumar los términos semejantes", COLOR_PRODUCTO)));
+        var dif = P1.map(function (c, i) { return frRes(c, Pk[i] || fr(0)); });
+        var grupo = pintInd(polyNodoInd(Pk, "k"), COLOR_HI);
+        grupo.sust = true;
+        paso(sumaNodosInd([grupo].concat(monomiosInd(dif, "k"))), notaF("Agrupar los términos de la hipótesis", COLOR_HI));
+        paso(sumaNodosInd([pintInd(dq(), COLOR_HI)].concat(monomiosInd(dif, "k"))), notaF("Aplicar hipótesis de inducción", COLOR_HI));
+        if (dif.some(function (c) { return c.d !== 1; })) fallo = true;
+        semejantes = [{ c: d, j: 0, b: 0, al: 0, be: 0, q: true }];
+        for (var g = dif.length - 1; g >= 0; g--) if (dif[g].n) semejantes.push({ c: dif[g].n, j: g, b: 0, al: 0, be: 0 });
+      }
+    }
+    if (!fallo && piv) {
+      var nd = function (ts) { return sumaNodosInd(ts.map(function (t) { return nodoDiv(t, "k"); })); };
+      if (hayDist || desarrollo) {
+        paso(nd(semejantes), notaF(desarrollo ? (hayDist ? "Aplicar la distributiva y desarrollar" : "Desarrollar") :
+          "Aplicar la distributiva", COLOR_PRODUCTO));
+      } else paso(nd(semejantes), notaF("Multiplicar", COLOR_PRODUCTO));
+      var juntos = juntarDiv(semejantes);
+      juntos = juntos.filter(function (t) { return t.q; }).concat(juntos.filter(function (t) { return !t.q; }));
+      if (textoPlanoInd(nd(juntos)) !== textoPlanoInd(nd(semejantes))) paso(nd(juntos), notaF("Sumar los términos semejantes", COLOR_SUMA));
+      semejantes = juntos;
+    }
+    var adentro = null;
+    if (!fallo && semejantes.every(function (t) { return t.c % d === 0; })) {
+      var ad = semejantes.map(function (t) { return conCDiv(t, t.c / d); });
+      adentro = sumaNodosInd(ad.map(function (t) { return nodoDiv(t, "k"); }));
+      paso(opInd("*", pintInd(numInd(fr(d)), COLOR_PRODUCTO), ad.length > 1 ? marcoInd(adentro, COLOR_PRODUCTO) : adentro),
+        notaF("Sacar factor común " + d, COLOR_PRODUCTO));
+    } else fallo = true;
+
+    // la cadena: f(k + 1) = … = d·(…)
+    var lineas = [LnF(null, null, escribirInd(T0), notaK1)];
+    cadena.forEach(function (c, i) {
+      if (!i) lineas = [LnF(escribirInd(T0), "=", escribirInd(c.n), c.nota)];
+      else lineas.push(LnF(null, "=", escribirInd(c.n), c.nota));
+    });
+    lineas.forEach(function (l) { L.push(l); });
+    if (!op.resolver) return bloques;
+    if (!fallo) {
+      L[L.length - 1].der.push(MarcaF(true));
+      L.push(libreF(LnF(null, null, TF("Es múltiplo de " + d + " (" + linInd(adentro) + " ∈ ℤ): vale para n = k + 1", color))));
+      L.push(libreF(LnF(null, null, TF("Por inducción, vale para todo n ∈ ℕ", color))));
+    } else {
+      L.push(libreF(LnF(null, null, TF("(El resto queda para completar a mano)", GUIA))));
+    }
+    return bloques;
+  }
+
   function analizarInd(fila) {
+    var D = divisorInd(fila);
+    if (D) {
+      var F = leerInd(D.expr, "la expresión");
+      if (F.error) return { error: F.error };
+      if (D.d < 2) return { error: "El divisor tiene que ser 2 o más", enSuma: !/divisible|m[uú]ltiplo|div|[|∣]/i.test(fila.texto || "") };
+      try {
+        for (var xd = 1; xd <= 6; xd++) {
+          var vd = valBigDiv(F.arbol, { n: BigInt(xd) });
+          if (vd % BigInt(D.d)) return { f: F.arbol, d: D.d, div: true, aviso: "No es divisible por " + D.d + " para n = " + xd + ": da " + vd };
+        }
+      } catch (e) {
+        if (e && e.msjInd) return { f: F.arbol, d: D.d, div: true, aviso: e.msjInd };
+        throw e;
+      }
+      return { f: F.arbol, d: D.d, div: true };
+    }
     var A = leerInd(fila.texto, "el término general a(n)");
     if (A.error) return { error: A.error };
     var S = leerInd(fila.suma, "la fórmula de la suma S(n)");
@@ -14018,7 +14346,7 @@
         agregar(texto(ox, y, "Demostración por inducción", ts, fuente, fila.color, "left"));
         y += ts * fuente.lh + lh * 0.4;
       }
-      pasosInd(R, op, fila.color).forEach(function (b) {
+      (R.div ? pasosDivInd : pasosInd)(R, op, fila.color).forEach(function (b) {
         y = dibujarBloqueF(b, ox + (op.titulos ? tam : 0), y, op, agregar) + lh * 0.8;
       });
       y += lh * 1.2;
@@ -15348,6 +15676,8 @@
     induccion: function (op) {
       var L = (op.filas || []).filter(function (f) { var R = analizarInd(f); return !R.error && !R.aviso; })
         .map(function (f) {
+          var D = divisorInd(f);
+          if (D) return legibleEn(D.expr) + " es divisible por " + D.d;
           return "la suma de los n primeros términos de aₙ = " + legibleEn(f.texto) + " es Sₙ = " + legibleEn(f.suma);
         });
       if (!L.length) return [];
@@ -15930,6 +16260,24 @@
         if (a === 1 && b === 0) return { texto: "n", suma: "n(n + 1)/2" };
         var suma = a % 2 || c % 2 ? "n(" + lin(a, c) + ")/2" : "n(" + lin(a / 2, c / 2) + ")";
         return { texto: lin(a, b), suma: suma };
+      }
+      if (dificultad === "media" && azar.entero(0, 3) === 0) {
+        // divisibilidad: bⁿ − 1 por b − 1, o aⁿ − cⁿ por a − c
+        var bb = azar.entero(3, 9), cb = azar.entero(2, bb - 2);
+        return azar.entero(0, 1) ? { texto: bb + "^n − 1", suma: "divisible por " + (bb - 1) }
+          : { texto: bb + "^n − " + cb + "^n", suma: "divisible por " + (bb - cb) };
+      }
+      if (dificultad === "dificil" && azar.entero(0, 3) === 0) {
+        return azar.elegir([
+          { texto: "3^(2n + 2) − 8n − 9", suma: "divisible por 64" },
+          { texto: "10^n + 3·4^(n + 2) + 5", suma: "divisible por 9" },
+          { texto: "2^(2n + 1) + 1", suma: "divisible por 3" },
+          { texto: "11^(n + 2) + 12^(2n + 1)", suma: "divisible por 133" },
+          { texto: "5^(2n) − 1", suma: "divisible por 24" },
+          { texto: "n^3 + 2n", suma: "divisible por 3" },
+          { texto: "n^3 − n + 3", suma: "divisible por 3" },
+          { texto: "7^n − 3^n", suma: "divisible por 4" },
+        ]);
       }
       if (dificultad === "media") {
         var r = azar.entero(2, 5);
@@ -17464,8 +17812,9 @@
       placeholder: "Término general a(n). Ej: 5^(n − 1)",
       extrasFila: [
         { clave: "suma", etiqueta: "Suma",
-          placeholder: "Suma de los n primeros. Ej: 1/4(5^n − 1)",
-          titulo: "Fórmula de la suma de los n primeros términos, S(n): 1/4(5^n − 1), (5^n − 1)/4, n(n + 1)/2...",
+          placeholder: "Suma de los n primeros (1/4(5^n − 1)) o «divisible por 3»",
+          titulo: "Fórmula de la suma de los n primeros términos, S(n): 1/4(5^n − 1), (5^n − 1)/4, n(n + 1)/2... " +
+            "Para demostrar divisibilidad, escribí «divisible por 3» (y en el término, la expresión: 4^n − 1)",
           errores: function (f) {
             var R = analizarInd(f);
             return R.error ? (R.enSuma ? [R.error] : []) : R.aviso ? [R.aviso] : [];
@@ -17480,6 +17829,9 @@
         "(n = k) y el paso 3 (n = k + 1), donde los k primeros términos se reemplazan por la hipótesis. " +
         "Con «Resolver el paso 3» se sigue hasta llegar a S(k + 1): factor común, potencias de igual base, " +
         "denominador común, factoriales; si no sabe seguir, lo deja indicado (cada renglón se controla con números). " +
+        "Divisibilidad: en el término la expresión (4^n − 1) y en «Suma» «divisible por 3» (o en el término solo: " +
+        "«4^n − 1 divisible por 3», «3 | 4^n − 1»). Se escribe la hipótesis f(k) = 3q con la potencia despejada y el " +
+        "paso 3 con potencias de igual base (4^(k + 1) = 4·4^k), la hipótesis, la distributiva y el factor común 3. " +
         "Si la fórmula no vale para algún n, se avisa debajo de la fila. " +
         "Seleccioná una demostración ya insertada para editarla.",
       erroresFila: function (t, op, i) {
@@ -18068,6 +18420,13 @@
       ej("Potencia por fracción (telescópica)", "Σ k·2ᵏ/((k + 1)(k + 2)) = 2ⁿ⁺¹/(n + 2) − 1", {
         filas: filasEj([{ texto: "n·2^n/((n + 1)(n + 2))", suma: "2^(n + 1)/(n + 2) − 1" }]) }),
       ej("Factoriales", "Σ k·k! = (n + 1)! − 1 (definición de factorial)", { filas: filasEj([{ texto: "n·n!", suma: "(n + 1)! − 1" }]) }),
+      ej("Divisibilidad: una potencia", "4ⁿ − 1 es divisible por 3 (despejar 4ᵏ y factor común)", {
+        filas: filasEj([{ texto: "4^n − 1", suma: "divisible por 3" }]) }),
+      ej("Divisibilidad: dos potencias", "5ⁿ − 2ⁿ es divisible por 3", { filas: filasEj([{ texto: "5^n − 2^n", suma: "divisible por 3" }]) }),
+      ej("Divisibilidad: potencia y polinomio", "3²ⁿ⁺² − 8n − 9 es divisible por 64", {
+        filas: filasEj([{ texto: "3^(2n + 2) − 8n − 9", suma: "divisible por 64" }]) }),
+      ej("Divisibilidad: polinomio", "n³ + 2n es divisible por 3 (agrupar la hipótesis)", {
+        filas: filasEj([{ texto: "n^3 + 2n", suma: "divisible por 3" }]) }),
     ],
     plantillas: [
       ej("Grupo abeliano", "L.C.I., asociativa, neutro, inverso y conmutativa",
@@ -18088,7 +18447,7 @@
     ],
   };
   // inducción: tambien todos los casos juntos
-  EJEMPLOS.induccion.push(ej("Todos los casos", "Los diez de arriba, uno debajo del otro", {
+  EJEMPLOS.induccion.push(ej("Todos los casos", "Los " + EJEMPLOS.induccion.length + " de arriba, uno debajo del otro", {
     filas: filasEj(EJEMPLOS.induccion.map(function (e) { return { texto: e.op.filas[0].texto, suma: e.op.filas[0].suma }; })) }));
   Object.keys(EJEMPLOS).forEach(function (k) { GEN[k].ejemplos = EJEMPLOS[k]; });
 
