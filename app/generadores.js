@@ -82,11 +82,15 @@
   // el ejercicio es una lista de filas, cada una con sus campos: [{ texto }] (o más
   // campos, como { texto, pedidos } en sucesiones; o varias filas, como los números
   // y las operaciones de complejos). `aleatorio` puede devolver solo el texto, una
-  // fila o la lista.
+  // fila o la lista; o { filas, opciones } si el ejercicio también fija opciones
+  // del generador (la operación en la recta real): quedan en ej.opciones.
   function ejercicioAleatorio(tipo, semilla, dificultad) {
     var azar = azarConSemilla(tipo + "|v" + VERSION_PRACTICA + "|" + dificultad + "|" + normalizarSemilla(semilla));
-    var e = GEN[tipo].aleatorio(azar, dificultad);
-    return (Array.isArray(e) ? e : [e]).map(function (f) { return typeof f === "string" ? { texto: f } : f; });
+    var e = GEN[tipo].aleatorio(azar, dificultad), opciones = null;
+    if (e && !Array.isArray(e) && e.filas) { opciones = e.opciones || null; e = e.filas; }
+    var ej = (Array.isArray(e) ? e : [e]).map(function (f) { return typeof f === "string" ? { texto: f } : f; });
+    ej.opciones = opciones;
+    return ej;
   }
   // la fila tiene los campos de la fila del ejercicio `e`
   function esFilaDe(f, e) {
@@ -94,9 +98,16 @@
     for (var k in e) if (f[k] !== e[k]) return false;
     return true;
   }
-  // las filas son las del ejercicio (ni más ni menos)
-  function esEjercicioDe(filas, ej) {
-    return !!filas && !!ej && filas.length === ej.length && ej.every(function (e, i) { return esFilaDe(filas[i], e); });
+  // las filas de op son las del ejercicio (ni más ni menos), y sus opciones las que fija
+  function esEjercicioDe(op, ej) {
+    var filas = op && op.filas;
+    return !!filas && !!ej && filas.length === ej.length && ej.every(function (e, i) { return esFilaDe(filas[i], e); }) &&
+      esFilaDe(op, ej.opciones || {});
+  }
+  // pone el ejercicio en op: las filas y las opciones que fija
+  function ponerEjercicio(op, ej, previas, gen) {
+    op.filas = filasDeEjercicio(ej, previas, gen);
+    for (var k in ej.opciones || {}) op[k] = ej.opciones[k];
   }
   // filas para el panel a partir del ejercicio: cada una conserva lo que no es del
   // ejercicio (color, nombre) de la fila que estaba en su lugar
@@ -114,7 +125,7 @@
   function encabezadoPractica(tipo, op) {
     var gen = GEN[tipo];
     if (!gen || !gen.aleatorio || !op.practica || !normalizarSemilla(op.semilla)) return null;
-    if (!esEjercicioDe(op.filas, ejercicioAleatorio(tipo, op.semilla, op.dificultad))) return null;
+    if (!esEjercicioDe(op, ejercicioAleatorio(tipo, op.semilla, op.dificultad))) return null;
     var dif = DIFICULTADES.filter(function (d) { return d[0] === op.dificultad; })[0];
     return "Ejercicio de práctica (semilla " + normalizarSemilla(op.semilla) +
       (dif ? ", dificultad " + dif[1].toLowerCase() : "") + ").";
@@ -16037,6 +16048,48 @@
     return [nc + " C " + azar.entero(3, nc - 3), "PR " + n + "; " + partes.filter(function (x) { return x > 1; }).join(", "), rep(true)];
   }
 
+  // recta real al azar: dos filas de intervalos y la operación (unión o intersección).
+  // Fácil: dos intervalos acotados con extremos enteros que se superponen.
+  // Media: uno con infinito y otro acotado, a veces con extremos fraccionarios.
+  // Difícil: una fila con dos intervalos unidos (∪), extremos fraccionarios, y otra
+  //   fila con infinito; casi siempre intersección.
+  function aleatorioRecta(azar, dificultad) {
+    var FR = ["1/2", "-1/2", "3/2", "-3/2", "5/2", "-5/2", "1/3", "-2/3", "4/3", "-7/2", "7/2"];
+    function ab() { return azar.elegir(["(", "["]); }
+    function ce() { return azar.elegir([")", "]"]); }
+    function intervalo(a, b) { return ab() + a + ", " + b + ce(); }
+    function valor(t) { var p = String(t).split("/"); return p.length > 1 ? +p[0] / +p[1] : +t; }
+    // dos extremos distintos y ordenados, enteros o (con fr) a veces fracciones
+    function extremos(min, max, fr) {
+      for (;;) {
+        var a = fr && azar.entero(1, 3) === 1 ? azar.elegir(FR) : String(azar.entero(min, max));
+        var b = fr && azar.entero(1, 3) === 1 ? azar.elegir(FR) : String(azar.entero(min, max));
+        if (valor(a) < valor(b)) return [a, b];
+      }
+    }
+    var operacion = azar.elegir(["union", "interseccion"]), filas;
+    if (dificultad === "facil") {
+      // cuatro enteros distintos ordenados: se superponen en parte o uno contiene al otro
+      var v = [];
+      while (v.length < 4) { var w = azar.entero(-6, 6); if (v.indexOf(w) < 0) v.push(w); }
+      v.sort(function (m, n) { return m - n; });
+      filas = azar.entero(1, 3) > 1 ? [intervalo(v[0], v[2]), intervalo(v[1], v[3])] : [intervalo(v[0], v[3]), intervalo(v[1], v[2])];
+      if (azar.elegir([true, false])) filas.reverse();
+    } else if (dificultad === "media") {
+      var e = extremos(-6, 6, true), c = String(azar.entero(-5, 5));
+      var inf = azar.elegir([true, false]) ? "(-∞, " + c + ce() : ab() + c + ", ∞)";
+      filas = azar.elegir([true, false]) ? [inf, intervalo(e[0], e[1])] : [intervalo(e[0], e[1]), inf];
+    } else {
+      var x = extremos(-7, 0, true), y;
+      do y = extremos(-1, 7, true); while (valor(y[0]) <= valor(x[1]));
+      var c2 = String(azar.entero(-4, 4));
+      filas = [intervalo(x[0], x[1]) + " ∪ " + intervalo(y[0], y[1]),
+        azar.elegir([true, false]) ? "(-∞, " + c2 + ce() : ab() + c2 + ", ∞)"];
+      if (azar.entero(1, 4) > 1) operacion = "interseccion";
+    }
+    return { filas: filas, opciones: { operacion: operacion } };
+  }
+
   // expresiones combinatorias al azar: dos filas.
   // Fácil: dos cálculos (factoriales, V, C y P con números chicos).
   // Media: una igualdad para verificar (verdadera o falsa) y un cálculo con repetición o una fracción.
@@ -16104,8 +16157,10 @@
         largo: "media", tamGrilla: "S", tamExtremos: "L", tamSignos: "M", fuente: "normal", rayado: "normal",
         soloEnteros: false, ocultarNumeros: false, mostrarUnion: true, mostrarResultado: true,
         titulos: true,
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
-      contenido: ["filas", "operacion"],
+      contenido: ["filas", "operacion", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioRecta,
       agregarFila: "+ Intervalo",
       placeholder: "Ej: (1/2, 3]",
       simbolos: [["∞", "∞", "Escribe ∞ donde está el cursor"], ["∪", " ∪ ", "Escribe ∪ donde está el cursor"]],
@@ -18688,14 +18743,21 @@
       // en vivo). Mientras se borra la semilla para escribir otra, la fila queda
       // como estaba y se recuerda que era el ejercicio (ultimoEjercicio).
       function esEjercicio() {
-        return !!op.practica && (encabezadoPractica(tipo, op) !== null || esEjercicioDe(op.filas, self.ultimoEjercicio));
+        return !!op.practica && (encabezadoPractica(tipo, op) !== null || esEjercicioDe(op, self.ultimoEjercicio));
       }
       function regenerar() {
         if (!normalizarSemilla(op.semilla)) { self.guardar(); return; }
         var ej = self.ultimoEjercicio = ejercicioAleatorio(tipo, op.semilla, op.dificultad);
-        op.filas = filasDeEjercicio(ej, op.filas, self.gen());
+        ponerEjercicio(op, ej, op.filas, self.gen());
         self.pintarFilas();
         self.cambio();
+        // las opciones que fija el ejercicio se ven en el panel (sin perder el foco de la semilla)
+        if (ej.opciones) {
+          var foco = document.activeElement === inp, pos = foco ? inp.selectionStart : 0;
+          self.pintarOpciones();
+          var nuevo = self.el.querySelector("input.semilla");
+          if (foco && nuevo) { nuevo.focus(); nuevo.setSelectionRange(pos, pos); }
+        }
       }
       function cambiarSemilla(s) {
         var era = esEjercicio();
@@ -18727,7 +18789,7 @@
         op.semilla = normalizarSemilla(op.semilla);
         // colores de las filas que había; el nombre, el del ejercicio o el de su lugar
         var previas = (op.filas || []).map(function (f) { return { color: f.color }; });
-        op.filas = filasDeEjercicio(ejercicioAleatorio(tipo, op.semilla, op.dificultad), previas, self.gen());
+        ponerEjercicio(op, ejercicioAleatorio(tipo, op.semilla, op.dificultad), previas, self.gen());
         op.practica = true;
         op.soloEnunciado = true;
         self.pintarTodo();
