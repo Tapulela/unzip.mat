@@ -14991,6 +14991,41 @@
     });
   }
   function relacionEn(s) { var m = /(≤|≥|<|>|=)/.exec(s); return m ? m[1] : ""; }
+  // expresión combinatoria como en el pizarrón, con la notación elegida: V^4_3 → V⁴₃, V₄,₃ o V(4, 3)
+  function legibleCE(txt, op) {
+    var SUP = "⁰¹²³⁴⁵⁶⁷⁸⁹", SUB = "₀₁₂₃₄₅₆₇₈₉";
+    var SUPL = { x: "ˣ", k: "ᵏ", n: "ⁿ", "+": "⁺", "-": "⁻", "(": "⁽", ")": "⁾" };
+    var SUBL = { x: "ₓ", k: "ₖ", n: "ₙ", "+": "₊", "-": "₋", "(": "₍", ")": "₎" };
+    function sin(a) { return a.charAt(0) === "{" ? a.slice(1, -1).replace(/\s+/g, "") : a; }
+    function escribir(a, dig, letras) {
+      a = sin(a);
+      var r = "";
+      for (var i = 0; i < a.length; i++) {
+        var c = a.charAt(i);
+        if (/\d/.test(c)) r += dig.charAt(+c);
+        else if (letras[c]) r += letras[c];
+        else return null;
+      }
+      return r;
+    }
+    function paren(a) { return sin(a).replace(/([+-])/g, " $1 ").replace(/-/g, "−"); }
+    var prima = op && op.repeticion === "prima", nota = (op && op.notacion) || "apilada";
+    var ARG = "(\\{[^}]*\\}|\\d+|[a-z])";
+    var t = String(txt || "").trim()
+      .replace(new RegExp("(VR|CR|V'|C'|V|C)\\^" + ARG + "_" + ARG, "g"), function (m, L, n, k) {
+        if (prima) L = L.replace("R", "'");
+        var sn = escribir(n, SUP, SUPL), sk = escribir(k, SUB, SUBL), bn = escribir(n, SUB, SUBL);
+        if (nota === "apilada" && sn !== null && sk !== null) return L + sn + sk;
+        if (nota === "sub" && bn !== null && sk !== null) return L + bn + "," + sk;
+        return L + "(" + paren(n) + ", " + paren(k) + ")";
+      })
+      .replace(new RegExp("P_" + ARG, "g"), function (m, n) {
+        var bn = escribir(n, SUB, SUBL);
+        return nota !== "paren" && bn !== null ? "P" + bn : "P(" + paren(n) + ")";
+      });
+    if (prima) t = t.replace(/PR\(/g, "P'(");
+    return t.replace(/\s*\*\s*/g, " · ").replace(/-/g, "−").replace(/\s+/g, " ");
+  }
 
   var ENUNCIADOS = {
     recta: function (op) {
@@ -15161,6 +15196,21 @@
         return "las " + NOMBRES_COMB[c.tipo].toLowerCase() + " " + simboloComb(c, op);
       });
       return pedirEn("calcular", C);
+    },
+
+    combExpr: function (op) {
+      var V = filasValidas(op, leerCE).map(function (f) {
+        var E = leerCE(f.texto), t = legibleCE(f.texto, op);
+        if (E.miembros.length < 2) return ["calcular", t];
+        if (!E.incognita) return ["verificar si es verdadera la igualdad", t];
+        return esIdentidadCE(E) ? ["demostrar que", t] : ["resolver la ecuación", t];
+      });
+      if (!V.length) return [];
+      var VERBOS = { "calcular": "calcular", "verificar si es verdadera la igualdad": "verificar si son verdaderas las igualdades",
+        "demostrar que": "demostrar que", "resolver la ecuación": "resolver las ecuaciones" };
+      if (V.every(function (v) { return v[0] === V[0][0]; }))
+        return pedirEn(V.length > 1 ? VERBOS[V[0][0]] : V[0][0], V.map(function (v) { return v[1]; }));
+      return letrasEn(V.map(function (v) { return v[0] + " " + v[1]; }), true);
     },
 
     mcm: function (op) {
@@ -15987,6 +16037,59 @@
     return [nc + " C " + azar.entero(3, nc - 3), "PR " + n + "; " + partes.filter(function (x) { return x > 1; }).join(", "), rep(true)];
   }
 
+  // expresiones combinatorias al azar: dos filas.
+  // Fácil: dos cálculos (factoriales, V, C y P con números chicos).
+  // Media: una igualdad para verificar (verdadera o falsa) y un cálculo con repetición o una fracción.
+  // Difícil: dos ecuaciones con incógnita x (la solución es un natural), a veces una identidad a demostrar.
+  function aleatorioCombExpr(azar, dificultad) {
+    function N(v) { return v > 9 ? "{" + v + "}" : String(v); }
+    function calculo() {
+      var n = azar.entero(5, 9), k = azar.entero(2, 3), m = n - azar.entero(1, 3);
+      return azar.elegir([n + "!/" + m + "!", "V^" + n + "_" + k + " + C^" + n + "_" + k, "P_" + n + "/P_" + m,
+        "C^" + n + "_2 + C^" + n + "_3", "V^" + n + "_2 - C^" + n + "_2", "2V^" + n + "_2 - P_" + k]);
+    }
+    if (dificultad === "facil") {
+      var a = calculo(), b = calculo();
+      while (b === a) b = calculo();
+      return [a, b];
+    }
+    if (dificultad === "media") {
+      var n = azar.entero(4, 9), k = azar.entero(2, Math.min(4, n - 2)), bien = azar.elegir([true, false]);
+      var ig = azar.elegir([
+        function () { return "C^" + n + "_" + k + " + C^" + n + "_" + (k + 1) + " = C^" + N(n + 1) + "_" + (bien ? k + 1 : k); },
+        function () { return "V^" + n + "_" + k + " = " + (bien ? "P_" + k + " · " : "") + "C^" + n + "_" + k + (bien ? "" : " + " + k); },
+        function () { return "P_" + n + "/(P_" + k + " · P_" + (n - k) + ") = " + (bien ? "C" : "V") + "^" + n + "_" + k; },
+        function () { return "V^" + n + "_" + k + " + " + k + "V^" + n + "_" + (k - 1) + " = V^" + N(n + 1) + "_" + (bien ? k : k + 1); },
+        function () { return "C^" + n + "_" + k + " = C^" + n + "_" + (bien ? n - k : n - k + 1); },
+      ])();
+      var c = azar.entero(5, 8), d = azar.entero(2, 3), e = azar.entero(5, 9), f = azar.entero(2, 3);
+      var otra = azar.elegir(["VR^" + azar.entero(2, 4) + "_" + azar.entero(2, 3) + " + CR^" + azar.entero(3, 5) + "_2 - PR(" + c + "; " + d + ", 2)",
+        "C^" + c + "_" + d + " / C^" + e + "_" + f, "(V^" + c + "_2 + P_3) / C^" + c + "_2"]);
+      return azar.elegir([true, false]) ? [ig, otra] : [otra, ig];
+    }
+    function ecuacion() {
+      var m = azar.entero(4, 11);
+      return azar.elegir([
+        function () { return "V^x_2 = " + m * (m - 1); },
+        function () { return "C^x_2 = " + m * (m - 1) / 2; },
+        function () { return "C^x_{x-2} = " + m * (m - 1) / 2; },
+        function () { return "V^x_3 = " + (m - 1) * (m - 2) + "x"; },
+        function () { var p = azar.entero(3, 7), f = 1; for (var i = 2; i <= p; i++) f *= i; return "P_x = " + f; },
+        function () { var q = azar.entero(3, 8); return "P_{x+1} = " + (q + 1) * q + "P_{x-1}"; },
+        function () { return "V^x_2 + C^x_2 = " + 3 * m * (m - 1) / 2; },
+      ])();
+    }
+    var r = [ecuacion()], b2 = ecuacion();
+    while (b2 === r[0]) b2 = ecuacion();
+    if (azar.entero(1, 4) === 1) {
+      var q = azar.entero(2, 4), j = azar.entero(1, 2);
+      b2 = azar.elegir(["V^x_" + q + " + " + q + "V^x_" + (q - 1) + " = V^{x+1}_" + q,
+        "C^x_" + j + " + C^x_" + (j + 1) + " = C^{x+1}_" + (j + 1)]);
+    }
+    r.push(b2);
+    return r;
+  }
+
   // ====================================================== GENERADORES
   // Cada generador define su contenido (filas), opciones, panel y como dibujar.
   // contenido: claves que "Restablecer" no toca (lo que se grafica, no el aspecto).
@@ -16644,8 +16747,10 @@
         filas: [{ texto: "V^4_3 + 3V^4_2 = V^5_3", color: COLORES[0] }],
         notacion: "apilada", repeticion: "R", binomial: false,
         notas: true, tachar: true, titulos: true, verificar: true, tamTexto: "L", fuente: "codigo",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
-      contenido: ["filas"],
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioCombExpr,
       agregarFila: "+ Expresión",
       placeholder: "Ej: V^4_3 + 3V^4_2 = V^5_3  ·  V^x_2 = 30",
       simbolos: [["V", "V^", "Variaciones: V^4_3 (n = 4 arriba, k = 3 abajo) o V(4, 3)"],
