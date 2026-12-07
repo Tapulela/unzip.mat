@@ -585,6 +585,12 @@ ESTRUCTURAS ALGEBRAICAS (prototipo)
   pero sin controlar la pertenencia.
   Solo resuelve operaciones polinomicas (se puede dividir por numeros:
   (x + y)/2); con x/y, sin, |x|... deja el desarrollo con un aviso.
+- "Practicar": ejercicios al azar ya pensados para resolver. Facil:
+  operaciones lineales (x + y − 3 en ℤ, x + y en ℕ, 2x + 2y, (x + y)/2...);
+  media: con producto (xy − 3x − 3y + 12 en ℝ − {3}, 2xy en ℚ − {0},
+  x + y + xy en ℤ...); dificil: ternas con la distributiva o grupos con
+  neutro fraccionario. El enunciado pide ademas indicar que estructura es
+  (grupo abeliano, monoide, semigrupo...).
 - Opciones: escribir la operacion, los titulos y la definicion general;
   tamaño de texto y fuente.
 - Igual que los otros: "Ejemplo" (dos operaciones), "Restablecer", y si

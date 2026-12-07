@@ -261,7 +261,12 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   ℝ − {−1}) con justificación o contraejemplo, y con las cinco propiedades
   marcadas cierra con la clasificación (semigrupo, monoide, grupo abeliano).
   Solo resuelve definiciones polinómicas (se puede dividir por números; `x/y`,
-  `sin`, `|x|` quedan sin resolver, con un aviso). Es `analizarEst`.
+  `sin`, `|x|` quedan sin resolver, con un aviso). Es `analizarEst`. En
+  «Practicar» (`aleatorioEstructuras`) los ejercicios están elegidos para que la
+  resolución llegue a resultados variados (grupo en ℝ − {a} o ℚ − {0}, monoide,
+  semigrupo sin neutro, sin L.C.I., no asociativa, terna con distributiva que se
+  cumple o no), fijan la conmutativa y «Resolver», y el enunciado pide además
+  indicar qué estructura es.
   **Combinatoria** resuelve un cálculo por fila (`6 V 2`, `6 C 2`, `P 5`,
   `3 VR 2`, `4 CR 2`, `PR 6; 3, 2`): nombre, fórmula general, reemplazo con
   factoriales y resolución paso a paso, simplificando
@@ -457,7 +462,7 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   el generador, la dificultad, la versión y la semilla (`azarConSemilla`), así que
   si se cambia una receta de forma que cambien los ejercicios hay que subir la
   `versionPractica` de ese generador (Inducción, Raíces n-ésimas, Combinatoria,
-  Funciones, Razonamiento deductivo, Factorización y Análisis de funciones van por la 2), y así no cambian los
+  Funciones, Razonamiento deductivo, Factorización, Análisis de funciones y Estructuras van por la 2), y así no cambian los
   ejercicios de los demás;
   `VERSION_PRACTICA` es la de todos. Cada generador tiene su `aleatorio(azar, dificultad)`
   (`aleatorioRecta`, `aleatorioBoole`...), que devuelve las filas y, si hace

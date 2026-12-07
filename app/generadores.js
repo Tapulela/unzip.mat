@@ -4555,11 +4555,15 @@
       }
       var notas = [{ t: nota, color: COLOR_PRODUCTO }];
       if (a.n < 0 && rel !== "=") notas.push({ t: "(se invierte la desigualdad)", color: COLOR_PRODUCTO });
-      // a la izquierda se tachan el coeficiente y lo que lo cancela
-      var coefT = a.n === -1 && a.d === 1 ? "−" : a.d === 1 ? frTexto(a) : "(" + frTexto(a) + ")";
-      poner([{ t: coefT, tachar: COLOR_TACHADO }, { t: vari }, { t: seg, color: COLOR_PRODUCTO, tachar: COLOR_TACHADO }],
+      // por −1 los negativos se multiplican y nada se tacha (el tachado es solo
+      // para lo que se cancela: suma con resta o numerador con denominador);
+      // en los demas casos se tachan el coeficiente y lo que lo cancela
+      var menosUno = a.n === -1 && a.d === 1;
+      var coefT = menosUno ? "−" : a.d === 1 ? frTexto(a) : "(" + frTexto(a) + ")";
+      var tach = menosUno ? {} : { tachar: COLOR_TACHADO };
+      poner([Object.assign({ t: coefT }, tach), { t: vari }, Object.assign({ t: seg, color: COLOR_PRODUCTO }, tach)],
         simple(R).concat([{ t: seg, color: COLOR_PRODUCTO }]), rel2, notas);
-      poner([{ t: vari }], [{ t: frTexto(val) }], rel2, notaT("Simplificar"));
+      poner([{ t: vari }], [{ t: frTexto(val) }], rel2, notaT(menosUno ? "Multiplicar" : "Simplificar"));
     }
     var x = frValor(val), tx = frTexto(val);
     var tr = {
@@ -8711,10 +8715,32 @@
     var soloX = A.every(function (t) { return Object.keys(t.e).every(function (v) { return v === "x"; }); });
     if (soloX && r.rac.length && !r.irr) cond = " (" + r.rac.map(function (z) { return "x ≠ " + frTexto(z); }).join(", ") + ")";
     else cond = " (" + tA + " ≠ 0)";
-    var izqNum = A.length > 1 ? uIt.concat(tach([TF("(")].concat(itemsEst(A), [TF(")")]))) : tach(itemsEst(A)).concat(uIt);
-    Ls.push(LnF([FrDivF(izqNum, tach(pintar(itemsEst(A), COLOR_PRODUCTO)), COLOR_PRODUCTO)], "=",
-      [FrDivF(itemsEst(R), pintar(itemsEst(A), COLOR_PRODUCTO), COLOR_PRODUCTO)],
-      notaF(["Dividir ambos miembros por " + (A.length > 1 ? "(" + tA + ")" : tA), cond.trim()], COLOR_PRODUCTO)));
+    if (A.length === 1 && A[0].c.d !== 1) {
+      // A es una fraccion (x/7): no se divide por ella, que deja fracciones
+      // anidadas; se multiplican ambos miembros por su inversa (7/x), y a la
+      // izquierda se tachan las dos, que se cancelan
+      var tachD = function (its) {
+        return its.map(function (it) {
+          var c = {}; for (var q in it) c[q] = it[q];
+          if (typeof c.t === "string") c.tachar = COLOR_TACHADO;
+          if (c.frac) c.frac = c.frac.map(tachD);
+          return c;
+        });
+      };
+      var cA = A[0].c, invNum = [TF((cA.n < 0 ? "−" : "") + cA.d, COLOR_PRODUCTO)];
+      var invDen = pintar(itemsEst([monoEst(fr(Math.abs(cA.n)), A[0].e)]), COLOR_PRODUCTO);
+      var inv = [FrDivF(invNum, invDen, COLOR_PRODUCTO)];
+      var tInv = (cA.n < 0 ? "−" : "") + cA.d + "/" + textoTsEst([monoEst(fr(Math.abs(cA.n)), A[0].e)]);
+      var derR = R.length > 1 ? [TF("(")].concat(itemsEst(R), [TF(")")]) : itemsEst(R);
+      Ls.push(LnF(tachD(inv).concat([TF(" · ")], tachD(itemsEst(A)), uIt), "=",
+        inv.concat([TF(" · ")], derR.length ? derR : [TF("0")]),
+        notaF(["Multiplicar ambos miembros por " + tInv, cond.trim()], COLOR_PRODUCTO)));
+    } else {
+      var izqNum = A.length > 1 ? uIt.concat(tach([TF("(")].concat(itemsEst(A), [TF(")")]))) : tach(itemsEst(A)).concat(uIt);
+      Ls.push(LnF([FrDivF(izqNum, tach(pintar(itemsEst(A), COLOR_PRODUCTO)), COLOR_PRODUCTO)], "=",
+        [FrDivF(itemsEst(R), pintar(itemsEst(A), COLOR_PRODUCTO), COLOR_PRODUCTO)],
+        notaF(["Dividir ambos miembros por " + (A.length > 1 ? "(" + tA + ")" : tA), cond.trim()], COLOR_PRODUCTO)));
+    }
     if (!R.length) { Ls.push(LnF(uIt, "=", [TF("0")], notaF("Calcular", TINTA))); return { valor: { num: [], den: null } }; }
     var k = proporcionEst(R, A);
     if (k) { Ls.push(LnF(uIt, "=", itemNumEst(k), notaF("Simplificar", TINTA))); return { valor: { num: [monoEst(k)], den: null } }; }
@@ -16835,7 +16861,10 @@
         if (op.neutro) t.push("existe elemento neutro");
         if (op.inverso) t.push("todo elemento tiene inverso");
         if (!t.length) return [intro + "."];
-        return [intro + ". Analizar si:"].concat(letrasEn(t));
+        // con «Resolver» y las cinco propiedades, la resolución termina clasificando
+        var clasif = op.resolver && op.lci && op.asociativa && op.conmutativa && op.neutro && op.inverso
+          ? ["Indicar qué estructura algebraica es (" + A + ", " + s + ")."] : [];
+        return [intro + ". Analizar si:"].concat(letrasEn(t), clasif);
       }
       var ops = D.map(function (d) { return d.op; });
       var p = [];
@@ -18322,37 +18351,65 @@
     return filas;
   }
 
-  // estructuras algebraicas al azar: la operación (o las dos de una terna) con sus
-  // coeficientes al azar y el conjunto. Fija el tipo (par o terna).
-  // Fácil: par (A, *) en ℤ, ℚ o ℝ con una operación lineal: x + y ± k, kx + ky, x − y ± k...
-  // Media: par con una operación con producto: x + y + kxy, kxy, (x + y)/k,
-  //   xy − kx − ky + c...
-  // Difícil: terna (A, ⊙, ⊕): ⊕ «suma corrida» (x + y − k) y ⊙ un «producto»
-  //   (x + y − kxy, kxy...), para ver también la distributiva de ⊙ respecto de ⊕.
+  // estructuras algebraicas al azar, para resolver: la operación (o las dos de una
+  // terna) y el conjunto, elegidos para que el análisis llegue a resultados
+  // variados (grupo, monoide, semigrupo, sin L.C.I., no asociativa...). Fija el
+  // tipo (par o terna), la conmutativa (para poder clasificar) y «Resolver».
+  // Fácil: par con una operación lineal: x + y ± k en ℤ, ℚ o ℝ (grupo) o en ℕ, ℕ₀
+  //   (sin neutro, sin L.C.I., monoide), kx + ky, x − y ± k, kx + y (no asociativas),
+  //   (x + y)/2 (en ℤ no es L.C.I.).
+  // Media: par con producto: (x − a)(y − a) + a desarrollado (grupo en ℝ − {a},
+  //   monoide en ℝ o ℤ), x + y ± xy (grupo en ℝ − {∓1}), kxy (grupo en ℚ − {0},
+  //   monoide en ℚ, semigrupo en ℤ), xy + k, (x + y)/k ± m (no asociativas).
+  // Difícil: terna (A, ⊙, ⊕) con ⊕ = x + y − k y ⊙ un «producto» (el anillo
+  //   trasladado xy − kx − ky + k² + k, x + y − xy, kxy...) para ver la
+  //   distributiva, o un par k(x − a)(y − a) + a en ℝ − {a} (neutro fraccionario).
   function aleatorioEstructuras(azar, dificultad) {
-    function mas(k) { return k < 0 ? " - " + -k : " + " + k; }
+    function mas(k) { return k ? (k < 0 ? " - " + -k : " + " + k) : ""; }
     function coef(k, v) { return (k === 1 ? "" : k === -1 ? "-" : k) + v; }
+    function neg(n) { return n < 0 ? "−" + -n : String(n); }
     var v = azar.elegir([["x", "y"], ["x", "y"], ["a", "b"]]), x = v[0], y = v[1], xy = x + y;
-    var k = azar.entero(1, 5), s = azar.elegir([-1, 1]), c = azar.entero(2, 6);
-    var conj = azar.elegir(["ℤ", "ℚ", "ℝ"]);
-    function op(sim, def) { return x + " " + sim + " " + y + " = " + def; }
+    var k = azar.entero(1, 5), s = azar.elegir([-1, 1]), c = azar.entero(2, 5);
+    var sim = azar.elegir(["*", "∘", "△", "⊕"]);
+    function op(sm, def) { return x + " " + sm + " " + y + " = " + def; }
+    function par(def, conj) {
+      return { filas: [{ texto: op(sim, def), conjunto: conj }], opciones: { tipo: "par", conmutativa: true, resolver: true } };
+    }
+    // (x − a)(y − a)·m + a desarrollado: m·xy − ma·x − ma·y + ma² + a
+    function prodTrasladado(a, m) {
+      var t = coef(m, xy);
+      if (a) t += (m * a > 0 ? " - " : " + ") + coef(Math.abs(m * a), x) + (m * a > 0 ? " - " : " + ") + coef(Math.abs(m * a), y);
+      return t + mas(m * a * a + a);
+    }
     if (dificultad === "facil") {
-      var sim = azar.elegir(["*", "∘", "△", "⊕"]);
-      var def = azar.elegir([x + " + " + y + mas(s * k), x + " + " + y + mas(s * k), coef(c, x) + " + " + coef(c, y),
-        x + " - " + y + mas(s * k), coef(c, x) + " + " + y]);
-      return { filas: [{ texto: op(sim, def), conjunto: conj }], opciones: { tipo: "par" } };
+      var t = azar.entero(1, 9);
+      if (t <= 3) return par(x + " + " + y + mas(s * k), azar.elegir(["ℤ", "ℚ", "ℝ"]));
+      if (t === 4) return par(x + " + " + y + mas(s * k), azar.elegir(["ℕ", "ℕ₀"]));
+      if (t === 5) return par(x + " + " + y, azar.elegir(["ℕ", "ℕ₀"]));
+      if (t === 6) return par(coef(c, x) + " + " + coef(c, y), azar.elegir(["ℤ", "ℝ"]));
+      if (t === 7) return par(x + " - " + y + mas(s * k), azar.elegir(["ℤ", "ℚ", "ℝ"]));
+      if (t === 8) return par(azar.elegir([coef(c, x) + " + " + y, x + " + " + coef(c, y)]), azar.elegir(["ℤ", "ℝ"]));
+      return par("(" + x + " + " + y + ")/2", azar.elegir(["ℤ", "ℤ", "ℚ"]));
     }
     if (dificultad === "media") {
-      var simM = azar.elegir(["*", "∘", "△", "⊕"]);
-      var defM = azar.elegir([x + " + " + y + (s < 0 ? " - " : " + ") + coef(k, xy),
-        coef(c, xy), "(" + x + " + " + y + ")/" + c, xy + " - " + coef(k, x) + " - " + coef(k, y) + mas(k * k + 1),
-        x + " + " + y + " + " + xy, coef(c, xy) + mas(s * k), "(" + x + " + " + y + ")/" + c + mas(s * k)]);
-      return { filas: [{ texto: op(simM, defM), conjunto: conj }], opciones: { tipo: "par" } };
+      var tm = azar.entero(1, 8), a = s * azar.entero(1, 4);
+      if (tm <= 2) return par(prodTrasladado(a, 1), azar.elegir(["ℝ − {" + neg(a) + "}", "ℝ − {" + neg(a) + "}", "ℝ", "ℤ"]));
+      if (tm <= 4) return par(x + " + " + y + (s < 0 ? " - " : " + ") + xy, azar.elegir(["ℝ − {" + neg(-s) + "}", "ℝ − {" + neg(-s) + "}", "ℝ", "ℤ"]));
+      if (tm === 5) return par(coef(c, xy), azar.elegir(["ℚ − {0}", "ℚ", "ℤ"]));
+      if (tm === 6) return par(xy + mas(s * k), azar.elegir(["ℤ", "ℝ"]));
+      if (tm === 7) return par(xy, azar.elegir(["ℝ⁺", "ℤ", "ℕ"]));
+      return par("(" + x + " + " + y + ")/" + c + mas(s * k), azar.elegir(["ℚ", "ℝ"]));
     }
+    var td = azar.entero(1, 4);
+    if (td === 1) {
+      var ad = s * azar.entero(1, 3);
+      return par(prodTrasladado(ad, 2), "ℝ − {" + neg(ad) + "}");
+    }
+    var conjT = azar.elegir(["ℤ", "ℚ", "ℝ"]);
     var suma = op("⊕", x + " + " + y + mas(-k));
-    var prod = op("⊙", azar.elegir([x + " + " + y + " - " + coef(1, xy), x + " + " + y + " - " + coef(c, xy),
-      coef(c, xy), xy + " - " + coef(k, x) + " - " + coef(k, y) + mas(k * k + k)]));
-    return { filas: [{ texto: prod, conjunto: conj }, { texto: suma, conjunto: "" }], opciones: { tipo: "terna" } };
+    var prod = op("⊙", azar.elegir([prodTrasladado(k, 1), prodTrasladado(k, 1), x + " + " + y + " - " + xy, coef(c, xy)]));
+    return { filas: [{ texto: prod, conjunto: conjT }, { texto: suma, conjunto: "" }],
+      opciones: { tipo: "terna", conmutativa: true, resolver: true } };
   }
 
   // gráfico de funciones al azar: las funciones (como código: x => ...), con los
@@ -19183,6 +19240,7 @@
       },
       contenido: ["filas", "tipo", "semilla", "dificultad", "practica", "soloEnunciado"],
       aleatorio: aleatorioEstructuras,
+      versionPractica: 2,
       agregarFila: "+ Operación",
       maxFilas: cantidadOpsEst,
       minFilas: cantidadOpsEst,
@@ -21696,7 +21754,7 @@
     FUENTES: FUENTES, TAMANOS: TAMANOS, TAM_NOTA: TAM_NOTA, COLORES: COLORES, TINTA: TINTA,
     COLOR: {
       suma: COLOR_SUMA, producto: COLOR_PRODUCTO, condicion: COLOR_CONDICION, caso: COLOR_CASO,
-      a: COLOR_A, b: COLOR_B, c: COLOR_C, mal: COLOR_MAL, tinta: TINTA,
+      a: COLOR_A, b: COLOR_B, c: COLOR_C, mal: COLOR_MAL, tinta: TINTA, tachado: COLOR_TACHADO,
     },
     GEN: GEN, ENUNCIADOS: ENUNCIADOS, dibujarEnunciado: dibujarEnunciado, tamTitulo: tamTitulo,
     medir: medir, base: base, texto: texto, trazo: trazo, expandirRaices: expandirRaices,

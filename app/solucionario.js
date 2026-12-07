@@ -39,7 +39,7 @@
   }
 
   // ---------------------------------------------------- items y renglones
-  // item: "texto" | { t, color } | { frac: [num, den] } | { raiz: x } |
+  // item: "texto" | { t, color, tachar } | { frac: [num, den] } | { raiz: x } |
   //       { marca: "ok" | "mal" } | { sistema: [filas] } | { tabla: [[celdas]] }
   // donde num, den, x, cada fila y cada celda son un item o una lista de items.
   function items(x, ruta, errores) {
@@ -50,7 +50,13 @@
   function item(x, ruta, errores) {
     if (typeof x === "string" || typeof x === "number") return { t: String(x) };
     if (!x || typeof x !== "object") { errores.push(ruta + ": item inválido"); return { t: "" }; }
-    if (typeof x.t === "string") return { t: x.t, color: color(x.color, undefined) };
+    if (typeof x.t === "string") {
+      var it = { t: x.t, color: color(x.color, undefined) };
+      // tachar: lo que se cancela (numerador con denominador, suma con resta),
+      // con una raya en diagonal como en los generadores
+      if (x.tachar) it.tachar = x.tachar === true ? G().COLOR.tachado : color(x.tachar, G().COLOR.tachado);
+      return it;
+    }
     if (Array.isArray(x.frac) && x.frac.length === 2) {
       return { frac: [items(x.frac[0], ruta + ".frac[0]", errores), items(x.frac[1], ruta + ".frac[1]", errores)], color: color(x.color, undefined) };
     }
