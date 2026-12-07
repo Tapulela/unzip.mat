@@ -21080,6 +21080,7 @@
     ".pz-gen .grupo .enlace{border:0;background:none;color:#6965db;cursor:pointer;padding:0;font:inherit;font-size:12px}",
     ".pz-gen .grupo .enlace:hover{text-decoration:underline}",
     ".pz-gen .ayuda{font-size:12px;opacity:.7;margin-top:10px}",
+    ".pz-gen button.animar.activo{background:rgba(127,127,127,.18)}",
     ".pz-gen details.avanzado{grid-column:1/3;margin-top:6px;border-top:1px solid #e0dfe6;padding-top:8px}",
     ".pz-gen.oscuro details.avanzado{border-color:#3a3a43}",
     ".pz-gen details.avanzado summary{cursor:pointer;font-weight:600}",
@@ -21285,12 +21286,15 @@
         '<button class="b copia">Insertar copia</button>' +
         '<button class="b restablecer">Restablecer</button>' +
         '<button class="b ejemplo" aria-haspopup="menu" aria-expanded="false">Ejemplos ▾</button></div>' +
+        '<div class="ayuda"></div>' +
+        // al final, con el dibujo seleccionado: «Animar…» muestra la exportación
+        '<div class="botones animar-zona" style="display:none">' +
+        '<button class="b animar" aria-expanded="false" title="Opciones para exportar la resolución animada">Animar…</button></div>' +
         '<div class="botones animacion" style="display:none">' +
         '<button class="b exportar-anim" title="Guarda un archivo .excalidraw para el Animador: el enunciado y después ' +
         'la resolución paso a paso, con una pausa antes de cada paso">Exportar animación</button>' +
         '<label class="campos">Pausa entre pasos <input class="pausa-anim" type="number" min="0" max="20" step="0.5"> s</label>' +
-        '<span class="estado-anim"></span></div>' +
-        '<div class="ayuda"></div>';
+        '<span class="estado-anim"></span></div>';
       document.body.appendChild(el);
       this.el = el;
       var self = this;
@@ -21301,6 +21305,13 @@
       el.querySelector(".copia").onclick = function () { aplicar(self.tipo, self.op, true); };
       // exportar el dibujo seleccionado para el Animador
       var inPausa = el.querySelector(".pausa-anim"), estadoAnim = el.querySelector(".estado-anim");
+      el.querySelector(".animar").onclick = function () {
+        var abrir = el.querySelector(".animacion").style.display === "none";
+        el.querySelector(".animacion").style.display = abrir ? "" : "none";
+        this.setAttribute("aria-expanded", String(abrir));
+        this.classList.toggle("activo", abrir);
+        if (abrir) el.querySelector(".animacion").scrollIntoView({ block: "nearest" });
+      };
       var pausaGuardada = null;
       try { pausaGuardada = localStorage.getItem("pizarra-pausa-animacion"); } catch (e) {}
       inPausa.value = pausaGuardada !== null && isFinite(+pausaGuardada) ? +pausaGuardada : PAUSA_PASO_DEF;
@@ -21798,7 +21809,14 @@
         " seleccionad" + (fem ? "a" : "o") + pl : "nuevo";
       this.el.querySelector(".insertar").textContent = vinculo ? "Redibujar" : "Insertar en el centro";
       this.el.querySelector(".copia").style.display = vinculo ? "" : "none";
-      this.el.querySelector(".animacion").style.display = vinculo ? "" : "none";
+      // «Animar…» con un dibujo seleccionado; la exportación sigue abierta o
+      // cerrada como la dejó el botón (sin dibujo, se cierra)
+      this.el.querySelector(".animar-zona").style.display = vinculo ? "" : "none";
+      if (!vinculo) {
+        this.el.querySelector(".animacion").style.display = "none";
+        this.el.querySelector(".animar").setAttribute("aria-expanded", "false");
+        this.el.querySelector(".animar").classList.remove("activo");
+      }
       this.el.querySelector(".estado-anim").textContent = "";
       this.el.querySelector(".copia").title = gen.plural ? "Inserta una copia" :
         "Inserta otr" + (fem ? "a " : "o ") + dibujo + " igual";

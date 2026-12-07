@@ -474,7 +474,8 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   conjuntos vacíos o iguales a U, datos de Venn que no se despejan de a una zona,
   relaciones vacías o con demasiados pares para dibujar. Lo que se dibuja (tabla,
   mapa, circuitos, diagramas, propiedades) sigue saliendo de las opciones del panel.
-  «Exportar animación» (con un dibujo generado seleccionado) guarda un `.excalidraw`
+  Con un dibujo generado seleccionado, al final del panel (debajo de la ayuda) está
+  «Animar…», que muestra «Exportar animación»: guarda un `.excalidraw`
   para el Animador (el fork de excalidraw-animate): el enunciado y después la
   resolución paso a paso, con «Pausa entre pasos» (en segundos, se recuerda) antes de
   cada paso. Cada elemento lleva su duración en el id (`-animateDuration:N`, a 33 ms
