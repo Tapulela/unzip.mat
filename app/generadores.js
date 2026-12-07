@@ -9771,10 +9771,10 @@
         if (u.length !== 1) errCE("P lleva un solo número: P_5");
         f.n = u[0];
       } else if (t === "PR") {
-        if (!sup || !sub) errCE("En PR van las repeticiones arriba y n abajo: PR^3,2_6 o PR(6; 3, 2)");
+        if (!sup || !sub) errCE("En PR van las repeticiones en el superíndice y n en el subíndice: PR^3,2_6 o PR(6; 3, 2)");
         f.n = sub[0]; f.reps = sup;
       } else {
-        if (!sup || !sub) errCE("Falta " + (sup ? "k abajo (_)" : "n arriba (^)") + ": " + ejemploFnCE(t));
+        if (!sup || !sub) errCE("Falta " + (sup ? "k en el subíndice (_)" : "n en el superíndice (^)") + ": " + ejemploFnCE(t));
         f.n = sup[0]; f.kk = sub[0];
       }
       if (f.reps && f.reps.some(esLinCE)) errCE("Las repeticiones de PR son números (sin incógnita)");
@@ -11971,12 +11971,12 @@
         var nr = divReal ? A.re : A.re * B.re + A.im * B.im, ni = divReal ? A.im : A.im * B.re - A.re * B.im;
         if (!divReal) p.push({ t: ba + " · " + conj + " / (" + bb + " · " + conj + ")", ap: apOps, color: cP,
           its: [TF(ba + " · "), TF(conj, cP), TF(" / (" + bb + " · "), TF(conj, cP), TF(")")],
-          nota: ["Multiplicar arriba y abajo", "por el conjugado " + conj] });
+          nota: ["Multiplicar numerador y denominador", "por el conjugado " + conj] });
         if (!divReal) p.push({ t: par(nr, ni) + " / (" + H.sq(B.re) + " + " + H.sq(B.im) + ")",
           ap: !H.ex(nr) || !H.ex(ni) || !H.ex(B.re) || !H.ex(B.im), color: cP,
-          nota: ["Distributiva arriba (i² = −1)", "y abajo (c + di)(c − di) = c² + d²"] });
+          nota: ["Numerador: distributiva (i² = −1)", "Denominador: (c + di)(c − di) = c² + d²"] });
         if (!divReal) p.push({ t: par(nr, ni) + " / " + H.n(d), ap: !H.ex(nr) || !H.ex(ni) || !H.ex(d), color: cS,
-          nota: "Calcular abajo" });
+          nota: "Calcular el denominador" });
         if (Math.abs(d - 1) > EPS_C) {
           var parte = function (v) { return H.n(v) + "/" + H.p(d); };
           var pi = "(" + parte(Math.abs(ni)) + ")i";
@@ -16176,7 +16176,7 @@
       if (k > 1) L.push(LnF(null, "=", itR(C.A).concat([TF(" · "), FrF(itR(qk, COLOR_PRODUCTO).concat([TF(" − 1")]),
         itR(C.r).concat([TF(" − 1")]))]), notaF("Calcular la potencia", COLOR_PRODUCTO)));
       L.push(LnF(null, "=", itR(C.A).concat([TF(" · "), FrF(itR(num, COLOR_SUMA), itR(den, COLOR_SUMA))]),
-        notaF("Restar arriba y abajo", COLOR_SUMA)));
+        notaF("Restar en el numerador y en el denominador", COLOR_SUMA)));
       // dividir (si la fraccion cambia: 728/2 = 364; 63/1 = 63)
       if (!(rEq(num, rq(cociente.n)) && rEq(den, rq(cociente.d))))
         L.push(LnF(null, "=", itR(C.A).concat([TF(" · ")], itRp(cociente, COLOR_PRODUCTO)),
@@ -19351,16 +19351,16 @@
       aleatorio: aleatorioCombExpr,
       agregarFila: "+ Expresión",
       placeholder: "Ej: V^4_3 + 3V^4_2 = V^5_3  ·  V^x_2 = 30",
-      simbolos: [["V", "V^", "Variaciones: V^4_3 (n = 4 arriba, k = 3 abajo) o V(4, 3)"],
+      simbolos: [["V", "V^", "Variaciones: V^4_3 (n = 4 en el superíndice, k = 3 en el subíndice) o V(4, 3)"],
         ["C", "C^", "Combinaciones: C^5_2 o C(5, 2); también (5 2), el número combinatorio"],
         ["P", "P_", "Permutaciones: P_5 o P(5)"], ["VR", "VR^", "Variaciones con repetición: VR^3_2 o VR(3, 2)"],
         ["CR", "CR^", "Combinaciones con repetición: CR^4_2 o CR(4, 2)"],
         ["PR", "PR(", "Permutaciones con repetición: PR(6; 3, 2)"],
-        ["^", "^", "Arriba: n (o el exponente de una potencia)"], ["_", "_", "Abajo: k"],
+        ["^", "^", "Superíndice: n (o el exponente de una potencia)"], ["_", "_", "Subíndice: k"],
         ["!", "!", "Factorial: 5!"], ["·", " · ", "Producto (también * o pegado: 3V^4_2)"], ["/", "/", "Fracción o división"],
         ["=", " = ", "Igualdad a verificar o ecuación"], ["x", "x", "Incógnita (una letra minúscula): V^x_2 = 30, V^{x+1}_3"]],
       ayuda: "Cada fila es una expresión con números combinatorios, o una igualdad a verificar: V^4_3 + 3V^4_2 = V^5_3. " +
-        "Se escriben V^4_3 o V(4, 3) (n = 4 arriba, k = 3 abajo), C^5_2, C(5, 2) o (5 2), P_5, VR^3_2, CR^4_2 y PR(6; 3, 2) " +
+        "Se escriben V^4_3 o V(4, 3) (n = 4 en el superíndice, k = 3 en el subíndice), C^5_2, C(5, 2) o (5 2), P_5, VR^3_2, CR^4_2 y PR(6; 3, 2) " +
         "(también V' y C'); factorial con !, producto con · o * (o pegado: 3V^4_2), fracción con / y paréntesis. " +
         "Se resuelve paso a paso: definición de cada uno, cuentas dentro de los factoriales, propiedad n! = n · (n − 1)! " +
         "para simplificar (tachando), 0! = 1, desarrollo de los factoriales y las cuentas de a una. En una igualdad se " +
@@ -19376,7 +19376,7 @@
       opciones: function (ui) {
         var tam = Object.keys(TAMANOS).map(function (k) { return [k, k]; });
         ui.arriba(function () {
-          ui.seg("Notación", "notacion", [["apilada", "V⁴₃ (n arriba)"], ["sub", "V₄,₃"], ["paren", "V(4, 3)"]]);
+          ui.seg("Notación", "notacion", [["apilada", "V⁴₃ (n en el superíndice)"], ["sub", "V₄,₃"], ["paren", "V(4, 3)"]]);
           ui.chk("Combinaciones como número combinatorio (n sobre k)", "binomial");
           ui.chk("Escribir qué se hace en cada paso", "notas");
           ui.chk("Tachar lo que se simplifica", "tachar");
