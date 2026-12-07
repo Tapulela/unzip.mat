@@ -267,7 +267,39 @@
   // justo encima del subindice, y no uno al lado del otro.
   function expandirRaices(e) {
     var out = [];
-    expandirSoloRaices(e).forEach(function (p) { expandirIndices(p).forEach(function (q) { out.push(q); }); });
+    expandirBarras(e).forEach(function (b) {
+      expandirSoloRaices(b).forEach(function (p) { expandirIndices(p).forEach(function (q) { out.push(q); }); });
+    });
+    return out;
+  }
+
+  // ------------------------------------------------------- barras arriba
+  // REGLA GENERAL: una barra arriba (el inverso a̅, el conjugado z̅, el
+  // complemento) se escribe con la raya combinante U+0305 despues de cada
+  // caracter que va debajo de la barra («(a ⊗ b)» con U+0305 en cada uno).
+  // Las fuentes la dibujan despareja: se escribe el texto sin las rayas y una
+  // linea continua por encima de cada tramo marcado.
+  var BARRA = "̅";
+  function expandirBarras(e) {
+    if (e.type !== "text" || e.text.indexOf(BARRA) < 0 || /\n/.test(e.text)) return [e];
+    var fuente = fuenteDeId(e.fontFamily), tam = e.fontSize, lh = tam * fuente.lh;
+    var cs = Array.from(e.text), limpio = "", tramos = [], ini = null;
+    cs.forEach(function (c, k) {
+      if (c === BARRA) return;
+      var conBarra = cs[k + 1] === BARRA;
+      if (conBarra && ini === null) ini = medirExacto(limpio, tam, fuente);
+      limpio += c;
+      if (ini !== null && !conBarra) { tramos.push([ini, medirExacto(limpio.slice(0, -1), tam, fuente)]); ini = null; }
+    });
+    if (ini !== null) tramos.push([ini, medirExacto(limpio, tam, fuente)]);
+    var out = [texto(e.x, e.y, limpio, tam, fuente, e.strokeColor, "left")];
+    // justo encima de las mayúsculas y los trazos altos (b, d), pegada al texto
+    // y no en el medio entre dos renglones
+    var yb = e.y + lh * 0.5 - tam * 0.5;
+    tramos.forEach(function (t) {
+      out.push(trazo([[e.x + t[0] + tam * 0.04, yb], [e.x + t[1] - tam * 0.04, yb]],
+        { strokeColor: e.strokeColor, strokeWidth: Math.max(1, tam / 14) }));
+    });
     return out;
   }
 
@@ -6621,10 +6653,15 @@
   // dibuja la distributiva: corchete chico sobre cada termino del factor
   // (rangos [x0, x1]) y flechas curvas a cada termino de la suma; las del
   // 1.er termino del factor van arriba (yAr), las del 2.º abajo (yAb)...
-  function flechasDistF(agregar, factores, sumas, yAr, yAb, tam, color, pata) {
+  // soloArriba: todas las flechas arriba, las de cada termino del factor un
+  // escalon mas altas que las del anterior. Es para un producto dentro de un
+  // numerador: abajo esta la raya y el denominador, y una flecha ahi parece
+  // una distributiva del denominador.
+  function flechasDistF(agregar, factores, sumas, yAr, yAb, tam, color, pata, soloArriba) {
     pata = tam * (pata || 0.18);
     factores.forEach(function (xf, k) {
-      var arr = k % 2 === 0, sg = arr ? -1 : 1, y0 = arr ? yAr : yAb, xm = (xf[0] + xf[1]) / 2;
+      var arr = soloArriba || k % 2 === 0, sg = arr ? -1 : 1, y0 = arr ? yAr : yAb, xm = (xf[0] + xf[1]) / 2;
+      var extra = soloArriba ? k * sumas.length : 0;
       var yc = y0 + sg * tam * 0.1;
       agregar(trazo([[xf[0], yc - sg * pata], [xf[0], yc], [xf[1], yc], [xf[1], yc - sg * pata]],
         { strokeColor: color, strokeWidth: 1.5 }));
@@ -6635,7 +6672,7 @@
       });
       centros.forEach(function (xe, j) {
         // media elipse: sale y llega en vertical, suave arriba
-        var h = tam * (0.4 + DIST_PASO * orden.indexOf(j)), yf = y0 + sg * tam * 0.02, pts = [];
+        var h = tam * (0.4 + DIST_PASO * (orden.indexOf(j) + extra)), yf = y0 + sg * tam * 0.02, pts = [];
         for (var q = 0; q <= 8; q++) {
           var t = Math.PI * q / 8, u = (1 - Math.cos(t)) / 2;
           pts.push([xm + (xe - xm) * u, yc + (yf - yc) * u + sg * h * Math.sin(t)]);
@@ -6816,8 +6853,10 @@
     var color = sig && notaDistributivaF(sig.nota);
     if (!color) return null;
     var sp = planoDistF(sig), marcas = [];
+    var tope = [l.der].concat(Array.isArray(l.izq) ? [l.izq] : []);
     (Array.isArray(l.izq) ? listasDistF(l.izq) : []).concat(listasDistF(l.der)).forEach(function (lst) {
-      productosDistF(lst, sp).forEach(function (m) { marcas.push(m); });
+      var enNum = tope.indexOf(lst) < 0; // la lista es el numerador de una fraccion
+      productosDistF(lst, sp).forEach(function (m) { m.enNum = enNum; marcas.push(m); });
     });
     return marcas.length ? { color: color, marcas: marcas } : null;
   }
@@ -6853,18 +6892,22 @@
       var d = distributivaF(l, lineas[i + 1]);
       if (d) {
         d.arriba = true;
-        d.abajo = d.marcas.some(function (mk) { return mk.factor.length > 1; });
-        // flechas anidadas: la del termino mas lejano, mas alta (no se pisan)
-        var n = Math.max.apply(null, d.marcas.map(function (mk) { return mk.suma.length; }));
+        d.abajo = d.marcas.some(function (mk) { return !mk.enNum && mk.factor.length > 1; });
+        // flechas anidadas: la del termino mas lejano, mas alta (no se pisan);
+        // en un numerador, las de todos los terminos del factor van arriba
+        var n = Math.max.apply(null, d.marcas.map(function (mk) { return mk.enNum ? mk.suma.length * mk.factor.length : mk.suma.length; }));
         d.alto = tam * (0.6 + DIST_PASO * (n - 1));
       }
       return d;
     });
     lineas.forEach(function (l, i) {
       if ((l.sub || l.corte) && i) yy += lh * 0.5;
+      // con las notas arriba, la nota va primero y despues el lugar de las
+      // flechas y las llaves, que se dibujan pegadas a la expresion: si no, el
+      // hueco queda arriba de la nota y la nota queda pegada a la expresion
+      if (arriba && l.nota) { yNota[i] = yy; yy += l.nota.length * hN + tam * 0.15; }
       if (dist[i]) yy += dist[i].alto;
       if (fcom[i]) yy += tam * 0.65;
-      if (arriba && l.nota) { yNota[i] = yy; yy += l.nota.length * hN + tam * 0.15; }
       // llaves por encima (`arriba`): lugar para la llave y su texto
       if (l.arriba) yy += tam * 0.55 + (l.arriba.some(function (s) { return s.texto; }) ? hN : tam * 0.1);
       var xRel = x + grupos[l.grupo].w, xDer = xRel + wIg;
@@ -6923,7 +6966,7 @@
         llavesL.push({ s: { color: fcom[i].color }, a0: an[0], a1: an[1] });
       });
       var distL = dist[i] ? dist[i].marcas.map(function (mk) {
-        return { f: mk.factor.map(rangoAnclasF), s: mk.suma.map(rangoAnclasF) };
+        return { f: mk.factor.map(rangoAnclasF), s: mk.suma.map(rangoAnclasF), enNum: mk.enNum };
       }) : [];
       // el miembro izquierdo, contra el «=» (alineado a la derecha de su columna)
       if (Array.isArray(l.izq)) dibujarItsF(l.izq, f.xRel - medirItsF(l.izq, tam, fuente).w - medir(" ", tam, fuente), f.mid, col, tam, fuente, agregar);
@@ -6931,7 +6974,18 @@
       if (l.rel) agregar(texto(f.xRel, f.mid - lh / 2, l.rel, tam, fuente, col, "left"));
       if (l.caja) {
         // recuadro con esquinas redondeadas alrededor de lo escrito (sin las marcas)
-        var wc = medirItsF(l.der.filter(function (it) { return !it.marca; }), tam, fuente).w, pc = tam * 0.3;
+        var sinMarcas = l.der.filter(function (it) { return !it.marca; });
+        var wc = medirItsF(sinMarcas, tam, fuente).w, pc = tam * 0.3;
+        // las raices y los exponentes se dibujan aparte y pueden ocupar mas que
+        // sus caracteres (√2 al final del renglon): el recuadro llega hasta lo
+        // que de verdad queda dibujado
+        dibujarItsF(sinMarcas, f.xs, f.mid, col, tam, fuente, function (e) {
+          expandirRaices(e).forEach(function (q) {
+            var x1 = q.points ? q.x + Math.max.apply(null, q.points.map(function (pt) { return pt[0]; })) : q.x + q.width;
+            wc = Math.max(wc, x1 - f.xs);
+          });
+          return e;
+        });
         agregar(base("rectangle", { x: f.xs - pc, y: f.mid - f.m.ar - pc * 0.6, width: wc + 2 * pc,
           height: f.m.ar + f.m.ab + pc * 1.2, strokeColor: l.caja, strokeWidth: 1.5, roundness: { type: 3 } }));
       }
@@ -6968,7 +7022,7 @@
         var ok = function (r) { return r[0].ok && r[1].ok; }, xr = function (r) { return [r[0].x, r[1].x]; };
         if (!mk.f.every(ok) || !mk.s.every(ok)) return;
         var yAr = f.mid - f.m.ar - tam * 0.08, yAb = f.mid + f.m.ab + tam * 0.08;
-        flechasDistF(agregar, mk.f.map(xr), mk.s.map(xr), yAr, yAb, tam, dist[i].color);
+        flechasDistF(agregar, mk.f.map(xr), mk.s.map(xr), yAr, yAb, tam, dist[i].color, null, mk.enNum);
       });
       if (l.marcar) {
         var xx0 = tramoX(l.marcar.de, l.marcar.a), xa = xx0[0], xb = xx0[1];
@@ -8732,8 +8786,9 @@
       var inv = [FrDivF(invNum, invDen, COLOR_PRODUCTO)];
       var tInv = (cA.n < 0 ? "−" : "") + cA.d + "/" + textoTsEst([monoEst(fr(Math.abs(cA.n)), A[0].e)]);
       var derR = R.length > 1 ? [TF("(")].concat(itemsEst(R), [TF(")")]) : itemsEst(R);
-      Ls.push(LnF(tachD(inv).concat([TF(" · ")], tachD(itemsEst(A)), uIt), "=",
-        inv.concat([TF(" · ")], derR.length ? derR : [TF("0")]),
+      // el factor va a la derecha de cada miembro (REGLAS B5)
+      Ls.push(LnF(tachD(itemsEst(A)).concat(uIt, [TF(" · ")], tachD(inv)), "=",
+        (derR.length ? derR : [TF("0")]).concat([TF(" · ")], inv),
         notaF(["Multiplicar ambos miembros por " + tInv, cond.trim()], COLOR_PRODUCTO)));
     } else {
       var izqNum = A.length > 1 ? uIt.concat(tach([TF("(")].concat(itemsEst(A), [TF(")")]))) : tach(itemsEst(A)).concat(uIt);
@@ -10149,7 +10204,7 @@
         nuevo10[lf] = ts[lf].a;
         var otro = ts[1 - lf];
         nuevo10[1 - lf] = otro.k === "/" && otro.b.k === den.k && textoItemsCE(itemsCE(otro.b, {})) === textoItemsCE(itemsCE(den, {}))
-          ? otro.a : opCE("·", pintarCE(copiaCE(den), COLOR_PRODUCTO), otro);
+          ? otro.a : opCE("·", otro, pintarCE(copiaCE(den), COLOR_PRODUCTO)); // por derecha (REGLAS B5)
         paso(nuevo10, [["Multiplicar ambos miembros por " + textoItemsCE(itemsCE(den, {})), COLOR_PRODUCTO]]);
         continue;
       }
@@ -11972,11 +12027,31 @@
         if (!divReal) p.push({ t: ba + " · " + conj + " / (" + bb + " · " + conj + ")", ap: apOps, color: cP,
           its: [TF(ba + " · "), TF(conj, cP), TF(" / (" + bb + " · "), TF(conj, cP), TF(")")],
           nota: ["Multiplicar numerador y denominador", "por el conjugado " + conj] });
-        if (!divReal) p.push({ t: par(nr, ni) + " / (" + H.sq(B.re) + " + " + H.sq(B.im) + ")",
-          ap: !H.ex(nr) || !H.ex(ni) || !H.ex(B.re) || !H.ex(B.im), color: cP,
-          nota: ["Numerador: distributiva (i² = −1)", "Denominador: (c + di)(c − di) = c² + d²"] });
-        if (!divReal) p.push({ t: par(nr, ni) + " / " + H.n(d), ap: !H.ex(nr) || !H.ex(ni) || !H.ex(d), color: cS,
-          nota: "Calcular el denominador" });
+        // REGLA (REGLAS.md, D9): en un mismo renglon, la distributiva en el
+        // numerador y la diferencia de cuadrados (c + di)(c − di) = c² − (di)² en
+        // el denominador; despues el denominador, un paso por renglon: distribuir
+        // la potencia (di)² = d² · i², reemplazar i² = (−1), resolver las
+        // potencias, el producto y la suma
+        var numT = par(nr, ni), apN = !H.ex(nr) || !H.ex(ni), apD = apN || !H.ex(B.re) || !H.ex(B.im);
+        var fr = function (den) { return numT + " / " + den; };
+        var notaNum = "Numerador: distributiva (i² = −1)";
+        if (!divReal && Math.abs(B.re) < EPS_C) {
+          // divisor imaginario puro (2i): no hay diferencia de cuadrados
+          p.push({ t: fr(H.n(d)), ap: apD, color: cP, nota: [notaNum, "Denominador: multiplicar (i² = −1)"] });
+        } else if (!divReal) {
+          var m = Math.abs(B.im), uno = Math.abs(m - 1) < EPS_C, re2 = B.re * B.re, im2 = m * m;
+          p.push({ t: fr("(" + H.sq(B.re) + " − " + (uno ? "i²" : "(" + H.imag(m) + ")²") + ")"), ap: apD, color: cP,
+            nota: [notaNum, "Denominador: diferencia de cuadrados", "(c + di)(c − di) = c² − (di)²"] });
+          if (!uno) p.push({ t: fr("(" + H.sq(B.re) + " − " + H.sq(m) + " · i²)"), ap: apD, color: cP,
+            nota: "Distribuir la potencia: (di)² = d² · i²" });
+          p.push({ t: fr("(" + H.sq(B.re) + " − " + (uno ? "" : H.sq(m) + " · ") + "(−1))"), ap: apD, color: cP,
+            nota: "Reemplazar i² = (−1)" });
+          p.push({ t: fr("(" + H.n(re2) + " − " + (uno ? "" : H.n(im2) + " · ") + "(−1))"), ap: apD, color: cP,
+            nota: "Resolver las potencias" });
+          p.push({ t: fr("(" + H.n(re2) + " + " + H.n(im2) + ")"), ap: apD, color: cP,
+            nota: uno ? "−(−1) = +1" : "Resolver el producto" });
+          p.push({ t: fr(H.n(d)), ap: apD, color: cS, nota: "Resolver la suma" });
+        }
         if (Math.abs(d - 1) > EPS_C) {
           var parte = function (v) { return H.n(v) + "/" + H.p(d); };
           var pi = "(" + parte(Math.abs(ni)) + ")i";
@@ -15150,9 +15225,12 @@
       L.push(libreF(LnF(null, null, TF(e.msjInd, COLOR_MAL))));
     }
 
-    // paso 2: f(k) = d·q y, si hay potencias, la potencia mayor despejada
-    sec("Paso 2: Plantear para n = k (hipótesis de inducción)");
+    // paso 2 (REGLAS.md, D6: divisibilidad e inecuaciones, forma de dos pasos):
+    // P(k) → P(k + 1). Primero la hipotesis f(k) = d·q y, si hay potencias, la
+    // potencia mayor despejada
+    sec("Paso 2: Probar que P(k) → P(k + 1)");
     L[0].libre = true; // el titulo largo no corre las notas del despeje
+    L.push(libreF(LnF(null, null, TF("Hipótesis de inducción, P(k):", color))));
     var lHi = LnF(null, null, escribirInd(sustInd(R.f, varInd("k"))).concat([TF(" = ")], escribirInd(dq()), [TF(", con q ∈ ℤ")]));
     lHi.caja = COLOR_HI;
     L.push(lHi);
@@ -15176,8 +15254,8 @@
       }
     }
 
-    // paso 3: n = k + 1, hasta escribirlo como d·(…)
-    sec("Paso 3: Probar para n = k + 1");
+    // la tesis, P(k + 1): n = k + 1, hasta escribirlo como d·(…)
+    sec("Tesis, P(k + 1): probar para n = k + 1");
     var k1 = function () { var s = opInd("+", varInd("k"), numInd(fr(1))); s.color = COLOR_PRODUCTO; return s; };
     var T0 = sustInd(R.f, k1()), notaK1 = notaF("Reemplazar n = k + 1", COLOR_PRODUCTO);
     var meta = null;
