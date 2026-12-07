@@ -155,11 +155,22 @@
     if (xResto === undefined) xResto = x;
     function xa() { return primero ? x : xResto; }
     function poner(t) { agregar(g.texto(xa(), y, t, tam, fuente, col, "left")); y += lh; primero = false; }
+    // el ancho como queda dibujado: los exponentes (a², b³) y las raíces se
+    // dibujan aparte y pueden ocupar un poco más que sus caracteres, así que el
+    // renglón se corta con ese ancho y no se sale del margen
+    function ancho(t) {
+      var w = g.medir(t, tam, fuente);
+      if (!/[√²³¹⁰-₟ᴬ-ᶿ]/.test(t)) return w;
+      g.expandirRaices(g.texto(0, 0, t, tam, fuente, col, "left")).forEach(function (e) {
+        if (e.type === "text") w = Math.max(w, e.x + e.width);
+      });
+      return w;
+    }
     String(str).split("\n").forEach(function (par) {
       var palabras = par.split(/ +/), linea = "";
       palabras.forEach(function (p) {
         var prueba = linea ? linea + " " + p : p;
-        if (linea && g.medir(prueba, tam, fuente) > finW - xa()) { poner(linea); linea = p; }
+        if (linea && ancho(prueba) > finW - xa()) { poner(linea); linea = p; }
         else linea = prueba;
       });
       if (linea) poner(linea);
