@@ -20907,19 +20907,19 @@
     return pasos;
   }
 
-  function exportarAnimacion(gid, pausaSeg, nombre) {
-    var A = api();
-    if (!A || !gid) return;
+  // elementos (y archivos de imágenes) de la animación del dibujo `gid`
+  function armarAnimacion(A, gid, pausaSeg) {
     var todos = A.getSceneElementsIncludingDeleted();
     var pasos = pasosDe(gid, todos);
     var pausa = Math.max(0, Math.round((+pausaSeg || 0) * 1000));
     var ids = {}, salida = [], n = 0;
     pasos.forEach(function (lista, p) {
       lista.forEach(function (e, j) {
-        var d = copiar(e);
-        var id = "p" + p + "e" + (++n) + "-animateDuration:" + duracionAnim(e);
+        var d = copiar(e), dur = duracionAnim(e);
+        var id = "p" + p + "e" + (++n) + "-animateDuration:" + dur;
         // pausa antes de cada paso (no antes del primero que se dibuja)
-        if (!j && salida.length && pausa) id += "-animateDelay:" + pausa;
+        var demora = !j && salida.length && pausa ? pausa : 0;
+        if (demora) id += "-animateDelay:" + demora;
         ids[e.id] = id;
         d.id = id;
         d.frameId = null;
@@ -20927,8 +20927,11 @@
         var nombreEv = null;
         if (!j) nombreEv = p ? "paso " + p : "enunciado";
         else if (j === lista.length - 1) nombreEv = p ? "fin paso " + p : "fin enunciado";
-        d.customData = nombreEv ? { name: nombreEv } : undefined;
-        if (!d.customData) delete d.customData;
+        // los tiempos también en customData: al pegar, Excalidraw les da ids nuevos
+        // (el Animador los lee de ahí si el id no los tiene)
+        d.customData = { animateDuration: dur };
+        if (demora) d.customData.animateDelay = demora;
+        if (nombreEv) d.customData.name = nombreEv;
         salida.push(d);
       });
     });
@@ -20946,15 +20949,45 @@
     });
     var archivos = {}, todosArch = A.getFiles ? A.getFiles() : {};
     salida.forEach(function (d) { if (d.fileId && todosArch[d.fileId]) archivos[d.fileId] = todosArch[d.fileId]; });
-    var st = A.getAppState();
+    return { elementos: salida, archivos: archivos };
+  }
+
+  function exportarAnimacion(gid, pausaSeg, nombre) {
+    var A = api();
+    if (!A || !gid) return;
+    var an = armarAnimacion(A, gid, pausaSeg), st = A.getAppState();
     var escena = {
       type: "excalidraw", version: 2, source: "unzip.mat",
-      elements: salida,
+      elements: an.elementos,
       appState: { viewBackgroundColor: st.viewBackgroundColor || "#ffffff", gridSize: null },
-      files: archivos,
+      files: an.archivos,
     };
     var blob = new Blob([JSON.stringify(escena, null, 2)], { type: "application/json" });
     return guardarExcalidraw(blob, nombre + ".excalidraw");
+  }
+
+  // la misma animación al portapapeles, como lo copia Excalidraw: se pega en el
+  // Animador (en modo edición) o en otra pizarra
+  function copiarAnimacion(gid, pausaSeg) {
+    var A = api();
+    if (!A || !gid) return Promise.resolve(false);
+    var an = armarAnimacion(A, gid, pausaSeg);
+    var texto = JSON.stringify({ type: "excalidraw/clipboard", elements: an.elementos, files: an.archivos });
+    // si el navegador no deja usar el portapapeles moderno, con un textarea y «copy»
+    function conTextarea() {
+      var ta = document.createElement("textarea");
+      ta.value = texto;
+      ta.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0";
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) {}
+      ta.remove();
+      if (!ok) throw new Error("no se pudo copiar");
+      return true;
+    }
+    if (!navigator.clipboard || !navigator.clipboard.writeText) return Promise.resolve().then(conTextarea);
+    return navigator.clipboard.writeText(texto).then(function () { return true; }, conTextarea);
   }
 
   // con el dialogo de «Guardar como» si el navegador lo tiene, si no como descarga
@@ -21293,6 +21326,8 @@
         '<div class="botones animacion" style="display:none">' +
         '<button class="b exportar-anim" title="Guarda un archivo .excalidraw para el Animador: el enunciado y después ' +
         'la resolución paso a paso, con una pausa antes de cada paso">Exportar animación</button>' +
+        '<button class="b copiar-anim" title="Copia la animación al portapapeles para pegarla en el Animador ' +
+        '(en modo edición), con los mismos pasos, tiempos y pausas">Copiar animación</button>' +
         '<label class="campos">Pausa entre pasos <input class="pausa-anim" type="number" min="0" max="20" step="0.5"> s</label>' +
         '<span class="estado-anim"></span></div>';
       document.body.appendChild(el);
@@ -21319,14 +21354,27 @@
         if (!isFinite(+inPausa.value) || +inPausa.value < 0) inPausa.value = PAUSA_PASO_DEF;
         try { localStorage.setItem("pizarra-pausa-animacion", String(+inPausa.value)); } catch (e) {}
       };
+      // «N pasos y el enunciado» del dibujo vinculado
+      function resumenPasos() {
+        var pasos = pasosDe(vinculo, api().getSceneElementsIncludingDeleted()), cant = pasos.length - 1;
+        return cant + (cant === 1 ? " paso" : " pasos") + (pasos[0].length ? " y el enunciado" : "");
+      }
       el.querySelector(".exportar-anim").onclick = function () {
         if (!vinculo) return;
-        var A = api(), pasos = pasosDe(vinculo, A.getSceneElementsIncludingDeleted());
-        var cant = pasos.length - 1, nombre = (self.gen().titulo || self.tipo) + " - animación";
+        var resumen = resumenPasos(), nombre = (self.gen().titulo || self.tipo) + " - animación";
         estadoAnim.textContent = "";
         Promise.resolve(exportarAnimacion(vinculo, +inPausa.value, nombre)).then(function (r) {
-          if (r && r !== "cancelado") estadoAnim.textContent = cant + (cant === 1 ? " paso" : " pasos") +
-            (pasos[0].length ? " y el enunciado" : "");
+          if (r && r !== "cancelado") estadoAnim.textContent = resumen;
+        });
+      };
+      el.querySelector(".copiar-anim").onclick = function () {
+        if (!vinculo) return;
+        var resumen = resumenPasos();
+        estadoAnim.textContent = "";
+        copiarAnimacion(vinculo, +inPausa.value).then(function () {
+          estadoAnim.textContent = "Copiada: " + resumen;
+        }, function () {
+          estadoAnim.textContent = "No se pudo copiar al portapapeles";
         });
       };
       // dibujo nuevo de ejemplo: el menu ofrece varios conjuntos; el elegido carga su

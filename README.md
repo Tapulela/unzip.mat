@@ -482,7 +482,12 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   por letra y 400 px/s para los trazos, como los ayudantes del Animador), el primero
   de cada paso la pausa (`-animateDelay:N`), y el primero y el último de cada paso se
   llaman «paso N» y «fin paso N» (`customData.name`, para colgarles audios o
-  disparadores). Al exportar los ids se renuevan (con las referencias entre
+  disparadores). «Copiar animación» pone lo mismo en el portapapeles (como lo copia
+  Excalidraw, `excalidraw/clipboard`; si el navegador no deja usar el portapapeles
+  moderno, con `execCommand("copy")`) para pegarlo en el Animador en modo edición: al
+  pegar, Excalidraw les da ids nuevos a los elementos, así que la duración y la pausa
+  también van en `customData.animateDuration` y `customData.animateDelay`, que el
+  Animador lee cuando el id no las tiene. Al exportar los ids se renuevan (con las referencias entre
   elementos), se sueltan del marco y se quita `customData.pizarra`. Los pasos: si el
   generador los marca con `nuevoPaso()` (Combinatoria, División de polinomios y todo
   lo que se escribe con `dibujarBloqueF`, el renglonador de Expresiones combinatorias,
