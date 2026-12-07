@@ -209,8 +209,12 @@
   // su renglón). Los elementos agregados después llevan ese número de paso (al
   // insertar se guarda en customData.pizarra.paso; ver generarConEnunciado). Si un generador no marca sus pasos,
   // «Exportar animación» los arma solo, por renglones.
-  var pasoActual = 0;
+  var pasoActual = 0, marcandoPasos = false;
   function nuevoPaso() { pasoActual++; }
+  // marca el elemento con el paso actual aunque se agregue más tarde (un dibujo
+  // que se junta aparte y se mueve antes de agregarlo); solo al insertar desde
+  // el panel (marcandoPasos), así no queda la marca en otros usos
+  function conPaso(e) { if (marcandoPasos) e.__paso = pasoActual; return e; }
 
   function base(tipo, p) {
     var ahora = Date.now();
@@ -6871,7 +6875,17 @@
 
   // Dibuja las lineas con los "=" alineados; la nota de cada paso va a la
   // derecha del renglon anterior (la expresion actual), antes del paso.
-  function dibujarBloqueF(lineas, x, y, op, agregar) {
+  function dibujarBloqueF(lineas, x, y, op, agregarFuera) {
+    // pasos para animar: cada renglón es un paso: primero su nota, después las
+    // marcas sobre el renglón anterior que lo preparan (corchetes del factor común, flechas de la
+    // distributiva, «marcar») y después el renglón. Lo dibujado se junta por
+    // paso y se agrega al final en ese orden (nuevoPaso antes de cada uno).
+    var pasosB = [];
+    function bolsa(k, parte) {
+      while (pasosB.length <= k) pasosB.push({ notas: [], marcas: [], resto: [] });
+      return function (e) { pasosB[k][parte].push(e); return e; };
+    }
+    var agregar = bolsa(0, "resto");
     var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20;
     var lh = tam * fuente.lh, tamN = TAM_NOTA[op.tamTexto] || 16, hN = tamN * fuente.lh;
     // cada seccion (empieza con una linea `sub`) alinea sus "=" por su cuenta
@@ -6959,6 +6973,7 @@
     }
     lineas.forEach(function (l, i) {
       var f = filas[i], col = l.color || TINTA;
+      agregar = bolsa(i, "notas");
       if (!i) notas(l.nota, f.mid, f.fin);
       if (arriba && l.nota) {
         // arriba del renglon, desde el «=» (o desde donde empieza lo escrito)
@@ -6971,12 +6986,13 @@
       var llavesL = (l.arriba || []).map(function (s) { return { s: s, a0: anclaIniF(s.de), a1: anclaFinF(s.a) }; });
       if (fcom[i]) fcom[i].rangos.forEach(function (r) {
         var an = rangoAnclasF(r);
-        llavesL.push({ s: { color: fcom[i].color }, a0: an[0], a1: an[1] });
+        llavesL.push({ s: { color: fcom[i].color }, a0: an[0], a1: an[1], sig: true });
       });
       var distL = dist[i] ? dist[i].marcas.map(function (mk) {
         return { f: mk.factor.map(rangoAnclasF), s: mk.suma.map(rangoAnclasF), enNum: mk.enNum };
       }) : [];
       // el miembro izquierdo, contra el «=» (alineado a la derecha de su columna)
+      agregar = bolsa(i, "resto");
       if (Array.isArray(l.izq)) dibujarItsF(l.izq, f.xRel - medirItsF(l.izq, tam, fuente).w - medir(" ", tam, fuente), f.mid, col, tam, fuente, agregar);
       else if (l.izq) agregar(texto(f.xRel - medir(l.izq + " ", tam, fuente), f.mid - lh / 2, l.izq, tam, fuente, col, "left"));
       if (l.rel) agregar(texto(f.xRel, f.mid - lh / 2, l.rel, tam, fuente, col, "left"));
@@ -7014,7 +7030,9 @@
         return [x0 + antes, x0 + hasta];
       }
       llavesL.forEach(function (L1) {
-        // llave por encima de los terminos, con el texto centrado arriba
+        // llave por encima de los terminos, con el texto centrado arriba (los
+        // corchetes del factor común preparan el paso siguiente: van con él)
+        agregar = L1.sig ? bolsa(i + 1, "marcas") : bolsa(i, "resto");
         var s = L1.s;
         if (!L1.a0.ok || !L1.a1.ok) return;
         var xx = [L1.a0.x, L1.a1.x], ya = f.mid - f.m.ar - tam * 0.12, pa = tam * 0.3;
@@ -7026,6 +7044,7 @@
         ta.customData = { pizarraUne: tam * 1.1 }; // también con el título de arriba
         agregar(ta);
       });
+      agregar = bolsa(i + 1, "marcas");
       distL.forEach(function (mk) {
         var ok = function (r) { return r[0].ok && r[1].ok; }, xr = function (r) { return [r[0].x, r[1].x]; };
         if (!mk.f.every(ok) || !mk.s.every(ok)) return;
@@ -7046,14 +7065,22 @@
           agregar(texto(xm + tam * 0.6, yt + j * hN, t, tamN, fuente, cm, "left"));
         });
       }
+      agregar = bolsa(i, "resto");
       if (f.bif) {
         var pa = tam * 0.4, xt2 = f.xL + tam * 0.9;
         agregar(trazo([[f.xL - 4, f.bif.y - pa], [f.xL - 4, f.bif.y], [f.fin + 4, f.bif.y], [f.fin + 4, f.bif.y - pa]],
           { strokeColor: TINTA, strokeWidth: 1.5 }));
         agregar(trazo([[xt2, f.bif.y], [xt2, f.bif.hasta]], { strokeColor: TINTA, strokeWidth: 1.5 }));
       }
+      agregar = bolsa(i + 1, "notas");
       if (lineas[i + 1]) notas(lineas[i + 1].nota, f.mid, f.fin);
     });
+    pasosB.forEach(function (b) {
+      if (!b.notas.length && !b.marcas.length && !b.resto.length) return;
+      nuevoPaso();
+      b.notas.concat(b.marcas, b.resto).forEach(function (e) { agregarFuera(conPaso(e)); });
+    });
+    nuevoPaso(); // lo que se dibuje después del bloque empieza otro paso
     return yy;
   }
 
@@ -7667,8 +7694,8 @@
     }
     pasosDiv.forEach(function (p) {
       nuevoPaso();
-      p.notas.forEach(agregarFuera);
-      p.resto.forEach(agregarFuera);
+      p.notas.forEach(function (e) { agregarFuera(conPaso(e)); });
+      p.resto.forEach(function (e) { agregarFuera(conPaso(e)); });
     });
     return yy;
   }
@@ -17305,8 +17332,12 @@
     var gen = GEN[tipo], parrafos = null;
     // los generadores que marcan sus pasos llaman a nuevoPaso(): cada elemento
     // lleva el paso en que se agregó (aplicar lo pasa a customData)
-    pasoActual = 0;
-    var agregarConPaso = function (e) { if (pasoActual) e.__paso = pasoActual; return agregar(e); };
+    pasoActual = 0; marcandoPasos = true;
+    try { generarConEnunciadoMarcando(tipo, op, ox, oy, agregar, gen, parrafos); }
+    finally { marcandoPasos = false; }
+  }
+  function generarConEnunciadoMarcando(tipo, op, ox, oy, agregar, gen, parrafos) {
+    var agregarConPaso = function (e) { if (pasoActual && !e.__paso) e.__paso = pasoActual; return agregar(e); };
     // práctica: «soloEnunciado» oculta la resolución (se dibuja igual, para que el
     // enunciado quede en el mismo lugar cuando después se muestre)
     // (un ejercicio de práctica siempre lleva su enunciado)
@@ -17322,7 +17353,7 @@
     var tmp, opG = op;
     if (gen.enunciadoPropio && op.enunciado) { opG = copiar(op); opG.enunciado = false; } // no dos veces
     tmp = [];
-    gen.generar(opG, ox, oy, function (e) { if (pasoActual) e.__paso = pasoActual; tmp.push(e); return e; });
+    gen.generar(opG, ox, oy, function (e) { if (pasoActual && !e.__paso) e.__paso = pasoActual; tmp.push(e); return e; });
     if (!tmp.length) return;
     var fuente = FUENTES[op.fuente] || FUENTES.normal;
     var tam = Math.max(20, TAMANOS[op.tamTexto || op.tamExtremos || op.tamNumeros] || 20);

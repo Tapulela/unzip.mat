@@ -483,9 +483,13 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   llaman «paso N» y «fin paso N» (`customData.name`, para colgarles audios o
   disparadores). Al exportar los ids se renuevan (con las referencias entre
   elementos), se sueltan del marco y se quita `customData.pizarra`. Los pasos: si el
-  generador los marca con `nuevoPaso()` (Combinatoria y División de polinomios: la
-  división junta lo de cada paso y lo agrega en orden, con la nota, el término del
-  cociente, la resta y el resto parcial), cada elemento guarda su paso en
+  generador los marca con `nuevoPaso()` (Combinatoria, División de polinomios y todo
+  lo que se escribe con `dibujarBloqueF`, el renglonador de Expresiones combinatorias,
+  Inducción, Complejos, Análisis y otros: juntan lo de cada paso y lo agregan en
+  orden, primero la nota, después las marcas sobre el renglón anterior que preparan
+  el paso, como los corchetes del factor común, las flechas de la distributiva o la
+  de «Aplicar hipótesis de inducción», y después el renglón; en la división, la nota,
+  el término del cociente, la resta y el resto parcial), cada elemento guarda su paso en
   `customData.pizarra.paso`; el enunciado se marca con `customData.pizarra.enunciado`
   (los dibujos insertados antes necesitan «Redibujar»). Si no, `pasosPorRenglones`
   arma un paso por renglón: junta los elementos cuyas alturas se pisan; los trazos
