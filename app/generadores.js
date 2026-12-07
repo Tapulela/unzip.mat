@@ -204,6 +204,14 @@
     return lienzo.measureText(texto).width;
   }
 
+  // Pasos para animar: un generador puede llamar a nuevoPaso() antes de dibujar
+  // cada paso de la resolución (la nota del paso va dentro del paso, antes de
+  // su renglón). Los elementos agregados después llevan ese número de paso (al
+  // insertar se guarda en customData.pizarra.paso; ver generarConEnunciado). Si un generador no marca sus pasos,
+  // «Exportar animación» los arma solo, por renglones.
+  var pasoActual = 0;
+  function nuevoPaso() { pasoActual++; }
+
   function base(tipo, p) {
     var ahora = Date.now();
     var e = {
@@ -7541,7 +7549,20 @@
     return filas;
   }
 
-  function dibujarDivPoli(E, fila, x, y, op, agregar) {
+  function dibujarDivPoli(E, fila, x, y, op, agregarFuera) {
+    // pasos para animar (nuevoPaso): lo que se dibuja se junta por paso y se
+    // agrega al final en orden. Paso 0: el dividendo y el divisor; paso i: su
+    // nota, su término del cociente, la resta y el resto parcial
+    var pasosDiv = [];
+    function enPaso(k) {
+      while (pasosDiv.length <= k) pasosDiv.push({ notas: [], resto: [] });
+      return function (e) { pasosDiv[k].resto.push(e); return e; };
+    }
+    function notaEnPaso(k) {
+      enPaso(k);
+      return function (e) { pasosDiv[k].notas.push(e); return e; };
+    }
+    var agregar = enPaso(0);
     var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20, lh = tam * fuente.lh;
     var tamN = TAM_NOTA[op.tamTexto] || 16, hN = tamN * fuente.lh, v = E.vari, gP = E.P.length - 1;
     var filas = filasDivPoli(E, op), wS = medir(" + ", tam, fuente), der = {}, xx = x;
@@ -7568,7 +7589,7 @@
       yy += ar + ab + 2 * aire;
     });
     filas.forEach(function (f, i) {
-      var c = f.color || TINTA;
+      var c = f.color || TINTA, agregar = enPaso(Math.ceil(i / 2));
       for (var g = gP; g >= 0; g--) {
         var ce = f.celdas[g];
         if (!ce) continue;
@@ -7595,7 +7616,19 @@
     var xc = xFin + tam * 0.8, pad = tam * 0.5, yc = mids[0] + filas[0].ab + aire, wc = Math.max(mD.w, mQ.w) + 2 * pad;
     agregar(trazo([[xc, y], [xc, yc], [xc + wc, yc]], { strokeColor: TINTA, strokeWidth: 2 }));
     dibujarItsF(divisor, xc + pad, mids[0], COLOR_DIVISOR, tam, fuente, agregar);
-    dibujarItsF(cociente, xc + pad, mids[1], fila.color, tam, fuente, agregar);
+    // el cociente, término por término: cada uno va con el paso que lo calcula,
+    // donde termina el cociente parcial del paso anterior
+    var anchoParcial = 0, hayTermino = false;
+    E.pasos.forEach(function (p, i) {
+      var g = p.g - E.gD, c = E.Q[g];
+      if (!c || frCero(c)) return;
+      var its = pintarDiv([TF(c.n < 0 ? (hayTermino ? " − " : "−") : hayTermino ? " + " : "")]
+        .concat(itemsMonoDiv(c, g, v)), fila.color);
+      dibujarItsF(its, xc + pad + anchoParcial, mids[1], fila.color, tam, fuente, enPaso(i + 1));
+      hayTermino = true;
+      var parcial = E.Q.map(function (cc, gg) { return gg >= g ? cc : fr(0); });
+      anchoParcial = medirItsF(pintarDiv(itemsPoliDiv(parcial, v), fila.color), tam, fuente).w;
+    });
     if (op.notas) {
       // lo que se hace, en el renglón de la expresión actual (antes del paso)
       var xn = xc + wc + tam * 1.2, finN = -Infinity;
@@ -7605,6 +7638,7 @@
         finN = y0 + ls.length * hN;
       };
       E.pasos.forEach(function (p, i) {
+        agregar = notaEnPaso(i + 1);
         function mono(c, g) { var co = []; for (var k = 0; k < g; k++) co.push(fr(0)); co.push(c); return co; }
         var tq = textoPoliDiv(mono(p.q, p.g - E.gD), v), d1 = textoPoliDiv(mono(E.D[E.gD], E.gD), v);
         var por = function (t) { return /^−/.test(t) ? "(" + t + ")" : t; };
@@ -7613,6 +7647,7 @@
           { t: "Multiplicar " + tq + " por el divisor y cambiar los signos", color: COLOR_PRODUCTO },
         ]);
       });
+      agregar = enPaso(pasosDiv.length - 1);
       nota(mids[filas.length - 1], terminosDiv(E.R)
         ? [{ t: "El grado del resto es menor que el del divisor: se termina", color: COLOR_RESTO_DIV }]
         : [{ t: "Resto 0: la división es exacta", color: TINTA }]);
@@ -7627,8 +7662,14 @@
         its = its.concat(una ? rs : [TF("(", COLOR_RESTO_DIV)].concat(rs, [TF(")", COLOR_RESTO_DIV)]));
       }
       var todo = pintarDiv(itemsPoliDiv(E.P, v), TINTA).concat([TF(" = ")], its);
-      yy = dibujarBloqueF([LnF(null, null, todo)], x, yy + lh * 0.6, { fuente: op.fuente, tamTexto: op.tamTexto }, agregar);
+      yy = dibujarBloqueF([LnF(null, null, todo)], x, yy + lh * 0.6, { fuente: op.fuente, tamTexto: op.tamTexto },
+        enPaso(pasosDiv.length));
     }
+    pasosDiv.forEach(function (p) {
+      nuevoPaso();
+      p.notas.forEach(agregarFuera);
+      p.resto.forEach(agregarFuera);
+    });
     return yy;
   }
 
@@ -7643,6 +7684,7 @@
       var E = leerDivPoli(fila.texto);
       if (E.error) return;
       var previas = op.ordenar === false ? [] : ordenarDivPoli(E);
+      nuevoPaso();
       if (previas.length) y = dibujarBloqueF(previas, ox, y, op, agregar) + lh * 0.8;
       y = dibujarDivPoli(E, fila, ox, y, op, agregar) + lh * 1.5;
     });
@@ -9399,7 +9441,7 @@
     }
     // notas de los pasos: a la derecha, en el renglón anterior al paso
     // (si no entra, un poco más abajo que la anterior)
-    var tamN = TAM_NOTA[op.tamTexto] || 16, hN = tamN * fuente.lh, finNota = -Infinity;
+    var tamN = TAM_NOTA[op.tamTexto] || 16, hN = tamN * fuente.lh, finNota = -Infinity, medioAnterior = 0;
     function notaComb(n, x, medio) {
       if (!op.notas || !n) return;
       var y0 = Math.max(medio - n.t.length * hN / 2, finNota + 2);
@@ -9438,13 +9480,17 @@
       lineas.forEach(function (l, i) {
         var m = medidas(l), yy = y, ultimo = i === lineas.length - 1 && colorFinal;
         var c = ultimo ? colorFinal : color, xr = x + wSim + wIg + (ultimo && op.recuadro ? tam * 0.3 : 0);
+        // cada renglón es un paso (para animar), con su nota antes: la del
+        // primero va en su renglón; la de cada paso, en el renglón anterior (el
+        // de la igualdad anterior si es el primero, como con notaSig)
+        nuevoPaso();
+        if (!i && !sinPrimera) notaComb(l.nota, xNota, y + m.medio);
+        else notaComb(l.nota, xNota, medioAnterior);
         if (!i) agregar(texto(x, y + m.medio - lh / 2, simbolo, tam, fuente, color, "left"));
         agregar(texto(x + wSim, y + m.medio - lh / 2, "=", tam, fuente, color, "left"));
         renglon(l, xr, yy, c, ultimo);
         if (ultimo && op.recuadro) recuadrar(xr, yy, m, colorFinal);
-        // la nota del primero va en su renglón; la de cada paso, en el anterior
-        if (!i && !sinPrimera) notaComb(l.nota, xNota, y + m.medio);
-        notaComb(lineas[i + 1] ? lineas[i + 1].nota : notaSig, xNota, y + m.medio);
+        medioAnterior = y + m.medio;
         y += m.h + (l.den && barra ? 12 : 6);
       });
     }
@@ -9453,6 +9499,7 @@
       var c = leerCombinatoria(f.texto);
       if (c.error) return;
       var r = desarrollarComb(c, op);
+      nuevoPaso();
       if (op.titulos) { agregar(texto(ox, y, r.nombre, tam, fuente, f.color, "left")); y += lh + 8; }
       var x = ox + (op.titulos ? sangria : 0), wIg = medir("= ", tam, fuente);
       // las notas de la fila, todas desde la misma x (a la derecha de lo más ancho)
@@ -17256,6 +17303,10 @@
   // dibuja el generador y, si se pidió, el enunciado encima de todo
   function generarConEnunciado(tipo, op, ox, oy, agregar) {
     var gen = GEN[tipo], parrafos = null;
+    // los generadores que marcan sus pasos llaman a nuevoPaso(): cada elemento
+    // lleva el paso en que se agregó (aplicar lo pasa a customData)
+    pasoActual = 0;
+    var agregarConPaso = function (e) { if (pasoActual) e.__paso = pasoActual; return agregar(e); };
     // práctica: «soloEnunciado» oculta la resolución (se dibuja igual, para que el
     // enunciado quede en el mismo lugar cuando después se muestre)
     // (un ejercicio de práctica siempre lleva su enunciado)
@@ -17267,11 +17318,11 @@
       try { parrafos = ENUNCIADOS[tipo](op); } catch (e) { parrafos = null; }
     }
     if (practica && parrafos && parrafos.length) parrafos = [practica].concat(parrafos);
-    if (!parrafos || !parrafos.length) { gen.generar(op, ox, oy, agregar); return; }
+    if (!parrafos || !parrafos.length) { gen.generar(op, ox, oy, agregarConPaso); return; }
     var tmp, opG = op;
     if (gen.enunciadoPropio && op.enunciado) { opG = copiar(op); opG.enunciado = false; } // no dos veces
     tmp = [];
-    gen.generar(opG, ox, oy, function (e) { tmp.push(e); return e; });
+    gen.generar(opG, ox, oy, function (e) { if (pasoActual) e.__paso = pasoActual; tmp.push(e); return e; });
     if (!tmp.length) return;
     var fuente = FUENTES[op.fuente] || FUENTES.normal;
     var tam = Math.max(20, TAMANOS[op.tamTexto || op.tamExtremos || op.tamNumeros] || 20);
@@ -17279,7 +17330,7 @@
     var textos = [];
     var alto = dibujarEnunciado(parrafos, 0, 0, tam, fuente, ancho, function (e) { textos.push(e); return e; });
     var dy = b.y0 - alto - tam * fuente.lh * 0.8;
-    textos.forEach(function (e) { e.x += b.x0; e.y += dy; agregar(e); });
+    textos.forEach(function (e) { e.x += b.x0; e.y += dy; e.__enunciado = true; agregar(e); });
     // con la resolución oculta, un rectángulo invisible le reserva el lugar (así
     // el ejercicio no se inserta encima de otro dibujo y queda espacio para resolverlo)
     if (solo) agregar(base("rectangle", {
@@ -20627,10 +20678,17 @@
 
       var nuevos = [];
       generarConEnunciado(tipo, op, ox, oy, function (e) {
+        // pasos para animar (ver «Exportar animación»): el enunciado y, si el
+        // generador los marca con nuevoPaso(), el paso de cada elemento
+        var enunciado = e.__enunciado, paso = e.__paso;
+        delete e.__enunciado; delete e.__paso;
         // regla general: las raices cuadradas se dibujan (ver expandirRaices)
         expandirRaices(e).forEach(function (p) {
+          delete p.__enunciado; delete p.__paso;
           p.groupIds = [gid];
           p.customData = { pizarra: { tipo: tipo, gid: gid } };
+          if (enunciado) p.customData.pizarra.enunciado = true;
+          else if (paso) p.customData.pizarra.paso = paso;
           nuevos.push(p);
         });
         return e;
@@ -20680,6 +20738,215 @@
       });
       panel.modo();
     });
+  }
+
+  // ------------------------------------------------- exportar animación
+  // Arma un .excalidraw para el Animador (fork de excalidraw-animate) con el
+  // dibujo generado resolviéndose paso a paso:
+  //  - el enunciado primero y después un paso por vez, con una pausa antes de
+  //    cada uno (animateDelay en el id del primer elemento del paso);
+  //  - cada elemento con su duración (animateDuration en el id), con las mismas
+  //    velocidades que los ayudantes del Animador: 33 ms por letra y 400 px/s
+  //    para los trazos;
+  //  - el primer elemento de cada paso se llama «paso N» y el último «fin paso N»
+  //    (customData.name), para colgarles audios o disparadores en el Animador.
+  // Los pasos salen de customData.pizarra.paso si el generador los marcó
+  // (nuevoPaso), y si no, de los renglones (ver pasosPorRenglones).
+  var MS_POR_LETRA = 33, PX_POR_SEG = 400, PAUSA_PASO_DEF = 1;
+
+  function duracionAnim(e) {
+    if (e.type === "text") return Math.max(150, Math.round(Array.from(e.originalText || e.text || "").length * MS_POR_LETRA));
+    var largo = 0;
+    if (e.points && e.points.length > 1) {
+      for (var i = 1; i < e.points.length; i++) {
+        largo += Math.hypot(e.points[i][0] - e.points[i - 1][0], e.points[i][1] - e.points[i - 1][1]);
+      }
+    } else if (e.type === "ellipse") {
+      var a = e.width / 2, b = e.height / 2;
+      largo = Math.PI * (3 * (a + b) - Math.sqrt((3 * a + b) * (a + 3 * b)));
+    } else largo = 2 * (e.width + e.height);
+    return Math.min(30000, Math.max(100, Math.round(largo / PX_POR_SEG * 1000)));
+  }
+
+  // Sin pasos marcados: un paso por renglón. Los renglones se arman juntando
+  // los elementos cuyas alturas se pisan (así una fracción, con el «=» a la
+  // altura de la barra, queda en un solo renglón; un gráfico, en uno solo).
+  // Las notas (textos más chicos que el texto principal, a la derecha de su
+  // renglón) van con el paso que sigue en el orden de dibujo: la nota de un
+  // paso se dibuja en el renglón anterior, antes del paso.
+  function pasosPorRenglones(els) {
+    var cajas = els.map(caja);
+    var cuenta = {};
+    els.forEach(function (e) { if (e.type === "text") cuenta[e.fontSize] = (cuenta[e.fontSize] || 0) + 1; });
+    var principal = 0, max = 0;
+    for (var t in cuenta) if (cuenta[t] > max || (cuenta[t] === max && +t > principal)) max = cuenta[t], principal = +t;
+    var chico = els.map(function (e) { return e.type === "text" && e.fontSize < principal; });
+    // los trazos chatos (un subrayado, una barra de fracción) y los finos y altos
+    // (una barra al costado de varios renglones) no arman renglones: se suman
+    // después al renglón que les toca
+    var hR = (principal || 20) * 1.25;
+    var chato = els.map(function (e, i) { return !chico[i] && e.type !== "text" && cajas[i].y1 - cajas[i].y0 < 4; });
+    // (solo si está al costado de todo lo que abarca: los cables verticales de
+    // un circuito sí unen sus renglones, así el circuito queda en un paso)
+    var alto = els.map(function (e, i) {
+      var c = cajas[i];
+      if (chico[i] || e.type === "text" || c.x1 - c.x0 >= 4 || c.y1 - c.y0 <= hR * 1.5) return false;
+      var izq = true, der = true;
+      cajas.forEach(function (o, j) {
+        if (j === i || o.y1 <= c.y0 || o.y0 >= c.y1) return;
+        if (o.x0 < c.x1 - 2) izq = false;
+        if (o.x1 > c.x0 + 2) der = false;
+      });
+      return izq || der;
+    });
+    // renglones con los demás elementos
+    var tol = 2, orden = [];
+    els.forEach(function (e, i) { if (!chico[i] && !chato[i] && !alto[i]) orden.push(i); });
+    orden.sort(function (a, b) { return cajas[a].y0 - cajas[b].y0; });
+    var renglones = [], de = {};
+    orden.forEach(function (i) {
+      var c = cajas[i], r = renglones[renglones.length - 1];
+      if (r && c.y0 + tol < r.y1 - tol) { r.y1 = Math.max(r.y1, c.y1); r.x1 = Math.max(r.x1, c.x1); }
+      else renglones.push(r = { y0: c.y0, y1: c.y1, x1: c.x1 });
+      de[i] = renglones.length - 1;
+    });
+    // renglón que contiene la altura y (o el más cercano)
+    function renglonEn(y) {
+      var mejor = -1, dist = Infinity;
+      renglones.forEach(function (r, k) {
+        var d = y < r.y0 ? r.y0 - y : y > r.y1 ? y - r.y1 : 0;
+        if (d < dist) dist = d, mejor = k;
+      });
+      return { k: mejor, dist: dist };
+    }
+    els.forEach(function (e, i) {
+      if (!renglones.length) return;
+      var c = cajas[i];
+      // trazo alto: con el renglón donde empieza
+      if (alto[i]) de[i] = renglonEn(c.y0 + tol).k;
+      else if (chato[i]) {
+        // trazo chato: dentro de un renglón, con ese; si no, con el de arriba si
+        // está cerca (un subrayado), y si no, con el más cercano
+        var adentro = renglonEn(c.y0);
+        if (adentro.dist === 0) { de[i] = adentro.k; return; }
+        var arriba = -1;
+        renglones.forEach(function (r, k) { if (r.y1 <= c.y0 + tol && c.y0 - r.y1 < hR * 0.6) arriba = k; });
+        de[i] = arriba >= 0 ? arriba : adentro.k;
+      }
+    });
+    // un texto chico pegado a su renglón (un índice, un exponente, aunque quede un
+    // poco más arriba o al final) es parte del renglón; separado a la derecha de
+    // todo, es una nota
+    var nota = {};
+    els.forEach(function (e, i) {
+      if (!chico[i]) return;
+      var c = cajas[i], r = renglonEn((c.y0 + c.y1) / 2);
+      if (r.k >= 0 && r.dist <= hR * 0.5 && c.x0 < renglones[r.k].x1 + principal * 0.8) de[i] = r.k;
+      else nota[i] = true;
+    });
+    // las notas: con el próximo elemento (en orden de dibujo) que no sea nota;
+    // si se dibujan al final de todo, con el renglón donde están
+    var siguiente = null;
+    for (var i = els.length - 1; i >= 0; i--) {
+      if (nota[i]) de[i] = siguiente !== null ? siguiente : renglonEn((cajas[i].y0 + cajas[i].y1) / 2).k;
+      else siguiente = de[i];
+    }
+    var anterior = 0;
+    els.forEach(function (e, i) { if (de[i] === undefined) de[i] = anterior; anterior = de[i]; });
+    return els.map(function (e, i) { return de[i]; });
+  }
+
+  // elementos del dibujo `gid` en el orden de la animación, partidos en pasos
+  // (el paso 0 es el enunciado, que puede estar vacío)
+  function pasosDe(gid, todos) {
+    var els = elementosDe(gid, todos);
+    var enunciado = els.filter(function (e) { return datosDe(e).enunciado; });
+    var resto = els.filter(function (e) { return !datosDe(e).enunciado; });
+    var marcados = {};
+    resto.forEach(function (e) { if (datosDe(e).paso) marcados[datosDe(e).paso] = true; });
+    var numeros;
+    if (Object.keys(marcados).length > 1) {
+      numeros = resto.map(function (e) { return datosDe(e).paso || 0; });
+    } else numeros = pasosPorRenglones(resto);
+    var claves = numeros.filter(function (n, i) { return numeros.indexOf(n) === i; }).sort(function (a, b) { return a - b; });
+    var pasos = [enunciado];
+    claves.forEach(function (n) {
+      pasos.push(resto.filter(function (e, i) { return numeros[i] === n; }));
+    });
+    return pasos;
+  }
+
+  function exportarAnimacion(gid, pausaSeg, nombre) {
+    var A = api();
+    if (!A || !gid) return;
+    var todos = A.getSceneElementsIncludingDeleted();
+    var pasos = pasosDe(gid, todos);
+    var pausa = Math.max(0, Math.round((+pausaSeg || 0) * 1000));
+    var ids = {}, salida = [], n = 0;
+    pasos.forEach(function (lista, p) {
+      lista.forEach(function (e, j) {
+        var d = copiar(e);
+        var id = "p" + p + "e" + (++n) + "-animateDuration:" + duracionAnim(e);
+        // pausa antes de cada paso (no antes del primero que se dibuja)
+        if (!j && salida.length && pausa) id += "-animateDelay:" + pausa;
+        ids[e.id] = id;
+        d.id = id;
+        d.frameId = null;
+        d.index = null;
+        var nombreEv = null;
+        if (!j) nombreEv = p ? "paso " + p : "enunciado";
+        else if (j === lista.length - 1) nombreEv = p ? "fin paso " + p : "fin enunciado";
+        d.customData = nombreEv ? { name: nombreEv } : undefined;
+        if (!d.customData) delete d.customData;
+        salida.push(d);
+      });
+    });
+    // referencias entre elementos (textos dentro de contenedores, flechas unidas)
+    salida.forEach(function (d) {
+      if (d.containerId) d.containerId = ids[d.containerId] || null;
+      if (d.boundElements) {
+        d.boundElements = d.boundElements.filter(function (b) { return ids[b.id]; })
+          .map(function (b) { return { id: ids[b.id], type: b.type }; });
+        if (!d.boundElements.length) d.boundElements = null;
+      }
+      ["startBinding", "endBinding"].forEach(function (k) {
+        if (d[k]) d[k] = ids[d[k].elementId] ? Object.assign({}, d[k], { elementId: ids[d[k].elementId] }) : null;
+      });
+    });
+    var archivos = {}, todosArch = A.getFiles ? A.getFiles() : {};
+    salida.forEach(function (d) { if (d.fileId && todosArch[d.fileId]) archivos[d.fileId] = todosArch[d.fileId]; });
+    var st = A.getAppState();
+    var escena = {
+      type: "excalidraw", version: 2, source: "unzip.mat",
+      elements: salida,
+      appState: { viewBackgroundColor: st.viewBackgroundColor || "#ffffff", gridSize: null },
+      files: archivos,
+    };
+    var blob = new Blob([JSON.stringify(escena, null, 2)], { type: "application/json" });
+    return guardarExcalidraw(blob, nombre + ".excalidraw");
+  }
+
+  // con el dialogo de «Guardar como» si el navegador lo tiene, si no como descarga
+  async function guardarExcalidraw(blob, nombre) {
+    if (window.showSaveFilePicker) {
+      try {
+        var h = await window.showSaveFilePicker({
+          suggestedName: nombre,
+          types: [{ description: "Archivo de Excalidraw", accept: { "application/json": [".excalidraw"] } }],
+        });
+        var w = await h.createWritable();
+        await w.write(blob);
+        await w.close();
+        return "guardado";
+      } catch (e) {
+        if (e && e.name === "AbortError") return "cancelado";
+      }
+    }
+    var url = URL.createObjectURL(blob), a = document.createElement("a");
+    a.href = url; a.download = nombre;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+    return "descargado";
   }
 
   // ------------------------------------------------------------------ panel
@@ -20987,6 +21254,11 @@
         '<button class="b copia">Insertar copia</button>' +
         '<button class="b restablecer">Restablecer</button>' +
         '<button class="b ejemplo" aria-haspopup="menu" aria-expanded="false">Ejemplos ▾</button></div>' +
+        '<div class="botones animacion" style="display:none">' +
+        '<button class="b exportar-anim" title="Guarda un archivo .excalidraw para el Animador: el enunciado y después ' +
+        'la resolución paso a paso, con una pausa antes de cada paso">Exportar animación</button>' +
+        '<label class="campos">Pausa entre pasos <input class="pausa-anim" type="number" min="0" max="20" step="0.5"> s</label>' +
+        '<span class="estado-anim"></span></div>' +
         '<div class="ayuda"></div>';
       document.body.appendChild(el);
       this.el = el;
@@ -20996,6 +21268,25 @@
       el.querySelector(".cerrar").onclick = function () { self.alternar(false); };
       el.querySelector(".insertar").onclick = function () { aplicar(self.tipo, self.op, !vinculo); };
       el.querySelector(".copia").onclick = function () { aplicar(self.tipo, self.op, true); };
+      // exportar el dibujo seleccionado para el Animador
+      var inPausa = el.querySelector(".pausa-anim"), estadoAnim = el.querySelector(".estado-anim");
+      var pausaGuardada = null;
+      try { pausaGuardada = localStorage.getItem("pizarra-pausa-animacion"); } catch (e) {}
+      inPausa.value = pausaGuardada !== null && isFinite(+pausaGuardada) ? +pausaGuardada : PAUSA_PASO_DEF;
+      inPausa.onchange = function () {
+        if (!isFinite(+inPausa.value) || +inPausa.value < 0) inPausa.value = PAUSA_PASO_DEF;
+        try { localStorage.setItem("pizarra-pausa-animacion", String(+inPausa.value)); } catch (e) {}
+      };
+      el.querySelector(".exportar-anim").onclick = function () {
+        if (!vinculo) return;
+        var A = api(), pasos = pasosDe(vinculo, A.getSceneElementsIncludingDeleted());
+        var cant = pasos.length - 1, nombre = (self.gen().titulo || self.tipo) + " - animación";
+        estadoAnim.textContent = "";
+        Promise.resolve(exportarAnimacion(vinculo, +inPausa.value, nombre)).then(function (r) {
+          if (r && r !== "cancelado") estadoAnim.textContent = cant + (cant === 1 ? " paso" : " pasos") +
+            (pasos[0].length ? " y el enunciado" : "");
+        });
+      };
       // dibujo nuevo de ejemplo: el menu ofrece varios conjuntos; el elegido carga su
       // contenido (lo demas del contenido vuelve a lo predeterminado) y se inserta en
       // el centro. No toca el dibujo que este seleccionado; el aspecto se mantiene.
@@ -21476,6 +21767,8 @@
         " seleccionad" + (fem ? "a" : "o") + pl : "nuevo";
       this.el.querySelector(".insertar").textContent = vinculo ? "Redibujar" : "Insertar en el centro";
       this.el.querySelector(".copia").style.display = vinculo ? "" : "none";
+      this.el.querySelector(".animacion").style.display = vinculo ? "" : "none";
+      this.el.querySelector(".estado-anim").textContent = "";
       this.el.querySelector(".copia").title = gen.plural ? "Inserta una copia" :
         "Inserta otr" + (fem ? "a " : "o ") + dibujo + " igual";
       // al practicar se inserta con «Insertar ejercicio» y los cambios van en vivo

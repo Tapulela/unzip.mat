@@ -474,6 +474,25 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   conjuntos vacíos o iguales a U, datos de Venn que no se despejan de a una zona,
   relaciones vacías o con demasiados pares para dibujar. Lo que se dibuja (tabla,
   mapa, circuitos, diagramas, propiedades) sigue saliendo de las opciones del panel.
+  «Exportar animación» (con un dibujo generado seleccionado) guarda un `.excalidraw`
+  para el Animador (el fork de excalidraw-animate): el enunciado y después la
+  resolución paso a paso, con «Pausa entre pasos» (en segundos, se recuerda) antes de
+  cada paso. Cada elemento lleva su duración en el id (`-animateDuration:N`, a 33 ms
+  por letra y 400 px/s para los trazos, como los ayudantes del Animador), el primero
+  de cada paso la pausa (`-animateDelay:N`), y el primero y el último de cada paso se
+  llaman «paso N» y «fin paso N» (`customData.name`, para colgarles audios o
+  disparadores). Al exportar los ids se renuevan (con las referencias entre
+  elementos), se sueltan del marco y se quita `customData.pizarra`. Los pasos: si el
+  generador los marca con `nuevoPaso()` (Combinatoria y División de polinomios: la
+  división junta lo de cada paso y lo agrega en orden, con la nota, el término del
+  cociente, la resta y el resto parcial), cada elemento guarda su paso en
+  `customData.pizarra.paso`; el enunciado se marca con `customData.pizarra.enunciado`
+  (los dibujos insertados antes necesitan «Redibujar»). Si no, `pasosPorRenglones`
+  arma un paso por renglón: junta los elementos cuyas alturas se pisan; los trazos
+  chatos (subrayados, barras de fracción) y las barras finas al costado de varios
+  renglones se suman al renglón que les toca, y los textos más chicos que el
+  principal son índices de su renglón o, separados a la derecha, notas, que van con
+  el paso que sigue en el orden de dibujo.
 
 - Hojas A4 (`app/hojas.js`), para armar material que se va a imprimir (por ejemplo,
   solucionarios): en el menú de Generadores, sección «Impresión» → «Hojas A4». «Agregar
