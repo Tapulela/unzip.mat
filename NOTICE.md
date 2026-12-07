@@ -34,13 +34,15 @@ está en `cambios-al-codigo.diff` (archivos `excalidraw-app/collab/Collab.tsx`,
 
 ## Fuentes (`app/fonts/`)
 
-Carpetas incluidas: CascadiaCode, ComicShanns, Excalifont, LiberationSans, Lilita,
+Carpetas incluidas: CascadiaCode, ComicShanns, DejaVuSans, Excalifont, LiberationSans, Lilita,
 Nunito, Virgil, Xiaolai (y `Assistant-Regular.woff2`, `Cascadia.woff2`, `Virgil.woff2`
 en la raíz de `app/`).
 
 Estas fuentes tienen sus propias licencias: SIL Open Font License 1.1 (OFL), que
 permite redistribuirlas junto con software siempre que se conserven sus avisos de
-copyright y no se vendan por separado; Comic Shanns es MIT. El texto de cada licencia
+copyright y no se vendan por separado; Comic Shanns es MIT; DejaVu Sans, la licencia
+de Bitstream Vera y Arev (redistribución libre, sin venderla por separado; los cambios
+de DejaVu son de dominio público). El texto de cada licencia
 está junto a la fuente, en `app/fonts/<Fuente>/LICENSE.txt` (la de Assistant, cuyo
 archivo está en la raíz de `app/`, en `app/fonts/Assistant/LICENSE.txt`;
 `Cascadia.woff2` y `Virgil.woff2` de la raíz usan las de CascadiaCode y Virgil).
@@ -50,6 +52,7 @@ archivo está en la raíz de `app/`, en `app/fonts/Assistant/LICENSE.txt`;
 | Assistant | OFL 1.1 | Google Fonts |
 | Cascadia Code | OFL 1.1 | Microsoft |
 | Comic Shanns | MIT | Shannon Miwa |
+| DejaVu Sans (solo los símbolos matemáticos y las flechas) | Bitstream Vera / Arev | DejaVu Fonts |
 | Excalifont | OFL 1.1 | Excalidraw / DizajnDesign |
 | Liberation Sans | OFL 1.1 | Liberation Fonts |
 | Lilita One | OFL 1.1 | Google Fonts |

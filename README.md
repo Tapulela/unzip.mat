@@ -31,6 +31,17 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   (`qwert asdfg zxcvb`), el botón usa `ew[p]||""` y el título omite « — atajo» si no
   tiene. El selector de los generadores (`PALETA_EXC` en `app/generadores.js`) tiene
   las mismas familias.
+- Símbolos matemáticos con la fuente «Código» (Cascadia): Cascadia Code no tiene ⇒, ⇔,
+  ∧, ∨, ∼, ∀, ∃, ∈, ℝ, ∪ ni ⊆, y cada navegador los completaba con la fuente que tuviera
+  (en algunas PC, flechas chiquitas). La familia Cascadia tiene una segunda cara,
+  `app/fonts/DejaVuSans/DejaVuSans-simbolos.woff2` (DejaVu Sans 2.37 recortada a los
+  símbolos de letras, las flechas y los operadores matemáticos, 27 KB), con un
+  `unicode-range` que cubre los caracteres que Cascadia no tiene, todas las flechas (la →
+  de Cascadia es muy chica) y ∩ (para que haga juego con ∪). Lo demás (−, ≤, ≥, ≠, √, ≡,
+  letras y números) sigue en Cascadia. Como es una cara de la misma familia, también se
+  usa en la exportación a SVG y en «Imprimir / PDF». Cambio en el build
+  (`assets/index-*.js`): `K6e=[{uri:j6e}]` (las caras de Cascadia) pasa a tener también
+  `{uri:"/fonts/DejaVuSans/DejaVuSans-simbolos.woff2",descriptors:{unicodeRange:"…"}}`.
 - Menú principal → Preferencias → «Ocultar cursores de colaboradores» (activada por
   defecto) oculta el puntero de los demás (útil para grabar con OBS).
 - Compresión de PNG (`app/compresion.js`): al exportar como PNG o copiar como PNG, la
