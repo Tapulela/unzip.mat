@@ -197,14 +197,30 @@
   // ------------------------------------------------- construccion de elementos
   var lienzo = document.createElement("canvas").getContext("2d");
   function medir(texto, tam, fuente) {
-    lienzo.font = tam + "px " + fuente.css + ", sans-serif";
-    return Math.ceil(lienzo.measureText(texto).width);
+    return Math.ceil(medirExacto(texto, tam, fuente));
   }
   // sin redondear: para ubicar pedazos de un mismo renglon (si se redondea cada
   // pedazo, el renglon partido queda mas ancho que el entero)
   function medirExacto(texto, tam, fuente) {
+    texto = String(texto);
+    if (texto.indexOf("_{") >= 0) {
+      // un subindice escrito _{...} (K_{b}, K_{(1, 2)}) mide lo que ocupa
+      // dibujado (ver expandirIndices), no lo que ocupan sus caracteres
+      var w = 0, resto = texto, m;
+      while ((m = RE_SUB_ESCRITO.exec(resto))) {
+        w += medirExacto(resto.slice(0, m.index), tam, fuente) + anchoSubEscrito(m[1], tam, fuente);
+        resto = resto.slice(m.index + m[0].length);
+      }
+      if (resto !== texto) return w + medirExacto(resto, tam, fuente);
+    }
     lienzo.font = tam + "px " + fuente.css + ", sans-serif";
     return lienzo.measureText(texto).width;
+  }
+  // REGLA: un subindice que no tiene caracter Unicode (K_b, K_(1, 2)) se
+  // escribe _{...} y se dibuja como los indices: mas chico y bajado.
+  var RE_SUB_ESCRITO = /_\{([^{}]*)\}/;
+  function anchoSubEscrito(sub, tam, fuente) {
+    return tam * 0.04 + medirExacto(sub, Math.round(tam * 0.62), fuente) + tam * 0.05;
   }
 
   // Pasos para animar: un generador puede llamar a nuevoPaso() antes de dibujar
@@ -325,7 +341,7 @@
   // ⁻¹ de x⁻¹) se dibuja como un texto aparte, mas chico y arriba, con los
   // caracteres comunes ("−1"): los superindices de la fuente quedan
   // desparejos (el ⁻ alto y el ¹ bajo). Grupo 5: exponente solo.
-  var RE_INDICES = new RegExp("([" + SUBS + "]+)([" + SUPS + "]+)|([" + SUPS + "]+)([" + SUBS + "]+)|([" + SUPS + "]+)");
+  var RE_INDICES = new RegExp("([" + SUBS + "]+)([" + SUPS + "]+)|([" + SUPS + "]+)([" + SUBS + "]+)|([" + SUPS + "]+)|" + RE_SUB_ESCRITO.source);
   function normalDe(t, desde, hacia) {
     return t.split("").map(function (c) { var i = desde.indexOf(c); return i < 0 ? c : hacia.charAt(i); }).join("");
   }
@@ -346,6 +362,13 @@
     while ((m = RE_INDICES.exec(resto))) {
       escribir(resto.slice(0, m.index));
       var wOrig = medirExacto(m[0], tam, fuente);
+      if (m[6] !== undefined) {
+        // subindice escrito _{...}: abajo, como el de un indice apilado
+        out.push(texto(x + tam * 0.04, e.y + lh * 0.5 + tam * 0.02, m[6], tamI, fuente, e.strokeColor, "left"));
+        x += anchoSubEscrito(m[6], tam, fuente);
+        resto = resto.slice(m.index + m[0].length);
+        continue;
+      }
       if (m[5]) {
         // exponente solo: arriba, a la altura de la mayuscula, y lo que sigue
         // pegado a el
