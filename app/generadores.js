@@ -6178,8 +6178,9 @@
   //  - completar el cuadrado: factor comun a, sumar y restar (b/2)²,
   //    trinomio cuadrado perfecto y diferencia de cuadrados;
   //  - descomposicion (como en la filmina): discriminante, factor comun,
-  //    caso 1 (b = a + c), caso 2 (a = 1: p + q = b, p · q = c) o caso 3
-  //    (p + q = b, p · q = a · c), y sacar factor comun por grupos.
+  //    caso ax² + (a + c)x + c (b = a + c), caso x² + bx + c (a = 1:
+  //    p + q = b, p · q = c) o caso ax² + bx + c (p + q = b, p · q = a · c),
+  //    y sacar factor comun por grupos.
   var COLOR_A = "#1971c2", COLOR_B = "#e8590c", COLOR_C = "#0c8599", COLOR_MAL = "#e03131";
 
   function normalizarPoli(t) {
@@ -7338,7 +7339,7 @@
       var mas = Bq === A + Cq;
       p = mas ? A : -A; q = mas ? Cq : -Cq;
       L.push(libreF(LnF(null, null, "El término lineal se arma con a y c (b = " + (mas ? "" : "−(") + "a + c" + (mas ? "" : ")") + "):")));
-      L.push(LnF(null, null, ["Caso 1: " + frTexto(fr(Bq)) + " = " + (mas ? "" : "−(") + A + " + " + pn(Cq) + (mas ? "" : ")"), MarcaF(true)]));
+      L.push(LnF(null, null, ["Caso a" + v + "² " + (mas ? "+" : "−") + " (a + c)" + v + " + c: " + frTexto(fr(Bq)) + " = " + (mas ? "" : "−(") + A + " + " + pn(Cq) + (mas ? "" : ")"), MarcaF(true)]));
       L.push(LnF(null, "=", ["a" + v + "² ", TF((mas ? "+ (a + c)" : "− (a + c)") + v, COLOR_SUMA), " + c"],
         notaF("Escribir b como " + (mas ? "a + c" : "−(a + c)"), COLOR_SUMA)));
       L.push(LnF(null, "=", [ax2, TF((mas ? " + (" : " − (") + A + " + " + pn(Cq) + ")" + v, COLOR_SUMA), sig(Cq, 0)],
@@ -7346,8 +7347,8 @@
     } else {
       var N = A === 1 ? Cq : A * Cq, caso2 = A === 1;
       L.push(libreF(LnF(null, null, caso2 ? "a = 1: buscar p y q con p + q = b y p · q = c"
-        : "a ≠ 1 y no es el caso 1: buscar p y q con p + q = b y p · q = a · c")));
-      L.push(LnF(null, null, (caso2 ? "Caso 2" : "Caso 3") + ": Condiciones a cumplir"));
+        : "a ≠ 1 y no es el caso a" + v + "² + (a + c)" + v + " + c: buscar p y q con p + q = b y p · q = a · c")));
+      L.push(LnF(null, null, "Caso " + (caso2 ? "" : "a") + v + "² + b" + v + " + c: Condiciones a cumplir"));
       L.push(LnF(null, null, ["    ", SistemaF([["p + q = " + frTexto(fr(Bq))],
         ["p · q = " + (caso2 ? frTexto(fr(Cq)) : A + "·" + pn(Cq) + " = " + frTexto(fr(N)))]])]));
       L.push(libreF(LnF(null, null, "Descomponer " + frTexto(fr(N)) + " en dos factores:")));
@@ -19810,7 +19811,8 @@
       ayuda: "Cada fila es un polinomio de segundo grado: 6x² − 7x − 3 (también 6x^2 - 7x - 3 o 6x2 - 7x - 3; " +
         "con fracciones: 5/2x² + 14/3x + 2). Se factoriza por los métodos marcados, con cada paso y lo que se " +
         "hace en el renglón anterior, en el color del paso: fórmula cuadrática, completar el cuadrado y " +
-        "descomposición (caso 1: b = a + c; caso 2: a = 1; caso 3: p + q = b y p · q = a · c, previo factor común " +
+        "descomposición (caso ax² + (a + c)x + c: b = a + c; caso x² + bx + c: a = 1; caso ax² + bx + c: p + q = b y " +
+        "p · q = a · c, previo factor común " +
         "y análisis del discriminante). Al final de cada método se escribe el polinomio factorizado. " +
         "Seleccioná una factorización ya insertada para editarla.",
       erroresFila: function (t, op) {
