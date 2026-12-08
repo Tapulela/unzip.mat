@@ -1153,7 +1153,6 @@
       (pila.length ? pila[pila.length - 1].hijos : raiz).push(n);
       pila.push(n);
     });
-    function contar(n) { return n.hijos.reduce(function (s, h) { return s + 1 + contar(h); }, 0); }
     function escribir(lista, padre) {
       lista.forEach(function (n, i) {
         var d = {
@@ -1165,7 +1164,8 @@
         if (i < lista.length - 1) d.Next = lista[i + 1].ref;
         if (n.hijos.length) {
           d.First = n.hijos[0].ref; d.Last = n.hijos[n.hijos.length - 1].ref;
-          d.Count = contar(n); // positivo: abierto
+          // negativo: plegado; el valor absoluto son los hijos que se ven al desplegarlo
+          d.Count = -n.hijos.length;
         }
         ctx.assign(n.ref, ctx.obj(d));
         escribir(n.hijos, n.ref);
@@ -1174,7 +1174,7 @@
     var indice = ctx.nextRef();
     escribir(raiz, indice);
     ctx.assign(indice, ctx.obj({
-      Type: "Outlines", First: raiz[0].ref, Last: raiz[raiz.length - 1].ref, Count: nodos.length,
+      Type: "Outlines", First: raiz[0].ref, Last: raiz[raiz.length - 1].ref, Count: raiz.length, // con todo plegado solo se ve el primer nivel
     }));
     doc.catalog.set(L.PDFName.of("Outlines"), indice);
     doc.catalog.set(L.PDFName.of("PageMode"), L.PDFName.of("UseOutlines")); // abre con el panel de marcadores
