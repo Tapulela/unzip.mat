@@ -6893,9 +6893,15 @@
       // «a(b + c(d + e))»: si lo que se distribuyo es el producto de adentro,
       // el factor de afuera sigue multiplicando al parentesis en el siguiente
       if (fa < p && /[(\[]/.test(texto(p + 1, q - 1)) && sigPlano.indexOf(texto(fa, fb) + "(") >= 0) return;
-      res.push({ factor: partes(fa, fb).map(rango), suma: ts.map(rango) });
+      res.push({ factor: partes(fa, fb).map(rango), suma: ts.map(rango), fa: fa, fb: fb, desde: desde, hasta: hasta });
     });
-    return res;
+    // un paso, una distributiva: si el factor de un producto tiene adentro otro
+    // producto que se distribuye en este paso («[(1 + i) · (1 + i)] · (1 + i)»
+    // → «(1 + i + i + i²) · (1 + i)»), el de afuera todavia no se distribuye:
+    // sin esto salen flechas del corchete entero a la suma de afuera
+    return res.filter(function (m) {
+      return !res.some(function (o) { return o !== m && o.desde >= m.fa && o.hasta <= m.fb; });
+    }).map(function (m) { return { factor: m.factor, suma: m.suma }; });
   }
   // FACTOR COMUN, marcado aunque el generador no lo indique: si la nota del
   // paso siguiente dice «factor común», llaves sobre los terminos del renglon
