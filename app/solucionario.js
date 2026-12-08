@@ -120,7 +120,8 @@
     };
     if (r.rama) {
       // renglon de una bifurcacion: «x₁ = ...» con flecha desde la llave anterior
-      l.der = [{ t: String(r.rama) + " = " }].concat(der);
+      // (con "rama": true, la flecha y la expresion, sin etiqueta)
+      if (r.rama !== true) l.der = [{ t: String(r.rama) + " = " }].concat(der);
       l.rel = null; l.izq = null; l.rama = true;
     }
     if (r.caja) l.caja = r.caja === true ? (l.color || g.TINTA) : color(r.caja, g.TINTA);
@@ -128,7 +129,7 @@
     if (r.seccion) l.corte = true;
     if (l.rel === null && !l.rama) l.libre = !!r.libre;
     if (r.marcar) {
-      var m = r.marcar, de = l.der[(r.rama ? 1 : 0) + (m.de | 0)], a = l.der[(r.rama ? 1 : 0) + (m.a === undefined ? m.de | 0 : m.a | 0)];
+      var m = r.marcar, de = l.der[(r.rama && r.rama !== true ? 1 : 0) + (m.de | 0)], a = l.der[(r.rama && r.rama !== true ? 1 : 0) + (m.a === undefined ? m.de | 0 : m.a | 0)];
       if (!de || !a || !de.t || !a.t) errores.push(ruta + ".marcar: «de» y «a» tienen que ser índices de textos de «der»");
       else l.marcar = { de: de, a: a, texto: (Array.isArray(m.texto) ? m.texto : [m.texto || ""]).map(String), color: color(m.color, g.COLOR.producto) };
     }
@@ -137,7 +138,7 @@
     if (Array.isArray(r.arriba)) {
       l.arriba = [];
       r.arriba.forEach(function (s, k) {
-        var o = r.rama ? 1 : 0, de = l.der[o + (s.de | 0)], a = l.der[o + (s.a === undefined ? s.de | 0 : s.a | 0)];
+        var o = r.rama && r.rama !== true ? 1 : 0, de = l.der[o + (s.de | 0)], a = l.der[o + (s.a === undefined ? s.de | 0 : s.a | 0)];
         if (!de || !a || !de.t || !a.t) errores.push(ruta + ".arriba[" + k + "]: «de» y «a» tienen que ser índices de textos de «der»");
         else l.arriba.push({ de: de, a: a, texto: String(s.texto || ""), color: color(s.color, g.COLOR.suma) });
       });

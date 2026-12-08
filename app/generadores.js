@@ -6376,7 +6376,7 @@
     return m.ar + m.ab > lh * 1.3;
   }
   function parentesisF(its, tam, fuente) {
-    if (!its.some(function (it) { return typeof it.t === "string" && /[()\[\]]/.test(it.t); })) return its;
+    if (!its.some(function (it) { return typeof it.t === "string" && /[()\[\]|]/.test(it.t); })) return its;
     if (!its.some(function (it) { return typeof it.t !== "string"; })) return its;
     var clave = cacheParenF && cacheParenF.get(its);
     if (clave && clave.tam === tam && clave.fuente === fuente) return clave.its;
@@ -6385,8 +6385,8 @@
     its.forEach(function (it) {
       if (typeof it.t !== "string" || it.tachar) { tk.push({ it: it }); return; }
       var pos = 0;
-      it.t.split(/([()\[\]])/).forEach(function (p) {
-        if (p) tk.push({ t: p, color: it.color, abre: p === "(" || p === "[", cierra: p === ")" || p === "]", src: it, desde: pos });
+      it.t.split(/([()\[\]|])/).forEach(function (p) {
+        if (p) tk.push({ t: p, color: it.color, abre: p === "(" || p === "[", cierra: p === ")" || p === "]", barra: p === "|", src: it, desde: pos });
         pos += p.length;
       });
     });
@@ -6405,10 +6405,13 @@
     }
     // pila de aperturas: al cerrar, si lo de adentro es alto, el par se
     // reemplaza por un item { paren } (de adentro hacia afuera)
+    // la barra del valor absoluto «|» abre o cierra: cierra si la última
+    // apertura pendiente es otra barra
     var pila = [];
     for (var i = 0; i < tk.length; i++) {
-      if (tk[i].abre) pila.push(i);
-      else if (tk[i].cierra && pila.length) {
+      var cierraBarra = tk[i].barra && pila.length && tk[pila[pila.length - 1]].barra;
+      if (tk[i].abre || (tk[i].barra && !cierraBarra)) pila.push(i);
+      else if ((tk[i].cierra || cierraBarra) && pila.length) {
         var a = pila.pop(), dentro = armar(tk.slice(a + 1, i));
         if (esAltoF(dentro, tam, fuente)) {
           var it = { paren: dentro, abre: tk[a].t, cierra: tk[i].t, colorAbre: tk[a].color, colorCierra: tk[i].color };
@@ -6431,6 +6434,23 @@
     return res;
   }
   function anchoParenF(tam) { return tam * 0.4; }
+  // el color de una lista de items si todo lo escrito tiene el mismo (una
+  // fraccion pintada entera de verde: la raya va en verde, no en el color del
+  // renglon); si no, null
+  function colorUnicoF(its) {
+    var col, ok = true;
+    (function ver(l) {
+      l.forEach(function (q) {
+        if (!ok || q.marca) return;
+        if (q.frac) { if (q.color) { if (col === undefined) col = q.color; else if (col !== q.color) ok = false; } else q.frac.forEach(ver); return; }
+        if (q.raiz) { if (q.color) { if (col === undefined) col = q.color; else if (col !== q.color) ok = false; } else ver(q.raiz); return; }
+        if (typeof q.t === "string" && !q.t.trim()) return;
+        if (!q.color || (col !== undefined && col !== q.color)) ok = false;
+        else col = q.color;
+      });
+    })(its);
+    return ok && col ? col : null;
+  }
 
   function medirItsF(its, tam, fuente) {
     var lh = tam * fuente.lh, w = 0, ar = lh / 2, ab = lh / 2;
@@ -6535,6 +6555,11 @@
   }
   // «(», «)», «[» o «]» dibujado entre top y bot, en una franja de ancho pw
   function trazoParenF(ch, x, top, bot, pw, c, agregar) {
+    if (ch === "|") {
+      // barra del valor absoluto: una raya vertical del alto del contenido
+      agregar(trazo([[x + pw / 2, top], [x + pw / 2, bot]], { strokeColor: c, strokeWidth: 1.5 }));
+      return;
+    }
     var der = ch === ")" || ch === "]", h = bot - top;
     var ext = der ? x + pw * 0.25 : x + pw * 0.75, inn = der ? x + pw * 0.65 : x + pw * 0.35;
     var pts = ch === "(" || ch === ")"
@@ -6640,7 +6665,7 @@
       } else if (it.frac) {
         var n = medirItsF(it.frac[0], tam, fuente), d = medirItsF(it.frac[1], tam, fuente);
         dibujarItsF(it.frac[0], x + (m.w - n.w) / 2, mid - 4 - n.ab, c, tam, fuente, agregar);
-        agregar(trazo([[x + tam * 0.1, mid], [x + m.w - tam * 0.1, mid]], { strokeColor: it.barra || c, strokeWidth: 1.5 }));
+        agregar(trazo([[x + tam * 0.1, mid], [x + m.w - tam * 0.1, mid]], { strokeColor: it.barra || it.color || colorUnicoF(it.frac) || c, strokeWidth: 1.5 }));
         dibujarItsF(it.frac[1], x + (m.w - d.w) / 2, mid + 4 + d.ar, c, tam, fuente, agregar);
       } else if (it.raiz) {
         var r = medirItsF(it.raiz, tam, fuente), g = tam * 0.6, top = mid - r.ar - 1, bot = mid + r.ab - 3;
@@ -6978,7 +7003,7 @@
       // agranda el renglon (mitad arriba y mitad abajo)
       var sig = lineas[i + 1], hNota = !arriba && op.notas && sig && sig.nota ? sig.nota.length * hN : 0;
       if (!arriba && !i && op.notas && l.nota) hNota = Math.max(hNota, l.nota.length * hN);
-      var extra = Math.max(0, hNota - (m.ar + m.ab)) + (l.caja ? tam * 0.5 : 0);
+      var extra = Math.max(0, hNota - (m.ar + m.ab)) + (l.caja ? tam * 0.9 : 0);
       filas.push({ mid: yy + extra / 2 + m.ar, xs: xs, xRel: xRel, m: m, fin: xs + m.w, xL: xL });
       if (!l.libre) der = Math.max(der, xs + m.w); // los textos sueltos no corren las notas
       yy += m.ar + m.ab + extra + (m.ar + m.ab > lh + 2 ? lh * 0.45 : lh * 0.2) + (l.llave ? tam * 0.6 : 0)
@@ -7030,7 +7055,8 @@
       if (l.caja) {
         // recuadro con esquinas redondeadas alrededor de lo escrito (sin las marcas)
         var sinMarcas = l.der.filter(function (it) { return !it.marca; });
-        var wc = medirItsF(sinMarcas, tam, fuente).w, pc = tam * 0.3;
+        var wc = medirItsF(sinMarcas, tam, fuente).w, pc = tam * 0.45;
+        var yA = f.mid - f.m.ar, yB = f.mid + f.m.ab;
         // las raices y los exponentes se dibujan aparte y pueden ocupar mas que
         // sus caracteres (√2 al final del renglon): el recuadro llega hasta lo
         // que de verdad queda dibujado
@@ -7038,11 +7064,15 @@
           expandirRaices(e).forEach(function (q) {
             var x1 = q.points ? q.x + Math.max.apply(null, q.points.map(function (pt) { return pt[0]; })) : q.x + q.width;
             wc = Math.max(wc, x1 - f.xs);
+            // y lo que sube o baja de mas (el gancho de una raiz, un parentesis alto)
+            var ys = q.points ? q.points.map(function (pt) { return q.y + pt[1]; }) : [q.y, q.y + (q.height || 0)];
+            yA = Math.min(yA, Math.min.apply(null, ys)); yB = Math.max(yB, Math.max.apply(null, ys));
           });
           return e;
         });
-        agregar(base("rectangle", { x: f.xs - pc, y: f.mid - f.m.ar - pc * 0.6, width: wc + 2 * pc,
-          height: f.m.ar + f.m.ab + pc * 1.2, strokeColor: l.caja, strokeWidth: 1.5, roundness: { type: 3 } }));
+        // con margen: nada de lo escrito (una raiz, un parentesis) toca el borde
+        agregar(base("rectangle", { x: f.xs - pc, y: yA - pc * 0.8, width: wc + 2 * pc,
+          height: yB - yA + pc * 1.6, strokeColor: l.caja, strokeWidth: 1.5, roundness: { type: 3 } }));
       }
       if (l.rama) {
         var xt = f.xL + tam * 0.9;
