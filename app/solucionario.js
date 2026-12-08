@@ -1728,11 +1728,18 @@
   function importarConFuentes(entrada, opciones) {
     var g = G();
     if (!g) return Promise.resolve({ ok: false, errores: ["La pizarra todavía no terminó de cargar"] });
-    var cargas = Object.keys(g.FUENTES).map(function (k) { return document.fonts.load("20px " + g.FUENTES[k].css).catch(function () {}); });
+    // con la muestra de simbolos (ver cargarFuentes en generadores.js): si no,
+    // la cara de simbolos de «Código» no carga y los exponentes quedan corridos
+    var faltan = [];
+    var cargas = [g.cargarFuentes().then(function (f) { faltan = f; })];
     // el generador de QR (app/vendor/qrcode.js) se carga solo si la solucion tiene alguno
     var texto = typeof entrada === "string" ? entrada : JSON.stringify(entrada || {});
     if (/"qr"\s*:/.test(texto)) cargas.push(cargarQr().catch(function () {}));
-    return Promise.all(cargas).then(function () { return importar(entrada, opciones); });
+    return Promise.all(cargas).then(function () { return importar(entrada, opciones); }).then(function (r) {
+      if (faltan.length && r) (r.avisos = r.avisos || []).unshift("No terminaron de cargar las fuentes " + faltan.join(", ") +
+        ": los exponentes y las fracciones de esos renglones pueden quedar corridos. Volvé a dibujar.");
+      return r;
+    });
   }
   var cargaQr = null;
   function cargarQr() {

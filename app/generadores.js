@@ -27,6 +27,22 @@
     // la barra queda entre dos renglones y parece subrayar el de arriba
     codigo: { id: 3, css: "Cascadia", lh: 1.2, nombre: "Código", barra: 0.07 },
   };
+  // REGLA: las fuentes se cargan con una muestra que tenga los simbolos, antes de
+  // medir. La familia Cascadia («Código») tiene una segunda cara (DejaVu Sans, solo
+  // simbolos y flechas) con unicode-range, y document.fonts.load sin texto carga
+  // solo la de letras: hasta que el navegador dibuja un ℝ o una →, el lienzo mide
+  // esos caracteres con otra fuente, mas angosta, y lo que se ubica despues en el
+  // renglon (un exponente, una fraccion) queda corrido a la izquierda (pasó en
+  // funciones B, Ej 8: «x²» con el 2 arriba de la x).
+  var MUESTRA_FUENTES = "Hx ⇒⇔→←↔↦⟶∧∨∼¬∀∃∄∈∉∋ℝℕℤℚℂ∪∩⊆⊂⊄⊇⊃∅≤≥≠≈≡×÷±√∞∑∏";
+  // carga las fuentes (todas, o la de css) con la muestra; devuelve las que no
+  // quedaron listas (lista vacia si esta todo bien)
+  function cargarFuentes(css) {
+    var lista = css ? [css] : Object.keys(FUENTES).map(function (k) { return FUENTES[k].css; });
+    if (!document.fonts || !document.fonts.load) return Promise.resolve([]);
+    return Promise.all(lista.map(function (c) { return document.fonts.load("20px " + c, MUESTRA_FUENTES).catch(function () {}); }))
+      .then(function () { return lista.filter(function (c) { try { return !document.fonts.check("20px " + c, MUESTRA_FUENTES); } catch (e) { return false; } }); });
+  }
   var COLORES = ["#1971c2", "#e03131", "#2f9e44", "#f08c00", "#9c36b5", "#0c8599"];
   var TINTA = "#1e1e1e";
   var GRIS = "#ced4da";  // cuadricula
@@ -20735,7 +20751,7 @@
     var mio = ++turno;
     var fuente = FUENTES[op.fuente] || FUENTES.normal;
     // medir con la fuente ya cargada
-    document.fonts.load("16px " + fuente.css).catch(function () {}).then(function () {
+    cargarFuentes(fuente.css).then(function () {
       if (mio !== turno) return;
       var todos = A.getSceneElementsIncludingDeleted();
       var gid = nueva ? null : vinculo, ox, oy, viejos = [];
@@ -22281,7 +22297,7 @@
   // solucionario.js arma las resoluciones con los mismos renglones (notas,
   // fracciones, raices dibujadas, marcas, llaves) y con los generadores.
   window.__pizarraGeneradores = {
-    FUENTES: FUENTES, TAMANOS: TAMANOS, TAM_NOTA: TAM_NOTA, COLORES: COLORES, TINTA: TINTA,
+    FUENTES: FUENTES, cargarFuentes: cargarFuentes, TAMANOS: TAMANOS, TAM_NOTA: TAM_NOTA, COLORES: COLORES, TINTA: TINTA,
     COLOR: {
       suma: COLOR_SUMA, producto: COLOR_PRODUCTO, condicion: COLOR_CONDICION, caso: COLOR_CASO,
       a: COLOR_A, b: COLOR_B, c: COLOR_C, mal: COLOR_MAL, tinta: TINTA, tachado: COLOR_TACHADO,
