@@ -22,7 +22,10 @@
   var FUENTES = {
     normal: { id: 6, css: "Nunito", lh: 1.25, nombre: "Normal" },
     mano: { id: 5, css: "Excalifont", lh: 1.25, nombre: "A mano" },
-    codigo: { id: 3, css: "Cascadia", lh: 1.2, nombre: "Código" },
+    // barra: cuanto mas abajo va la barra arriba (U+0305), en tamaños de letra:
+    // las mayusculas de Cascadia empiezan mas abajo que las de Nunito, y sin esto
+    // la barra queda entre dos renglones y parece subrayar el de arriba
+    codigo: { id: 3, css: "Cascadia", lh: 1.2, nombre: "Código", barra: 0.07 },
   };
   var COLORES = ["#1971c2", "#e03131", "#2f9e44", "#f08c00", "#9c36b5", "#0c8599"];
   var TINTA = "#1e1e1e";
@@ -307,7 +310,7 @@
     var out = [texto(e.x, e.y, limpio, tam, fuente, e.strokeColor, "left")];
     // justo encima de las mayúsculas y los trazos altos (b, d), pegada al texto
     // y no en el medio entre dos renglones
-    var yb = e.y + lh * 0.5 - tam * 0.5;
+    var yb = e.y + lh * 0.5 - tam * 0.5 + tam * (fuente.barra || 0);
     tramos.forEach(function (t) {
       out.push(trazo([[e.x + t[0] + tam * 0.04, yb], [e.x + t[1] - tam * 0.04, yb]],
         { strokeColor: e.strokeColor, strokeWidth: Math.max(1, tam / 14) }));
@@ -6463,6 +6466,8 @@
     if (it.tabla) { var mt = medidasTablaF(it, tam, fuente); return { w: mt.w, ar: mt.alto / 2, ab: mt.alto / 2 }; }
     if (it.marca) return { w: tam * 1.6, ar: lh / 2, ab: lh / 2 };
     if (it.flecha) return { w: tam * it.flecha, ar: lh / 2, ab: lh / 2 };
+    // espacio en blanco de ancho exacto (px), para alinear sin contar espacios
+    if (it.esp !== undefined) return { w: Math.max(0, +it.esp || 0), ar: lh / 2, ab: lh / 2 };
     if (it.sistema) {
       var ws = it.sistema.map(function (f) { return medirItsF(f, tam, fuente).w; });
       var h = it.sistema.length * lh;
@@ -6588,6 +6593,8 @@
             agregar(trazo([[xx, y0], [xx, y1]], { strokeColor: c, strokeWidth: k === (it.columnasFijas || 1) ? 2 : 1 }));
           });
         }
+      } else if (it.esp !== undefined) {
+        // espacio: no se dibuja nada
       } else if (it.flecha) {
         // flecha dibujada (P(k) ⟶ P(k + 1)), con un poco de aire a cada lado
         agregar(linea(x + tam * 0.4, mid, [[0, 0], [m.w - tam * 0.8, 0]], { type: "arrow", endArrowhead: "arrow", strokeColor: c, strokeWidth: 1.5 }));

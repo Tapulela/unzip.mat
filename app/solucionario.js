@@ -65,6 +65,8 @@
         color: color(x.color, undefined) };
     }
     if (x.marca === "ok" || x.marca === "mal") return { marca: x.marca };
+    // espacio de ancho exacto (px): lo usan los renglones del caso evaluado
+    if (typeof x.esp === "number") return { esp: x.esp };
     if (Array.isArray(x.sistema)) {
       return { sistema: x.sistema.map(function (f, i) { return items(f, ruta + ".sistema[" + i + "]", errores); }), color: color(x.color, undefined) };
     }
@@ -154,7 +156,9 @@
     var finW = x + maxW; // borde derecho
     if (xResto === undefined) xResto = x;
     function xa() { return primero ? x : xResto; }
-    function poner(t) { agregar(g.texto(xa(), y, t, tam, fuente, col, "left")); y += lh; primero = false; }
+    // un renglon con una barra arriba (U+0305) se separa un poco del de arriba,
+    // para que la barra no parezca subrayarlo
+    function poner(t) { if (!primero && t.indexOf("̅") >= 0) y += lh * 0.15; agregar(g.texto(xa(), y, t, tam, fuente, col, "left")); y += lh; primero = false; }
     // el ancho como queda dibujado: los exponentes (a², b³) y las raíces se
     // dibujan aparte y pueden ocupar un poco más que sus caracteres, así que el
     // renglón se corta con ese ancho y no se sale del margen
@@ -168,15 +172,190 @@
     }
     String(str).split("\n").forEach(function (par) {
       var palabras = par.split(/ +/), linea = "";
-      palabras.forEach(function (p) {
+      function sumar(p) {
         var prueba = linea ? linea + " " + p : p;
         if (linea && ancho(prueba) > finW - xa()) { poner(linea); linea = p; }
         else linea = prueba;
+      }
+      gruposDeConjuntos(palabras).forEach(function (gr) {
+        // REGLA: un conjunto por comprension ({x ∈ ℕ : …}, con su «B =») no se
+        // corta entre dos renglones: si no entra en lo que queda del renglon
+        // pero si en uno entero, empieza en el renglon siguiente; si ocupa mas
+        // de un renglon entero, se corta como cualquier texto
+        if (gr.length > 1) {
+          var todo = gr.join(" "), prueba = linea ? linea + " " + todo : todo;
+          if (linea && ancho(prueba) > finW - xa() && ancho(todo) <= finW - xResto) { poner(linea); linea = todo; return; }
+        }
+        gr.forEach(sumar);
       });
       if (linea) poner(linea);
       else { y += lh; primero = false; }
     });
     return y;
+  }
+
+  // ------------------------------------------------ caso evaluado (V / F)
+  // Un renglon de pasos con "valores": ["V", "V", "F"] es un caso evaluado
+  // («x = a  ⇒  [(a, a) ∈ R ∧ (a, a) ∈ R] → (a, a) ∉ R»): la formula es lo que
+  // sigue al ultimo «⇒» (o todo el renglon) y cada valor es el de una parte
+  // (atomo), en orden. Se agregan solos los renglones de abajo: el valor de cada
+  // parte centrado debajo de ella y cada conector debajo del suyo; despues, uno
+  // por nivel, el valor de cada conector ya resuelto debajo de el, hasta el
+  // resultado debajo del conector principal. V en verde, F en rojo, conectores
+  // en tinta. Asi la alineacion se mide con la fuente y no con espacios.
+  var CONECTORES = { "∧": 2, "∨": 2, "→": 1, "↔": 1 };
+  function formulaDeCaso(s) {
+    var ini = s.lastIndexOf("⇒");
+    ini = ini < 0 ? 0 : ini + 1;
+    while (s[ini] === " ") ini++;
+    var atomos = [], pos = ini;
+    function cierre(i) { // indice del cierre del parentesis que abre en i
+      var abre = s[i], cierra = abre === "(" ? ")" : abre === "[" ? "]" : "}", prof = 0;
+      for (var k = i; k < s.length; k++) {
+        if (s[k] === abre) prof++;
+        else if (s[k] === cierra && !--prof) return k;
+      }
+      return -1;
+    }
+    function tieneConector(a, b) { // conector a profundidad 0 entre a y b
+      var prof = 0;
+      for (var k = a; k < b; k++) {
+        if ("([{".indexOf(s[k]) >= 0) prof++;
+        else if (")]}".indexOf(s[k]) >= 0) prof--;
+        else if (!prof && CONECTORES[s[k]]) return true;
+      }
+      return false;
+    }
+    function blancos() { while (s[pos] === " ") pos++; }
+    // operando: un grupo entre parentesis con conectores adentro, o un atomo
+    function operando(fin) {
+      blancos();
+      if ("([".indexOf(s[pos]) >= 0) {
+        var c = cierre(pos);
+        if (c > 0 && c <= fin && tieneConector(pos + 1, c)) {
+          pos++;
+          var n = expresion(c);
+          pos = c + 1;
+          return n;
+        }
+      }
+      var a = pos, prof = 0;
+      while (pos < fin) {
+        var ch = s[pos];
+        if ("([{".indexOf(ch) >= 0) prof++;
+        else if (")]}".indexOf(ch) >= 0) prof--;
+        else if (!prof && CONECTORES[ch]) break;
+        pos++;
+      }
+      var b = pos;
+      while (b > a && s[b - 1] === " ") b--;
+      var at = { atomo: atomos.length, a: a, b: b };
+      atomos.push(at);
+      return at;
+    }
+    // expresion: operandos y conectores binarios; ∧ y ∨ ligan mas que → y ↔
+    function expresion(fin) {
+      var ops = [operando(fin)], cons = [];
+      for (;;) {
+        blancos();
+        if (pos >= fin || !CONECTORES[s[pos]]) break;
+        cons.push({ c: s[pos], x: pos }); pos++;
+        ops.push(operando(fin));
+      }
+      [2, 1].forEach(function (nivel) {
+        for (var k = 0; k < cons.length; k++) {
+          if (CONECTORES[cons[k].c] !== nivel) continue;
+          ops.splice(k, 2, { con: cons[k].c, x: cons[k].x, i: ops[k], d: ops[k + 1] });
+          cons.splice(k, 1); k--;
+        }
+      });
+      return ops[0];
+    }
+    var raiz = expresion(s.length);
+    return { raiz: raiz, atomos: atomos, completa: pos >= s.length };
+  }
+  function evaluarCaso(r, ruta, tam, fuente, errores) {
+    var g = G();
+    if (r.izq) { errores.push(ruta + ".valores: el caso evaluado va sin «izq» (todo en «der», con \"rel\": \"\")"); return []; }
+    // der: un texto o una lista de items (con fracciones): cada item que no es
+    // texto cuenta como un caracter de la parte en la que esta
+    var its = items(r.der, ruta + ".der", errores), OTRO = "";
+    var s = its.map(function (it) { return typeof it.t === "string" ? it.t : OTRO; }).join("");
+    var vals = (Array.isArray(r.valores) ? r.valores : String(r.valores).split(/[\s,]+/)).map(function (v) { return String(v).trim().toUpperCase(); });
+    var f = formulaDeCaso(s);
+    if (!f.completa) { errores.push(ruta + ".valores: no se entiende la fórmula «" + s + "» (¿paréntesis sin cerrar?)"); return []; }
+    if (vals.length !== f.atomos.length || vals.some(function (v) { return v !== "V" && v !== "F"; })) {
+      errores.push(ruta + ".valores: la fórmula tiene " + f.atomos.length + " partes (" +
+        f.atomos.map(function (a) { return "«" + s.slice(a.a, a.b) + "»"; }).join(", ") + ") y hay " + vals.length + " valores (V o F)");
+      return [];
+    }
+    function ancho(t) { return g.medirItsF([{ t: t }], tam, fuente).w; }
+    // ancho de los primeros n caracteres del renglon, con sus fracciones
+    function hasta(n) {
+      var pre = [];
+      for (var q = 0; q < its.length && n > 0; q++) {
+        var it = its[q];
+        if (typeof it.t === "string") { pre.push({ t: it.t.slice(0, n) }); n -= it.t.length; }
+        else { pre.push(it); n--; }
+      }
+      return g.medirItsF(pre, tam, fuente).w;
+    }
+    function centro(a, b) { return (hasta(a) + hasta(b)) / 2; }
+    function valor(n) {
+      if (n.atomo !== undefined) return vals[n.atomo] === "V";
+      var i = valor(n.i), d = valor(n.d);
+      return n.con === "∧" ? i && d : n.con === "∨" ? i || d : n.con === "→" ? !i || d : i === d;
+    }
+    function hondo(n) { return n.atomo !== undefined ? 0 : 1 + Math.max(hondo(n.i), hondo(n.d)); }
+    // renglon k: los nodos de altura < k como valor (resueltos) y los demas
+    // con su conector
+    function frontera(n, k, out) {
+      if (n.atomo !== undefined) { out.push({ x: centro(n.a, n.b), t: vals[n.atomo] }); return out; }
+      if (hondo(n) < k) { out.push({ x: centro(n.x, n.x + 1), t: valor(n) ? "V" : "F" }); return out; }
+      frontera(n.i, k, out);
+      out.push({ x: centro(n.x, n.x + 1), t: n.con });
+      frontera(n.d, k, out);
+      return out;
+    }
+    var filas = [], h = hondo(f.raiz);
+    for (var k = 1; k <= h + 1; k++) {
+      var elems = frontera(f.raiz, k, []), der = [], cursor = 0;
+      elems.forEach(function (e) {
+        var w = ancho(e.t), izq = Math.max(cursor, e.x - w / 2);
+        if (izq > cursor) der.push({ esp: izq - cursor });
+        der.push({ t: e.t, color: e.t === "V" ? "verde" : e.t === "F" ? "rojo" : undefined });
+        cursor = izq + w;
+      });
+      filas.push({ rel: r.rel === undefined ? "" : r.rel, der: der });
+    }
+    return filas;
+  }
+
+  // Junta las palabras de cada conjunto por comprension ({x ∈ A : …} o
+  // {x / …}), con el «B =» que lo nombra, en un grupo que no se corta; las
+  // demas palabras van solas. Por extension ({2, 4, 6}) no se agrupa.
+  function gruposDeConjuntos(palabras) {
+    var out = [], i = 0;
+    while (i < palabras.length) {
+      if (palabras[i].indexOf("{") >= 0) {
+        var prof = 0, j = i, txt = [];
+        for (; j < palabras.length; j++) {
+          txt.push(palabras[j]);
+          Array.from(palabras[j]).forEach(function (c) { if (c === "{") prof++; else if (c === "}") prof--; });
+          if (prof <= 0) break;
+        }
+        if (prof <= 0 && j > i && /\{[^{}]*\s[:/|]\s/.test(txt.join(" "))) {
+          // el nombre del conjunto («B =», «Bᶜ =») va con el
+          var n = out.length;
+          if (n > 1 && /^[=⊆⊂]$/.test(out[n - 1][0]) && out[n - 2].length === 1 && out[n - 2][0].length <= 4) {
+            txt = out[n - 2].concat(out[n - 1], txt); out.length = n - 2;
+          }
+          out.push(txt); i = j + 1; continue;
+        }
+      }
+      out.push([palabras[i]]); i++;
+    }
+    return out;
   }
 
   // Corta una lista de items (textos, fracciones, raíces) en renglones de a lo
@@ -380,7 +559,12 @@
           escribirParrafo(b.texto, x, 0, maxW - x, b.tam && g.TAMANOS[b.tam] || tam, fuente, color(b.color, g.TINTA), p.agregar);
           piezas.push(p);
         } else if (Array.isArray(b.pasos)) {
-          var L = b.pasos.map(function (r, j) { return renglon(r, rb + ".pasos[" + j + "]", errores); });
+          var tamB = g.TAMANOS[b.tam] || tam, pasosB = [];
+          b.pasos.forEach(function (r, j) {
+            pasosB.push(r);
+            if (r && r.valores) evaluarCaso(r, rb + ".pasos[" + j + "]", tamB, fuente, errores).forEach(function (q) { pasosB.push(q); });
+          });
+          var L = pasosB.map(function (r, j) { return renglon(r, rb + ".pasos[" + j + "]", errores); });
           if (!L.length) return;
           // notas: "arriba" escribe la nota de cada paso arriba de su renglon;
           // si no, van a la derecha y, si el bloque va al lado de otro (alLado) y
