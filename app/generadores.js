@@ -6744,7 +6744,10 @@
   // yFac: { ar, ab }, la altura del corchete del factor cuando el factor es mas
   // bajo que el renglon (un «2 ·» delante de un parentesis con fracciones): el
   // corchete va pegado al factor y la flecha sube hasta los terminos
-  function flechasDistF(agregar0, factores, sumas, yAr, yAb, tam, color, pata, soloArriba, yFac) {
+  // ySum: lo mismo para cada termino de la suma (lista de { ar, ab }): si un
+  // termino es mas bajo que el renglon (el factor es una fraccion alta), la
+  // flecha baja hasta el, en vez de quedar en el aire
+  function flechasDistF(agregar0, factores, sumas, yAr, yAb, tam, color, pata, soloArriba, yFac, ySum) {
     // pizarraUne: al repartir en hojas, los corchetes y las flechas van en la
     // misma hoja que el renglón (si no, quedan solos al pie de una hoja, o al
     // principio de la siguiente, y la expresión en la otra)
@@ -6766,7 +6769,8 @@
         // sale y llega en vertical (curva de Bezier con los controles arriba de
         // cada punta), con la cima por encima del mas alto de los dos extremos:
         // si el factor esta mas abajo que los terminos, sube suave hasta ellos
-        var h = tam * (0.4 + DIST_PASO * (orden.indexOf(j) + extra)), yf = y0 + sg * tam * 0.02, pts = [];
+        var yT = ySum && ySum[j] ? (arr ? Math.max(y0, ySum[j].ar) : Math.min(y0, ySum[j].ab)) : y0;
+        var h = tam * (0.4 + DIST_PASO * (orden.indexOf(j) + extra)), yf = yT + sg * tam * 0.02, pts = [];
         var yTope = (sg < 0 ? Math.min(yc, yf) : Math.max(yc, yf)) + sg * h * 4 / 3;
         for (var q = 0; q <= 12; q++) {
           var t = q / 12, a0 = (1 - t) * (1 - t) * (1 - t), a1 = 3 * (1 - t) * (1 - t) * t, a2 = 3 * (1 - t) * t * t, a3 = t * t * t;
@@ -7143,8 +7147,16 @@
         var ok = function (r) { return r[0].ok && r[1].ok; }, xr = function (r) { return [r[0].x, r[1].x]; };
         if (!mk.f.every(ok) || !mk.s.every(ok)) return;
         var yAr = f.mid - f.m.ar - tam * 0.08, yAb = f.mid + f.m.ab + tam * 0.08;
+        // el corchete del factor va pegado al factor, pero nunca encima de lo
+        // escrito: si el factor es alto (una fraccion «· 3/2», una potencia),
+        // por encima de su numerador / por debajo de su denominador
+        var topF = Math.min.apply(null, mk.f.map(function (r) { return Math.min(r[0].top, r[1].top); }));
+        var botF = Math.max.apply(null, mk.f.map(function (r) { return Math.max(r[0].bot, r[1].bot); }));
+        var ySum = mk.s.map(function (r) {
+          return { ar: Math.min(f.mid - lh / 2, r[0].top, r[1].top) - tam * 0.08, ab: Math.max(f.mid + lh / 2, r[0].bot, r[1].bot) + tam * 0.08 };
+        });
         flechasDistF(agregar, mk.f.map(xr), mk.s.map(xr), yAr, yAb, tam, dist[i].color, null, mk.enNum,
-          { ar: f.mid - lh / 2 - tam * 0.08, ab: f.mid + lh / 2 + tam * 0.08 });
+          { ar: Math.min(f.mid - lh / 2, topF) - tam * 0.08, ab: Math.max(f.mid + lh / 2, botF) + tam * 0.08 }, ySum);
       });
       if (l.marcar) {
         var xx0 = tramoX(l.marcar.de, l.marcar.a, l.marcar.enIzq), xa = xx0[0], xb = xx0[1];
