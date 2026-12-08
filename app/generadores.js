@@ -6741,12 +6741,20 @@
   // escalon mas altas que las del anterior. Es para un producto dentro de un
   // numerador: abajo esta la raya y el denominador, y una flecha ahi parece
   // una distributiva del denominador.
-  function flechasDistF(agregar, factores, sumas, yAr, yAb, tam, color, pata, soloArriba) {
+  // yFac: { ar, ab }, la altura del corchete del factor cuando el factor es mas
+  // bajo que el renglon (un «2 ·» delante de un parentesis con fracciones): el
+  // corchete va pegado al factor y la flecha sube hasta los terminos
+  function flechasDistF(agregar0, factores, sumas, yAr, yAb, tam, color, pata, soloArriba, yFac) {
+    // pizarraUne: al repartir en hojas, los corchetes y las flechas van en la
+    // misma hoja que el renglón (si no, quedan solos al pie de una hoja, o al
+    // principio de la siguiente, y la expresión en la otra)
+    var agregar = function (e) { e.customData = Object.assign({}, e.customData, { pizarraUne: tam * 0.6 }); return agregar0(e); };
     pata = tam * (pata || 0.18);
     factores.forEach(function (xf, k) {
       var arr = soloArriba || k % 2 === 0, sg = arr ? -1 : 1, y0 = arr ? yAr : yAb, xm = (xf[0] + xf[1]) / 2;
       var extra = soloArriba ? k * sumas.length : 0;
-      var yc = y0 + sg * tam * 0.1;
+      var yF = yFac ? (arr ? Math.max(y0, yFac.ar) : Math.min(y0, yFac.ab)) : y0;
+      var yc = yF + sg * tam * 0.1;
       agregar(trazo([[xf[0], yc - sg * pata], [xf[0], yc], [xf[1], yc], [xf[1], yc - sg * pata]],
         { strokeColor: color, strokeWidth: 1.5 }));
       // de la mas cercana a la mas lejana, cada una un escalon mas alta
@@ -6755,11 +6763,14 @@
         return Math.abs(centros[a] - xm) - Math.abs(centros[b] - xm);
       });
       centros.forEach(function (xe, j) {
-        // media elipse: sale y llega en vertical, suave arriba
+        // sale y llega en vertical (curva de Bezier con los controles arriba de
+        // cada punta), con la cima por encima del mas alto de los dos extremos:
+        // si el factor esta mas abajo que los terminos, sube suave hasta ellos
         var h = tam * (0.4 + DIST_PASO * (orden.indexOf(j) + extra)), yf = y0 + sg * tam * 0.02, pts = [];
-        for (var q = 0; q <= 8; q++) {
-          var t = Math.PI * q / 8, u = (1 - Math.cos(t)) / 2;
-          pts.push([xm + (xe - xm) * u, yc + (yf - yc) * u + sg * h * Math.sin(t)]);
+        var yTope = (sg < 0 ? Math.min(yc, yf) : Math.max(yc, yf)) + sg * h * 4 / 3;
+        for (var q = 0; q <= 12; q++) {
+          var t = q / 12, a0 = (1 - t) * (1 - t) * (1 - t), a1 = 3 * (1 - t) * (1 - t) * t, a2 = 3 * (1 - t) * t * t, a3 = t * t * t;
+          pts.push([xm * (a0 + a1) + xe * (a2 + a3), yc * a0 + yTope * (a1 + a2) + yf * a3]);
         }
         agregar(trazo(pts, { type: "arrow", endArrowhead: "arrow", strokeColor: color, strokeWidth: 1.5, roundness: { type: 2 } }));
       });
@@ -7097,8 +7108,8 @@
       dibujarItsF(l.der, f.xs, f.mid, col, tam, fuente, agregar);
       ANCLAS_F = null;
       // posicion de los terminos de..a (sin los espacios de adelante ni de atras)
-      function tramoX(de, a) {
-        var lst = l.der, x0 = f.xs;
+      function tramoX(de, a, enIzq) {
+        var lst = enIzq ? l.izq : l.der, x0 = enIzq ? f.xRel - medirItsF(l.izq, tam, fuente).w - medir(" ", tam, fuente) : f.xs;
         var k0 = lst.indexOf(de), k1 = lst.indexOf(a);
         var antes = medirItsF(lst.slice(0, k0), tam, fuente).w, primero = lst[k0], ultimo = lst[k1];
         if (primero.t) antes += medir(primero.t.slice(0, primero.t.length - primero.t.replace(/^\s+/, "").length), tam, fuente);
@@ -7126,10 +7137,11 @@
         var ok = function (r) { return r[0].ok && r[1].ok; }, xr = function (r) { return [r[0].x, r[1].x]; };
         if (!mk.f.every(ok) || !mk.s.every(ok)) return;
         var yAr = f.mid - f.m.ar - tam * 0.08, yAb = f.mid + f.m.ab + tam * 0.08;
-        flechasDistF(agregar, mk.f.map(xr), mk.s.map(xr), yAr, yAb, tam, dist[i].color, null, mk.enNum);
+        flechasDistF(agregar, mk.f.map(xr), mk.s.map(xr), yAr, yAb, tam, dist[i].color, null, mk.enNum,
+          { ar: f.mid - lh / 2 - tam * 0.08, ab: f.mid + lh / 2 + tam * 0.08 });
       });
       if (l.marcar) {
-        var xx0 = tramoX(l.marcar.de, l.marcar.a), xa = xx0[0], xb = xx0[1];
+        var xx0 = tramoX(l.marcar.de, l.marcar.a, l.marcar.enIzq), xa = xx0[0], xb = xx0[1];
         var yl = f.mid + f.m.ab + tam * 0.15, pm = tam * 0.3, cm = l.marcar.color, xm = (xa + xb) / 2;
         var sigF = filas[i + 1], yFin = sigF ? sigF.mid - sigF.m.ar - tam * 0.2 : yl + tam * 2.5;
         agregar(trazo([[xa, yl - pm], [xa, yl], [xb, yl], [xb, yl - pm]], { strokeColor: cm, strokeWidth: 1.5 }));
@@ -12468,8 +12480,17 @@
     if (op.grafico) {
       var b = hechos.length ? cajaDe(hechos) : { x1: ox - tam * 3, y1: oy };
       var abajo = op.posGrafico === "abajo" && hechos.length;
-      dibujarPlanoComplejo(filas.filter(function (r) { return !r.errores.length; }), H, op,
-        abajo ? ox : b.x1 + tam * 3, abajo ? b.y1 + tam * 2 : oy, tam, fuente, agregarFinal);
+      var validas = filas.filter(function (r) { return !r.errores.length; });
+      // poligono: une los puntos en el orden de las filas (los vertices de un
+      // hexagono), con un contorno cerrado
+      var extraP = op.poligono && validas.length >= 3 ? {
+        dibujar: function (X, Y) {
+          agregarFinal(trazo(validas.concat([validas[0]]).map(function (w) { return [X(w.re), Y(w.im)]; }),
+            { strokeColor: TINTA, strokeWidth: 1.5 }));
+        },
+      } : undefined;
+      dibujarPlanoComplejo(validas, H, op,
+        abajo ? ox : b.x1 + tam * 3, abajo ? b.y1 + tam * 2 : oy, tam, fuente, agregarFinal, extraP);
     }
   }
 
@@ -20123,7 +20144,7 @@
           { nombre: "z₃", texto: "z₁ · z₂", color: COLORES[2] },
         ],
         fBinomica: true, fPar: false, fPolar: true, fTrig: true, operarEn: "ambas", convertirResultado: true,
-        grafico: true, soloGrafico: false, angulosC: true, paralelogramo: true, cuadriculaC: true,
+        grafico: true, soloGrafico: false, angulosC: true, paralelogramo: true, poligono: false, cuadriculaC: true,
         tamGrafico: "medio", posGrafico: "derecha",
         unidad: "grados", rango: "360", decimales: 2, notacionPolar: "corchetes",
         tamTexto: "M", fuente: "normal", titulos: true, colorResultado: true, notas: true,
@@ -20163,6 +20184,7 @@
           if (op.grafico) {
             ui.chk("Ángulos (arco del argumento φ)", "angulosC");
             ui.chk("Paralelogramo en sumas y restas", "paralelogramo");
+            ui.chk("Unir los puntos en orden (polígono)", "poligono");
             ui.chk("Cuadrícula", "cuadriculaC");
             ui.chk("Solo el gráfico (sin los pasos)", "soloGrafico");
             ui.seg("Gráfico", "tamGrafico", [["chico", "Chico"], ["medio", "Medio"], ["grande", "Grande"]]);

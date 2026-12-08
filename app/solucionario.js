@@ -92,6 +92,7 @@
     if (Array.isArray(x.frac)) return envolver(textoPlano(x.frac[0])) + "/" + envolver(textoPlano(x.frac[1]));
     if (x.raiz !== undefined) return "√" + envolver(textoPlano(x.raiz));
     if (Array.isArray(x.sistema)) return x.sistema.map(textoPlano).join("; ");
+    if (Array.isArray(x.grilla)) return x.grilla.map(textoPlano).join("   ");
     return "";
   }
   function enunciadoPlano(e) {
@@ -129,9 +130,13 @@
     if (r.seccion) l.corte = true;
     if (l.rel === null && !l.rama) l.libre = !!r.libre;
     if (r.marcar) {
-      var m = r.marcar, de = l.der[(r.rama && r.rama !== true ? 1 : 0) + (m.de | 0)], a = l.der[(r.rama && r.rama !== true ? 1 : 0) + (m.a === undefined ? m.de | 0 : m.a | 0)];
-      if (!de || !a || !de.t || !a.t) errores.push(ruta + ".marcar: «de» y «a» tienen que ser índices de textos de «der»");
-      else l.marcar = { de: de, a: a, texto: (Array.isArray(m.texto) ? m.texto : [m.texto || ""]).map(String), color: color(m.color, g.COLOR.producto) };
+      // con "en": "izq", la llave va bajo los items del miembro izquierdo (que
+      // tiene que ser una lista): asi el renglon queda alineado con los demas
+      var m = r.marcar, enIzq = m.en === "izq", lstM = enIzq ? (Array.isArray(l.izq) ? l.izq : []) : l.der,
+        corr = !enIzq && r.rama && r.rama !== true ? 1 : 0;
+      var de = lstM[corr + (m.de | 0)], a = lstM[corr + (m.a === undefined ? m.de | 0 : m.a | 0)];
+      if (!de || !a || !de.t || !a.t) errores.push(ruta + ".marcar: «de» y «a» tienen que ser índices de textos de «" + (enIzq ? "izq" : "der") + "»");
+      else l.marcar = { de: de, a: a, enIzq: enIzq, texto: (Array.isArray(m.texto) ? m.texto : [m.texto || ""]).map(String), color: color(m.color, g.COLOR.producto) };
     }
     // arriba: [{ de, a, texto, color }]: llaves por encima de los items de..a de
     // der, con el texto arriba (en inducción, «k términos» y «término k + 1»)
@@ -627,7 +632,12 @@
           if (gen.avisos) gen.avisos(op).forEach(function (a) { avisos.push(rb + ": " + a); });
           if (!p.els.length) { avisos.push(rb + ": el generador «" + b.generador + "» no dibujó nada (¿datos con errores?)"); return; }
           // vinculado al generador, como si se hubiera insertado desde el panel
-          p.els.forEach(function (e) { e.customData = { pizarra: { tipo: b.generador, gid: gid } }; });
+          // (sin perder pizarraUne: lo que no se separa de su renglón al repartir en hojas)
+          p.els.forEach(function (e) {
+            var une = e.customData && e.customData.pizarraUne;
+            e.customData = { pizarra: { tipo: b.generador, gid: gid } };
+            if (une) e.customData.pizarraUne = une;
+          });
           var d = p.els[0].customData.pizarra;
           d.eje = true; d.opciones = g.copiar(op); d.origen = [p.els[0].x - x, p.els[0].y];
           p.gid = gid;
@@ -885,6 +895,30 @@
         var x0 = k ? xResto : x + wE;
         if (typeof rE === "string") {
           y = escribirParrafo(rE, x0, y, maxW - x0, tamN, fuenteE, COLOR_ENUNCIADO, p.agregar, xResto);
+          return;
+        }
+        // { grilla: [celdas], columnas? }: ítems cortos de la consigna en columnas
+        // del mismo ancho (el de la celda más ancha y un espacio), como tabulados:
+        // tantas columnas como entren (o «columnas»), y se llenan por filas
+        if (rE && typeof rE === "object" && !Array.isArray(rE) && Array.isArray(rE.grilla)) {
+          var celdas = rE.grilla.map(function (c, j) {
+            var its = items(c, ruta + ".enunciado[" + k + "].grilla[" + j + "]", errores);
+            return { its: its, m: g.medirItsF(its, tamN, fuenteE) };
+          });
+          if (!celdas.length) return;
+          var sep = g.medir("    ", tamN, fuenteE);
+          var anchoCol = Math.max.apply(null, celdas.map(function (c) { return c.m.w; })) + sep;
+          var xG = x0, cabe = Math.max(1, Math.floor((maxW - xG + sep) / anchoCol));
+          var nCol = Math.min(celdas.length, rE.columnas > 0 ? Math.min(rE.columnas, cabe) : cabe);
+          for (var f0 = 0; f0 < celdas.length; f0 += nCol) {
+            var fila = celdas.slice(f0, f0 + nCol);
+            var ar = Math.max.apply(null, fila.map(function (c) { return c.m.ar; }).concat([lhE / 2]));
+            var ab = Math.max.apply(null, fila.map(function (c) { return c.m.ab; }).concat([lhE / 2]));
+            var midF = y + ar;
+            fila.forEach(function (c, j) { g.dibujarItsF(c.its, xG + j * anchoCol, midF, COLOR_ENUNCIADO, tamN, fuenteE, p.agregar); });
+            if (!k && !f0) { yRot = midF - lhE / 2; p.alto1 = 2 * midF; }
+            y = midF + ab + (ar + ab > lhE + 2 ? lhE * 0.3 : 0);
+          }
           return;
         }
         // una expresión (o un texto con fracciones): se corta en renglones en
