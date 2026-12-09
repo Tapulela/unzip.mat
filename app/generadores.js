@@ -16165,9 +16165,17 @@
     try {
       var acum = fr(prod ? 1 : 0);
       for (var x = 1; x <= 8; x++) {
-        var ax = valInd(A.arbol, fr(x));
-        acum = chkInd(prod ? frMul(acum, ax) : frSuma(acum, ax));
-        var s = valInd(S.arbol, fr(x));
+        // un producto crece muy rapido (Π 5ᵏ = 5^(n(n + 1)/2)): si ya se
+        // controlaron los primeros 4, los numeros demasiado grandes no son error
+        var ax, s;
+        try {
+          ax = valInd(A.arbol, fr(x));
+          acum = chkInd(prod ? frMul(acum, ax) : frSuma(acum, ax));
+          s = valInd(S.arbol, fr(x));
+        } catch (e2) {
+          if (prod && x > 4 && e2 && e2.msjInd) break;
+          throw e2;
+        }
         if (!frIgual(acum, s)) {
           return { a: A.arbol, s: S.arbol, prod: prod, aviso: "La fórmula no vale para n = " + x + ": " +
             (prod ? "el producto da " + frTexto(acum) + " y P(" : "la suma da " + frTexto(acum) + " y S(") + x + ") = " + frTexto(s) };
@@ -18229,6 +18237,10 @@
   // Difícil: αn² + βn + γ, k·n², k·n(n + 1), k·n³, (2n − 1)², n(n + 1)(n + 2),
   //   telescópicas, n·rⁿ, n·n!, potencias de −1, divisibilidad y desigualdades
   //   más elaboradas (n! > bⁿ, 2ⁿ > n², b²ⁿ − 1...).
+  // Productorias («producto: P(n)» en la suma), en las tres dificultades:
+  //   fácil: Π b = bⁿ, Π (1 + 1/(k + c)), Π (k + c)/(k + c + 1);
+  //   media: Π rᵏ, Π c·k = cⁿ·n!, Π (1 − 1/(k + c));
+  //   difícil: Π (1 − 1/(k + 1)²), Π (1 + 1/(k(k + 2))), Π (1 + m/k), Π rᵏ⁻¹.
   function aleatorioInduccion(azar, dificultad) {
     function lin(a, b) { return textoCuadratica(0, a, b).replace(/x/g, "n"); }
     // coeficiente p/q reducido delante de una expresión (1 se omite)
@@ -18254,10 +18266,46 @@
       var b = azar.entero(bmin, bmax);
       return { texto: b + "^n − 1", suma: "divisible por " + azar.elegir(divisoresDe(b - 1)) };
     }
-    if (dificultad === "facil") return azar.entero(0, 3) === 0 ? potMenosUno(3, 11) : aritmetica();
+    function prod(texto, P) { return { texto: texto, suma: "producto: " + P }; }
+    // n + c (c = 0: n)
+    function nMas(c) { return c ? "n + " + c : "n"; }
+    function productoria() {
+      var q, c, r;
+      if (dificultad === "facil") {
+        q = azar.entero(0, 2); c = azar.entero(0, 4);
+        if (q === 0) { var bq = azar.entero(2, 9); return prod(String(bq), bq + "^n"); }
+        // Π (1 + 1/(k + c)) = (n + c + 1)/(c + 1)
+        if (q === 1) return prod("1 + 1/" + (c ? "(" + nMas(c) + ")" : "n"), c ? "(" + nMas(c + 1) + ")/" + (c + 1) : "n + 1");
+        // Π (k + c)/(k + c + 1) = (c + 1)/(n + c + 1)
+        return prod((c ? "(" + nMas(c) + ")" : "n") + "/(" + nMas(c + 1) + ")", (c + 1) + "/(" + nMas(c + 1) + ")");
+      }
+      if (dificultad === "media") {
+        q = azar.entero(0, 2);
+        // Π rᵏ = r^(n(n + 1)/2)
+        if (q === 0) { r = azar.entero(2, 5); return prod(r + "^n", r + "^(n(n + 1)/2)"); }
+        // Π c·k = cⁿ·n!
+        if (q === 1) { c = azar.entero(2, 5); return prod(c + "n", c + "^n·n!"); }
+        // Π (1 − 1/(k + c)) = c/(n + c)
+        c = azar.entero(1, 4);
+        return prod("1 − 1/(" + nMas(c) + ")", c + "/(" + nMas(c) + ")");
+      }
+      q = azar.entero(0, 3);
+      if (q === 0) return prod("1 − 1/(n + 1)^2", "(n + 2)/(2(n + 1))");
+      if (q === 1) return prod("1 + 1/(n(n + 2))", "2(n + 1)/(n + 2)");
+      // Π (1 + m/k) = (n + 1)…(n + m)/m!
+      if (q === 2) return azar.elegir([prod("1 + 2/n", "(n + 1)(n + 2)/2"), prod("1 + 3/n", "(n + 1)(n + 2)(n + 3)/6")]);
+      // Π rᵏ⁻¹ = r^(n(n − 1)/2)
+      r = azar.entero(2, 5);
+      return prod(r + "^(n − 1)", r + "^(n(n − 1)/2)");
+    }
+    if (dificultad === "facil") {
+      var tf = azar.entero(0, 5);
+      return tf === 0 ? potMenosUno(3, 11) : tf === 1 ? productoria() : aritmetica();
+    }
 
     if (dificultad === "media") {
-      var t = azar.entero(0, 9), r, c, b;
+      var t = azar.entero(0, 11), r, c, b;
+      if (t >= 10) return productoria();
       if (t === 0) {
         b = azar.entero(2, 6);
         var tipo = azar.entero(0, 2);
@@ -18292,7 +18340,8 @@
       return { texto: (c === 1 ? "" : c + "·") + potencia(r, e), suma: g[0] === 1 && g[1] === 1 ? r + "^n − 1" : textoFr(g) + "(" + r + "^n − 1)" };
     }
 
-    var caso = azar.entero(0, 17), k = azar.entero(1, 9), h;
+    var caso = azar.entero(0, 20), k = azar.entero(1, 9), h;
+    if (caso >= 18) return productoria();
     if (caso >= 14) {
       // Σ (αj² + βj + γ) = n(2αn² + 3(α + β)n + α + 3β + 6γ)/6, con el máximo común divisor simplificado
       var al = azar.entero(1, 4), be = azar.entero(-4, 6), ga = azar.entero(-3, 6);
@@ -20382,7 +20431,7 @@
       },
       contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
       aleatorio: aleatorioInduccion,
-      versionPractica: 2,
+      versionPractica: 3, // 3: productorias
       agregarFila: "+ Sucesión",
       placeholder: "Término general a(n). Ej: 5^(n − 1)",
       extrasFila: [
