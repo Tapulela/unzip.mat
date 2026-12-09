@@ -64,6 +64,15 @@
       return { raiz: items(x.raiz, ruta + ".raiz", errores), indice: x.indice !== undefined ? String(x.indice) : undefined,
         color: color(x.color, undefined) };
     }
+    // sumatoria y productoria: la Σ o la Π grande, con «desde» abajo y «hasta»
+    // arriba (la expresión que se suma o se multiplica va después, en los items
+    // que siguen)
+    if (x.sumatoria !== undefined || x.productoria !== undefined) {
+      var op = {};
+      op[x.sumatoria !== undefined ? "sumatoria" : "productoria"] = true;
+      return Object.assign(op, { desde: items(x.desde, ruta + ".desde", errores), hasta: items(x.hasta, ruta + ".hasta", errores),
+        color: color(x.color, undefined) });
+    }
     if (x.marca === "ok" || x.marca === "mal") return { marca: x.marca };
     // espacio de ancho exacto (px): lo usan los renglones del caso evaluado
     if (typeof x.esp === "number") return { esp: x.esp };
@@ -91,6 +100,8 @@
     function envolver(s) { s = s.trim(); return /^[\w.,²³¹⁰⁴-⁹₀-₉′]+$/.test(s) ? s : "(" + s + ")"; }
     if (Array.isArray(x.frac)) return envolver(textoPlano(x.frac[0])) + "/" + envolver(textoPlano(x.frac[1]));
     if (x.raiz !== undefined) return "√" + envolver(textoPlano(x.raiz));
+    if (x.sumatoria !== undefined || x.productoria !== undefined)
+      return (x.sumatoria !== undefined ? "Σ" : "Π") + "(" + textoPlano(x.desde) + " → " + textoPlano(x.hasta) + ") ";
     if (Array.isArray(x.sistema)) return x.sistema.map(textoPlano).join("; ");
     if (Array.isArray(x.grilla)) return x.grilla.map(textoPlano).join("   ");
     return "";

@@ -6521,6 +6521,18 @@
   function supSubeF(tam) { return tam * 0.42; }
   function SupF(x) { return { sup: itF(x) }; }
   function bajaSubF(tam) { return tam * 0.3; }
+  // operadores grandes: sumatoria ({ sumatoria: true, desde, hasta }) y
+  // productoria ({ productoria: true, desde, hasta }), la Σ o la Π del alto de
+  // una fracción y los límites chicos, centrados arriba y abajo
+  function opGrandeF(it) { return it.sumatoria ? "Σ" : it.productoria ? "Π" : null; }
+  function medidasOpGrandeF(it, tam, fuente) {
+    var ts = tamSupF(tam), hS = tam * 1.7, wS = tam * (it.productoria ? 1.2 : 1.1);
+    var hasta = it.hasta || [], desde = it.desde || [];
+    var mA = medirItsF(hasta, ts, fuente), mB = medirItsF(desde, ts, fuente);
+    var col = Math.max(wS, hasta.length ? mA.w : 0, desde.length ? mB.w : 0);
+    return { ts: ts, hS: hS, wS: wS, mA: mA, mB: mB, col: col, pad: tam * 0.12, w: col + tam * 0.27,
+      ar: hS / 2 + (hasta.length ? 2 + mA.ar + mA.ab : 0), ab: hS / 2 + (desde.length ? 2 + mB.ar + mB.ab : 0) };
+  }
   function medirItF(it, tam, fuente) {
     var lh = tam * fuente.lh;
     if (it.tabla) { var mt = medidasTablaF(it, tam, fuente); return { w: mt.w, ar: mt.alto / 2, ab: mt.alto / 2 }; }
@@ -6541,6 +6553,7 @@
       var r = medirItsF(it.raiz, tam, fuente), ix = indiceRaizF(it, tam, fuente);
       return { w: r.w + tam * 0.8 + ix.corre, ar: Math.max(r.ar + 4, ix.alto), ab: r.ab };
     }
+    if (opGrandeF(it)) { var mS = medidasOpGrandeF(it, tam, fuente); return { w: mS.w, ar: mS.ar, ab: mS.ab }; }
     if (it.paren) {
       var mp = medirItsF(it.paren, tam, fuente);
       return { w: mp.w + 2 * anchoParenF(tam) + (it.exp ? medir(it.exp, tam, fuente) : 0), ar: mp.ar + 2, ab: mp.ab + 2 };
@@ -6690,6 +6703,23 @@
         agregar(trazo([[xr + tam * 0.05, mid + 2], [xr + g * 0.3, mid - 2], [xr + g * 0.6, bot], [xr + g, top],
           [xr + g + r.w + tam * 0.1, top]], { strokeColor: c, strokeWidth: 1.5 }));
         dibujarItsF(it.raiz, xr + g + tam * 0.05, mid, c, tam, fuente, agregar);
+      } else if (opGrandeF(it)) {
+        var S = medidasOpGrandeF(it, tam, fuente), xS = x + S.pad, xs = xS + (S.col - S.wS) / 2, sT = mid - S.hS / 2, sB = mid + S.hS / 2;
+        if (it.sumatoria) {
+          // Σ: barra de arriba con su remate, el pico al medio y la barra de abajo
+          agregar(trazo([[xs + S.wS, sT + S.hS * 0.14], [xs + S.wS * 0.94, sT], [xs, sT], [xs + S.wS * 0.55, mid],
+            [xs, sB], [xs + S.wS * 0.94, sB], [xs + S.wS, sB - S.hS * 0.14]], { strokeColor: c, strokeWidth: 1.8 }));
+        } else {
+          // Π: la barra de arriba, un poco más ancha que las patas, y las dos patas con su pie
+          var pI = xs + S.wS * 0.2, pD = xs + S.wS * 0.8, pie = S.wS * 0.1;
+          agregar(trazo([[xs, sT], [xs + S.wS, sT]], { strokeColor: c, strokeWidth: 1.8 }));
+          agregar(trazo([[pI, sT], [pI, sB]], { strokeColor: c, strokeWidth: 1.8 }));
+          agregar(trazo([[pD, sT], [pD, sB]], { strokeColor: c, strokeWidth: 1.8 }));
+          agregar(trazo([[pI - pie, sB], [pI + pie, sB]], { strokeColor: c, strokeWidth: 1.8 }));
+          agregar(trazo([[pD - pie, sB], [pD + pie, sB]], { strokeColor: c, strokeWidth: 1.8 }));
+        }
+        if (it.hasta && it.hasta.length) dibujarItsF(it.hasta, xS + (S.col - S.mA.w) / 2, sT - 2 - S.mA.ab, c, S.ts, fuente, agregar);
+        if (it.desde && it.desde.length) dibujarItsF(it.desde, xS + (S.col - S.mB.w) / 2, sB + 2 + S.mB.ar, c, S.ts, fuente, agregar);
       } else if (it.paren) {
         var pw = anchoParenF(tam), mp = medirItsF(it.paren, tam, fuente);
         trazoParenF(it.abre, x, mid - m.ar, mid + m.ab, pw, it.colorAbre || color, agregar);
@@ -6803,6 +6833,7 @@
       if (it.frac) return "[" + planoItsDistF(it.frac[0]) + "/" + planoItsDistF(it.frac[1]) + "]";
       if (it.sup) return "^[" + planoItsDistF(it.sup) + "]";
       if (it.raiz) return "√[" + planoItsDistF(it.raiz) + "]";
+      if (opGrandeF(it)) return opGrandeF(it);
       return "";
     }).join("");
   }
@@ -13965,7 +13996,8 @@
   // ============================================= INDUCCION MATEMATICA
   // Cada fila es una sucesion: su termino general a(n) y, en «Suma», la formula
   // S(n) de la suma de los n primeros terminos. Se escribe:
-  //  - la igualdad a demostrar: a(1) + a(2) + a(3) + … + a(n) = S(n);
+  //  - la igualdad a demostrar, con la sumatoria (Σ de i = 1 a n de a(i) = S(n))
+  //    y abajo desarrollada: a(1) + a(2) + a(3) + … + a(n) = S(n);
   //  - paso 1: n = 1 (se reemplaza y se hacen las cuentas de a una, con la marca);
   //  - paso 2: la hipotesis de induccion (n = k), en un recuadro;
   //  - paso 3: n = k + 1, con llaves sobre los k primeros terminos y el termino
@@ -15041,6 +15073,256 @@
     return { pasos: pasos, ok: !fallo && ult === meta };
   }
 
+  // --------------------------------------------- productorias
+  // Una fila tambien puede ser un producto: en «Suma», «producto: P(n)» (o
+  // «Π: P(n)»), la formula del producto de los n primeros terminos. El paso 3
+  // trabaja P(k)·a(k + 1) hasta P(k + 1):
+  //  - potencias de igual base (Π 2ᵏ): se suman los exponentes y la suma se
+  //    resuelve como en una sumatoria;
+  //  - fracciones: se suma lo de a(k + 1) (1 + 1/(k + 1) = (k + 2)/(k + 1)), se
+  //    factoriza el numerador, se multiplican las fracciones y se simplifica;
+  //  - factoriales y potencias: k!·(k + 1) = (k + 1)! y 2ᵏ·2 = 2ᵏ⁺¹.
+  var RE_PROD_IND = /^\s*(?:productoria|producto|prod|[Π∏])\s*[:=]?\s*/i;
+  // lo que sigue a «producto:» en «Suma», o null si la fila no es un producto
+  function prodFilaInd(fila) {
+    var s = String(fila.suma || ""), m = RE_PROD_IND.exec(s);
+    return m && m[0].trim() ? s.slice(m[0].length) : null;
+  }
+  // a(1)·a(2)·… como items, con donde empieza y termina cada factor
+  function prodListaInd(terminos) {
+    var its = [], marcas = [];
+    terminos.forEach(function (t, j) {
+      if (t === "…") { its.push(TF(" · … ")); marcas.push(null); return; }
+      var x = escribirInd(t);
+      // una suma (o un negativo) va entre parentesis: 2 · (1 + 1/k)
+      if (precInd(t) < 2 && !(t.sust && precInd(t) < 9)) x = [TF("(")].concat(x, [TF(")")]);
+      if (j) its.push(TF(terminos[j - 1] === "…" ? "· " : " · "));
+      marcas.push({ de: x[0], a: x[x.length - 1] });
+      its = its.concat(x);
+    });
+    return { its: its, marcas: marcas };
+  }
+  // factorizacion de un polinomio en k con raices racionales: { c, fs } con
+  // los factores lineales (k + 3, 2k + 1) y lo que no se factoriza
+  function factorizarListaInd(p) {
+    var g = gradoInd(p), q = p.slice(0, g + 1), c = fr(1), fs = [];
+    var meter = function (n) {
+      var key = claveInd(n), f = fs.filter(function (x) { return x.key === key; })[0];
+      if (f) f.e++; else fs.push({ n: n, e: 1, key: key });
+    };
+    var divisores = function (m) {
+      var l = [];
+      m = Math.abs(m);
+      if (!m || m > 1e6) return l;
+      for (var d = 1; d * d <= m; d++) if (m % d === 0) { l.push(d); if (d * d !== m) l.push(m / d); }
+      return l;
+    };
+    for (var vuelta = 0; vuelta < 8 && gradoInd(q) >= 1; vuelta++) {
+      // coeficientes enteros
+      var den = q.reduce(function (m, x) { return m * x.d / mcdAbs(m, x.d); }, 1);
+      var z = q.map(function (x) { return x.n * (den / x.d); });
+      var raiz = null;
+      if (z[0] === 0) raiz = fr(0);
+      else {
+        var ps = divisores(z[0]), ts = divisores(z[gradoInd(q)]);
+        busca: for (var i = 0; i < ps.length; i++) for (var j = 0; j < ts.length; j++) for (var s = 1; s >= -1; s -= 2) {
+          var r = fr(s * ps[i], ts[j]), v = fr(0);
+          for (var e = gradoInd(q); e >= 0; e--) v = frSuma(frMul(v, r), q[e]);
+          if (frCero(v)) { raiz = r; break busca; }
+        }
+      }
+      if (!raiz) break;
+      // q = (k − r)·Q = (t·k − s)·(Q/t), con r = s/t
+      var Q = [], acc = fr(0);
+      for (var e2 = gradoInd(q); e2 >= 1; e2--) { acc = frSuma(frMul(acc, raiz), q[e2]); Q.unshift(acc); }
+      var t = raiz.d;
+      meter(linealInd([frNeg(fr(raiz.n)), fr(t)], "k"));
+      q = Q.map(function (x) { return frDiv(x, fr(t)); });
+    }
+    if (gradoInd(q) >= 1) {
+      // lo que no se factoriza, con su coeficiente principal afuera
+      var lc = q[gradoInd(q)];
+      c = frMul(c, lc);
+      meter(polyNodoInd(q.map(function (x) { return frDiv(x, lc); }), "k"));
+    } else c = frMul(c, q[0]);
+    return { c: c, fs: fs };
+  }
+  function factorizarPoliInd(p) { var F = factorizarListaInd(p); return productoInd(F.c, F.fs); }
+  // factores de un producto, con los polinomios factorizados: 2k + 2 = 2(k + 1)
+  function factsInd(n) {
+    var f = factoresInd(n), c = f.c, fs = [];
+    f.fs.forEach(function (x) {
+      var p = poliInd(x.n), F = p && gradoInd(p) >= 1 ? factorizarListaInd(p) : null;
+      var lst = F ? F.fs : [x];
+      if (F) for (var j = 0; j < x.e; j++) c = frMul(c, F.c);
+      lst.forEach(function (y) {
+        var e = F ? y.e * x.e : y.e, g = fs.filter(function (h) { return h.key === y.key; })[0];
+        if (g) g.e += e; else fs.push({ n: y.n, e: e, key: y.key });
+      });
+    });
+    return { c: c, fs: fs };
+  }
+  // numerador y denominador (null si no hay) de un producto de fracciones
+  function partesInd(n) {
+    var r = n.k === "/" ? { num: n.a, den: n.b }
+      : n.k === "*" && n.a.k === "/" ? { num: opInd("*", n.a.a, n.b), den: n.a.b } : { num: n, den: null };
+    if (r.den && !tieneVarInd(r.den) && !tieneVarInd(r.num)) return { num: n, den: null };
+    if (tieneDenVarInd(r.num) || (r.den && tieneDenVarInd(r.den))) return null;
+    return r;
+  }
+  // una suma con fracciones de igual denominador (1 − 1/(k + 2)²) en una sola:
+  // { num: polinomio, den: el denominador como estaba escrito }
+  function sumaFraccionInd(n) {
+    var den = null, pDen = null, partes = [];
+    var ts = terminosSumaInd(n);
+    for (var i = 0; i < ts.length; i++) {
+      var c = fr(1), x = ts[i];
+      while (x.k === "neg" || (x.k === "*" && !tieneVarInd(x.a))) {
+        if (x.k === "neg") { c = frNeg(c); x = x.a; } else { c = frMul(c, valInd(x.a)); x = x.b; }
+      }
+      if (x.k === "/" && tieneVarInd(x.b)) {
+        var pn = poliInd(x.a), pd = poliInd(x.b);
+        if (!pn || !pd) return null;
+        if (den && claveInd(den) !== claveInd(x.b)) return null;
+        den = x.b; pDen = pd;
+        partes.push({ frac: true, p: porP(pn, c) });
+      } else {
+        var p = poliInd(ts[i]);
+        if (!p) return null;
+        partes.push({ p: p });
+      }
+    }
+    if (!den) return null;
+    var mul = function (p, q) {
+      var r = [];
+      for (var x = 0; x < p.length + q.length - 1; x++) r.push(fr(0));
+      p.forEach(function (a, i) { q.forEach(function (b, j) { r[i + j] = frSuma(r[i + j], frMul(a, b)); }); });
+      return r;
+    };
+    var num = [fr(0)];
+    partes.forEach(function (q) { num = sumaP(num, q.frac ? q.p : mul(q.p, pDen)); });
+    return { num: num, den: den };
+  }
+  function multInd(lst) {
+    var r = null;
+    lst.forEach(function (x) { if (x && !(x.k === "num" && frUno(x.v))) r = r ? opInd("*", r, x) : x; });
+    return r || numInd(fr(1));
+  }
+  // P(k)·a(k + 1) con fracciones, factoriales y potencias
+  function racionalProdInd(Sk, ak1, paso) {
+    var A = partesInd(Sk), a = ak1, B = partesInd(a);
+    if (!A) return false;
+    if (!B) {
+      var Q = sumaFraccionInd(a);
+      if (!Q) return false;
+      var Nn = polyNodoInd(Q.num, "k");
+      paso(opInd("*", Sk, pintInd(opInd("/", Nn, Q.den), COLOR_SUMA)), ["Sumar las fracciones", "en " + linInd(ak1)], COLOR_SUMA);
+      var Fn = factorizarPoliInd(Q.num);
+      if (textoPlanoInd(Fn) !== textoPlanoInd(Nn)) {
+        paso(opInd("*", Sk, opInd("/", pintInd(Fn, COLOR_PRODUCTO), Q.den)), ["Factorizar el numerador", linInd(Nn) + " = " + linInd(Fn)], COLOR_PRODUCTO);
+      }
+      a = opInd("/", Fn, Q.den);
+      B = partesInd(a);
+      if (!B) return false;
+    }
+    var N = multInd([A.num, B.num]), D = A.den || B.den ? multInd([A.den, B.den]) : null;
+    if (D) paso(opInd("/", N, D), ["Multiplicar las fracciones"], COLOR_PRODUCTO);
+    // simplificar lo que se repite arriba y abajo
+    var fN = factsInd(N), fD = D ? factsInd(D) : { c: fr(1), fs: [] };
+    // (en el orden del denominador: (k + 1)(k + 2))
+    var G = fD.fs.filter(function (g) { return fN.fs.some(function (f) { return f.key === g.key; }); }).map(function (g) {
+      var f = fN.fs.filter(function (h) { return h.key === g.key; })[0];
+      return { n: g.n, e: Math.min(f.e, g.e), key: g.key };
+    });
+    var c = frDiv(fN.c, fD.c), fsN = juntarFsInd(fN.fs, G, -1), fsD = juntarFsInd(fD.fs, G, -1);
+    var armar = function (cn, lN, cd, lD) {
+      var arriba = productoInd(cn, lN), abajo = productoInd(cd, lD);
+      return abajo.k === "num" && frUno(abajo.v) ? arriba : opInd("/", arriba, abajo);
+    };
+    if (D && (G.length || fD.c.n !== 1 || fN.c.d !== 1)) {
+      paso(pintInd(armar(fr(c.n), fsN, fr(c.d), fsD), COLOR_PRODUCTO),
+        [G.length ? "Simplificar " + linInd(productoInd(fr(1), G)) : "Simplificar"], COLOR_PRODUCTO);
+    }
+    // juntar: k!·(k + 1) = (k + 1)! y bᵏ·b = bᵏ⁺¹ (primero se ordenan los factores)
+    var cn = fr(c.n), orden = [], notas = [], nuevos = [], usados = {}, juntar = false;
+    fsN.forEach(function (f) {
+      if (usados[f.key]) return;
+      if (f.e === 1 && f.n.k === "!") {
+        var pA = poliInd(f.n.a), sig = pA && linealInd(sumaP(pA, [fr(1)]), "k"), kS = sig && claveInd(sig);
+        var g = sig && fsN.filter(function (h) { return h.key === kS && h.e === 1; })[0];
+        if (g) {
+          usados[kS] = true; juntar = true;
+          orden.push(f.n, g.n);
+          var nf = { k: "!", a: sig };
+          nuevos.push(pintInd(nf, COLOR_PRODUCTO));
+          notas.push("Definición de factorial:", linInd(opInd("*", f.n, g.n)) + " = " + linInd(nf));
+          return;
+        }
+      }
+      if (f.e === 1 && f.n.k === "^" && f.n.a.k === "num" && f.n.a.v.d === 1 && f.n.a.v.n >= 2 && cn.n % f.n.a.v.n === 0) {
+        var b = f.n.a.v.n, pE = poliInd(f.n.b);
+        var E = pE && gradoInd(pE) <= 1 ? linealInd(sumaP(pE, [fr(1)]), "k") : opInd("+", f.n.b, numInd(fr(1)));
+        cn = fr(cn.n / b); juntar = true;
+        orden.push(f.n, numInd(fr(b)));
+        var np = opInd("^", f.n.a, E);
+        nuevos.push(pintInd(np, COLOR_PRODUCTO));
+        notas.push("Producto de potencias", "de igual base: " + linInd(opInd("*", f.n, numInd(fr(b)))) + " = " + linInd(np));
+        return;
+      }
+      var x = f.e === 1 ? f.n : opInd("^", f.n, numInd(fr(f.e)));
+      orden.push(x); nuevos.push(x);
+    });
+    if (juntar && !fsD.length && c.d === 1) {
+      paso(multInd([numInd(cn)].concat(orden)), ["Reordenar los factores"], COLOR_PRODUCTO);
+      paso(multInd([numInd(cn)].concat(nuevos)), notas, COLOR_PRODUCTO);
+    }
+    return true;
+  }
+  function resolverProdInd(Sk, ak1, T, textoInicial, Traw) {
+    var L0 = opInd("*", Sk, ak1), pasos = [], fallo = false, ult = textoInicial;
+    function paso(n, nota, color) {
+      if (fallo) return;
+      if (!igualesInd(n, L0)) { fallo = true; return; }
+      var t = textoPlanoInd(n);
+      if (t === ult) return;
+      ult = t;
+      pasos.push({ n: n, nota: nota, color: color });
+    }
+    try {
+      var hecho, cerrado = false;
+      var base = function (x) { return x.k === "^" && x.a.k === "num" ? x.a.v : null; };
+      if (base(Sk) && base(ak1) && base(T) && frIgual(base(Sk), base(ak1)) && frIgual(base(Sk), base(T))) {
+        // potencias de igual base: se suman los exponentes y el exponente se
+        // trabaja aparte, en sus renglones (E = exponente de P(k + 1)); al
+        // final se vuelve a la potencia con el exponente reemplazado
+        var b = Sk.a, E = opInd("+", Sk.b, ak1.b), Eb = Traw && Traw.k === "^" ? Traw.b : null;
+        paso(opInd("^", b, pintInd(E, COLOR_PRODUCTO)), ["Producto de potencias", "de igual base"], COLOR_PRODUCTO);
+        var sub = resolverInd(Sk.b, ak1.b, T.b, textoPlanoInd(E), Eb);
+        if (!fallo && sub.ok && sub.pasos.length && sub.pasos.every(function (p) { return igualesInd(opInd("^", b, p.n), L0); })) {
+          pasos.push({ expIni: E });
+          sub.pasos.forEach(function (p) { pasos.push({ n: p.n, nota: p.nota, color: p.color, llaves: p.llaves, exp: true }); });
+          paso(opInd("^", b, Eb || T.b), ["Reemplazar el exponente"], COLOR_PRODUCTO);
+          cerrado = true;
+        } else sub.pasos.forEach(function (p) { paso(opInd("^", b, p.n), p.nota, p.color); });
+        hecho = sub.ok;
+      } else hecho = racionalProdInd(Sk, ak1, paso);
+      if (hecho && !fallo && !cerrado && ult !== textoPlanoInd(T)) {
+        var fT = T.k === "*" || T.k === "^" || T.k === "/";
+        paso(T, [T.k === "^" ? "Escribir como potencia" : fT ? "Factorizar" : "Reordenar"], COLOR_PRODUCTO);
+      }
+    } catch (e) {
+      if (!(e && e.msjInd)) throw e;
+      fallo = true;
+    }
+    var meta = Traw ? textoPlanoInd(Traw) : textoPlanoInd(T);
+    if (Traw && !fallo && ult === textoPlanoInd(T) && ult !== meta) {
+      var pares = [], final = diferenciasInd(Traw, T, pares);
+      var notasF = pares.map(function (q) { return "Escribir " + linInd(q[0]) + " = " + linInd(q[1]); });
+      paso(final, notasF.filter(function (t, i) { return notasF.indexOf(t) === i; }), COLOR_PRODUCTO);
+    }
+    return { pasos: pasos, ok: !fallo && ult === meta };
+  }
+
   // ------------------------------------------------- divisibilidad
   // Una fila tambien puede pedir que una expresion sea divisible por d:
   // «4^n − 1 divisible por 3», «3 | 4^n − 1» o la expresion en el termino y
@@ -15836,24 +16118,27 @@
     }
     var A = leerInd(fila.texto, "el término general a(n)");
     if (A.error) return { error: A.error };
-    var S = leerInd(fila.suma, "la fórmula de la suma S(n)");
+    // productoria: «producto: P(n)» en «Suma»
+    var sP = prodFilaInd(fila), prod = sP !== null;
+    var S = leerInd(prod ? sP : fila.suma, prod ? "la fórmula del producto P(n)" : "la fórmula de la suma S(n)");
     if (S.error) return { error: S.error, enSuma: true };
     // se revisa que valga para los primeros n
     try {
-      var acum = fr(0);
+      var acum = fr(prod ? 1 : 0);
       for (var x = 1; x <= 8; x++) {
-        acum = chkInd(frSuma(acum, valInd(A.arbol, fr(x))));
+        var ax = valInd(A.arbol, fr(x));
+        acum = chkInd(prod ? frMul(acum, ax) : frSuma(acum, ax));
         var s = valInd(S.arbol, fr(x));
         if (!frIgual(acum, s)) {
-          return { a: A.arbol, s: S.arbol, aviso: "La fórmula no vale para n = " + x + ": la suma da " + frTexto(acum) +
-            " y S(" + x + ") = " + frTexto(s) };
+          return { a: A.arbol, s: S.arbol, prod: prod, aviso: "La fórmula no vale para n = " + x + ": " +
+            (prod ? "el producto da " + frTexto(acum) + " y P(" : "la suma da " + frTexto(acum) + " y S(") + x + ") = " + frTexto(s) };
         }
       }
     } catch (e) {
-      if (e && e.msjInd) return { a: A.arbol, s: S.arbol, aviso: e.msjInd };
+      if (e && e.msjInd) return { a: A.arbol, s: S.arbol, prod: prod, aviso: e.msjInd };
       throw e;
     }
-    return { a: A.arbol, s: S.arbol };
+    return { a: A.arbol, s: S.arbol, prod: prod };
   }
 
   function pasosInd(R, op, color) {
@@ -15866,9 +16151,17 @@
     var sec = function (t) { L = []; bloques.push(L); var l = LnF(null, null, TF(t, color)); l.sub = true; L.push(l); };
     bloques.push(L);
 
-    // igualdad a demostrar
-    var en = sumaInd(primeros.concat(["…", conVar("n")]));
-    L.push(LnF(null, null, en.its.concat([TF(" = ")], escribirInd(R.s)), notaF("Para todo n ∈ ℕ", TINTA)));
+    // igualdad a demostrar: primero con la sumatoria (la Σ dibujada, con el
+    // termino general en i) y abajo la misma igualdad desarrollada
+    // (en una productoria, la Π y los factores con «·»)
+    var prod = !!R.prod, lista = prod ? prodListaInd : sumaInd;
+    var ti = conVar("i"), xi = escribirInd(ti);
+    if (precInd(ti) === 1 || (prod && precInd(ti) < 2)) xi = [TF("(")].concat(xi, [TF(")")]);
+    var op1 = { desde: [TF("i = 1")], hasta: [TF("n")] };
+    op1[prod ? "productoria" : "sumatoria"] = true;
+    L.push(LnF(null, null, [op1].concat(xi, [TF(" = ")], escribirInd(R.s)), notaF("Para todo n ∈ ℕ", TINTA)));
+    var en = lista(primeros.concat(["…", conVar("n")]));
+    L.push(LnF(null, null, en.its.concat([TF(" = ")], escribirInd(R.s))));
 
     // paso 1: n = 1
     sec("Paso 1: Probar para n = 1");
@@ -15894,7 +16187,7 @@
     // paso 2: hipotesis de induccion
     sec("Paso 2: Plantear para n = k (hipótesis de inducción)");
     var Sk = sustInd(R.s, varInd("k"));
-    var hi = sumaInd(primeros.concat(["…", conVar("k")]));
+    var hi = lista(primeros.concat(["…", conVar("k")]));
     var lHi = LnF(null, null, hi.its.concat([TF(" = ")], escribirInd(Sk)));
     lHi.caja = COLOR_HI;
     L.push(lHi);
@@ -15903,11 +16196,11 @@
     sec("Paso 3: Probar para n = k + 1");
     var k1 = function () { var s = opInd("+", varInd("k"), numInd(fr(1))); s.color = COLOR_PRODUCTO; return s; };
     var ak1 = sustInd(R.a, k1()), Sk1 = sustInd(R.s, k1());
-    var te = sumaInd(primeros.concat(["…", conVar("k"), ak1]));
+    var te = lista(primeros.concat(["…", conVar("k"), ak1]));
     var mk = te.marcas[te.marcas.length - 2], mUlt = te.marcas[te.marcas.length - 1], m0 = te.marcas[0];
     var lTe = LnF(null, null, te.its.concat([TF(" = ")], escribirInd(Sk1)), notaF("Reemplazar n = k + 1", COLOR_PRODUCTO));
-    lTe.arriba = [{ de: m0.de, a: mk.a, texto: "k términos", color: COLOR_SUMA },
-      { de: mUlt.de, a: mUlt.a, texto: "término k + 1", color: COLOR_SUMA }];
+    lTe.arriba = [{ de: m0.de, a: mk.a, texto: prod ? "k factores" : "k términos", color: COLOR_SUMA },
+      { de: mUlt.de, a: mUlt.a, texto: prod ? "factor k + 1" : "término k + 1", color: COLOR_SUMA }];
     marcarF(lTe, m0.de, mk.a, ["Aplicar hipótesis de inducción"], COLOR_HI);
     L.push(lTe);
     // los k primeros terminos pasan a ser S(k); lo lineal en k, simplificado
@@ -15916,15 +16209,22 @@
     // el miembro derecho queda como se escribio al reemplazar n = k + 1 (no se toca);
     // la version simplificada solo guia los pasos del izquierdo
     var ak1s = simplificarInd(ak1, "k"), Tk1 = simplificarInd(Sk1, "k");
-    var suma = sumaInd([SkHi, ak1s]);
+    var suma = lista([SkHi, ak1s]);
     var lHiAp = LnF(suma.its, "=", escribirInd(Sk1));
     L.push(lHiAp);
     // se trabaja el miembro izquierdo hasta llegar a S(k + 1)
     if (op.resolver) {
-      var res = resolverInd(limpioInd(Sk), limpioInd(ak1s), limpioInd(Tk1), planoItsInd(suma.its), sinColorInd(Sk1));
+      var res = (prod ? resolverProdInd : resolverInd)(limpioInd(Sk), limpioInd(ak1s), limpioInd(Tk1), planoItsInd(suma.its), sinColorInd(Sk1));
       res.pasos.forEach(function (p) {
+        // productoria de potencias: el exponente se trabaja en renglones aparte,
+        // con el exponente de P(k + 1) en el miembro derecho
+        if (p.expIni) {
+          L.push(libreF(LnF(null, null, TF("Trabajamos el exponente:", color))));
+          L.push(LnF(escribirInd(p.expIni), "=", escribirInd(Sk1.b, true)));
+          return;
+        }
         if (p.llaves) llavesIzqInd(L[L.length - 1], p.llaves, p.color);
-        L.push(LnF(escribirInd(p.n), "=", escribirInd(Sk1), notaF(p.nota, p.color)));
+        L.push(LnF(escribirInd(p.n), "=", escribirInd(p.exp ? Sk1.b : Sk1, p.exp), notaF(p.nota, p.color)));
       });
       if (res.ok) {
         L[L.length - 1].der.push(MarcaF(true));
@@ -17284,6 +17584,8 @@
           if (Q) return legibleEn(Q.izq) + " " + Q.rel + " " + legibleEn(Q.der) + (Q.n0 === 1 ? "" : " (n ≥ " + Q.n0 + ")");
           var D = divisorInd(f);
           if (D) return legibleEn(D.expr) + " es divisible por " + D.d;
+          var sP = prodFilaInd(f);
+          if (sP !== null) return "el producto de los n primeros términos de aₙ = " + legibleEn(f.texto) + " es Pₙ = " + legibleEn(sP);
           return "la suma de los n primeros términos de aₙ = " + legibleEn(f.texto) + " es Sₙ = " + legibleEn(f.suma);
         });
       if (!L.length) return [];
@@ -20040,8 +20342,9 @@
       placeholder: "Término general a(n). Ej: 5^(n − 1)",
       extrasFila: [
         { clave: "suma", etiqueta: "Suma",
-          placeholder: "Suma (1/4(5^n − 1)), «divisible por 3» o «n ≥ 5»",
+          placeholder: "Suma (1/4(5^n − 1)), «producto: n + 1», «divisible por 3» o «n ≥ 5»",
           titulo: "Fórmula de la suma de los n primeros términos, S(n): 1/4(5^n − 1), (5^n − 1)/4, n(n + 1)/2... " +
+            "Para una productoria, «producto: » y la fórmula del producto de los n primeros términos: producto: n + 1. " +
             "Para demostrar divisibilidad, escribí «divisible por 3» (y en el término, la expresión: 4^n − 1). " +
             "Para una desigualdad (2^n > n^2 en el término), el n inicial: «n ≥ 5» (vacío: desde n = 1)",
           errores: function (f) {
@@ -20058,6 +20361,9 @@
         "(n = k) y el paso 3 (n = k + 1), donde los k primeros términos se reemplazan por la hipótesis. " +
         "Con «Resolver el paso 3» se sigue hasta llegar a S(k + 1): factor común, potencias de igual base, " +
         "denominador común, factoriales; si no sabe seguir, lo deja indicado (cada renglón se controla con números). " +
+        "Productorias: en «Suma», «producto: » y la fórmula del producto (1 + 1/n con «producto: n + 1»): se escribe con Π y " +
+        "los factores con «·», y el paso 3 suma las fracciones, factoriza, multiplica y simplifica (o suma los exponentes " +
+        "de las potencias de igual base, o junta k!·(k + 1) = (k + 1)!). " +
         "Divisibilidad: en el término la expresión (4^n − 1) y en «Suma» «divisible por 3» (o en el término solo: " +
         "«4^n − 1 divisible por 3», «3 | 4^n − 1»). Con «P(k) ⟶ P(k + 1)» (por defecto) se escribe la proposición abierta P(n): ∃k ∈ ℤ / 4^n − 1 = 3k, " +
         "el paso 1 con P(1) y k despejado, y el paso 2 parte de la hipótesis P(k), multiplica ambos miembros por la " +
@@ -20661,6 +20967,18 @@
       ej("Potencia por fracción (telescópica)", "Σ k·2ᵏ/((k + 1)(k + 2)) = 2ⁿ⁺¹/(n + 2) − 1", {
         filas: filasEj([{ texto: "n·2^n/((n + 1)(n + 2))", suma: "2^(n + 1)/(n + 2) − 1" }]) }),
       ej("Factoriales", "Σ k·k! = (n + 1)! − 1 (definición de factorial)", { filas: filasEj([{ texto: "n·n!", suma: "(n + 1)! − 1" }]) }),
+      ej("Productoria: 1 + 1/k", "Π (1 + 1/k) = n + 1 (sumar las fracciones y simplificar)", {
+        filas: filasEj([{ texto: "1 + 1/n", suma: "producto: n + 1" }]) }),
+      ej("Productoria: cociente", "Π k/(k + 1) = 1/(n + 1) (multiplicar las fracciones y simplificar)", {
+        filas: filasEj([{ texto: "n/(n + 1)", suma: "producto: 1/(n + 1)" }]) }),
+      ej("Productoria: 1 − 1/(k + 1)²", "Π (1 − 1/(k + 1)²) = (n + 2)/(2(n + 1)) (factorizar el numerador)", {
+        filas: filasEj([{ texto: "1 − 1/(n + 1)^2", suma: "producto: (n + 2)/(2(n + 1))" }]) }),
+      ej("Productoria: 1 + 1/(k(k + 2))", "Π (1 + 1/(k(k + 2))) = 2(n + 1)/(n + 2) (trinomio cuadrado perfecto)", {
+        filas: filasEj([{ texto: "1 + 1/(n(n + 2))", suma: "producto: 2(n + 1)/(n + 2)" }]) }),
+      ej("Productoria: potencias", "Π 2ᵏ = 2^(n(n + 1)/2) (producto de potencias de igual base)", {
+        filas: filasEj([{ texto: "2^n", suma: "producto: 2^(n(n + 1)/2)" }]) }),
+      ej("Productoria: factorial", "Π 2k = 2ⁿ·n! (reordenar, potencias y definición de factorial)", {
+        filas: filasEj([{ texto: "2n", suma: "producto: 2^n·n!" }]) }),
       ej("Divisibilidad: una potencia", "4ⁿ − 1 es divisible por 3 (despejar 4ᵏ y factor común)", {
         filas: filasEj([{ texto: "4^n − 1", suma: "divisible por 3" }]) }),
       ej("Divisibilidad: con coeficiente", "7·16ⁿ⁻¹ + 3 es divisible por 5 (multiplicar la hipótesis por 16)", {
@@ -20694,7 +21012,20 @@
           "pl_permutacionesR"])),
     ],
   };
-  // inducción: tambien todos los casos juntos
+  // inducción: en subsecciones (sumatorias, productorias, inecuaciones y
+  // divisibilidad), en ese orden
+  (function () {
+    var GRUPOS = ["Sumatorias", "Productorias", "Inecuaciones", "Divisibilidad"];
+    EJEMPLOS.induccion.forEach(function (e) {
+      var f = e.op.filas[0];
+      e.grupo = prodFilaInd(f) !== null ? "Productorias" : divisorInd(f) ? "Divisibilidad"
+        : desigualdadInd(f) ? "Inecuaciones" : "Sumatorias";
+    });
+    EJEMPLOS.induccion = EJEMPLOS.induccion.map(function (e, i) { return { e: e, i: i }; }).sort(function (a, b) {
+      return GRUPOS.indexOf(a.e.grupo) - GRUPOS.indexOf(b.e.grupo) || a.i - b.i;
+    }).map(function (x) { return x.e; });
+  })();
+  // inducción: tambien todos los casos juntos (suelto, al final)
   EJEMPLOS.induccion.push(ej("Todos los casos", "Los " + EJEMPLOS.induccion.length + " de arriba, uno debajo del otro", {
     filas: filasEj(EJEMPLOS.induccion.map(function (e) { return { texto: e.op.filas[0].texto, suma: e.op.filas[0].suma }; })) }));
   Object.keys(EJEMPLOS).forEach(function (k) { GEN[k].ejemplos = EJEMPLOS[k]; });
@@ -21207,6 +21538,12 @@
     ".pz-ejemplos button:hover,.pz-ejemplos button:focus-visible{background:rgba(127,127,127,.14);outline:0}",
     ".pz-ejemplos b{font-weight:600}",
     ".pz-ejemplos small{font-size:12px;opacity:.7}",
+    ".pz-ejemplos button.grupo{flex-direction:row;align-items:center;gap:6px;font-weight:600}",
+    ".pz-ejemplos button.grupo .flecha{display:inline-block;width:10px;transition:transform .15s}",
+    ".pz-ejemplos button.grupo[aria-expanded=true] .flecha{transform:rotate(90deg)}",
+    ".pz-ejemplos button.grupo .cuantos{font-weight:400;font-size:12px;opacity:.6}",
+    ".pz-ejemplos .items{padding-left:12px}",
+    ".pz-ejemplos .items[hidden]{display:none}",
     ".pz-gen .error{color:#e03131;font-size:12px;margin:2px 0 0 2px}",
     ".pz-gen .opc .error{grid-column:1/3;margin:0}",
     ".pz-gen .botones{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}",
@@ -21338,7 +21675,7 @@
   // que inserta). Se elige con el mouse o con las flechas y Enter; se cierra con
   // Escape, al tocar fuera o al volver a tocar el boton.
   var menuEjemplos = {
-    el: null, boton: null,
+    el: null, boton: null, abiertos: {},
     abrir: function (boton, lista, oscuro, alElegir, conTeclado) {
       if (this.el && this.boton === boton) { this.cerrar(); return; }
       this.cerrar();
@@ -21350,7 +21687,7 @@
       tit.className = "tit";
       tit.textContent = "Insertar un ejemplo nuevo";
       el.appendChild(tit);
-      lista.forEach(function (x) {
+      var item = function (x, padre) {
         var b = document.createElement("button");
         b.type = "button";
         b.setAttribute("role", "menuitem");
@@ -21360,7 +21697,42 @@
         b.appendChild(n);
         b.appendChild(d);
         b.onclick = function () { self.cerrar(); alElegir(x); };
-        el.appendChild(b);
+        padre.appendChild(b);
+      };
+      // los ejemplos con «grupo» van en subsecciones desplegables (cerradas,
+      // salvo las que se abrieron antes), en el orden en que aparece cada grupo;
+      // los que no tienen grupo quedan sueltos, en su lugar
+      var cajas = {};
+      lista.forEach(function (x) {
+        if (!x.grupo) { item(x, el); return; }
+        var caja = cajas[x.grupo];
+        if (!caja) {
+          var cab = document.createElement("button"), items = document.createElement("div");
+          cab.type = "button";
+          cab.className = "grupo";
+          var fl = document.createElement("span"), nom = document.createElement("span"), cu = document.createElement("span");
+          fl.className = "flecha"; fl.textContent = "▸";
+          nom.textContent = x.grupo;
+          cu.className = "cuantos";
+          cab.appendChild(fl); cab.appendChild(nom); cab.appendChild(cu);
+          items.className = "items";
+          items.setAttribute("role", "group");
+          var abierto = !!self.abiertos[x.grupo];
+          items.hidden = !abierto;
+          cab.setAttribute("aria-expanded", String(abierto));
+          cab.onclick = (function (g, c, it) {
+            return function () {
+              it.hidden = !it.hidden;
+              self.abiertos[g] = !it.hidden;
+              c.setAttribute("aria-expanded", String(!it.hidden));
+            };
+          })(x.grupo, cab, items);
+          el.appendChild(cab);
+          el.appendChild(items);
+          caja = cajas[x.grupo] = { items: items, cuantos: cu, n: 0 };
+        }
+        item(x, caja.items);
+        caja.cuantos.textContent = "(" + (++caja.n) + ")";
       });
       // que Excalidraw no reciba las teclas ni la rueda del menu
       ["keydown", "keyup", "wheel"].forEach(function (ev) { el.addEventListener(ev, function (e) { e.stopPropagation(); }); });
@@ -21369,14 +21741,16 @@
       // abajo del boton si entra; si no, donde haya mas lugar (con scroll)
       var r = boton.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
       var abajo = innerHeight - r.bottom - 14, arriba = r.top - 14, y;
-      if (h <= abajo || abajo >= arriba) { el.style.maxHeight = abajo + "px"; y = r.bottom + 6; }
-      else { el.style.maxHeight = arriba + "px"; y = Math.max(8, r.top - 6 - Math.min(h, arriba)); }
       el.style.left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + "px";
-      el.style.top = y + "px";
+      // arriba del boton se ancla por abajo: al desplegar una subseccion crece hacia arriba
+      if (h <= abajo || abajo >= arriba) { el.style.maxHeight = abajo + "px"; el.style.top = r.bottom + 6 + "px"; }
+      else { el.style.maxHeight = arriba + "px"; el.style.bottom = innerHeight - r.top + 6 + "px"; }
       if (conTeclado) el.querySelector("button").focus();
       this.fuera = function (e) { if (!el.contains(e.target) && e.target !== boton) self.cerrar(); };
       this.tecla = function (e) {
-        var bs = [].slice.call(el.querySelectorAll("button")), i = bs.indexOf(document.activeElement);
+        // solo los visibles (no los de una subseccion cerrada)
+        var bs = [].slice.call(el.querySelectorAll("button")).filter(function (b) { return b.offsetParent !== null; });
+        var i = bs.indexOf(document.activeElement);
         if (e.key === "Escape") {
           e.preventDefault(); e.stopPropagation();
           self.cerrar();
