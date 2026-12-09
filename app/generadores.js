@@ -6431,6 +6431,10 @@
         var a = pila.pop(), dentro = armar(tk.slice(a + 1, i));
         if (esAltoF(dentro, tam, fuente)) {
           var it = { paren: dentro, abre: tk[a].t, cierra: tk[i].t, colorAbre: tk[a].color, colorCierra: tk[i].color };
+          // de donde vinieron la apertura y el cierre: las llaves y flechas
+          // ancladas en ellos se ubican en los bordes del parentesis grande
+          it.origenParen = [{ src: tk[a].src, desde: tk[a].desde, fin: false }, { src: tk[i].src, desde: tk[i].desde, fin: true }]
+            .filter(function (o) { return o.src; });
           tk.splice(a, i - a + 1, { it: it });
           i = a;
         }
@@ -6616,6 +6620,14 @@
     var poner = function (a, dx) { a.x = x + dx; a.top = mid - m.ar; a.bot = mid + m.ab; a.ok = true; };
     (ANCLAS_F.get(it) || []).forEach(function (a) {
       poner(a, a.off === null || typeof it.t !== "string" ? (a.fin ? m.w : 0) : medir(it.t.slice(0, a.off), tam, fuente));
+    });
+    // parentesis grande: la apertura en su borde izquierdo y el cierre en el derecho
+    (it.origenParen || []).forEach(function (o) {
+      (ANCLAS_F.get(o.src) || []).forEach(function (a) {
+        var off = a.off === null ? (a.fin ? o.src.t.length : 0) : a.off;
+        if (off < o.desde || off > o.desde + 1) return;
+        poner(a, o.fin ? m.w - (it.exp ? medir(it.exp, tam, fuente) : 0) : 0);
+      });
     });
     if (typeof it.t !== "string") return;
     (it.origen || []).forEach(function (o) {
@@ -7023,6 +7035,28 @@
         ? medirItsF(l.izq, tam, fuente).w + medir(" ", tam, fuente) : medir(l.izq + " ", tam, fuente));
     });
     var wIg = medir("= ", tam, fuente);
+    // donde empiezan y terminan los items de..a de la lista (sin los espacios de
+    // adelante ni de atras), desde el principio de la lista
+    function tramoLista(lst, de, a) {
+      var k0 = lst.indexOf(de), k1 = lst.indexOf(a);
+      var antes = medirItsF(lst.slice(0, k0), tam, fuente).w, primero = lst[k0], ultimo = lst[k1];
+      if (primero.t) antes += medir(primero.t.slice(0, primero.t.length - primero.t.replace(/^\s+/, "").length), tam, fuente);
+      var hasta = medirItsF(lst.slice(0, k1 + 1), tam, fuente).w;
+      if (ultimo.t) hasta -= medir(ultimo.t.slice(ultimo.t.replace(/\s+$/, "").length), tam, fuente);
+      return [antes, hasta];
+    }
+    // la flecha de un «marcar» baja derecho desde el medio de lo marcado: si el
+    // renglon siguiente dice a donde llega (`destino`, items de su miembro
+    // izquierdo), se corre el «=» de su seccion para que eso quede debajo de la
+    // flecha (en induccion, S(k) en lugar de los k primeros terminos)
+    lineas.forEach(function (l, i) {
+      var sg = lineas[i + 1];
+      if (!l.marcar || l.marcar.enIzq || l.rel !== null || l.rama || !sg || !sg.destino || !Array.isArray(sg.izq)) return;
+      if (l.der.indexOf(l.marcar.de) < 0 || sg.izq.indexOf(sg.destino.de) < 0) return;
+      var tm = tramoLista(l.der, l.marcar.de, l.marcar.a), td = tramoLista(sg.izq, sg.destino.de, sg.destino.a);
+      var w = (tm[0] + tm[1]) / 2 - (td[0] + td[1]) / 2 + medirItsF(sg.izq, tam, fuente).w + medir(" ", tam, fuente);
+      grupos[sg.grupo].w = Math.max(grupos[sg.grupo].w, w);
+    });
     // notasArriba: la nota de cada paso se escribe en su propio renglon, arriba
     // del renglon donde se hace (para desarrollos angostos, al lado de un grafico)
     var arriba = !!(op.notasArriba && op.notas), yNota = [];
@@ -7150,13 +7184,9 @@
       ANCLAS_F = null;
       // posicion de los terminos de..a (sin los espacios de adelante ni de atras)
       function tramoX(de, a, enIzq) {
-        var lst = enIzq ? l.izq : l.der, x0 = enIzq ? f.xRel - medirItsF(l.izq, tam, fuente).w - medir(" ", tam, fuente) : f.xs;
-        var k0 = lst.indexOf(de), k1 = lst.indexOf(a);
-        var antes = medirItsF(lst.slice(0, k0), tam, fuente).w, primero = lst[k0], ultimo = lst[k1];
-        if (primero.t) antes += medir(primero.t.slice(0, primero.t.length - primero.t.replace(/^\s+/, "").length), tam, fuente);
-        var hasta = medirItsF(lst.slice(0, k1 + 1), tam, fuente).w;
-        if (ultimo.t) hasta -= medir(ultimo.t.slice(ultimo.t.replace(/\s+$/, "").length), tam, fuente);
-        return [x0 + antes, x0 + hasta];
+        var x0 = enIzq ? f.xRel - medirItsF(l.izq, tam, fuente).w - medir(" ", tam, fuente) : f.xs;
+        var t = tramoLista(enIzq ? l.izq : l.der, de, a);
+        return [x0 + t[0], x0 + t[1]];
       }
       llavesL.forEach(function (L1) {
         // llave por encima de los terminos, con el texto centrado arriba (los
@@ -7193,6 +7223,15 @@
         var xx0 = tramoX(l.marcar.de, l.marcar.a, l.marcar.enIzq), xa = xx0[0], xb = xx0[1];
         var yl = f.mid + f.m.ab + tam * 0.15, pm = tam * 0.3, cm = l.marcar.color, xm = (xa + xb) / 2;
         var sigF = filas[i + 1], yFin = sigF ? sigF.mid - sigF.m.ar - tam * 0.2 : yl + tam * 2.5;
+        // con `destino` en el renglon siguiente, la flecha baja sobre el medio
+        // del destino (si el «=» no se pudo correr porque otro renglon es mas
+        // ancho), saliendo de la llave en ese lugar
+        var sgL = lineas[i + 1];
+        if (sigF && sgL.destino && Array.isArray(sgL.izq) && sgL.izq.indexOf(sgL.destino.de) >= 0) {
+          var td2 = tramoLista(sgL.izq, sgL.destino.de, sgL.destino.a);
+          var xd = sigF.xRel - medirItsF(sgL.izq, tam, fuente).w - medir(" ", tam, fuente) + (td2[0] + td2[1]) / 2;
+          xm = Math.max(xa + pm, Math.min(xb - pm, xd));
+        }
         agregar(trazo([[xa, yl - pm], [xa, yl], [xb, yl], [xb, yl - pm]], { strokeColor: cm, strokeWidth: 1.5 }));
         // pizarraUne: al repartir en hojas, la flecha va con el renglón al que llega
         var flm = trazo([[xm, yl], [xm, yFin]], { type: "arrow", endArrowhead: "arrow", strokeColor: cm, strokeWidth: 1.5 });
@@ -16211,6 +16250,8 @@
     var ak1s = simplificarInd(ak1, "k"), Tk1 = simplificarInd(Sk1, "k");
     var suma = lista([SkHi, ak1s]);
     var lHiAp = LnF(suma.its, "=", escribirInd(Sk1));
+    // la flecha «Aplicar hipótesis de inducción» llega a S(k)
+    lHiAp.destino = { de: suma.marcas[0].de, a: suma.marcas[0].a };
     L.push(lHiAp);
     // se trabaja el miembro izquierdo hasta llegar a S(k + 1)
     if (op.resolver) {
@@ -16219,7 +16260,11 @@
         // productoria de potencias: el exponente se trabaja en renglones aparte,
         // con el exponente de P(k + 1) en el miembro derecho
         if (p.expIni) {
-          L.push(libreF(LnF(null, null, TF("Trabajamos el exponente:", color))));
+          // con su propia alineacion del «=» (corte): los renglones del
+          // exponente son mas anchos y correrian los de arriba
+          var lEx = libreF(LnF(null, null, TF("Trabajamos el exponente:", color)));
+          lEx.corte = true;
+          L.push(lEx);
           L.push(LnF(escribirInd(p.expIni), "=", escribirInd(Sk1.b, true)));
           return;
         }
