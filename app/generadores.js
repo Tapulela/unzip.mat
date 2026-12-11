@@ -6537,6 +6537,13 @@
     return { ts: ts, hS: hS, wS: wS, mA: mA, mB: mB, col: col, pad: tam * 0.12, w: col + tam * 0.27,
       ar: hS / 2 + (hasta.length ? 2 + mA.ar + mA.ab : 0), ab: hS / 2 + (desde.length ? 2 + mB.ar + mB.ab : 0) };
   }
+  // una raiz escrita con «√» dentro del radicando («4² + (−4√3)²») se dibuja con
+  // su gancho a la altura del texto: la de afuera sube un poco mas para que las
+  // dos no se pisen (las raices anidadas como items ya suben solas)
+  function raizAdentroF(its, tam) {
+    var hay = (its || []).some(function (q) { return typeof q === "string" ? q.indexOf("√") >= 0 : q && typeof q.t === "string" && q.t.indexOf("√") >= 0; });
+    return hay ? Math.round(tam * 0.25) : 0;
+  }
   function medirItF(it, tam, fuente) {
     var lh = tam * fuente.lh;
     if (it.tabla) { var mt = medidasTablaF(it, tam, fuente); return { w: mt.w, ar: mt.alto / 2, ab: mt.alto / 2 }; }
@@ -6555,7 +6562,7 @@
     }
     if (it.raiz) {
       var r = medirItsF(it.raiz, tam, fuente), ix = indiceRaizF(it, tam, fuente);
-      return { w: r.w + tam * 0.8 + ix.corre, ar: Math.max(r.ar + 4, ix.alto), ab: r.ab };
+      return { w: r.w + tam * 0.8 + ix.corre, ar: Math.max(r.ar + 4 + raizAdentroF(it.raiz, tam), ix.alto), ab: r.ab };
     }
     if (opGrandeF(it)) { var mS = medidasOpGrandeF(it, tam, fuente); return { w: mS.w, ar: mS.ar, ab: mS.ab }; }
     if (it.paren) {
@@ -6709,7 +6716,7 @@
         agregar(trazo([[x + tam * 0.1, mid], [x + m.w - tam * 0.1, mid]], { strokeColor: it.barra || it.color || colorUnicoF(it.frac) || c, strokeWidth: 1.5 }));
         dibujarItsF(it.frac[1], x + (m.w - d.w) / 2, mid + 4 + d.ar, c, tam, fuente, agregar);
       } else if (it.raiz) {
-        var r = medirItsF(it.raiz, tam, fuente), g = tam * 0.6, top = mid - r.ar - 1, bot = mid + r.ab - 3;
+        var r = medirItsF(it.raiz, tam, fuente), g = tam * 0.6, top = mid - r.ar - 1 - raizAdentroF(it.raiz, tam), bot = mid + r.ab - 3;
         var ix = indiceRaizF(it, tam, fuente), xr = x + ix.corre;
         if (it.indice) agregar(texto(xr + g * 0.5 - ix.wI, mid - ix.alto, it.indice, ix.tamI, fuente, c, "left"));
         agregar(trazo([[xr + tam * 0.05, mid + 2], [xr + g * 0.3, mid - 2], [xr + g * 0.6, bot], [xr + g, top],
