@@ -6930,7 +6930,8 @@
       var f = q + 1;
       if (cs[f] && cs[f].c === "·") f++;
       else if (cs[f] && cs[f].c === " " && cs[f + 1] && cs[f + 1].c === "·" && cs[f + 2] && cs[f + 2].c === " ") f += 3;
-      if (fa === null && cs[f] && cs[f].c !== " " && "+−=)]·(".indexOf(cs[f].c) < 0) {
+      // un «[» pegado tampoco es factor: «(k + 1)[k(…) + …]» no es (k + 1) · k
+      if (fa === null && cs[f] && cs[f].c !== " " && "+−=)]·([".indexOf(cs[f].c) < 0) {
         var f0 = f;
         while (cs[f + 1] && cs[f + 1].c !== " " && "()[]+−=".indexOf(cs[f + 1].c) < 0) f++;
         fa = f0; fb = f; hasta = f;
@@ -6939,7 +6940,10 @@
       if (sigPlano.indexOf(texto(desde, hasta)) >= 0) return; // no se distribuyo en este paso
       // «a(b + c(d + e))»: si lo que se distribuyo es el producto de adentro,
       // el factor de afuera sigue multiplicando al parentesis en el siguiente
-      if (fa < p && /[(\[]/.test(texto(p + 1, q - 1)) && sigPlano.indexOf(texto(fa, fb) + "(") >= 0) return;
+      // (o al corchete: «(k + 1)[k(2k + 7) + 6(k + 3)]» → «(k + 1)[2k² + 7k + …]»,
+      // aunque el corchete pase a parentesis: «(k + 1)(2k² + k + 6k + 6)»)
+      if (fa < p && /[(\[]/.test(texto(p + 1, q - 1))
+        && (sigPlano.indexOf(texto(fa, fb) + "(") >= 0 || sigPlano.indexOf(texto(fa, fb) + "[") >= 0)) return;
       res.push({ factor: partes(fa, fb).map(rango), suma: ts.map(rango), fa: fa, fb: fb, desde: desde, hasta: hasta });
     });
     // un paso, una distributiva: si el factor de un producto tiene adentro otro
