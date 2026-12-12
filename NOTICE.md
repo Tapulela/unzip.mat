@@ -5,7 +5,9 @@ Este proyecto es un **derivado de [Excalidraw](https://github.com/excalidraw/exc
 proyecto Excalidraw. "Excalidraw", "Excalidraw+" y su logo son marcas del proyecto
 original: la licencia MIT cubre el código, no la marca. Por eso unzip.mat usa
 nombre e íconos propios, y `app/entorno.js` oculta el logo de la pantalla de
-bienvenida y los enlaces a Excalidraw+ y a las redes del proyecto original.
+bienvenida y los enlaces a Excalidraw+ y a las redes del proyecto original. También
+oculta las funciones que dependen de servidores de Excalidraw: «Exportar a Link»
+(json.excalidraw.com) y las herramientas de IA «Texto a diagrama» y «Esquema a código».
 
 ## Qué es de quién
 

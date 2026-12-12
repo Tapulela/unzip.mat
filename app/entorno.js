@@ -26,7 +26,49 @@ window.PIZARRA_SIN_SERVIDOR = true;
     ".welcome-screen-decor-hint--toolbar .welcome-screen-decor-hint__label{" +
     "width:13rem!important;max-width:none!important}" +
     // Sin transición, para que la posición medida sea la final.
-    ".welcome-screen-decor-hint--toolbar{transition:none!important}";
+    ".welcome-screen-decor-hint--toolbar{transition:none!important}" +
+    // «Guardar en…»: sin «Exportar a Link» (sube la escena a json.excalidraw.com)
+    // ni la tarjeta de Excalidraw+. Las tarjetas no tienen clase propia: se
+    // reconocen por el color que les da el código original.
+    ".Card[style*='#d6336c'],.Card[style*='--color-primary)']{display:none!important}" +
+    // Cuadro de colaboración: queda «Iniciar sesión»; se quita lo que sigue al
+    // separador «O» (el mismo «Exportar a Link»).
+    ".ShareDialog__separator,.ShareDialog__separator~*{display:none!important}" +
+    // «Más herramientas»: sin «Texto a diagrama» ni «Esquema a código», que usan
+    // el servidor de IA de Excalidraw (son los únicos ítems con la etiqueta «AI»).
+    ".dropdown-menu-item:has(.dropdown-menu-item__badge)," +
+    "[data-testid=toolbar-magicframe]{display:none!important}" +
+    // Paleta de comandos: los ítems marcados por ocultarEnPaleta.
+    ".command-palette-dialog [data-pizarra-oculto]{display:none!important}";
+
+  // Paleta de comandos (Ctrl+/): sus ítems no tienen clase ni atributo propio,
+  // así que se reconocen por el texto (en español y en inglés).
+  var OCULTOS_PALETA = [
+    "Exportar a Excalidraw+", "Export to Excalidraw+",
+    "Texto a diagrama...", "Text to diagram...",
+    // Categoría «Links»: redes y servicios del proyecto original.
+    "Links", "GitHub", "Síguenos", "Follow us", "Chat de Discord", "Discord chat",
+    "YouTube", "Excalidraw+", "Sign up"
+  ];
+  if (window.PIZARRA_SIN_SERVIDOR) {
+    // «Compartir» abre el mismo cuadro de colaboración, que sin servidor no sirve.
+    OCULTOS_PALETA.push("Colaboración en directo...", "Live collaboration...", "Compartir", "Share");
+  }
+  function ocultarEnPaleta() {
+    var paleta = document.querySelector(".command-palette-dialog");
+    if (!paleta) return;
+    var items = paleta.querySelectorAll(".command-item, .command-category-title");
+    for (var i = 0; i < items.length; i++) {
+      var texto = (items[i].textContent || "").trim();
+      var ocultar = OCULTOS_PALETA.indexOf(texto) !== -1;
+      if (ocultar !== items[i].hasAttribute("data-pizarra-oculto")) {
+        if (ocultar) items[i].setAttribute("data-pizarra-oculto", "");
+        else items[i].removeAttribute("data-pizarra-oculto");
+      }
+    }
+  }
+  new MutationObserver(ocultarEnPaleta)
+    .observe(document.documentElement, { childList: true, subtree: true });
 
   if (window.PIZARRA_SIN_SERVIDOR) {
     // Sin servidor no hay colaboración: se ocultan los botones que la inician.
