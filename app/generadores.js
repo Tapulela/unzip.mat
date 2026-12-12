@@ -7125,7 +7125,8 @@
       filas.push({ mid: yy + extra / 2 + m.ar, xs: xs, xRel: xRel, m: m, fin: xs + m.w, xL: xL });
       if (!l.libre) der = Math.max(der, xs + m.w); // los textos sueltos no corren las notas
       yy += m.ar + m.ab + extra + (m.ar + m.ab > lh + 2 ? lh * 0.45 : lh * 0.2) + (l.llave ? tam * 0.6 : 0)
-        + (l.marcar ? Math.max(tam * 2.8, l.marcar.texto.length * hN + tam * 1.6) : 0) + (dist[i] && dist[i].abajo ? dist[i].alto : 0);
+        + (l.marcar ? Math.max(tam * 2.8, l.marcar.texto.length * hN + tam * 1.6) : 0) + (dist[i] && dist[i].abajo ? dist[i].alto : 0)
+        + (l.reemplazos && lineas[i + 1] ? tam * 1.6 : 0);
     });
     // bifurcaciones: llave debajo del renglon `llave`, tallo hasta la ultima
     // rama que le sigue y una flecha a cada rama
@@ -7256,6 +7257,27 @@
         var yt = (yl + yFin) / 2 - l.marcar.texto.length * hN / 2;
         l.marcar.texto.forEach(function (t, j) {
           agregar(texto(xm + tam * 0.6, yt + j * hN, t, tamN, fuente, cm, "left"));
+        });
+      }
+      // reemplazos: llave debajo de lo que se reemplaza, llave encima de su
+      // reemplazo en el renglon siguiente y una linea entre las dos (van con el
+      // renglon siguiente al repartir en hojas)
+      if (l.reemplazos && lineas[i + 1]) {
+        var sgR = lineas[i + 1], fR = filas[i + 1];
+        l.reemplazos.forEach(function (rz) {
+          var lstH = rz.hacia.enIzq ? (Array.isArray(sgR.izq) ? sgR.izq : []) : sgR.der;
+          var hDe = lstH[rz.hacia.de], hA = lstH[rz.hacia.a];
+          if (!hDe || !hA) return;
+          var xo = tramoX(rz.de, rz.a, rz.enIzq);
+          var x0H = rz.hacia.enIzq ? fR.xRel - medirItsF(sgR.izq, tam, fuente).w - medir(" ", tam, fuente) : fR.xs;
+          var tH = tramoLista(lstH, hDe, hA), xh = [x0H + tH[0], x0H + tH[1]];
+          var yb = f.mid + f.m.ab + tam * 0.1, yu = fR.mid - fR.m.ar - tam * 0.1, pr = tam * 0.22;
+          var une = { pizarraUne: tam * 0.6 };
+          var e1 = trazo([[xo[0], yb - pr], [xo[0], yb], [xo[1], yb], [xo[1], yb - pr]], { strokeColor: rz.color, strokeWidth: 1.5 });
+          var e2 = trazo([[xh[0], yu + pr], [xh[0], yu], [xh[1], yu], [xh[1], yu + pr]], { strokeColor: rz.color, strokeWidth: 1.5 });
+          var e3 = trazo([[(xo[0] + xo[1]) / 2, yb], [(xh[0] + xh[1]) / 2, yu]], { strokeColor: rz.color, strokeWidth: 1.5 });
+          e2.customData = une; e3.customData = une;
+          [e1, e3, e2].forEach(agregar);
         });
       }
       agregar = bolsa(i, "resto");

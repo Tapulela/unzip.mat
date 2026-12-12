@@ -149,6 +149,22 @@
       if (!de || !a || !de.t || !a.t) errores.push(ruta + ".marcar: «de» y «a» tienen que ser índices de textos de «" + (enIzq ? "izq" : "der") + "»");
       else l.marcar = { de: de, a: a, enIzq: enIzq, texto: (Array.isArray(m.texto) ? m.texto : [m.texto || ""]).map(String), color: color(m.color, g.COLOR.producto) };
     }
+    // reemplazos: [{ de, a, en, hacia: { de, a, en }, color }]: lo que se
+    // reemplaza (items de..a de este renglon, de «der» o con "en": "izq" del
+    // miembro izquierdo) lleva una llave abajo, su reemplazo en el renglon
+    // siguiente (hacia) una llave arriba, y una linea une las dos. Los items
+    // del renglon siguiente se buscan al dibujar el bloque
+    if (Array.isArray(r.reemplazos)) {
+      l.reemplazos = [];
+      r.reemplazos.forEach(function (s, k) {
+        var enIzq = s.en === "izq", lst = enIzq ? (Array.isArray(l.izq) ? l.izq : []) : l.der;
+        var de = lst[s.de | 0], a = lst[s.a === undefined ? s.de | 0 : s.a | 0], h = s.hacia || {};
+        if (!de || !a || !de.t || !a.t) errores.push(ruta + ".reemplazos[" + k + "]: «de» y «a» tienen que ser índices de textos de «" + (enIzq ? "izq" : "der") + "»");
+        else l.reemplazos.push({ de: de, a: a, enIzq: enIzq, color: color(s.color, g.COLOR.producto),
+          hacia: { de: h.de | 0, a: h.a === undefined ? h.de | 0 : h.a | 0, enIzq: h.en === "izq" } });
+      });
+      if (!l.reemplazos.length) delete l.reemplazos;
+    }
     // arriba: [{ de, a, texto, color }]: llaves por encima de los items de..a de
     // der, con el texto arriba (en inducción, «k términos» y «término k + 1»)
     if (Array.isArray(r.arriba)) {
