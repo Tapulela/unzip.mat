@@ -6919,8 +6919,14 @@
       var tras = cs[q + 1];
       if (tras && (SUPER_DIST.test(tras.c) || tras.opaco && tras.c === "²")) return; // potencia o factorial
       var fa = null, fb = null;
+      // «(a + bi) · [(a − b)i]»: si el parentesis es el principio de un corchete
+      // con un solo termino, el factor de la izquierda es el de antes del
+      // corchete: (a + bi) se distribuye sobre a y b, «… · ai − … · bi»
+      var p0 = p;
+      if (cs[p - 1] && cs[p - 1].c === "[" && par[p - 1] !== undefined && terminos(p - 1, par[p - 1]).length === 1
+        && cs[p - 2] && (cs[p - 2].c === "·" || cs[p - 2].c === " " && cs[p - 3] && cs[p - 3].c === "·")) p0 = p - 1;
       // factor de la izquierda: lo pegado antes del parentesis (o « · »)
-      var e = p - 1;
+      var e = p0 - 1;
       if (cs[e] && cs[e].c === "·") e--;
       else if (cs[e] && cs[e].c === " " && cs[e - 1] && cs[e - 1].c === "·") e -= 3;
       if (cs[e] && cs[e].c !== " " && "([+−=<>≤≥".indexOf(cs[e].c) < 0) {
@@ -6948,6 +6954,12 @@
         while (cs[f + 1] && cs[f + 1].c !== " " && "()[]+−=".indexOf(cs[f + 1].c) < 0) f++;
         fa = f0; fb = f; hasta = f;
       }
+      // «(a + bi) · [(a − b)i]»: despues de un « · », un corchete (o parentesis)
+      // con un solo termino es un factor entero, un bloque
+      if (fa === null && f > q + 1 && cs[f] && (cs[f].c === "(" || cs[f].c === "[") && par[f] !== undefined
+        && terminos(f, par[f]).length === 1 && !(cs[par[f] + 1] && SUPER_DIST.test(cs[par[f] + 1].c))) {
+        fa = f; fb = par[f]; hasta = fb;
+      }
       if (fa === null) return;
       if (sigPlano.indexOf(texto(desde, hasta)) >= 0) return; // no se distribuyo en este paso
       // «a(b + c(d + e))»: si lo que se distribuyo es el producto de adentro,
@@ -6956,14 +6968,43 @@
       // aunque el corchete pase a parentesis: «(k + 1)(2k² + k + 6k + 6)»)
       if (fa < p && /[(\[]/.test(texto(p + 1, q - 1))
         && (sigPlano.indexOf(texto(fa, fb) + "(") >= 0 || sigPlano.indexOf(texto(fa, fb) + "[") >= 0)) return;
-      res.push({ factor: partes(fa, fb).map(rango), suma: ts.map(rango), fa: fa, fb: fb, desde: desde, hasta: hasta });
+      // un factor entre corchetes (o parentesis) con un solo termino es un
+      // bloque: lo de adentro no se distribuye en este paso. Salvo que la suma
+      // siga multiplicada en el renglon siguiente: en «[(1 + i) · (1 + i)] ·
+      // (1 + i)» → «(1 + i + i + i²) · (1 + i)» se distribuye lo de adentro
+      var ss = texto(p, q);
+      var bloque = (cs[fa].c === "(" || cs[fa].c === "[") && par[fa] === fb && terminos(fa, fb).length === 1
+        && sigPlano.indexOf("·" + ss) < 0 && sigPlano.indexOf(ss + "·") < 0;
+      // un factor que es una suma, «(a + bi)», se distribuye entero (una sola
+      // flecha por termino) si en el renglon siguiente sigue multiplicando:
+      // «(a + bi) · [(a + b) + (a − b)i]» → «(a + bi) · (a + b) + (a + bi) · […]»
+      var tf = texto(fa, fb);
+      var entero = ts.some(function (t) {
+        var tt = texto(t[0], t[1]);
+        return sigPlano.indexOf(tf + "·" + tt) >= 0 || sigPlano.indexOf(tt + "·" + tf) >= 0;
+      });
+      res.push({ factor: (entero ? [[fa, fb]] : partes(fa, fb)).map(rango), suma: ts.map(rango),
+        fa: fa, fb: fb, desde: desde, hasta: hasta, p: p, q: q, bloque: bloque, cruza: fa < p0 && p0 < p ? p0 : null });
     });
     // un paso, una distributiva: si el factor de un producto tiene adentro otro
     // producto que se distribuye en este paso («[(1 + i) · (1 + i)] · (1 + i)»
     // → «(1 + i + i + i²) · (1 + i)»), el de afuera todavia no se distribuye:
-    // sin esto salen flechas del corchete entero a la suma de afuera
+    // sin esto salen flechas del corchete entero a la suma de afuera.
+    // Y al reves: un producto que es un termino de la suma que se distribuye
+    // («(a + bi) · [(a + b) + (a − b)i]» → «… + (a² − ab)i + …») no se
+    // distribuye en este paso: el factor de afuera lo multiplica entero. Sin
+    // esto, «(a − b)i» deja de estar igual en el renglon siguiente y salen
+    // flechas de la i a la a y a la b.
+    // Un factor que es un bloque («[(a − b)i]») se multiplica entero: el
+    // producto de adentro no lleva flechas, y el de afuera si.
     return res.filter(function (m) {
-      return !res.some(function (o) { return o !== m && o.desde >= m.fa && o.hasta <= m.fb; });
+      return !res.some(function (o) {
+        return o !== m && (!m.bloque && o.desde >= m.fa && o.hasta <= m.fb
+          || m.desde > o.p && m.hasta < o.q
+          || o.bloque && m.desde >= o.fa && m.hasta <= o.fb
+          // el corchete ya no es un factor entero: lo cruza el de la izquierda
+          || o.cruza !== null && o.cruza !== undefined && m.fa === o.cruza);
+      });
     }).map(function (m) { return { factor: m.factor, suma: m.suma }; });
   }
   // FACTOR COMUN, marcado aunque el generador no lo indique: si la nota del
@@ -7027,6 +7068,7 @@
 
   // Dibuja las lineas con los "=" alineados; la nota de cada paso va a la
   // derecha del renglon anterior (la expresion actual), antes del paso.
+  var NOTA_COL_N = 0;
   function dibujarBloqueF(lineas, x, y, op, agregarFuera) {
     // pasos para animar: cada renglón es un paso: primero su nota, después las
     // marcas sobre el renglón anterior que lo preparan (corchetes del factor común, flechas de la
@@ -7076,6 +7118,50 @@
     // notasArriba: la nota de cada paso se escribe en su propio renglon, arriba
     // del renglon donde se hace (para desarrollos angostos, al lado de un grafico)
     var arriba = !!(op.notasArriba && op.notas), yNota = [];
+    // notasMax (la x donde termina la hoja): las notas van a la derecha, y solo
+    // la de un renglon que no deja lugar a su derecha sube arriba de su renglon
+    // (notaArr). La columna de las notas queda a la derecha de los renglones que
+    // tienen nota al lado, y empiezan arriba las de los renglones mas anchos.
+    var notaArr = lineas.map(function () { return arriba; }), derMixto = null;
+    if (!arriba && op.notas && op.notasMax) {
+      var finX = [], xLl0 = x;
+      lineas.forEach(function (l) {
+        var xRel0 = x + grupos[l.grupo].w, w0 = medirItsF(l.der, tam, fuente).w;
+        var xs0 = l.rama ? xLl0 + tam * 4 : l.rel === null ? x : xRel0 + wIg + (l.sepCaja ? tam * 0.4 : 0);
+        var xIni0 = Array.isArray(l.izq) ? xRel0 - medirItsF(l.izq, tam, fuente).w - medir(" ", tam, fuente)
+          : l.izq ? xRel0 - medir(l.izq + " ", tam, fuente) : xs0;
+        if (l.llave) xLl0 = xIni0; else if (!l.rama) xLl0 = x;
+        finX.push(xs0 + w0);
+      });
+      var anchoN = lineas.map(function (l) {
+        return l.nota ? Math.max.apply(null, l.nota.map(function (t) { return medir(t.t, tamN, fuente); })) : 0;
+      });
+      // la nota del renglon i va al lado del renglon i − 1 (la del primero, al lado de el)
+      var sede = function (i) { return i ? i - 1 : 0; };
+      var conNota = lineas.map(function (l, i) { return !!l.nota; });
+      var derTodos = 0;
+      lineas.forEach(function (l, i) { if (!l.libre) derTodos = Math.max(derTodos, finX[i]); });
+      var entran = function (d) {
+        return conNota.every(function (c, i) {
+          return !c || notaArr[i] || Math.max(d, finX[sede(i)]) + tam * 1.5 + anchoN[i] <= op.notasMax + 1;
+        });
+      };
+      if (!entran(derTodos)) {
+        for (;;) {
+          var d = 0;
+          conNota.forEach(function (c, i) { if (c && !notaArr[i]) d = Math.max(d, finX[sede(i)]); });
+          derMixto = d;
+          if (entran(d)) break;
+          // sube la nota del renglon mas ancho de los que todavia la tienen al lado
+          var peor = -1;
+          conNota.forEach(function (c, i) {
+            if (c && !notaArr[i] && (peor < 0 || finX[sede(i)] > finX[sede(peor)])) peor = i;
+          });
+          if (peor < 0) break;
+          notaArr[peor] = true;
+        }
+      }
+    }
     var filas = [], yy = y, der = 0;
     // la llave de una bifurcacion empieza donde empieza lo escrito en su
     // renglon (no en el borde del bloque) y sus ramas cuelgan desde ahi: asi
@@ -7101,7 +7187,7 @@
       // con las notas arriba, la nota va primero y despues el lugar de las
       // flechas y las llaves, que se dibujan pegadas a la expresion: si no, el
       // hueco queda arriba de la nota y la nota queda pegada a la expresion
-      if (arriba && l.nota) { yNota[i] = yy; yy += l.nota.length * hN + tam * 0.15; }
+      if (notaArr[i] && l.nota) { yNota[i] = yy; yy += l.nota.length * hN + tam * 0.15; }
       if (dist[i]) yy += dist[i].alto;
       if (fcom[i]) yy += tam * 0.65;
       // llaves por encima (`arriba`): lugar para la llave y su texto
@@ -7119,8 +7205,8 @@
       else if (!l.rama) xLlave = x;
       // la nota del paso siguiente va en este renglon: si es mas alta, se
       // agranda el renglon (mitad arriba y mitad abajo)
-      var sig = lineas[i + 1], hNota = !arriba && op.notas && sig && sig.nota ? sig.nota.length * hN : 0;
-      if (!arriba && !i && op.notas && l.nota) hNota = Math.max(hNota, l.nota.length * hN);
+      var sig = lineas[i + 1], hNota = sig && !notaArr[i + 1] && op.notas && sig.nota ? sig.nota.length * hN : 0;
+      if (!notaArr[i] && !i && op.notas && l.nota) hNota = Math.max(hNota, l.nota.length * hN);
       var extra = Math.max(0, hNota - (m.ar + m.ab)) + (l.caja ? tam * 0.9 : 0);
       filas.push({ mid: yy + extra / 2 + m.ar, xs: xs, xRel: xRel, m: m, fin: xs + m.w, xL: xL });
       if (!l.libre) der = Math.max(der, xs + m.w); // los textos sueltos no corren las notas
@@ -7136,21 +7222,25 @@
       while (lineas[ult + 1] && lineas[ult + 1].rama) ult++;
       filas[i].bif = { y: filas[i].mid + filas[i].m.ab + tam * 0.35, hasta: filas[ult].mid };
     });
-    var xNota = der + tam * 1.5, finNota = -Infinity;
+    var xNota = (derMixto !== null ? derMixto : der) + tam * 1.5, finNota = -Infinity;
+    var idCol = ++NOTA_COL_N;
     // centrada en el renglon; si pisa la nota anterior, un poco mas abajo
-    function notas(n, mid, fin) {
-      if (!op.notas || !n || arriba) return;
+    function notas(n, mid, fin, k) {
+      if (!op.notas || !n || notaArr[k]) return;
       var y0 = Math.max(mid - n.length * hN / 2, finNota + 2), xn = Math.max(xNota, fin + tam * 1.5);
       n.forEach(function (t, j) {
-        agregar(texto(xn, y0 + j * hN, t.t, tamN, fuente, t.color, "left"));
+        var tn = agregar(texto(xn, y0 + j * hN, t.t, tamN, fuente, t.color, "left"));
+        // si el desarrollo se parte entre hojas, la columna de las notas se
+        // vuelve a calcular en cada hoja (solucionario.js, columnaNotasPorHoja)
+        if (op.notasMax) tn.customData = Object.assign({}, tn.customData, { pizarraNotaCol: { b: idCol, sede: fin, gap: tam * 1.5, x0: xn } });
       });
       finNota = y0 + n.length * hN;
     }
     lineas.forEach(function (l, i) {
       var f = filas[i], col = l.color || TINTA;
       agregar = bolsa(i, "notas");
-      if (!i) notas(l.nota, f.mid, f.fin);
-      if (arriba && l.nota) {
+      if (!i) notas(l.nota, f.mid, f.fin, 0);
+      if (notaArr[i] && l.nota) {
         // arriba del renglon, desde el «=» (o desde donde empieza lo escrito)
         var xna = l.rel ? f.xRel : l.izq ? x : f.xs;
         l.nota.forEach(function (t, j) { agregar(texto(xna, yNota[i] + j * hN, t.t, tamN, fuente, t.color, "left")); });
@@ -7288,7 +7378,7 @@
         agregar(trazo([[xt2, f.bif.y], [xt2, f.bif.hasta]], { strokeColor: TINTA, strokeWidth: 1.5 }));
       }
       agregar = bolsa(i + 1, "notas");
-      if (lineas[i + 1]) notas(lineas[i + 1].nota, f.mid, f.fin);
+      if (lineas[i + 1]) notas(lineas[i + 1].nota, f.mid, f.fin, i + 1);
     });
     pasosB.forEach(function (b) {
       if (!b.notas.length && !b.marcas.length && !b.resto.length) return;

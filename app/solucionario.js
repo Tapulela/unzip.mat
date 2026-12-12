@@ -607,6 +607,9 @@
           var opB = {}; for (var kb in opPasos) opB[kb] = opPasos[kb];
           if (b.tam && g.TAMANOS[b.tam]) opB.tamTexto = b.tam;
           var opArriba = {}; for (var kk in opB) opArriba[kk] = opB[kk];
+          // las notas van a la derecha; solo la de un renglón que no deja lugar
+          // a su derecha (hasta el borde de la hoja o de la columna) va arriba
+          opB.notasMax = maxW;
           opArriba.notasArriba = true;
           p = nuevaPieza(!!b.unir); // unir: no se separa de lo que le sigue
           p.entero = !!b.entero; // entero: el desarrollo no se parte entre hojas (si entra en una)
@@ -1411,9 +1414,11 @@
       seq.forEach(function (it, i) {
         var q = it.q;
         if (i) y += it.antes;
-        if (q.x1 > maxW + 1) {
+        var x1q = -Infinity;
+        q.els.forEach(function (e) { if (!(e.customData && e.customData.pizarraNotaCol)) x1q = Math.max(x1q, g.caja(e).x1); });
+        if (x1q > maxW + 1) {
           avisos.push("Un renglón de la hoja " + hoja.f.customData.pizarraHoja.n + " es más ancho que el área útil (" +
-            Math.round(q.x1) + " > " + Math.round(maxW) + "): achicá el texto o partilo");
+            Math.round(x1q) + " > " + Math.round(maxW) + "): achicá el texto o partilo");
         }
         var dy = y - q.y0;
         q.els.forEach(function (e) { e.x += hoja.area.x0; e.y += dy; e.frameId = hoja.f.id; listos.push(e); });
@@ -1613,6 +1618,30 @@
     });
     if (!hoja) hoja = hojaNueva();
 
+    // columnaNotasPorHoja: un desarrollo partido entre hojas vuelve a calcular
+    // en cada hoja la columna de sus notas, a la derecha de los renglones de esa
+    // hoja que tienen nota al lado (se corre a la izquierda si allá son más angostos)
+    var cols = {};
+    listos.forEach(function (e) {
+      var nc = e.customData && e.customData.pizarraNotaCol;
+      if (!nc) return;
+      var k = nc.b + "|" + e.frameId;
+      (cols[k] = cols[k] || []).push(e);
+    });
+    Object.keys(cols).forEach(function (k) {
+      var es = cols[k], nc0 = es[0].customData.pizarraNotaCol;
+      var corr = es[0].x - nc0.x0; // lo que se corrio el bloque al ponerlo en la hoja
+      var nueva = Math.max.apply(null, es.map(function (e) { return e.customData.pizarraNotaCol.sede; })) + nc0.gap;
+      var fueraW = 0;
+      es.forEach(function (e) {
+        var nc = e.customData.pizarraNotaCol;
+        if (nueva < nc.x0) e.x = corr + nueva;
+        fueraW = Math.max(fueraW, e.x - corr + e.width);
+        delete e.customData.pizarraNotaCol;
+      });
+      if (fueraW > maxW + 1) avisos.push("Una nota de un desarrollo se sale del área útil (" + Math.round(fueraW) + " > " + Math.round(maxW) +
+        "): acortala o escribí \"notas\": \"arriba\"");
+    });
     // el grupo de una pieza que quedo repartida en varias hojas se separa por hoja
     var porGrupo = {};
     listos.forEach(function (e) {
