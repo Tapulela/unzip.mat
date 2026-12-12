@@ -6566,8 +6566,12 @@
     }
     if (opGrandeF(it)) { var mS = medidasOpGrandeF(it, tam, fuente); return { w: mS.w, ar: mS.ar, ab: mS.ab }; }
     if (it.paren) {
+      // el exponente pegado al cierre se dibuja un poco por encima del borde
+      // del parentesis: se cuenta en el alto, asi la raya de una raiz que lo
+      // encierra («√((a/b)² + (c/d)²)») pasa por arriba y no lo pisa
       var mp = medirItsF(it.paren, tam, fuente);
-      return { w: mp.w + 2 * anchoParenF(tam) + (it.exp ? medir(it.exp, tam, fuente) : 0), ar: mp.ar + 2, ab: mp.ab + 2 };
+      return { w: mp.w + 2 * anchoParenF(tam) + (it.exp ? medir(it.exp, tam, fuente) : 0),
+        ar: mp.ar + 2 + (it.exp ? lh * 0.25 : 0), ab: mp.ab + 2 };
     }
     if (it.supsub) {
       // indices apilados a la derecha de una letra (V con n arriba y k abajo)
@@ -6740,11 +6744,12 @@
         if (it.hasta && it.hasta.length) dibujarItsF(it.hasta, xS + (S.col - S.mA.w) / 2, sT - 2 - S.mA.ab, c, S.ts, fuente, agregar);
         if (it.desde && it.desde.length) dibujarItsF(it.desde, xS + (S.col - S.mB.w) / 2, sB + 2 + S.mB.ar, c, S.ts, fuente, agregar);
       } else if (it.paren) {
-        var pw = anchoParenF(tam), mp = medirItsF(it.paren, tam, fuente);
-        trazoParenF(it.abre, x, mid - m.ar, mid + m.ab, pw, it.colorAbre || color, agregar);
+        // borde del parentesis: su alto sin el lugar del exponente (medirItF lo suma)
+        var pw = anchoParenF(tam), mp = medirItsF(it.paren, tam, fuente), arP = mp.ar + 2;
+        trazoParenF(it.abre, x, mid - arP, mid + m.ab, pw, it.colorAbre || color, agregar);
         dibujarItsF(it.paren, x + pw, mid, color, tam, fuente, agregar);
-        trazoParenF(it.cierra, x + pw + mp.w, mid - m.ar, mid + m.ab, pw, it.colorCierra || color, agregar);
-        if (it.exp) agregar(texto(x + 2 * pw + mp.w, mid - m.ar - lh * 0.15, it.exp, tam, fuente, it.colorCierra || color, "left"));
+        trazoParenF(it.cierra, x + pw + mp.w, mid - arP, mid + m.ab, pw, it.colorCierra || color, agregar);
+        if (it.exp) agregar(texto(x + 2 * pw + mp.w, mid - arP - lh * 0.15, it.exp, tam, fuente, it.colorCierra || color, "left"));
       } else if (Array.isArray(it.sub)) {
         dibujarItsF(it.sub, x + tam * 0.02, mid + bajaSubF(tam), c, tamSupF(tam), fuente, agregar);
       } else if (it.sup) {
