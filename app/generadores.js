@@ -1289,7 +1289,7 @@
 
   // ========================================= GENERADOR: TABLAS DE VERDAD
   // Expresiones de logica proposicional. Conectivos (de mayor a menor prioridad):
-  //   ¬ (~ ! - no not)   ∧ (& && ^ · y and)   ∨ (| || + o or v) y ⊻ (⊕ xor)
+  //   ¬ (∼ ~ ! - no not)   ∧ (& && ^ · y and)   ∨ (| || + o or v) y ⊻ (⊕ xor)
   //   → (-> => ⇒, asocia a derecha)   ↔ (<-> <=> ⇔ ≡)
   // Constantes: V F 1 0 ⊤ ⊥ (V y F solo si no son nombres de variables).
   var LETRAS = ["p", "q", "r", "s", "t", "u"];
@@ -1301,7 +1301,7 @@
     ["->", "entonces"], ["=>", "entonces"], ["→", "entonces"], ["⇒", "entonces"],
     ["&&", "y"], ["||", "o"], ["∧", "y"], ["&", "y"], ["^", "y"], ["·", "y"],
     ["∨", "o"], ["|", "o"], ["+", "o"], ["⊻", "xo"], ["⊕", "xo"],
-    ["¬", "no"], ["~", "no"], ["!", "no"], ["-", "no"], ["−", "no"],
+    ["¬", "no"], ["∼", "no"], ["~", "no"], ["!", "no"], ["-", "no"], ["−", "no"],
     ["(", "("], ["[", "("], [")", ")"], ["]", ")"],
   ];
   var IDENT = /^[A-Za-zÀ-ÿ_][A-Za-zÀ-ÿ_0-9]*/;
@@ -1380,7 +1380,8 @@
         return a;
       };
       var neg = function () {
-        if (es("no")) { i++; return { t: "no", a: neg() }; }
+        // ∼ (tilde matematica) se respeta al escribir la tabla; ~ ! - pasan a ¬
+        if (es("no")) { var sim = tk[i++].txt === "∼" ? "∼" : undefined; return { t: "no", a: neg(), sim: sim }; }
         return atomo();
       };
       var atomo = function () {
@@ -1417,7 +1418,7 @@
     var s;
     if (n.t === "var") s = n.n;
     else if (n.t === "const") s = n.txt;
-    else if (n.t === "no") s = "¬" + imprimirLogica(n.a, true);
+    else if (n.t === "no") s = (n.sim || "¬") + imprimirLogica(n.a, true);
     else s = imprimirLogica(n.a, true) + " " + CONECTIVOS[n.op] + " " + imprimirLogica(n.b, true);
     if (conPar && n.par) s = n.par + s + (n.par === "[" ? "]" : ")");
     return s;
@@ -2203,7 +2204,7 @@
   function nombreBoole(i) { return NOMBRES_BOOLE[i % NOMBRES_BOOLE.length]; }
   var SIMBOLOS_BOOLE = [
     ["⊕", "xo"], ["⊙", "sii"], ["'", "prima"], ["’", "prima"], ["′", "prima"],
-    ["¬", "no"], ["~", "no"], ["!", "no"], ["+", "o"], ["∨", "o"], ["|", "o"],
+    ["¬", "no"], ["∼", "no"], ["~", "no"], ["!", "no"], ["+", "o"], ["∨", "o"], ["|", "o"],
     ["·", "y"], ["⋅", "y"], ["*", "y"], ["∧", "y"], ["&", "y"], [".", "y"],
     ["(", "("], ["[", "("], [")", ")"], ["]", ")"],
   ];
@@ -2605,7 +2606,7 @@
     ["−", "dif"], ["-", "dif"], ["∖", "dif"], ["\\", "dif"], ["–", "dif"],
     ["Δ", "simdif"], ["∆", "simdif"], ["△", "simdif"], ["⊕", "simdif"], ["^", "simdif"],
     ["×", "prod"], ["*", "prod"], ["'", "comp"], ["′", "comp"], ["ᶜ", "comp"],
-    ["~", "neg"], ["¬", "neg"], ["∅", "vacio"],
+    ["~", "neg"], ["∼", "neg"], ["¬", "neg"], ["∅", "vacio"],
     ["(", "("], ["[", "("], [")", ")"], ["]", ")"],
   ];
 
@@ -12864,9 +12865,9 @@
     var s = String(txt || "").trim();
     if (!s) return { error: "Escribí una expresión" };
     var OPS = {
-      logica: [["<->", "iff"], ["↔", "iff"], ["⇔", "iff"], ["->", "imp"], ["→", "imp"], ["⇒", "imp"], ["¬", "not"],
+      logica: [["<->", "iff"], ["↔", "iff"], ["⇔", "iff"], ["->", "imp"], ["→", "imp"], ["⇒", "imp"], ["¬", "not"], ["∼", "not"],
         ["~", "not"], ["!", "not"], ["∧", "and"], ["&", "and"], ["^", "and"], ["∨", "or"], ["|", "or"], ["⊻", "xor"], ["⊕", "xor"]],
-      boole: [["+", "or"], ["·", "and"], ["⋅", "and"], ["*", "and"], [".", "and"], ["∧", "and"], ["∨", "or"], ["¬", "not"],
+      boole: [["+", "or"], ["·", "and"], ["⋅", "and"], ["*", "and"], [".", "and"], ["∧", "and"], ["∨", "or"], ["¬", "not"], ["∼", "not"],
         ["~", "not"], ["!", "not"], ["'", "post"], ["’", "post"], ["′", "post"], ["⊕", "xor"]],
       conj: [["∪", "or"], ["∩", "and"], ["−", "dif"], ["-", "dif"], ["\\", "dif"], ["Δ", "sdif"], ["△", "sdif"],
         ["'", "post"], ["’", "post"], ["′", "post"], ["ᶜ", "post"], ["¬", "not"]],
