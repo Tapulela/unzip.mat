@@ -145,6 +145,9 @@
     }
     if (r.caja) l.caja = r.caja === true ? (l.color || g.TINTA) : color(r.caja, g.TINTA);
     if (r.llave) l.llave = true;
+    // suma (o resta) de ecuaciones en columna: este renglon es la segunda
+    // ecuacion; va el signo a la izquierda, entre las dos, y una raya debajo
+    if (r.sumar) l.sumar = r.sumar === true ? "+" : String(r.sumar);
     if (r.seccion) l.corte = true;
     if (l.rel === null && !l.rama) l.libre = !!r.libre;
     if (r.marcar) {

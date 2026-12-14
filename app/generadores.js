@@ -7115,6 +7115,15 @@
         ? medirItsF(l.izq, tam, fuente).w + medir(" ", tam, fuente) : medir(l.izq + " ", tam, fuente));
     });
     var wIg = medir("= ", tam, fuente);
+    // suma de ecuaciones en columna (`sumar`): lugar a la izquierda de las dos
+    // ecuaciones para el signo, dentro del bloque
+    var wIzqF = function (l) {
+      return Array.isArray(l.izq) ? medirItsF(l.izq, tam, fuente).w + medir(" ", tam, fuente) : l.izq ? medir(l.izq + " ", tam, fuente) : 0;
+    };
+    lineas.forEach(function (l, i) {
+      if (!l.sumar || !i) return;
+      grupos[l.grupo].w = Math.max(grupos[l.grupo].w, wIzqF(l) + tam * 1.4, wIzqF(lineas[i - 1]) + tam * 1.4);
+    });
     // donde empiezan y terminan los items de..a de la lista (sin los espacios de
     // adelante ni de atras), desde el principio de la lista
     function tramoLista(lst, de, a) {
@@ -7234,7 +7243,7 @@
       if (!l.libre) der = Math.max(der, xs + m.w); // los textos sueltos no corren las notas
       yy += m.ar + m.ab + extra + (m.ar + m.ab > lh + 2 ? lh * 0.45 : lh * 0.2) + (l.llave ? tam * 0.6 : 0)
         + (l.marcar ? Math.max(tam * 2.8, l.marcar.texto.length * hN + tam * 1.6) : 0) + (dist[i] && dist[i].abajo ? dist[i].alto : 0)
-        + (l.reemplazos && lineas[i + 1] ? tam * 1.6 : 0);
+        + (l.reemplazos && lineas[i + 1] ? tam * 1.6 : 0) + (l.sumar && i ? tam * 0.5 : 0);
     });
     // bifurcaciones: llave debajo del renglon `llave`, tallo hasta la ultima
     // rama que le sigue y una flecha a cada rama
@@ -7310,6 +7319,14 @@
         agregar(trazo([[xt, f.mid], [f.xs - tam * 0.4, f.mid]], { type: "arrow", endArrowhead: "arrow", strokeColor: TINTA, strokeWidth: 1.5 }));
       }
       dibujarItsF(l.der, f.xs, f.mid, col, tam, fuente, agregar);
+      if (l.sumar && i) {
+        // suma en columna: el signo a la izquierda, entre las dos ecuaciones,
+        // y la raya debajo de la segunda, de lado a lado de las dos
+        var fa = filas[i - 1], x0s = Math.min(f.xL, fa.xL), x1s = Math.max(f.fin, fa.fin);
+        agregar(texto(x0s - tam * 1.2, (fa.mid + f.mid) / 2 - lh / 2, l.sumar, tam, fuente, col, "left"));
+        var ys = f.mid + f.m.ab + tam * 0.35;
+        agregar(trazo([[x0s - tam * 1.3, ys], [x1s + tam * 0.3, ys]], { strokeColor: col, strokeWidth: 1.5 }));
+      }
       ANCLAS_F = null;
       // posicion de los terminos de..a (sin los espacios de adelante ni de atras)
       function tramoX(de, a, enIzq) {
