@@ -7321,11 +7321,14 @@
       dibujarItsF(l.der, f.xs, f.mid, col, tam, fuente, agregar);
       if (l.sumar && i) {
         // suma en columna: el signo a la izquierda, entre las dos ecuaciones,
-        // y la raya debajo de la segunda, de lado a lado de las dos
-        var fa = filas[i - 1], x0s = Math.min(f.xL, fa.xL), x1s = Math.max(f.fin, fa.fin);
-        agregar(texto(x0s - tam * 1.2, (fa.mid + f.mid) / 2 - lh / 2, l.sumar, tam, fuente, col, "left"));
+        // y la raya debajo de la segunda, de lado a lado de las dos y de la
+        // suma de abajo (que suele ser mas ancha)
+        var fa = filas[i - 1], fs = filas[i + 1];
+        var x0e = Math.min(f.xL, fa.xL);
+        var x0s = Math.min(x0e - tam * 1.3, fs ? fs.xL : Infinity), x1s = Math.max(f.fin, fa.fin, fs ? fs.fin : -Infinity);
+        agregar(texto(x0e - tam * 1.2, (fa.mid + f.mid) / 2 - lh / 2, l.sumar, tam, fuente, col, "left"));
         var ys = f.mid + f.m.ab + tam * 0.35;
-        agregar(trazo([[x0s - tam * 1.3, ys], [x1s + tam * 0.3, ys]], { strokeColor: col, strokeWidth: 1.5 }));
+        agregar(trazo([[x0s, ys], [x1s + tam * 0.3, ys]], { strokeColor: col, strokeWidth: 1.5 }));
       }
       ANCLAS_F = null;
       // posicion de los terminos de..a (sin los espacios de adelante ni de atras)
