@@ -6695,6 +6695,27 @@
             agregar(trazo([[xx, y0], [xx, y1]], { strokeColor: c, strokeWidth: k === (it.columnasFijas || 1) ? 2 : 1 }));
           });
         }
+        // «marcas»: recuadros alrededor de celdas (de..a, [fila, columna]) y
+        // diagonales que unen los centros de dos celdas, para justificar a la
+        // vista una propiedad (la simetría, la fila y la columna del neutro)
+        (it.marcas || []).forEach(function (mk) {
+          var bordeX = function (j, der) {
+            var col = mt.cols[j];
+            return der ? x + col.x + col.txt + col.mar + mt.gap / 2 : x + col.x - mt.gap / 2;
+          };
+          var f0 = Math.min(mk.de[0], mk.a[0]), f1 = Math.max(mk.de[0], mk.a[0]);
+          var c0 = Math.min(mk.de[1], mk.a[1]), c1 = Math.max(mk.de[1], mk.a[1]);
+          if (!mt.cols[c0] || !mt.cols[c1] || f1 >= it.tabla.length) return;
+          if (mk.forma === "diagonal") {
+            var cx = function (j) { return (bordeX(j, false) + bordeX(j, true)) / 2; };
+            var cy = function (i) { return y0 + mt.altoF * (i + 0.5); };
+            agregar(trazo([[cx(mk.de[1]), cy(mk.de[0])], [cx(mk.a[1]), cy(mk.a[0])]], { strokeColor: mk.color, strokeWidth: 2 }));
+          } else {
+            var ins = 3, rx = bordeX(c0, false) + ins, ry = y0 + mt.altoF * f0 + ins;
+            agregar(base("rectangle", { x: rx, y: ry, width: bordeX(c1, true) - ins - rx, height: y0 + mt.altoF * (f1 + 1) - ins - ry,
+              strokeColor: mk.color, strokeWidth: 2, roundness: { type: 3 } }));
+          }
+        });
       } else if (it.esp !== undefined) {
         // espacio: no se dibuja nada
       } else if (it.flecha) {

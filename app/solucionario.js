@@ -82,7 +82,14 @@
     if (Array.isArray(x.tabla)) {
       return { tabla: x.tabla.map(function (f, i) {
         return (Array.isArray(f) ? f : [f]).map(function (c, j) { return items(c, ruta + ".tabla[" + i + "][" + j + "]", errores); });
-      }), lineas: x.lineas === true, alinear: x.alinear };
+      }), lineas: x.lineas === true, alinear: x.alinear, columnasFijas: x.columnasFijas,
+        // marcas sobre las celdas: un recuadro alrededor de las celdas de..a
+        // (una celda, un tramo de fila o de columna) o una diagonal que une
+        // los centros de dos celdas; [fila, columna] desde 0, con los encabezados
+        marcas: Array.isArray(x.marcas) ? x.marcas.map(function (m) {
+          return { de: m.de, a: m.a || m.de, forma: m.forma === "diagonal" ? "diagonal" : "recuadro",
+            color: color(m.color, G().COLOR.producto) };
+        }) : undefined };
     }
     errores.push(ruta + ": no se reconoce el item " + JSON.stringify(x).slice(0, 60));
     return { t: "" };
