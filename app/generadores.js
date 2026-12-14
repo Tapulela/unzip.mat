@@ -3702,7 +3702,9 @@
   // de la relacion con una flecha a su nombre K₁; todas dentro de un ovalo
   // grande (el conjunto). ORDEN: por clase, sus elementos (texto y lazo), las
   // flechas, su ovalo y su nombre; al final el ovalo grande y su nombre.
-  function dibujarClases(f, tam, fuente, agregar) {
+  // sigue: el conjunto tiene mas clases que las dibujadas (A infinito): «…»
+  // debajo de la ultima, adentro del ovalo grande
+  function dibujarClases(f, tam, fuente, agregar, sigue) {
     var clases = calcularClases(f), lh = tam * fuente.lh, col = f.color;
     var lazoR = tam * 0.3, lazoW = 2 * lazoR + 4, alto1 = tam * 0.8, paso = tam * 0.6;
     var anchoMax = anchoMaximo(f.rel.A.lista, tam, fuente);
@@ -3769,6 +3771,12 @@
       puntosExt.push([kfin, ky + dy], [kfin, ky + dy + lh * 1.3]);
       fondo = ccy + dy + b;
     });
+    if (sigue) {
+      // «…» centrado debajo de las clases (en x = 0, el centro de cada clase)
+      var yS = fondo + tam * 0.4;
+      agregar(texto(0, yS, "…", Math.round(tam * 1.4), fuente, TINTA, "center"));
+      puntosExt.push([0, yS + lh * 1.2]);
+    }
     // ovalo grande: centrado en el medio de todo, con el mismo criterio
     var xsE = puntosExt.map(function (p) { return p[0]; }), ysE = puntosExt.map(function (p) { return p[1]; });
     var X0 = Math.min.apply(null, xsE), X1 = Math.max.apply(null, xsE);
@@ -4120,7 +4128,7 @@
           estudioPropiedades(f, esc, ox, tam, fuente, agregar);
         } else propiedadesRelacion(f).forEach(function (t) { esc.linea(t, f.color); });
       }
-      if (op.clases && f.homogenea && f.rel.A.lista.length && esEquivalencia(f)) {
+      if (op.clases && op.clasesTexto !== false && f.homogenea && f.rel.A.lista.length && esEquivalencia(f)) {
         if (esc.y > oy) esc.y += esc.alto * 0.5;
         clasesEquivalencia(f, esc, ox, tam, fuente, agregar, op.clasesGrafo);
       }
@@ -4139,10 +4147,17 @@
       // el grafo de las clases va al lado de los otros diagramas de la relacion
       var dibujosF = dibujos;
       if (op.hasse && f.homogenea && esOrden(f)) dibujosF = dibujosF.concat([dibujarHasse]);
-      if (op.clases && op.clasesGrafo && f.homogenea && esEquivalencia(f)) dibujosF = dibujos.concat([dibujarClases]);
+      if (op.clases && op.clasesGrafo && f.homogenea && esEquivalencia(f)) {
+        var dibClases = function (f2, t2, fu2, ag2) { dibujarClases(f2, t2, fu2, ag2, !!op.clasesSigue); };
+        dibClases.titulo = dibujarClases.titulo;
+        dibujosF = dibujos.concat([dibClases]);
+      }
       if (!dibujosF.length) return;
-      agregar(texto(ox, y, f.nombre + " ⊆ " + f.base, tam, fuente, f.color, "left"));
-      y += tam * fuente.lh + 30;
+      // solo el grafo de las clases (sin texto ni otros diagramas): sin «R ⊆ A × A»
+      if (!(dibujosF.length === 1 && op.clasesTexto === false && !op.escribir)) {
+        agregar(texto(ox, y, f.nombre + " ⊆ " + f.base, tam, fuente, f.color, "left"));
+        y += tam * fuente.lh + 30;
+      }
       var x = ox, alto = 0;
       dibujosF.forEach(function (dibujar) {
         var c = colocarConTitulo(function (ag) { dibujar(f, tam, fuente, ag); }, x, y,
@@ -20016,7 +20031,7 @@
           { nombre: "R", texto: "(x, y) => y % x == 0", base: "A × A", color: COLORES[1] },
         ],
         tamTexto: "M", fuente: "normal", ancho: "medio",
-        escribir: true, mostrarDef: true, traducirMod: false, dominio: false, propiedades: true, propDetalle: false, clases: false, clasesGrafo: true,
+        escribir: true, mostrarDef: true, traducirMod: false, dominio: false, propiedades: true, propDetalle: false, clases: false, clasesGrafo: true, clasesTexto: true, clasesSigue: false,
         cartesiano: true, sagital: true, grafo: true, hasse: false, titulos: true,
         semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
@@ -20065,6 +20080,8 @@
         }
         ui.chk("Clases de equivalencia y conjunto cociente (si es de equivalencia)", "clases", true);
         if (op.clases) ui.chk("Dibujar las clases en un grafo dirigido", "clasesGrafo");
+        if (op.clases) ui.chk("Escribir las clases y el conjunto cociente", "clasesTexto");
+        if (op.clases && op.clasesGrafo) ui.chk("El conjunto sigue (… debajo de las clases dibujadas: A es infinito)", "clasesSigue");
         ui.chk("Títulos de los diagramas («Diagrama sagital»...)", "titulos");
       },
     },
