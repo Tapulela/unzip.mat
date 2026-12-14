@@ -3704,7 +3704,8 @@
   // flechas, su ovalo y su nombre; al final el ovalo grande y su nombre.
   // sigue: el conjunto tiene mas clases que las dibujadas (A infinito): «…»
   // debajo de la ultima, adentro del ovalo grande
-  function dibujarClases(f, tam, fuente, agregar, sigue) {
+  // invertir: la ultima clase arriba
+  function dibujarClases(f, tam, fuente, agregar, sigue, invertir) {
     var clases = calcularClases(f), lh = tam * fuente.lh, col = f.color;
     var lazoR = tam * 0.3, lazoW = 2 * lazoR + 4, alto1 = tam * 0.8, paso = tam * 0.6;
     var anchoMax = anchoMaximo(f.rel.A.lista, tam, fuente);
@@ -3712,6 +3713,7 @@
     var flecha = { type: "arrow", startArrowhead: "arrow", endArrowhead: "arrow", strokeColor: TINTA,
       strokeWidth: 1.5, roundness: { type: 2 } };
     var fondo = 0, puntosExt = [], agregarTodo = agregar;
+    if (invertir) clases = clases.slice().reverse();
     clases.forEach(function (c, ic) {
       // cada clase se arma en y = 0 y despues se baja hasta quedar debajo
       // del ovalo de la anterior
@@ -3774,8 +3776,8 @@
     if (sigue) {
       // «…» centrado debajo de las clases (en x = 0, el centro de cada clase)
       var yS = fondo + tam * 0.4;
-      agregar(texto(0, yS, "…", Math.round(tam * 1.4), fuente, TINTA, "center"));
-      puntosExt.push([0, yS + lh * 1.2]);
+      agregar(texto(0, yS, "…", Math.round(tam * 2.2), fuente, TINTA, "center"));
+      puntosExt.push([0, yS + lh * 1.9]);
     }
     // ovalo grande: centrado en el medio de todo, con el mismo criterio
     var xsE = puntosExt.map(function (p) { return p[0]; }), ysE = puntosExt.map(function (p) { return p[1]; });
@@ -4148,7 +4150,7 @@
       var dibujosF = dibujos;
       if (op.hasse && f.homogenea && esOrden(f)) dibujosF = dibujosF.concat([dibujarHasse]);
       if (op.clases && op.clasesGrafo && f.homogenea && esEquivalencia(f)) {
-        var dibClases = function (f2, t2, fu2, ag2) { dibujarClases(f2, t2, fu2, ag2, !!op.clasesSigue); };
+        var dibClases = function (f2, t2, fu2, ag2) { dibujarClases(f2, t2, fu2, ag2, !!op.clasesSigue, !!op.clasesInvertir); };
         dibClases.titulo = dibujarClases.titulo;
         dibujosF = dibujos.concat([dibClases]);
       }
@@ -20031,7 +20033,7 @@
           { nombre: "R", texto: "(x, y) => y % x == 0", base: "A × A", color: COLORES[1] },
         ],
         tamTexto: "M", fuente: "normal", ancho: "medio",
-        escribir: true, mostrarDef: true, traducirMod: false, dominio: false, propiedades: true, propDetalle: false, clases: false, clasesGrafo: true, clasesTexto: true, clasesSigue: false,
+        escribir: true, mostrarDef: true, traducirMod: false, dominio: false, propiedades: true, propDetalle: false, clases: false, clasesGrafo: true, clasesTexto: true, clasesSigue: false, clasesInvertir: false,
         cartesiano: true, sagital: true, grafo: true, hasse: false, titulos: true,
         semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
@@ -20081,6 +20083,7 @@
         ui.chk("Clases de equivalencia y conjunto cociente (si es de equivalencia)", "clases", true);
         if (op.clases) ui.chk("Dibujar las clases en un grafo dirigido", "clasesGrafo");
         if (op.clases) ui.chk("Escribir las clases y el conjunto cociente", "clasesTexto");
+        if (op.clases && op.clasesGrafo) ui.chk("Dibujar las clases de abajo hacia arriba (la última arriba)", "clasesInvertir");
         if (op.clases && op.clasesGrafo) ui.chk("El conjunto sigue (… debajo de las clases dibujadas: A es infinito)", "clasesSigue");
         ui.chk("Títulos de los diagramas («Diagrama sagital»...)", "titulos");
       },
