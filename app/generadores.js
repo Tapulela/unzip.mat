@@ -396,7 +396,11 @@
         continue;
       }
       var sub = normalDe(m[1] || m[4], SUBS, SUBS_N), sup = normalDe(m[2] || m[3], SUPS, SUPS_N);
-      var wSub = medirExacto(sub, tamI, fuente), wSup = medirExacto(sup, tamI, fuente), dx = tam * 0.04;
+      // REGLA: los indices apilados van separados de la letra (V₃⁵): con 0,04 del
+      // tamano quedaban pegados, y en la fuente de codigo (monoespaciada, la V
+      // llena su celda hasta el borde) el superindice quedaba encima de la V
+      var wSub = medirExacto(sub, tamI, fuente), wSup = medirExacto(sup, tamI, fuente);
+      var dx = tam * (fuente === FUENTES.codigo ? 0.22 : 0.12);
       // el superindice arriba (a la altura de la mayuscula) y el subindice abajo,
       // un poco por debajo de la linea de base, los dos alineados a la izquierda
       out.push(texto(x + dx, e.y + lh * 0.5 - lhI * 0.92, sup, tamI, fuente, e.strokeColor, "left"));
