@@ -9599,7 +9599,8 @@
     return "{" + (neg ? "…, " : "") + ts.join(", ") + (pos || !neg ? ", …" : "") + "}";
   }
 
-  // ---- tabla de verdad del contraejemplo (como en Relaciones binarias):
+  // ---- tabla de verdad del contraejemplo de un ∀ o del ejemplo de un ∃
+  // (como en Relaciones binarias; con el ∃: «Por ejemplo, para x = −3, se tiene:»):
   //   Contraejemplo: para x = 3, se tiene:
   //       x > 2 → x² > 9          (con las variables)
   //       3 > 2 → 3² > 9          (con los valores)
@@ -9609,7 +9610,9 @@
   // Solo si lo que queda después de los ∀ del contraejemplo no tiene más
   // cuantificadores. null si no corresponde.
   function contraejemploC(arbol, r, defs, casos) {
-    if (!r || r.noEvaluable || !r.seguro || r.v || arbol.t !== "cuant" || arbol.q !== "A" || !r.testigo) return null;
+    // contraejemplo de un ∀ falso o ejemplo de un ∃ verdadero
+    if (!r || r.noEvaluable || !r.seguro || arbol.t !== "cuant" || !r.testigo) return null;
+    if (arbol.q === "A" ? r.v : !r.v) return null;
     var V = {}, num = {}, n = arbol;
     r.testigo.forEach(function (p) { V[p[0]] = { t: p[1] }; num[p[0]] = p[2]; });
     while (n.t === "cuant" && V[n.v]) n = n.cuerpo;
@@ -9617,22 +9620,31 @@
     var E = crearEvalC(casos, defs || {});
     var valorAtomo = function (a) { try { return !!E.evCon(a, num).v; } catch (e) { return false; } };
     return {
+      ejemplo: arbol.q === "E",
       para: r.testigo.map(function (p) { return p[0] + " = " + p[1]; }).join(", "),
       cuerpo: n, V: V, valorAtomo: valorAtomo,
     };
   }
-  function exprValC(n, V) {
+  // lugar: "inicio" (primero de la expresión, de una suma o de un paréntesis),
+  // "suma" (después de + o −) u otro; un negativo va entre paréntesis salvo al
+  // inicio (−3 + 3, 3 + (−3), (−3)²) y una fracción salvo en una suma
+  function exprValC(n, V, lugar) {
+    lugar = lugar || "inicio";
     switch (n.t) {
-      case "var": var t = V[n.v] ? V[n.v].t : n.v; return /^−|\//.test(t) ? "(" + t + ")" : t;
+      case "var":
+        var t = V[n.v] ? V[n.v].t : n.v;
+        var par = /^−/.test(t) ? lugar !== "inicio" : /\//.test(t) && lugar !== "inicio" && lugar !== "suma";
+        return par ? "(" + t + ")" : t;
       case "num": return n.s;
       case "par": return "(" + exprValC(n.a, V) + ")";
-      case "neg": return "−" + exprValC(n.a, V);
+      case "neg": return "−" + exprValC(n.a, V, "otro");
       case "pot":
-        var b = exprValC(n.a, V), e = exprValC(n.b, V), sup = e.split("").map(function (ch) { return SUP_C[ch]; });
+        var b = exprValC(n.a, V, "base"), e = exprValC(n.b, V, "otro"), sup = e.split("").map(function (ch) { return SUP_C[ch]; });
         if (sup.every(Boolean)) return b + sup.join("");
         return b + "^" + (/^[\d]+$/.test(e) || /^\(.*\)$/.test(e) ? e : "(" + e + ")");
       case "bin":
-        var a = exprValC(n.a, V), c = exprValC(n.b, V);
+        var suma = n.op === "+" || n.op === "−";
+        var a = exprValC(n.a, V, suma || lugar === "inicio" ? lugar : "otro"), c = exprValC(n.b, V, suma ? "suma" : "otro");
         if (n.imp) return a + (/^[\d(]/.test(c) && /[\d)]$/.test(a) ? "·" : "") + c;
         return a + (n.op === "/" ? "/" : " " + n.op + " ") + c;
     }
@@ -9746,7 +9758,7 @@
       }
       var ce = op.justificar && op.tablaCE ? contraejemploC(arbol, r, defs, casos) : null;
       if (op.justificar) {
-        var j = ce ? "Contraejemplo: para " + ce.para + ", se tiene:" : justificarCuant(arbol, r);
+        var j = ce ? (ce.ejemplo ? "Por ejemplo, para " : "Contraejemplo: para ") + ce.para + ", se tiene:" : justificarCuant(arbol, r);
         if (j) { agregar(texto(x, y, j, chico, fuente, GUIA, "left")); y += lhc; }
       }
       if (ce) {
@@ -22177,7 +22189,7 @@
           ui.chk("Valor de verdad", "valor", true);
           if (op.valor) {
             ui.chk("Justificar (contraejemplo, ejemplo o casos probados)", "justificar", true);
-            if (op.justificar) ui.chk("Contraejemplo con tabla de verdad", "tablaCE");
+            if (op.justificar) ui.chk("Contraejemplo o ejemplo con tabla de verdad", "tablaCE");
             ui.seg("Casos a probar en ℕ, ℤ, ℚ", "casos", [[100, "100"], [1000, "1000"], [10000, "10000"]]);
           }
         });
