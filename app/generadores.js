@@ -8581,6 +8581,1263 @@
     });
   }
 
+  // ===================================================== CUANTIFICADORES
+  // Cada fila es una proposición con cuantificadores sobre conjuntos:
+  //   ∀x ∈ ℕ: x² ≥ x        ∃x ∈ ℤ / x + 3 = 0        ∀x ∈ ℕ, ∃y ∈ ℕ / y > x
+  // o la definición de un conjunto, que pueden usar las filas de abajo:
+  //   A = {1, 2, 3}   A = {1, 2, …, 20}            (por extensión)
+  //   B = {x ∈ ℕ / x es par ∧ x ≤ 10}               (por comprensión)
+  //   P = {2k / k ∈ ℤ}   Q = {x² / x ∈ A ∧ x > 1}   (por imagen)
+  //   C = A ∪ B, A ∩ B, A − B, A Δ B, ℤ − {0}     (operaciones)
+  // Conjuntos numéricos: ℕ (desde 1), ℕ₀, ℤ, ℤ⁺, ℤ⁻, ℚ, ℚ⁺, ℚ⁻, ℝ (se escribe y
+  // se niega, pero no se recorre).
+  // Lo cuantificado: relaciones entre expresiones (=, ≠, <, >, ≤, ≥, | divide a,
+  // ∤ no divide a, en cadena: 0 < x < 5; también ==, % y mod como en Conjuntos),
+  // «x es par / impar / primo», x ∈ A, x ∉ A, unidas con ¬ ∧ ∨ → ↔ y con más
+  // cuantificadores adentro.
+  // Se escribe la negación paso a paso (un renglón por paso, alineados en el ≡,
+  // con la ley usada a la derecha, en el color de lo que cambia en el renglón
+  // siguiente) y se averigua el valor de verdad probando casos: en un conjunto
+  // finito, todos; en uno infinito (numerable), los primeros `casos` elementos
+  // (con cuantificadores anidados, los de afuera prueban 10 veces menos por
+  // nivel). Un contraejemplo de un ∀ o un ejemplo de un ∃ deciden el valor; lo
+  // que solo se comprobó en los casos probados se avisa (no es una demostración).
+  // Un conjunto por comprensión sobre ℕ, ℕ₀, ℤ o ℤ⁻ es finito si lo cuantificado
+  // acota a la variable (x ≤ 10, −3 ≤ x ≤ 3): entonces se lo recorre entero.
+  var MAX_EVAL_C = 3e6;   // relaciones evaluadas como mucho, entre todos los casos
+  var MAX_FINITO_C = 10000;
+  var MAX_COTA_C = 1e6;
+  var COLORES_PASO_C = ["#e03131", "#2f9e44", "#9c36b5", "#f08c00", "#0c8599", "#1971c2"];
+  var SUP_C = { 0: "⁰", 1: "¹", 2: "²", 3: "³", 4: "⁴", 5: "⁵", 6: "⁶", 7: "⁷", 8: "⁸", 9: "⁹",
+    n: "ⁿ", x: "ˣ", y: "ʸ", i: "ⁱ", k: "ᵏ", m: "ᵐ", "−": "⁻", "+": "⁺" };
+  var DESUP_C = {};
+  Object.keys(SUP_C).forEach(function (k) { DESUP_C[SUP_C[k]] = k; });
+  var NEG_REL_C = { "=": "≠", "≠": "=", "<": "≥", "≥": "<", ">": "≤", "≤": ">", "|": "∤", "∤": "|" };
+  var SIMB_C = [
+    ["===", "rel", "="], ["!==", "rel", "≠"], ["==", "rel", "="],
+    ["<->", "iff"], ["<=>", "iff"], ["↔", "iff"], ["⇔", "iff"], ["->", "imp"], ["=>", "imp"], ["→", "imp"], ["⇒", "imp"],
+    ["&&", "y"], ["/\\", "y"], ["&", "y"], ["∧", "y"], ["||", "o"], ["\\/", "o"], ["∨", "o"],
+    ["<=", "rel", "≤"], [">=", "rel", "≥"], ["!=", "rel", "≠"], ["<>", "rel", "≠"], ["≤", "rel", "≤"], ["≥", "rel", "≥"],
+    ["≠", "rel", "≠"], ["=", "rel", "="], ["<", "rel", "<"], [">", "rel", ">"], ["∤", "rel", "∤"], ["|", "rel", "|"],
+    ["¬", "no"], ["~", "no"], ["∼", "no"], ["!", "no"],
+    ["∀", "q", "A"], ["∃", "q", "E"], ["∄", "nq"], ["∈", "en"], ["∉", "nen"], ["...", "pp"], ["…", "pp"],
+    ["∪", "sop", "union"], ["∩", "sop", "inter"], ["Δ", "sop", "simdif"], ["∆", "sop", "simdif"], ["△", "sop", "simdif"],
+    ["∖", "sop", "dif"], ["\\", "sop", "dif"], ["∅", "vacio"],
+    ["**", "op", "^"], ["+", "op", "+"], ["-", "op", "−"], ["−", "op", "−"], ["–", "op", "−"], ["*", "op", "·"], ["·", "op", "·"],
+    ["⋅", "op", "·"], ["×", "op", "·"], ["/", "op", "/"], ["%", "op", "mod"], [":", ":"], ["^", "op", "^"],
+    ["(", "("], [")", ")"], ["[", "("], ["]", ")"], ["{", "{"], ["}", "}"], [",", ","], [";", ","],
+  ];
+  var CONJ_BASE_C = { "ℕ": "N", N: "N", "ℤ": "Z", Z: "Z", "ℚ": "Q", Q: "Q", "ℝ": "R", R: "R" };
+  var CONJ_TEXTO_C = { N: "ℕ", Z: "ℤ", Q: "ℚ", R: "ℝ" };
+  var SIM_SOP_C = { union: " ∪ ", inter: " ∩ ", dif: " − ", simdif: " Δ " };
+
+  function fallaC(msg, pos) { throw { errorC: msg, pos: pos || 0 }; }
+
+  function tokensCuant(s) {
+    var toks = [], i = 0, m;
+    while (i < s.length) {
+      var c = s[i], resto = s.slice(i);
+      if (/\s/.test(c)) { i++; continue; }
+      if (resto.slice(0, 2) === "∃!") fallaC("∃! (existe un único) no está incluido: escribilo con ∃ y ∀");
+      // conjunto: ℕ, ℕ₀, ℤ⁺, ℚ⁻, ℝ... (en ASCII N, N0, Z+...)
+      m = /^([ℕℤℚℝ]|[NZQR](?![A-Za-z]))(₀|0)?(⁺|⁻|\+(?=[\s:\/,|)}]|$))?(₀|0)?/.exec(resto);
+      if (m) {
+        var b = CONJ_BASE_C[m[1]], cero = !!(m[2] || m[4]), signo = m[3] ? (m[3] === "⁻" ? "-" : "+") : "";
+        var tipo = b === "R" ? "R" : b === "N" ? (signo === "-" ? null : cero ? "N0" : "N")
+          : b === "Z" ? (signo === "+" ? (cero ? "N0" : "N") : signo === "-" ? (cero ? null : "Zneg") : (cero ? null : "Z"))
+          : (signo === "+" ? (cero ? "Q0pos" : "Qpos") : signo === "-" ? (cero ? null : "Qneg") : (cero ? null : "Q"));
+        if (!tipo) fallaC("No reconozco el conjunto «" + m[0] + "»");
+        var tx = CONJ_TEXTO_C[b] + (cero ? "₀" : "") + (signo === "+" ? "⁺" : signo === "-" ? "⁻" : "");
+        toks.push({ t: "conj", v: tipo, texto: tx, s: m[0], pos: i });
+        i += m[0].length;
+        continue;
+      }
+      // nombre de un conjunto definido en otra fila: A, B, A₁, B'
+      m = /^[A-Z](?:[₀-₉]+|'+)?(?![A-Za-z])/.exec(resto);
+      if (m) { toks.push({ t: "nom", v: m[0], s: m[0], pos: i }); i += m[0].length; continue; }
+      m = /^\d+(?:\.\d+)?/.exec(resto);
+      if (m) { toks.push({ t: "num", v: +m[0], s: m[0], pos: i }); i += m[0].length; continue; }
+      m = /^[⁰¹²³⁴⁵⁶⁷⁸⁹ⁿˣʸⁱᵏᵐ⁺⁻]+/.exec(resto);
+      if (m) {
+        toks.push({ t: "sup", v: m[0].split("").map(function (ch) { return DESUP_C[ch]; }).join(""), s: m[0], pos: i });
+        i += m[0].length;
+        continue;
+      }
+      m = /^[a-záéíóúñ]+/.exec(resto);
+      if (m) {
+        var w = m[0];
+        if (w === "es" || w === "no" || w === "par" || w === "impar" || w === "primo") toks.push({ t: "kw", v: w, s: w, pos: i });
+        else if (w === "en" || w === "in") toks.push({ t: "en", s: w, pos: i });
+        else if (w === "mod") toks.push({ t: "op", v: "mod", s: w, pos: i });
+        else if (/[áéíóúñ]/.test(w)) fallaC("No reconozco «" + w + "»", i);
+        else w.split("").forEach(function (l, k) { toks.push({ t: "var", v: l, s: l, pos: i + k }); });
+        i += w.length;
+        continue;
+      }
+      if (/[A-Z]/.test(c)) fallaC("No reconozco «" + c + "»: las variables van en minúscula y los conjuntos con una mayúscula (A, B...)", i);
+      var hecho = false;
+      for (var k = 0; k < SIMB_C.length; k++) {
+        var sm = SIMB_C[k];
+        if (resto.slice(0, sm[0].length) === sm[0]) {
+          toks.push({ t: sm[1], v: sm[2], s: sm[0], pos: i });
+          i += sm[0].length;
+          hecho = true;
+          break;
+        }
+      }
+      if (!hecho) fallaC("No reconozco «" + c + "»", i);
+    }
+    return toks;
+  }
+
+  // una fila -> { def: true, nombre, ast } (definición de un conjunto),
+  // { arbol } (proposición) o { error }. defs: { A: { ast } } de las filas de arriba
+  var RE_DEF_C = /^\s*([A-Z](?:[₀-₉]+|'+)?)\s*(?::=|=)(?!=)\s*/;
+  function analizarC(txt, defs) {
+    var s = String(txt || "").trim();
+    if (!s) return { error: "Escribí una proposición (∀x ∈ ℕ: x² ≥ x) o un conjunto (A = {1, 2, 3})" };
+    defs = defs || {};
+    var md = RE_DEF_C.exec(s), nombre = null;
+    if (md) {
+      nombre = md[1];
+      if (/^[NZQR]$/.test(nombre)) return { error: "N, Z, Q y R son los conjuntos numéricos: usá otro nombre" };
+      s = s.slice(md[0].length);
+      if (!s.trim()) return { error: "Falta el conjunto después de «" + nombre + " =»" };
+    }
+    try {
+      var toks = tokensCuant(s), i = 0, alcance = [], libres = null;
+      var es = function (t, v) { var k = toks[i]; return !!k && k.t === t && (v === undefined || k.v === v); };
+      var esEn = function (d, t) { var k = toks[i + d]; return !!k && k.t === t; };
+      var cerca = function () { return toks[i] ? " antes de «" + toks[i].s + "»" : " al final"; };
+      var falla = function (msg) { fallaC(msg, i); };
+      var tomar = function (t, msg) { if (!es(t)) falla(msg); return toks[i++]; };
+      var esSep = function () { return es(":") || es("op", "/") || es("rel", "|") || es(","); };
+
+      var formula = function () {
+        var l = imp();
+        while (es("iff")) { i++; l = { t: "iff", a: l, b: imp() }; }
+        return l;
+      };
+      var imp = function () {
+        var l = disy();
+        if (es("imp")) { i++; return { t: "imp", a: l, b: imp() }; }
+        return l;
+      };
+      var disy = function () {
+        var l = conjun();
+        while (es("o")) { i++; l = { t: "o", a: l, b: conjun() }; }
+        return l;
+      };
+      var conjun = function () {
+        var l = unario();
+        while (es("y")) { i++; l = { t: "y", a: l, b: unario() }; }
+        return l;
+      };
+      var unario = function () {
+        if (es("no")) { i++; return { t: "no", a: unario() }; }
+        if (es("nq")) { i++; return { t: "no", simbolo: "∄", a: cuant("E") }; }
+        if (es("q")) return cuant(toks[i++].v);
+        return atomo();
+      };
+      var cuant = function (q) {
+        var vars = [tomar("var", "Después de " + (q === "A" ? "∀" : "∃") + " va la variable (x, y, n...)").v];
+        while (es(",") && esEn(1, "var")) { i++; vars.push(toks[i++].v); }
+        tomar("en", "Falta «∈» después de la variable" + cerca());
+        var cj = conjExpr();
+        if (esSep()) i++;
+        else if (!es("q") && !es("nq")) falla("Falta «:» o «/» después del conjunto" + cerca());
+        if (i >= toks.length) falla("Falta lo que se cuantifica después de «" + textoConjC(cj) + "»");
+        vars.forEach(function (v) { alcance.push(v); });
+        var cuerpo = formula();
+        vars.forEach(function () { alcance.pop(); });
+        for (var k = vars.length - 1; k >= 0; k--) cuerpo = { t: "cuant", q: q, v: vars[k], conj: cj, cuerpo: cuerpo, junto: k > 0 };
+        return cuerpo;
+      };
+
+      // ---- conjuntos: ℕ, A, {…}, ∅, operaciones (∩ antes que ∪, − y Δ)
+      var empiezaConj = function (d) {
+        return esEn(d, "conj") || esEn(d, "nom") || esEn(d, "{") || esEn(d, "vacio") || esEn(d, "(");
+      };
+      var conjExpr = function () {
+        var l = conjTerm();
+        while (es("sop", "union") || es("sop", "dif") || es("sop", "simdif") || (es("op", "−") && empiezaConj(1))) {
+          var o = toks[i].t === "op" ? "dif" : toks[i].v;
+          i++;
+          l = { t: "sop", op: o, a: l, b: conjTerm() };
+        }
+        return l;
+      };
+      var conjTerm = function () {
+        var l = conjPrim();
+        while (es("sop", "inter")) { i++; l = { t: "sop", op: "inter", a: l, b: conjPrim() }; }
+        return l;
+      };
+      var conjPrim = function () {
+        if (es("conj")) { var k = toks[i++]; return { t: "base", tipo: k.v, texto: k.texto }; }
+        if (es("nom")) {
+          var n = toks[i].v;
+          if (!defs[n]) falla("El conjunto «" + n + "» no está definido: definilo en una fila de arriba (" + n + " = {…})");
+          i++;
+          return { t: "nom", v: n };
+        }
+        if (es("vacio")) { i++; return { t: "vacio" }; }
+        if (es("(")) {
+          i++;
+          var e = conjExpr();
+          tomar(")", "Falta «)»" + cerca());
+          return e;
+        }
+        if (es("{")) return llaves();
+        falla("Falta el conjunto (ℕ, ℤ, ℚ, ℝ, A, {…})" + cerca());
+      };
+      var numeroFinito = function () {
+        var neg = false;
+        if (es("op", "−")) { i++; neg = true; } else if (es("op", "+")) i++;
+        var n = tomar("num", "En el conjunto van números separados por coma" + cerca());
+        var v = n.v, t = n.s.replace(".", ",");
+        if (es("op", "/") && esEn(1, "num")) {
+          i++;
+          var d = toks[i++];
+          if (!d.v) falla("Denominador 0");
+          v /= d.v; t += "/" + d.s;
+        }
+        return { v: neg ? -v : v, t: (neg && v ? "−" : "") + t };
+      };
+      var extension = function () {
+        var items = [];
+        while (true) {
+          if (es("pp")) { i++; items.push("…"); } else items.push(numeroFinito());
+          if (es(",")) { i++; continue; }
+          tomar("}", "Falta «}» al cerrar el conjunto" + cerca());
+          break;
+        }
+        var vals = [], vistos = {};
+        var poner = function (x) {
+          var k = claveC(x.v);
+          if (vistos[k]) return;
+          vistos[k] = true;
+          vals.push(x);
+          if (vals.length > MAX_FINITO_C) falla("El conjunto tiene demasiados elementos (hasta " + miles(MAX_FINITO_C) + ")");
+        };
+        items.forEach(function (it, k) {
+          if (it !== "…") { poner(it); return; }
+          var ant = items[k - 1], sig = items[k + 1], ant2 = items[k - 2];
+          if (!ant || ant === "…" || !sig || sig === "…") falla("«…» va entre dos números: {1, 2, …, 10}");
+          var paso = ant2 && ant2 !== "…" ? ant.v - ant2.v : 1;
+          if (!paso || (sig.v - ant.v) / paso < 0) falla("No se entiende cómo sigue el conjunto con «…»");
+          for (var x = ant.v + paso; paso > 0 ? x < sig.v - 1e-9 : x > sig.v + 1e-9; x += paso) {
+            var r = Math.round(x * 1e9) / 1e9;
+            poner({ v: r, t: textoValorC(r) });
+          }
+        });
+        var texto = "{" + items.map(function (it) { return it === "…" ? "…" : it.t; }).join(", ") + "}";
+        return { t: "ext", vals: vals, texto: texto };
+      };
+      // {x ∈ A / P(x)}, {1, 2, 3} o {2k / k ∈ ℤ ∧ P(k)}
+      var llaves = function () {
+        i++;
+        if (es("}")) { i++; return { t: "vacio" }; }
+        if (es("var") && esEn(1, "en")) {
+          var v = toks[i].v;
+          i += 2;
+          var dom = conjExpr();
+          if (esSep()) i++; else falla("Falta «/» después del conjunto" + cerca());
+          alcance.push(v);
+          var cuerpo = formula();
+          alcance.pop();
+          tomar("}", "Falta «}» al cerrar el conjunto" + cerca());
+          return { t: "comp", v: v, dom: dom, cuerpo: cuerpo };
+        }
+        var ini = i, e1;
+        try { return extension(); } catch (e) { if (!e.errorC) throw e; e1 = e; }
+        i = ini;
+        try {
+          libres = [];
+          var ex = suma();
+          var usadas = libres;
+          libres = null;
+          if (!esSep()) falla("Falta «/» en el conjunto" + cerca());
+          i++;
+          var w = tomar("var", "Después de «/» va la variable: {2k / k ∈ ℤ}").v;
+          tomar("en", "Falta «∈» después de la variable" + cerca());
+          var d2 = conjExpr(), c2 = null;
+          usadas.forEach(function (u) { if (u !== w && alcance.indexOf(u) < 0) falla("La variable «" + u + "» no está cuantificada"); });
+          if (es("y") || es(",")) {
+            i++;
+            alcance.push(w);
+            c2 = formula();
+            alcance.pop();
+          }
+          tomar("}", "Falta «}» al cerrar el conjunto" + cerca());
+          return { t: "img", v: w, e: ex, dom: d2, cuerpo: c2 };
+        } catch (e) {
+          libres = null;
+          if (!e.errorC) throw e;
+          throw e.pos >= e1.pos ? e : e1;
+        }
+      };
+
+      var atomo = function () {
+        if (es("(")) {
+          var ini = i, e1, e2;
+          try { return comparacion(); } catch (e) { if (!e.errorC) throw e; e1 = e; }
+          i = ini + 1;
+          try {
+            var f = formula();
+            tomar(")", "Falta «)»" + cerca());
+            return f;
+          } catch (e) { if (!e.errorC) throw e; e2 = e; }
+          throw e2.pos >= e1.pos ? e2 : e1;
+        }
+        return comparacion();
+      };
+      var comparacion = function () {
+        var a = suma();
+        if (es("kw", "es")) {
+          i++;
+          var neg = false;
+          if (es("kw", "no")) { i++; neg = true; }
+          if (!es("kw", "par") && !es("kw", "impar") && !es("kw", "primo")) falla("Después de «es» va par, impar o primo");
+          return { t: "pred", p: toks[i++].v, e: a, neg: neg };
+        }
+        if (es("en") || es("nen")) {
+          var no = toks[i++].t === "nen";
+          return { t: "pert", e: a, conj: conjExpr(), neg: no };
+        }
+        if (!es("rel")) falla("Falta una relación (=, ≠, <, >, ≤, ≥, |, ∈)" + cerca());
+        var exprs = [a], ops = [];
+        while (es("rel")) { ops.push(toks[i++].v); exprs.push(suma()); }
+        if (ops.length === 1) return { t: "rel", op: ops[0], a: exprs[0], b: exprs[1] };
+        return { t: "cadena", exprs: exprs, ops: ops };
+      };
+      var suma = function () {
+        var l = producto();
+        while (es("op", "+") || es("op", "−")) {
+          if (toks[i].v === "−" && empiezaConj(1) && !esEn(1, "(")) break;
+          var o = toks[i++].v;
+          l = { t: "bin", op: o, a: l, b: producto() };
+        }
+        return l;
+      };
+      var producto = function () {
+        var l = signo();
+        while (true) {
+          // «/» seguido de «k ∈» separa la imagen de la variable: {2k / k ∈ ℤ}
+          if (es("op", "/") && esEn(1, "var") && esEn(2, "en")) break;
+          if (es("op", "·") || es("op", "/") || es("op", "mod")) { var o = toks[i++].v; l = { t: "bin", op: o, a: l, b: signo() }; }
+          else if (es("var") || es("(")) l = { t: "bin", op: "·", imp: true, a: l, b: potencia() };
+          else break;
+        }
+        return l;
+      };
+      var signo = function () {
+        if (es("op", "−")) { i++; return { t: "neg", a: signo() }; }
+        if (es("op", "+")) { i++; return signo(); }
+        return potencia();
+      };
+      var potencia = function () {
+        var b = primario();
+        if (es("sup")) {
+          var sp = toks[i++].v, e;
+          if (/^−?\d+$/.test(sp)) e = sp[0] === "−" ? { t: "neg", a: { t: "num", v: +sp.slice(1), s: sp.slice(1) } } : { t: "num", v: +sp, s: sp };
+          else if (/^[a-z]$/.test(sp)) { variable(sp); e = { t: "var", v: sp }; }
+          else falla("No entiendo el exponente «" + toks[i - 1].s + "»: usá ^");
+          return { t: "pot", a: b, b: e };
+        }
+        if (es("op", "^")) { i++; return { t: "pot", a: b, b: signo() }; }
+        return b;
+      };
+      var variable = function (v) {
+        if (alcance.indexOf(v) >= 0) return;
+        if (libres) { if (libres.indexOf(v) < 0) libres.push(v); return; }
+        falla("La variable «" + v + "» no está cuantificada");
+      };
+      var primario = function () {
+        if (es("num")) { var n = toks[i++]; return { t: "num", v: n.v, s: n.s.replace(".", ",") }; }
+        if (es("var")) { variable(toks[i].v); return { t: "var", v: toks[i++].v }; }
+        if (es("(")) {
+          i++;
+          var e = suma();
+          tomar(")", "Falta «)»" + cerca());
+          return { t: "par", a: e };
+        }
+        if (es("nom") || es("conj")) falla("Falta «∈» antes del conjunto «" + toks[i].s + "»");
+        falla("Falta un número o una variable" + cerca());
+      };
+
+      var raiz = nombre ? conjExpr() : formula();
+      if (i < toks.length) falla("Sobra «" + toks[i].s + "»");
+      marcarCerradosC(raiz);
+      if (nombre) return { def: true, nombre: nombre, ast: raiz };
+      alturaC(raiz);
+      return { arbol: raiz };
+    } catch (e) {
+      if (e && e.errorC) return { error: e.errorC };
+      throw e;
+    }
+  }
+
+  // las filas, una por una: [{ fila, r }], con las definiciones de las de arriba
+  function analizarFilasC(op, hasta) {
+    var defs = {}, out = [];
+    (op.filas || []).forEach(function (f, k) {
+      if (hasta !== undefined && k > hasta) return;
+      var r = analizarC(f.texto, defs);
+      if (r.def) {
+        if (defs[r.nombre]) r = { error: "«" + r.nombre + "» ya está definido en una fila de arriba" };
+        else defs[r.nombre] = { ast: r.ast };
+      }
+      out.push({ fila: f, r: r, defs: defs });
+    });
+    return out;
+  }
+  function erroresCuant(t, op, k) {
+    var l = op && k !== undefined ? analizarFilasC(op, k) : [{ r: analizarC(t, {}) }];
+    var r = l.length ? l[l.length - 1].r : analizarC(t, {});
+    return r.error ? [r.error] : [];
+  }
+
+  function textoNumC(v) {
+    var s = String(Math.abs(v)).replace(".", ",");
+    return (v < 0 ? "−" : "") + s;
+  }
+  // un valor calculado: entero, fracción (si tiene denominador chico) o decimal
+  function textoValorC(v) {
+    if (Math.abs(v - Math.round(v)) < 1e-9) return textoNumC(Math.round(v));
+    for (var q = 2; q <= 1000; q++) {
+      var p = v * q;
+      if (Math.abs(p - Math.round(p)) < 1e-7) return (v < 0 ? "−" : "") + Math.abs(Math.round(p)) + "/" + q;
+    }
+    return textoNumC(Math.round(v * 1e4) / 1e4);
+  }
+  function claveC(v) { return String(Number(v.toPrecision(12))); }
+  // cuantificadores anidados debajo de cada uno (en el camino más largo)
+  function alturaC(n) {
+    switch (n.t) {
+      case "cuant": n.altura = alturaC(n.cuerpo); return n.altura + 1;
+      case "no": return alturaC(n.a);
+      case "y": case "o": case "imp": case "iff": return Math.max(alturaC(n.a), alturaC(n.b));
+      default: return 0;
+    }
+  }
+  function hijosC(n) {
+    return n.t === "cuant" ? ["cuerpo"] : n.t === "no" ? ["a"] : /^(y|o|imp|iff)$/.test(n.t) ? ["a", "b"] : [];
+  }
+  function algunoC(n, pred) {
+    return pred(n) || hijosC(n).some(function (k) { return algunoC(n[k], pred); });
+  }
+  // todos los nodos de adentro (fórmulas, expresiones y conjuntos)
+  function todosHijosC(n) {
+    switch (n.t) {
+      case "cuant": return [n.conj, n.cuerpo];
+      case "no": case "par": case "neg": return [n.a];
+      case "y": case "o": case "imp": case "iff": case "rel": case "pot": case "bin": case "sop": return [n.a, n.b];
+      case "cadena": return n.exprs;
+      case "pred": return [n.e];
+      case "pert": return [n.e, n.conj];
+      case "comp": return [n.dom, n.cuerpo];
+      case "img": return [n.dom, n.e].concat(n.cuerpo ? [n.cuerpo] : []);
+    }
+    return [];
+  }
+  function ligaC(n) { return n.t === "cuant" || n.t === "comp" || n.t === "img" ? n.v : null; }
+  // variables libres (las que no se cuantifican adentro)
+  function libresC(n) {
+    if (n.t === "var") return [n.v];
+    var l = [], v = ligaC(n);
+    todosHijosC(n).forEach(function (h) {
+      // el dominio de un cuantificador o de un conjunto no ve su variable
+      var propia = h === n.conj || h === n.dom;
+      libresC(h).forEach(function (x) { if ((propia || x !== v) && l.indexOf(x) < 0) l.push(x); });
+    });
+    return l;
+  }
+  // un conjunto sin variables libres se recorre una sola vez (cerrado: true)
+  function marcarCerradosC(n) {
+    if (/^(base|ext|vacio|nom|comp|img|sop)$/.test(n.t)) n.cerrado = !libresC(n).length;
+    todosHijosC(n).forEach(marcarCerradosC);
+  }
+
+  // ------------------------------------------------------------ escritura
+  function exprC(n) {
+    switch (n.t) {
+      case "num": return n.s;
+      case "var": return n.v;
+      case "par": return "(" + exprC(n.a) + ")";
+      case "neg": return "−" + exprC(n.a);
+      case "pot":
+        var e = exprC(n.b), sup = e.split("").map(function (ch) { return SUP_C[ch]; });
+        if (sup.every(Boolean)) return exprC(n.a) + sup.join("");
+        return exprC(n.a) + "^" + (n.b.t === "num" || n.b.t === "var" || n.b.t === "par" ? e : "(" + e + ")");
+      case "bin":
+        if (n.imp) return exprC(n.a) + exprC(n.b);
+        return exprC(n.a) + (n.op === "/" ? "/" : " " + n.op + " ") + exprC(n.b);
+    }
+    return "";
+  }
+  function precSopC(s) { return s.t !== "sop" ? 3 : s.op === "inter" ? 2 : 1; }
+  function textoConjC(s) {
+    switch (s.t) {
+      case "base": return s.texto;
+      case "nom": return s.v;
+      case "ext": return s.texto;
+      case "vacio": return "∅";
+      case "comp": return "{" + s.v + " ∈ " + textoConjC(s.dom) + " / " + textoCuant(s.cuerpo, "barra") + "}";
+      case "img":
+        return "{" + exprC(s.e) + " / " + s.v + " ∈ " + textoConjC(s.dom) +
+          (s.cuerpo ? " ∧ " + textoCuant(s.cuerpo, "barra") : "") + "}";
+      case "sop":
+        var p = precSopC(s), asoc = s.op === "union" || s.op === "inter";
+        var a = textoConjC(s.a), b = textoConjC(s.b);
+        if (precSopC(s.a) < p) a = "(" + a + ")";
+        if (precSopC(s.b) < p || (precSopC(s.b) === p && !(asoc && s.b.op === s.op))) b = "(" + b + ")";
+        return a + SIM_SOP_C[s.op] + b;
+    }
+    return "";
+  }
+  var PREC_C = { cuant: 0, iff: 1, imp: 2, o: 3, y: 4, no: 5 };
+  function precC(n) { return n.t in PREC_C ? PREC_C[n.t] : 6; }
+  function mismoConjC(a, b) { return textoConjC(a) === textoConjC(b); }
+  function sepC(q, estilo) {
+    var barra = estilo === "barra" || (estilo !== "dosPuntos" && q === "E");
+    return barra ? " / " : ": ";
+  }
+  // segmentos [{ t, c }]: lo marcado (lo que cambió en el último paso) en color `col`
+  function segsC(raiz, col, estilo) {
+    var out = [];
+    var put = function (t, marcado) { out.push({ t: t, c: marcado ? col : TINTA }); };
+    var envuelto = function (m, si) { if (si) { put("("); rec(m); put(")"); } else rec(m); };
+    var rec = function (n, sinSimbolo) {
+      switch (n.t) {
+        case "cuant":
+          var vs = [n.v], m = n;
+          while (m.cuerpo.t === "cuant" && m.cuerpo.junto && m.cuerpo.q === n.q && mismoConjC(m.cuerpo.conj, n.conj) &&
+            !!m.cuerpo.marca === !!n.marca) { m = m.cuerpo; vs.push(m.v); }
+          if (!sinSimbolo) put(n.q === "A" ? "∀" : "∃", n.marca);
+          put(vs.join(", ") + " ∈ " + textoConjC(n.conj));
+          put(m.cuerpo.t === "cuant" ? ", " : sepC(m.q, estilo));
+          rec(m.cuerpo);
+          return;
+        case "no":
+          put(n.simbolo || "¬", n.marca);
+          if (n.simbolo === "∄" && n.a.t === "cuant") { rec(n.a, true); return; }
+          envuelto(n.a, n.a.t !== "no");
+          return;
+        case "y": case "o": case "imp": case "iff":
+          var p = precC(n), sim = { y: " ∧ ", o: " ∨ ", imp: " → ", iff: " ↔ " }[n.t];
+          var parA = precC(n.a) < p || (precC(n.a) === p && !(n.a.t === n.t && (n.t === "y" || n.t === "o")));
+          var parB = precC(n.b) < p || (precC(n.b) === p && !(n.b.t === n.t && (n.t === "y" || n.t === "o")));
+          envuelto(n.a, parA);
+          put(sim, n.marca);
+          envuelto(n.b, parB);
+          return;
+        case "rel":
+          put(exprC(n.a) + " ");
+          put(n.op, n.marca);
+          put(" " + exprC(n.b));
+          return;
+        case "cadena":
+          n.exprs.forEach(function (e, k) { if (k) put(" " + n.ops[k - 1] + " "); put(exprC(e)); });
+          return;
+        case "pred":
+          put(exprC(n.e) + " ");
+          put(n.neg ? "no es " + n.p : "es " + n.p, n.marca);
+          return;
+        case "pert":
+          put(exprC(n.e) + " ");
+          put(n.neg ? "∉" : "∈", n.marca);
+          put(" " + textoConjC(n.conj));
+          return;
+      }
+    };
+    rec(raiz);
+    // juntar los pedazos seguidos del mismo color
+    var r = [];
+    out.forEach(function (s) {
+      if (r.length && r[r.length - 1].c === s.c) r[r.length - 1].t += s.t;
+      else r.push({ t: s.t, c: s.c });
+    });
+    return r;
+  }
+  function textoCuant(n, estilo) { return segsC(n, TINTA, estilo).map(function (s) { return s.t; }).join(""); }
+
+  // ------------------------------------------------------------- negación
+  function clonC(n) { return JSON.parse(JSON.stringify(n)); }
+  function sinMarcasC(n) {
+    delete n.marca;
+    hijosC(n).forEach(function (k) { sinMarcasC(n[k]); });
+    return n;
+  }
+  function noC(n) { return { t: "no", a: n, marca: true }; }
+  // ¬c con una ley aplicada (la de más afuera); anota la ley en `leyes`
+  function negarUnoC(c, leyes) {
+    var r;
+    switch (c.t) {
+      case "cuant":
+        r = clonC(c);
+        var m = r, vs = [m.v];
+        m.q = c.q === "A" ? "E" : "A";
+        m.marca = true;
+        while (m.cuerpo.t === "cuant" && m.cuerpo.junto && m.cuerpo.q === c.q && mismoConjC(m.cuerpo.conj, c.conj)) {
+          m = m.cuerpo;
+          m.q = r.q;
+          m.marca = true;
+          vs.push(m.v);
+        }
+        m.cuerpo = noC(m.cuerpo);
+        var x = vs.join(", "), P = "P(" + x + ")";
+        leyes.push(c.q === "A" ? "¬∀" + x + " " + P + " ≡ ∃" + x + " ¬" + P : "¬∃" + x + " " + P + " ≡ ∀" + x + " ¬" + P);
+        return r;
+      case "no":
+        leyes.push(c.simbolo === "∄" ? "¬∄x P(x) ≡ ∃x P(x)" : "Doble negación: ¬¬P ≡ P");
+        return c.a;
+      case "y":
+        leyes.push("De Morgan: ¬(P ∧ Q) ≡ ¬P ∨ ¬Q");
+        return { t: "o", a: noC(c.a), b: noC(c.b), marca: true };
+      case "o":
+        leyes.push("De Morgan: ¬(P ∨ Q) ≡ ¬P ∧ ¬Q");
+        return { t: "y", a: noC(c.a), b: noC(c.b), marca: true };
+      case "imp":
+        leyes.push("¬(P → Q) ≡ P ∧ ¬Q");
+        return { t: "y", a: c.a, b: noC(c.b), marca: true };
+      case "iff":
+        leyes.push("¬(P ↔ Q) ≡ P ↔ ¬Q");
+        return { t: "iff", a: c.a, b: noC(c.b) };
+      case "rel":
+        leyes.push("¬(a " + c.op + " b) ≡ a " + NEG_REL_C[c.op] + " b");
+        return { t: "rel", op: NEG_REL_C[c.op], a: c.a, b: c.b, marca: true };
+      case "cadena":
+        leyes.push("¬(a " + c.ops.join(" b ") + " c) ≡ " + c.ops.map(function (o, k) {
+          return "abc"[k] + " " + NEG_REL_C[o] + " " + "abc"[k + 1];
+        }).join(" ∨ "));
+        r = null;
+        c.ops.forEach(function (o, k) {
+          var rel = { t: "rel", op: NEG_REL_C[o], a: c.exprs[k], b: c.exprs[k + 1], marca: true };
+          r = r ? { t: "o", a: r, b: rel, marca: true } : rel;
+        });
+        return r;
+      case "pred":
+        if (!c.neg && c.p !== "primo") {
+          var otro = c.p === "par" ? "impar" : "par";
+          leyes.push("¬(x es " + c.p + ") ≡ x es " + otro);
+          return { t: "pred", p: otro, e: c.e, neg: false, marca: true };
+        }
+        leyes.push(c.neg ? "¬(x no es " + c.p + ") ≡ x es " + c.p : "¬(x es " + c.p + ") ≡ x no es " + c.p);
+        return { t: "pred", p: c.p, e: c.e, neg: !c.neg, marca: true };
+      case "pert":
+        leyes.push(c.neg ? "¬(x ∉ A) ≡ x ∈ A" : "¬(x ∈ A) ≡ x ∉ A");
+        return { t: "pert", e: c.e, conj: c.conj, neg: !c.neg, marca: true };
+    }
+    return noC(c);
+  }
+  // un paso: se aplica una ley en cada ¬ de más afuera
+  function pasoNegC(n, leyes) {
+    if (n.t === "no") return negarUnoC(n.a, leyes);
+    hijosC(n).forEach(function (k) { n[k] = pasoNegC(n[k], leyes); });
+    return n;
+  }
+  // [{ arbol, nota }]: el primero es ¬(original); la nota de cada uno es la ley
+  // que lleva al siguiente
+  function negarCuant(arbol) {
+    var actual = { t: "no", a: clonC(arbol) }, pasos = [{ arbol: actual }];
+    for (var vuelta = 0; vuelta < 40 && algunoC(actual, function (n) { return n.t === "no"; }); vuelta++) {
+      var leyes = [];
+      actual = pasoNegC(sinMarcasC(clonC(actual)), leyes);
+      pasos[pasos.length - 1].nota = leyes.filter(function (l, k) { return leyes.indexOf(l) === k; }).join("   ");
+      pasos.push({ arbol: actual });
+    }
+    return pasos;
+  }
+
+  // ---------------------------------------------------------- evaluación
+  function mcdC(a, b) { while (b) { var t = a % b; a = b; b = t; } return a; }
+  // primeros n elementos de un conjunto numérico: { vals: [{ v, t }], finito: false }
+  function dominioBaseC(tipo, n) {
+    var vals = [], k;
+    if (tipo === "N" || tipo === "N0") for (k = tipo === "N" ? 1 : 0; vals.length < n; k++) vals.push({ v: k, t: String(k) });
+    else if (tipo === "Zneg") for (k = 1; vals.length < n; k++) vals.push({ v: -k, t: "−" + k });
+    else if (tipo === "Z") {
+      vals.push({ v: 0, t: "0" });
+      for (k = 1; vals.length < n; k++) { vals.push({ v: k, t: String(k) }); if (vals.length < n) vals.push({ v: -k, t: "−" + k }); }
+    } else {
+      // racionales en orden: 0, ±1, ±2, ±1/2, ±3, ±1/3... (por p + q, sin repetir)
+      var pos = tipo !== "Qneg", neg = tipo === "Q" || tipo === "Qneg";
+      if (tipo === "Q" || tipo === "Q0pos") vals.push({ v: 0, t: "0" });
+      for (var s = 2; vals.length < n; s++) {
+        for (var q = 1; q < s && vals.length < n; q++) {
+          var p = s - q;
+          if (mcdC(p, q) !== 1) continue;
+          var t = q === 1 ? String(p) : p + "/" + q;
+          if (pos) vals.push({ v: p / q, t: t });
+          if (neg && vals.length < n) vals.push({ v: -p / q, t: "−" + t });
+        }
+      }
+    }
+    return { vals: vals, finito: false };
+  }
+  function enBaseC(tipo, v) {
+    if (!isFinite(v)) return false;
+    var e = enteroC(v);
+    switch (tipo) {
+      case "N": return e !== null && e >= 1;
+      case "N0": return e !== null && e >= 0;
+      case "Z": return e !== null;
+      case "Zneg": return e !== null && e <= -1;
+      case "Qpos": return v > 0;
+      case "Q0pos": return v >= 0;
+      case "Qneg": return v < 0;
+    }
+    return true; // ℚ, ℝ
+  }
+  function valorExprC(n, env) {
+    switch (n.t) {
+      case "num": return n.v;
+      case "var": return env[n.v];
+      case "par": return valorExprC(n.a, env);
+      case "neg": return -valorExprC(n.a, env);
+      case "pot": return Math.pow(valorExprC(n.a, env), valorExprC(n.b, env));
+      case "bin":
+        var a = valorExprC(n.a, env), b = valorExprC(n.b, env);
+        if (n.op === "+") return a + b;
+        if (n.op === "−") return a - b;
+        if (n.op === "·") return a * b;
+        if (b === 0) return NaN;
+        return n.op === "/" ? a / b : ((a % b) + Math.abs(b)) % Math.abs(b);
+    }
+    return NaN;
+  }
+  function igualC(a, b) { return Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b)); }
+  function enteroC(x) { return isFinite(x) && Math.abs(x - Math.round(x)) < 1e-9 ? Math.round(x) : null; }
+  function esPrimoC(n) {
+    if (n === null || n < 2) return false;
+    for (var d = 2; d * d <= n; d++) if (n % d === 0) return false;
+    return true;
+  }
+  function relC(op, a, b) {
+    if (isNaN(a) || isNaN(b)) return false;
+    switch (op) {
+      case "=": return igualC(a, b);
+      case "≠": return !igualC(a, b);
+      case "<": return a < b && !igualC(a, b);
+      case "≤": return a < b || igualC(a, b);
+      case ">": return a > b && !igualC(a, b);
+      case "≥": return a > b || igualC(a, b);
+      case "|": case "∤":
+        var x = enteroC(a), y = enteroC(b), d = x !== null && y !== null && (x === 0 ? y === 0 : y % x === 0);
+        return op === "|" ? d : x !== null && y !== null && !d;
+    }
+    return false;
+  }
+  // Comprensión sobre ℕ, ℕ₀, ℤ o ℤ⁻ acotada por lo cuantificado (x ≤ 10,
+  // −3 ≤ x ≤ 3, en conjunciones): cuántos elementos del dominio hay que
+  // recorrer para verlos todos, o null.
+  function cotaC(s) {
+    if (s.dom.t !== "base" || !/^(N|N0|Z|Zneg)$/.test(s.dom.tipo)) return null;
+    var lo = -Infinity, hi = Infinity, v = s.v;
+    var cte = function (e) { return libresC(e).length ? null : valorExprC(e, {}); };
+    var par = function (a, op, b) {
+      var c;
+      if (a.t === "var" && a.v === v && (c = cte(b)) !== null) {
+        if (op === "<" || op === "≤") hi = Math.min(hi, c);
+        else if (op === ">" || op === "≥") lo = Math.max(lo, c);
+        else if (op === "=") { lo = Math.max(lo, c); hi = Math.min(hi, c); }
+      } else if (b.t === "var" && b.v === v && (c = cte(a)) !== null) {
+        if (op === "<" || op === "≤") lo = Math.max(lo, c);
+        else if (op === ">" || op === "≥") hi = Math.min(hi, c);
+        else if (op === "=") { lo = Math.max(lo, c); hi = Math.min(hi, c); }
+      }
+    };
+    var ver = function (n) {
+      if (n.t === "y") { ver(n.a); ver(n.b); }
+      else if (n.t === "rel") par(n.a, n.op, n.b);
+      else if (n.t === "cadena") n.ops.forEach(function (o, k) { par(n.exprs[k], o, n.exprs[k + 1]); });
+    };
+    ver(s.cuerpo);
+    var t = s.dom.tipo, cuantos = null;
+    if (hi < lo) return 0;
+    if (t === "N" && isFinite(hi)) cuantos = Math.max(0, Math.floor(hi));
+    else if (t === "N0" && isFinite(hi)) cuantos = Math.max(0, Math.floor(hi) + 1);
+    else if (t === "Zneg" && isFinite(lo)) cuantos = Math.max(0, Math.ceil(-lo));
+    else if (t === "Z" && isFinite(lo) && isFinite(hi)) cuantos = 2 * Math.ceil(Math.max(Math.abs(lo), Math.abs(hi))) + 1;
+    return cuantos !== null && cuantos <= MAX_COTA_C ? cuantos : null;
+  }
+  // El que evalúa: ev(fórmula) -> { v, seguro, testigo: [[variable, valor]] }
+  // (seguro: decidido sin depender de los casos que no se probaron);
+  // dominio(conjunto, n) -> { vals, finito } (los primeros n si es infinito; null
+  // si no se puede recorrer); pertenece(conjunto, valor) -> { v, seguro }.
+  function crearEvalC(casos, defs) {
+    var env = {}, cuenta = 0, memo = [];
+    var escaneo = function (n) { return Math.max(20000, n * 20); };
+    var contar = function () { if (++cuenta > MAX_EVAL_C) throw { demasiados: true }; };
+    var conVar = function (v, valor, f) {
+      var viejo = env[v];
+      env[v] = valor;
+      try { return f(); } finally { env[v] = viejo; }
+    };
+    var dominio = function (s, n) {
+      if (s.t === "nom") return dominio(defs[s.v].ast, n);
+      if (s.cerrado) {
+        for (var k = 0; k < memo.length; k++) if (memo[k].s === s && memo[k].n === n) return memo[k].r;
+      }
+      var r = dominio0(s, n);
+      if (s.cerrado) memo.push({ s: s, n: n, r: r });
+      return r;
+    };
+    var juntar = function (A, B, n) {
+      var out = [], vistos = {}, k = 0;
+      var poner = function (x) { var c = claveC(x.v); if (!vistos[c]) { vistos[c] = true; out.push(x); } };
+      for (k = 0; k < Math.max(A.vals.length, B.vals.length); k++) {
+        if (k < A.vals.length) poner(A.vals[k]);
+        if (k < B.vals.length) poner(B.vals[k]);
+      }
+      var fin = A.finito && B.finito;
+      return { vals: fin ? out : out.slice(0, n), finito: fin };
+    };
+    var filtrar = function (D, s, dentro) {
+      return { vals: D.vals.filter(function (x) { return pertenece(s, x.v).v === dentro; }), finito: D.finito };
+    };
+    var dominio0 = function (s, n) {
+      switch (s.t) {
+        case "base": return s.tipo === "R" ? null : dominioBaseC(s.tipo, n);
+        case "ext": return { vals: s.vals, finito: true };
+        case "vacio": return { vals: [], finito: true };
+        case "comp": case "img":
+          var cota = s.t === "comp" ? cotaC(s) : null;
+          var D = dominio(s.dom, cota !== null ? cota : escaneo(n));
+          if (!D) return null;
+          var fin = D.finito || cota !== null, out = [], vistos = {};
+          for (var k = 0; k < D.vals.length; k++) {
+            if (!fin && out.length >= n) break;
+            var x = D.vals[k];
+            var ok = conVar(s.v, x.v, function () {
+              if (s.cuerpo && !ev(s.cuerpo).v) return null;
+              if (s.t === "comp") return x;
+              var val = valorExprC(s.e, env);
+              return isFinite(val) ? { v: val, t: textoValorC(val) } : null;
+            });
+            if (!ok) continue;
+            var c = claveC(ok.v);
+            if (vistos[c]) continue;
+            vistos[c] = true;
+            out.push(ok);
+          }
+          return { vals: out, finito: fin };
+        case "sop":
+          var A = dominio(s.a, n), B;
+          if (s.op === "union" || s.op === "simdif") {
+            B = dominio(s.b, n);
+            if (!A || !B) return null;
+            if (s.op === "union") return juntar(A, B, n);
+            return juntar(filtrar(A, s.b, false), filtrar(B, s.a, false), n);
+          }
+          if (s.op === "dif") return A ? filtrar(A, s.b, false) : null;
+          // intersección: se recorre la que sea finita
+          if (A && A.finito) return filtrar(A, s.b, true);
+          B = dominio(s.b, n);
+          if (B && B.finito) return filtrar(B, s.a, true);
+          if (A) return filtrar(A, s.b, true);
+          return B ? filtrar(B, s.a, true) : null;
+      }
+      return null;
+    };
+    var pertenece = function (s, v) {
+      switch (s.t) {
+        case "base": return { v: enBaseC(s.tipo, v), seguro: true };
+        case "nom": return pertenece(defs[s.v].ast, v);
+        case "ext": return { v: s.vals.some(function (x) { return igualC(x.v, v); }), seguro: true };
+        case "vacio": return { v: false, seguro: true };
+        case "comp":
+          var p = pertenece(s.dom, v);
+          if (!p.v) return p;
+          var c = conVar(s.v, v, function () { return ev(s.cuerpo); });
+          return { v: c.v, seguro: p.seguro && c.seguro };
+        case "img":
+          var D = dominio(s, escaneo(casos));
+          if (!D) throw { noEvaluable: true };
+          var esta = D.vals.some(function (x) { return igualC(x.v, v); });
+          return { v: esta, seguro: esta || D.finito };
+        case "sop":
+          var a = pertenece(s.a, v), b = pertenece(s.b, v);
+          var r = s.op === "union" ? a.v || b.v : s.op === "inter" ? a.v && b.v : s.op === "dif" ? a.v && !b.v : a.v !== b.v;
+          // decide uno solo si es seguro y alcanza
+          var seguro = a.seguro && b.seguro ||
+            (s.op === "union" && ((a.v && a.seguro) || (b.v && b.seguro))) ||
+            (s.op === "inter" && ((!a.v && a.seguro) || (!b.v && b.seguro))) ||
+            (s.op === "dif" && ((!a.v && a.seguro) || (b.v && b.seguro)));
+          return { v: r, seguro: !!seguro };
+      }
+      return { v: false, seguro: false };
+    };
+    var ev = function (n) {
+      switch (n.t) {
+        case "rel": case "cadena": case "pred": case "pert":
+          contar();
+          var v, seguro = true;
+          if (n.t === "rel") v = relC(n.op, valorExprC(n.a, env), valorExprC(n.b, env));
+          else if (n.t === "cadena") {
+            var xs = n.exprs.map(function (e) { return valorExprC(e, env); });
+            v = n.ops.every(function (o, k) { return relC(o, xs[k], xs[k + 1]); });
+          } else if (n.t === "pert") {
+            var p = pertenece(n.conj, valorExprC(n.e, env));
+            v = n.neg ? !p.v : p.v;
+            seguro = p.seguro;
+          } else {
+            var e = enteroC(valorExprC(n.e, env));
+            v = n.p === "primo" ? esPrimoC(e) : e !== null && Math.abs(e % 2) === (n.p === "par" ? 0 : 1);
+            if (n.neg) v = !v;
+          }
+          return { v: v, seguro: seguro };
+        case "no":
+          var r = ev(n.a);
+          return { v: !r.v, seguro: r.seguro, testigo: r.testigo };
+        case "y": case "o":
+          var corta = n.t === "o", a = ev(n.a);
+          if (a.v === corta && a.seguro) return { v: corta, seguro: true };
+          var b = ev(n.b);
+          if (b.v === corta && b.seguro) return { v: corta, seguro: true };
+          return { v: corta ? a.v || b.v : a.v && b.v, seguro: a.seguro && b.seguro };
+        case "imp":
+          var p1 = ev(n.a);
+          if (!p1.v && p1.seguro) return { v: true, seguro: true };
+          var q = ev(n.b);
+          if (q.v && q.seguro) return { v: true, seguro: true };
+          return { v: !p1.v || q.v, seguro: p1.seguro && q.seguro };
+        case "iff":
+          var l = ev(n.a), m = ev(n.b);
+          return { v: l.v === m.v, seguro: l.seguro && m.seguro };
+        case "cuant":
+          var D = dominio(n.conj, tamC(n, casos));
+          if (!D) throw { noEvaluable: true };
+          var todo = n.q === "A", seguros = D.finito, pendiente = null, viejo = env[n.v];
+          try {
+            for (var k = 0; k < D.vals.length; k++) {
+              env[n.v] = D.vals[k].v;
+              var c = ev(n.cuerpo);
+              if (c.v !== todo) {
+                var t = [[n.v, D.vals[k].t, D.vals[k].v]].concat(c.testigo || []);
+                if (c.seguro) return { v: !todo, seguro: true, testigo: t };
+                if (!pendiente) pendiente = t;
+              } else if (!c.seguro) seguros = false;
+            }
+          } finally { env[n.v] = viejo; }
+          if (pendiente) return { v: !todo, seguro: false, testigo: pendiente };
+          return { v: todo, seguro: seguros };
+      }
+      return { v: false, seguro: false };
+    };
+    // el valor de una fórmula con las variables en esos valores: { x: 3 }
+    var evCon = function (n, vals) {
+      var viejos = {};
+      Object.keys(vals).forEach(function (k) { viejos[k] = env[k]; env[k] = vals[k]; });
+      try { return ev(n); } finally { Object.keys(vals).forEach(function (k) { env[k] = viejos[k]; }); }
+    };
+    return { ev: ev, dominio: dominio, pertenece: pertenece, evCon: evCon };
+  }
+  function tamC(n, casos) { return Math.max(10, Math.round(casos / Math.pow(10, n.altura || 0))); }
+  var NO_EVALUABLE_C = "Hay un conjunto que no se puede recorrer (ℝ no es numerable): no se puede averiguar el valor de verdad probando casos.";
+  function evaluarCuant(arbol, casos, defs) {
+    var E = crearEvalC(casos, defs || {});
+    try {
+      var r = E.ev(arbol);
+      // qué casos se probaron de la variable del cuantificador de afuera
+      var n = arbol.t === "no" && arbol.a.t === "cuant" ? arbol.a : arbol;
+      if (n.t === "cuant") r.probados = casosProbadosC(n, E.dominio(n.conj, tamC(n, casos)), tamC(n, casos));
+      return r;
+    } catch (e) {
+      if (e && e.noEvaluable) return { noEvaluable: NO_EVALUABLE_C };
+      if (e && e.demasiados) return { noEvaluable: "Hay demasiados casos para probar (más de " + miles(MAX_EVAL_C) + ")." };
+      throw e;
+    }
+  }
+  function casosProbadosC(n, D, tam) {
+    var v = D.vals, x = n.v, ult = v[v.length - 1];
+    if (!v.length) return "";
+    var seguidos = v.length > 2 && v.every(function (e, k) { return !k || e.v - v[k - 1].v === v[1].v - v[0].v; }) &&
+      Math.abs(v[1].v - v[0].v) === 1;
+    if (seguidos) return x + " = " + v[0].t + ", " + v[1].t + ", …, " + (ult.v < 0 ? "−" + miles(-ult.v) : miles(ult.v));
+    return (v.length < tam ? "los " + miles(v.length) + " elementos de " + textoConjC(n.conj) + " que se encontraron: "
+      : "los primeros " + miles(v.length) + " elementos de " + textoConjC(n.conj) + ": ") +
+      v.slice(0, 5).map(function (e) { return e.t; }).join(", ") + (v.length > 5 ? ", …" : "");
+  }
+  // renglón (gris) que justifica el valor de verdad
+  function justificarCuant(arbol, r) {
+    if (r.noEvaluable) return r.noEvaluable;
+    var testigo = (r.testigo || []).map(function (p) { return p[0] + " = " + p[1]; }).join(", ");
+    var n = arbol, neg = false;
+    // ∄ (o ¬∀, ¬∃): se explica el cuantificador de adentro, al revés
+    if (n.t === "no" && n.a.t === "cuant") { n = n.a; neg = true; }
+    if (n.t !== "cuant") return r.seguro ? "" : "Según los casos probados (no es una demostración).";
+    var A = textoConjC(n.conj), todo = n.q === "A", v = neg ? !r.v : r.v;
+    var aviso = " Probar casos no lo demuestra.";
+    if (todo) {
+      if (v && r.seguro) return "Se cumple para todos los elementos de " + A + ".";
+      if (v) return "Se cumple en todos los casos probados (" + r.probados + ")." + aviso;
+      if (r.seguro) return "Contraejemplo: " + testigo + ".";
+      return "No se cumple para " + testigo + " con los casos probados." + aviso;
+    }
+    if (v && r.seguro) return "Por ejemplo, " + testigo + ".";
+    if (v) return "Con " + testigo + " se cumple en los casos probados." + aviso;
+    if (r.seguro) return "Ningún elemento de " + A + " cumple.";
+    return "Ningún caso probado cumple (" + r.probados + ")." + aviso;
+  }
+  // el conjunto por extensión, para escribirlo: «{1, 2, …, 9}», «{2, 4, 6, …}»,
+  // «{…, −2, 0, 2, …}» o null si no se puede recorrer
+  function extensionC(ast, defs, L) {
+    var E = crearEvalC(1000, defs), D;
+    try { D = E.dominio(ast, L + 1); } catch (e) { return null; }
+    if (!D) return null;
+    var vals = D.vals.slice().sort(function (a, b) { return a.v - b.v; });
+    if (!vals.length) return D.finito ? "∅" : null;
+    var ts = vals.map(function (e) { return e.t; });
+    if (D.finito || D.vals.length <= L) {
+      if (ts.length > L) ts = ts.slice(0, L - 1).concat(["…", ts[ts.length - 1]]);
+      return "{" + ts.join(", ") + "}";
+    }
+    // infinito: se muestran los primeros que se encontraron
+    ts = D.vals.slice(0, L).sort(function (a, b) { return a.v - b.v; }).map(function (e) { return e.t; });
+    var neg = D.vals.some(function (e) { return e.v < 0; }), pos = D.vals.some(function (e) { return e.v > 0; });
+    return "{" + (neg ? "…, " : "") + ts.join(", ") + (pos || !neg ? ", …" : "") + "}";
+  }
+
+  // ---- tabla de verdad del contraejemplo (como en Relaciones binarias):
+  //   Contraejemplo: para x = 3, se tiene:
+  //       x > 2 → x² > 9          (con las variables)
+  //       3 > 2 → 3² > 9          (con los valores)
+  //         V   →   F             (V verde, F rojo, debajo de cada parte)
+  //             F                 (se resuelve un conectivo por renglón:
+  //                                ¬ antes que ∧, ∨, → y ↔)
+  // Solo si lo que queda después de los ∀ del contraejemplo no tiene más
+  // cuantificadores. null si no corresponde.
+  function contraejemploC(arbol, r, defs, casos) {
+    if (!r || r.noEvaluable || !r.seguro || r.v || arbol.t !== "cuant" || arbol.q !== "A" || !r.testigo) return null;
+    var V = {}, num = {}, n = arbol;
+    r.testigo.forEach(function (p) { V[p[0]] = { t: p[1] }; num[p[0]] = p[2]; });
+    while (n.t === "cuant" && V[n.v]) n = n.cuerpo;
+    if (n.t === "cuant" || algunoC(n, function (m) { return m.t === "cuant"; })) return null;
+    var E = crearEvalC(casos, defs || {});
+    var valorAtomo = function (a) { try { return !!E.evCon(a, num).v; } catch (e) { return false; } };
+    return {
+      para: r.testigo.map(function (p) { return p[0] + " = " + p[1]; }).join(", "),
+      cuerpo: n, V: V, valorAtomo: valorAtomo,
+    };
+  }
+  function exprValC(n, V) {
+    switch (n.t) {
+      case "var": var t = V[n.v] ? V[n.v].t : n.v; return /^−|\//.test(t) ? "(" + t + ")" : t;
+      case "num": return n.s;
+      case "par": return "(" + exprValC(n.a, V) + ")";
+      case "neg": return "−" + exprValC(n.a, V);
+      case "pot":
+        var b = exprValC(n.a, V), e = exprValC(n.b, V), sup = e.split("").map(function (ch) { return SUP_C[ch]; });
+        if (sup.every(Boolean)) return b + sup.join("");
+        return b + "^" + (/^[\d]+$/.test(e) || /^\(.*\)$/.test(e) ? e : "(" + e + ")");
+      case "bin":
+        var a = exprValC(n.a, V), c = exprValC(n.b, V);
+        if (n.imp) return a + (/^[\d(]/.test(c) && /[\d)]$/.test(a) ? "·" : "") + c;
+        return a + (n.op === "/" ? "/" : " " + n.op + " ") + c;
+    }
+    return "";
+  }
+  // el átomo escrito con las variables (V = null) o con los valores
+  function textoAtomoC(n, V) {
+    var ex = function (e) { return V ? exprValC(e, V) : exprC(e); };
+    switch (n.t) {
+      case "rel": return ex(n.a) + " " + n.op + " " + ex(n.b);
+      case "cadena": return n.exprs.map(function (e, k) { return (k ? " " + n.ops[k - 1] + " " : "") + ex(e); }).join("");
+      case "pred": return ex(n.e) + (n.neg ? " no es " : " es ") + n.p;
+      case "pert": return ex(n.e) + (n.neg ? " ∉ " : " ∈ ") + textoConjC(n.conj);
+    }
+    return "";
+  }
+  // la fórmula como piezas: { t, nodo, tipo: atomo / op / par / esp }
+  function piezasTablaC(raiz, V) {
+    var out = [];
+    var put = function (t, nodo, tipo) { out.push({ t: t, nodo: nodo, tipo: tipo }); };
+    var envuelto = function (m, si) { if (si) { put("(", m, "par"); rec(m); put(")", m, "par"); } else rec(m); };
+    var rec = function (n) {
+      switch (n.t) {
+        case "no":
+          put(n.simbolo || "¬", n, "op");
+          envuelto(n.a, n.a.t !== "no");
+          return;
+        case "y": case "o": case "imp": case "iff":
+          var p = precC(n);
+          var parA = precC(n.a) < p || (precC(n.a) === p && !(n.a.t === n.t && (n.t === "y" || n.t === "o")));
+          var parB = precC(n.b) < p || (precC(n.b) === p && !(n.b.t === n.t && (n.t === "y" || n.t === "o")));
+          envuelto(n.a, parA);
+          put(" ", null, "esp");
+          put({ y: "∧", o: "∨", imp: "→", iff: "↔" }[n.t], n, "op");
+          put(" ", null, "esp");
+          envuelto(n.b, parB);
+          return;
+        default:
+          put(textoAtomoC(n, V), n, "atomo");
+      }
+    };
+    rec(raiz);
+    return out;
+  }
+  // renglones de la tabla: [[{ t, x (centro), color }]] a partir de las piezas
+  // ubicadas (x de cada centro)
+  function renglonesTablaC(cuerpo, piezas, valorAtomo) {
+    var padre = new Map(), val = new Map(), PRI = { no: 0, y: 1, o: 2, imp: 3, iff: 4 };
+    (function marcar(n) {
+      todosHijosFormulaC(n).forEach(function (h) { padre.set(h, n); marcar(h); });
+      if (!todosHijosFormulaC(n).length) val.set(n, valorAtomo(n));
+    })(cuerpo);
+    var arriba = function (n) { for (var p = padre.get(n); p; p = padre.get(p)) if (val.has(p)) return true; return false; };
+    var renglones = [];
+    for (var vuelta = 0; vuelta < 60; vuelta++) {
+      var fila = [];
+      piezas.forEach(function (pz) {
+        if (pz.tipo === "esp") return;
+        var n = pz.nodo;
+        if (pz.tipo === "par") { if (!val.has(n) && !arriba(n)) fila.push({ t: pz.t, x: pz.x, color: TINTA }); return; }
+        if (arriba(n)) return;
+        if (val.has(n)) fila.push({ t: val.get(n) ? "V" : "F", x: pz.x, color: val.get(n) ? VERDE_VF : ROJO_VF });
+        else fila.push({ t: pz.t, x: pz.x, color: TINTA });
+      });
+      renglones.push(fila);
+      if (val.has(cuerpo)) break;
+      // el próximo conectivo: con sus partes ya resueltas, ¬ antes que ∧, ∨, →, ↔
+      var elegido = null;
+      piezas.forEach(function (pz) {
+        var n = pz.nodo;
+        if (pz.tipo !== "op" || val.has(n)) return;
+        if (!todosHijosFormulaC(n).every(function (h) { return val.has(h); })) return;
+        if (!elegido || PRI[n.t] < PRI[elegido.t]) elegido = n;
+      });
+      if (!elegido) break;
+      var a = val.get(elegido.a), b = val.get(elegido.b);
+      val.set(elegido, elegido.t === "no" ? !a : elegido.t === "y" ? a && b : elegido.t === "o" ? a || b
+        : elegido.t === "imp" ? !a || b : a === b);
+    }
+    return renglones;
+  }
+  function todosHijosFormulaC(n) {
+    return n.t === "no" ? [n.a] : /^(y|o|imp|iff)$/.test(n.t) ? [n.a, n.b] : [];
+  }
+
+  // ------------------------------------------------------------- dibujo
+  function generarCuant(op, ox, oy, agregar) {
+    var fuente = FUENTES[op.fuente] || FUENTES.codigo, tam = TAMANOS[op.tamTexto] || 20, lh = tam * fuente.lh;
+    var chico = Math.round(tam * 0.75), lhc = chico * fuente.lh, casos = +op.casos || 1000, estilo = op.separador;
+    var y = oy;
+    var renglonSegs = function (x, yy, segs) {
+      var w = 0;
+      segs.forEach(function (s) {
+        agregar(texto(x + w, yy, s.t, tam, fuente, s.c, "left"));
+        w += medirExacto(s.t, tam, fuente);
+      });
+      return w;
+    };
+    var valor = function (x, arbol, color, titulo, defs) {
+      var r = evaluarCuant(arbol, casos, defs);
+      if (r.noEvaluable) {
+        agregar(texto(x, y, titulo + ": no se puede averiguar", tam, fuente, TINTA, "left"));
+        y += lh;
+      } else {
+        var izq = titulo + ": ", vf = r.v ? "V" : "F", xv = x + medir(izq, tam, fuente), wv = medir(vf, tam, fuente), p = tam * 0.25;
+        agregar(texto(x, y, izq, tam, fuente, TINTA, "left"));
+        agregar(texto(xv, y, vf, tam, fuente, color, "left"));
+        agregar(base("rectangle", { x: xv - p, y: y - p * 0.6, width: wv + 2 * p, height: lh + p * 1.2,
+          strokeColor: color, strokeWidth: 2, roundness: { type: 3 } }));
+        y += lh + p;
+      }
+      var ce = op.justificar && op.tablaCE ? contraejemploC(arbol, r, defs, casos) : null;
+      if (op.justificar) {
+        var j = ce ? "Contraejemplo: para " + ce.para + ", se tiene:" : justificarCuant(arbol, r);
+        if (j) { agregar(texto(x, y, j, chico, fuente, GUIA, "left")); y += lhc; }
+      }
+      if (ce) {
+        // la fórmula con las variables, con los valores y la tabla de verdad debajo
+        var x3 = x + tam * 1.5, alto = lh + 4;
+        y += lh * 0.25;
+        agregar(texto(x3, y, piezasTablaC(ce.cuerpo, null).map(function (p) { return p.t; }).join(""), tam, fuente, TINTA, "left"));
+        y += alto;
+        var piezas = piezasTablaC(ce.cuerpo, ce.V), xx = x3;
+        piezas.forEach(function (p) { var w = medirExacto(p.t, tam, fuente); p.x = xx + w / 2; xx += w; });
+        agregar(texto(x3, y, piezas.map(function (p) { return p.t; }).join(""), tam, fuente, TINTA, "left"));
+        y += alto * 1.5;
+        renglonesTablaC(ce.cuerpo, piezas, ce.valorAtomo).forEach(function (fila) {
+          fila.forEach(function (e) { agregar(texto(e.x, y, e.t, tam, fuente, e.color, "center")); });
+          y += alto * 1.25;
+        });
+      }
+      y += lh * 0.4;
+    };
+    var hayProp = false;
+    analizarFilasC(op).forEach(function (it) {
+      var fila = it.fila, R = it.r, defs = it.defs;
+      if (R.error) return;
+      if (R.def) {
+        // A = {x ∈ ℕ / x < 10} = {1, 2, …, 9}
+        nuevoPaso();
+        if (hayProp) y += lh * 0.3;
+        var izq = R.nombre + " = ", def = textoConjC(R.ast), w0 = medir(izq, tam, fuente);
+        agregar(texto(ox, y, R.nombre, tam, fuente, fila.color, "left"));
+        agregar(texto(ox + medir(R.nombre, tam, fuente), y, " = " + def, tam, fuente, TINTA, "left"));
+        var ext = op.extension && R.ast.t !== "ext" && R.ast.t !== "base" ? extensionC(R.ast, defs, 12) : null;
+        if (ext && ext !== def) agregar(texto(ox + w0 + medir(def, tam, fuente), y, " = " + ext, tam, fuente, TINTA, "left"));
+        y += lh * 1.25;
+        if (hayProp) y += lh * 0.5;
+        return;
+      }
+      if (!hayProp) y += lh * 0.4;
+      hayProp = true;
+      nuevoPaso();
+      var w1 = renglonSegs(ox, y, segsC(R.arbol, TINTA, estilo));
+      agregar(trazo([[ox, y + lh + 2], [ox + w1, y + lh + 2]], { strokeColor: fila.color, strokeWidth: 1.5 }));
+      y += lh * 1.4;
+      if (op.valor) { nuevoPaso(); valor(ox, R.arbol, fila.color, "Valor de verdad", defs); }
+      if (op.negacion) {
+        y += lh * 0.3;
+        if (op.titulos) {
+          var ts = tamTitulo(tam);
+          agregar(texto(ox, y, "Negación", ts, fuente, fila.color, "left"));
+          y += ts * fuente.lh + lh * 0.3;
+        }
+        var pasos = negarCuant(R.arbol), x0 = ox + medir("≡ ", tam, fuente);
+        pasos.forEach(function (p, k) {
+          nuevoPaso();
+          var col = COLORES_PASO_C[(k - 1 + COLORES_PASO_C.length) % COLORES_PASO_C.length];
+          if (k) agregar(texto(x0, y, "≡ ", tam, fuente, TINTA, "right"));
+          var w = renglonSegs(x0, y, segsC(p.arbol, col, estilo));
+          if (op.notas && p.nota)
+            agregar(texto(x0 + w + tam * 1.2, y + (lh - lhc) / 2, p.nota, chico, fuente, COLORES_PASO_C[k % COLORES_PASO_C.length], "left"));
+          y += lh * 1.2;
+        });
+        if (op.valor) { y += lh * 0.3; nuevoPaso(); valor(ox, pasos[pasos.length - 1].arbol, fila.color, "Valor de verdad de la negación", defs); }
+      }
+      y += lh * 1.2;
+    });
+  }
+
+  // ejercicios al azar
+  function aleatorioCuant(azar, dificultad) {
+    var a = azar.entero(2, 9), b = azar.entero(2, 12), c = azar.entero(1, 5);
+    var S = azar.elegir(["ℕ", "ℤ", "ℕ₀"]);
+    var fin = azar.elegir(["{1, 2, 3, 4, 5}", "{−2, −1, 0, 1, 2}", "{0, 2, 4, …, 20}", "{1, 2, …, 10}"]);
+    var opciones;
+    if (dificultad === "facil") opciones = [
+      "∀x ∈ " + S + ": x + " + a + " > " + b, "∃x ∈ " + S + " / " + a + "x = " + b, "∀x ∈ " + S + ": x² ≥ x",
+      "∃x ∈ " + S + " / x² = " + (c * c), "∀x ∈ " + fin + ": x < " + b, "∃x ∈ " + fin + " / x + " + a + " = " + b,
+      "∀n ∈ ℕ: " + a + " | " + a + "n", "∃x ∈ ℤ / x + " + a + " = 0",
+    ];
+    else if (dificultad === "media") opciones = [
+      "∀x ∈ " + S + ": x > " + c + " → x² > " + (c * c), "∃x ∈ " + S + " / x es par ∧ x > " + b,
+      "∀n ∈ ℕ: n es primo → n es impar", "∀x ∈ " + fin + ": x es par ∨ x < " + a,
+      "∃x ∈ ℤ / x² < " + b + " ∧ x > " + c, "∀n ∈ ℕ: 2 | n(n + 1)", "∀x ∈ " + S + ": " + c + " ≤ x → x² ≥ " + c + "x",
+      "∃x ∈ " + fin + " / x² − " + a + " = x",
+    ];
+    else opciones = [
+      "∀x ∈ " + S + ", ∃y ∈ " + S + " / y > x", "∃x ∈ " + S + ", ∀y ∈ " + S + ": x ≤ y", "∀x ∈ ℤ, ∃y ∈ ℤ / x + y = 0",
+      "∃x ∈ ℤ, ∀y ∈ ℤ: x · y = y", "∀x ∈ ℕ, ∃y ∈ ℕ / y = x + " + a, "∀x, y ∈ " + fin + ": x + y < " + (b + 10),
+      "∃x ∈ ℕ, ∀y ∈ ℕ: x | y", "∀x ∈ ℕ, ∃y ∈ ℕ / x < y ∧ y es primo",
+    ];
+    return azar.elegir(opciones);
+  }
+
   // ============================================ ESTRUCTURAS ALGEBRAICAS
   // La estructura es un par ordenado (A, *) o una terna ordenada (A, *, ∘):
   // cada fila define una de sus operaciones con su formula: "x * y = x + y - 3"
@@ -17914,6 +19171,24 @@
     };
   }
   ["simpLogica", "simpBoole", "simpConjuntos"].forEach(function (k) { ENUNCIADOS[k] = enunciadoSimp(k); });
+  ENUNCIADOS.cuantificadores = function (op) {
+    var P = [], D = [];
+    analizarFilasC(op).forEach(function (it) {
+      if (it.r.error) return;
+      if (it.r.def) D.push(it.r.nombre + " = " + textoConjC(it.r.ast));
+      else P.push(textoCuant(it.r.arbol, op.separador));
+    });
+    if (!P.length) return [];
+    var intro = D.length ? [(D.length > 1 ? "Sean los conjuntos " : "Sea el conjunto ") + unirY(D) + "."] : [];
+    return intro.concat(enunciadoPropC(op, P));
+  };
+  function enunciadoPropC(op, P) {
+    var que = [op.negacion && "escribir la negación", op.valor && "determinar el valor de verdad"].filter(Boolean);
+    if (!que.length) que = ["leer"];
+    var de = op.negacion && op.valor ? " de cada una y el de su negación" : "";
+    if (P.length === 1) return [capEn("Dada la proposición " + P[0] + ", " + que.join(" y ") + (op.negacion && op.valor ? " de ambas" : "")) + "."];
+    return [capEn("Dadas las siguientes proposiciones, " + que.join(" y ") + de) + ":"].concat(letrasEn(P));
+  }
 
   // Exponentes en el enunciado: lo que sigue a ^ (entre paréntesis, o un número
   // o una letra) se dibuja como un texto aparte, más chico y subido, como en
@@ -20859,6 +22134,61 @@
       },
     },
 
+    cuantificadores: {
+      titulo: "Cuantificadores",
+      dibujo: "proposición", femenino: true,
+      clave: "pizarra-generador-cuantificadores",
+      defecto: {
+        filas: [{ texto: "∀x ∈ ℕ: x² ≥ x", color: COLORES[0] }],
+        negacion: true, notas: true, valor: true, justificar: true, casos: 1000, separador: "mixto", titulos: true, extension: true, tablaCE: true,
+        tamTexto: "M", fuente: "codigo",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
+      },
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioCuant,
+      agregarFila: "+ Proposición",
+      placeholder: "Ej: ∀x ∈ ℕ: x² ≥ x  ·  ∃x ∈ A / x + 3 = 0  ·  A = {x ∈ ℤ / x² < 10}",
+      simbolos: [["∀", "∀", "Para todo"], ["∃", "∃", "Existe"], ["∄", "∄", "No existe"], ["∈", " ∈ ", "Pertenece"],
+        ["ℕ", "ℕ", "Naturales (desde 1)"], ["ℕ₀", "ℕ₀", "Naturales con el 0"], ["ℤ", "ℤ", "Enteros"], ["ℚ", "ℚ", "Racionales"],
+        ["ℝ", "ℝ", "Reales (no se evalúa)"], ["/", " / ", "Tal que"], ["¬", "¬", "Negación"], ["∧", " ∧ ", "Conjunción"],
+        ["∨", " ∨ ", "Disyunción"], ["→", " → ", "Condicional"], ["↔", " ↔ ", "Bicondicional"],
+        ["≤", " ≤ ", "Menor o igual"], ["≥", " ≥ ", "Mayor o igual"], ["≠", " ≠ ", "Distinto"], ["|", " | ", "Divide a"],
+        ["²", "²", "Al cuadrado (también ^2)"], ["∉", " ∉ ", "No pertenece"], ["{ / }", "{x ∈ ℕ / }", "Conjunto por comprensión"],
+        ["∪", " ∪ ", "Unión"], ["∩", " ∩ ", "Intersección"], ["Δ", " Δ ", "Diferencia simétrica"], ["∅", "∅", "Conjunto vacío"]],
+      ayuda: "Cada fila es una proposición con cuantificadores o la definición de un conjunto que usan las filas de abajo. " +
+        "Conjuntos: por extensión A = {1, 2, 3} o {1, 2, …, 20}; por comprensión B = {x ∈ ℕ / x es par ∧ x ≤ 10}; " +
+        "por imagen P = {2k / k ∈ ℤ} o {x² / x ∈ A ∧ x > 0}; con operaciones C = A ∪ B, A ∩ B, A − B, A Δ B, ℤ − {0}. " +
+        "En las proposiciones se usan con ∈ y ∉: ∀x ∈ A: x ∈ B. Las condiciones aceptan también ==, % (o mod) y ** " +
+        "como en Conjuntos. Proposiciones: ∀x ∈ ℕ: x² ≥ x, ∃x ∈ ℤ / x + 3 = 0, " +
+        "∀x ∈ ℕ, ∃y ∈ ℕ / y > x, ∀x, y ∈ ℤ: x + y = y + x. Conjuntos: ℕ (desde 1), ℕ₀, ℤ, ℤ⁻, ℚ, ℚ⁺, ℝ o uno finito " +
+        "({1, 2, 3}, {1, 2, …, 20}). Relaciones: = ≠ < > ≤ ≥, a | b (a divide a b), x es par / impar / primo; " +
+        "conectivos ¬ ∧ ∨ → ↔. Se escribe la negación paso a paso y se averigua el valor de verdad probando casos: " +
+        "en un conjunto finito, todos; en uno infinito, los primeros (1000 por defecto). Un contraejemplo de un ∀ " +
+        "o un ejemplo de un ∃ deciden; si solo se comprobó en los casos probados, se avisa. Con ℝ no se evalúa. " +
+        "Seleccioná una ya insertada para editarla.",
+      erroresFila: erroresCuant,
+      posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 200 }; },
+      generar: generarCuant,
+      opciones: function (ui, op) {
+        var tam = Object.keys(TAMANOS).map(function (k) { return [k, k]; });
+        ui.arriba(function () {
+          ui.chk("Negación paso a paso", "negacion", true);
+          if (op.negacion) ui.chk("Escribir la ley usada en cada paso", "notas");
+          ui.chk("Valor de verdad", "valor", true);
+          if (op.valor) {
+            ui.chk("Justificar (contraejemplo, ejemplo o casos probados)", "justificar", true);
+            if (op.justificar) ui.chk("Contraejemplo con tabla de verdad", "tablaCE");
+            ui.seg("Casos a probar en ℕ, ℤ, ℚ", "casos", [[100, "100"], [1000, "1000"], [10000, "10000"]]);
+          }
+        });
+        ui.chk("Escribir los conjuntos definidos por extensión", "extension");
+        ui.seg("Separador", "separador", [["mixto", "∀ … :   ∃ … /"], ["dosPuntos", "Siempre :"], ["barra", "Siempre /"]]);
+        ui.seg("Texto", "tamTexto", tam);
+        ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
+        ui.chk("Título («Negación»)", "titulos");
+      },
+    },
+
     simpLogica: genSimp("logica", {
       clave: "pizarra-generador-simp-logica",
       filas: [{ texto: "¬(p → q) ∨ (p ∧ q)", color: COLORES[0] }],
@@ -21202,6 +22532,28 @@
         filas: [{ texto: "p → q, q → r, p ∴ r", color: COLORES[0] }, { texto: "p ∨ q, ¬p ∴ q", color: COLORES[2] },
           { texto: "p → q, q ∴ p", color: COLORES[1] }] }),
     ],
+    cuantificadores: [
+      ej("Universal verdadera", "∀x ∈ ℕ: x² ≥ x", { filas: filasEj(["∀x ∈ ℕ: x² ≥ x"]) }),
+      ej("Universal falsa", "∀x ∈ ℤ: x² > x (contraejemplo)", { filas: filasEj(["∀x ∈ ℤ: x² > x"]) }),
+      ej("Existencial", "∃x ∈ ℤ / x + 3 = 0 y en ℕ", { filas: filasEj(["∃x ∈ ℤ / x + 3 = 0", "∃x ∈ ℕ / x + 3 = 0"]) }),
+      ej("Con condicional", "∀x ∈ ℕ: x > 2 → x² > 4", { filas: filasEj(["∀x ∈ ℕ: x > 2 → x² > 4"]) }),
+      ej("Conjunto finito", "∀x ∈ {1, 2, …, 10}: x es par ∨ x < 5", { filas: filasEj(["∀x ∈ {1, 2, …, 10}: x es par ∨ x < 5"]) }),
+      ej("Divisibilidad", "∀n ∈ ℕ: 6 | n³ − n", { filas: filasEj(["∀n ∈ ℕ: 6 | n³ − n"]) }),
+      ej("Primos", "∀n ∈ ℕ: n es primo → n es impar", { filas: filasEj(["∀n ∈ ℕ: n es primo → n es impar"]) }),
+      ej("Dos cuantificadores", "∀x ∃y y ∃x ∀y", { filas: filasEj(["∀x ∈ ℕ, ∃y ∈ ℕ / y > x", "∃x ∈ ℕ, ∀y ∈ ℕ: x ≤ y"]) }),
+      ej("Inverso aditivo", "∀x ∈ ℤ, ∃y ∈ ℤ / x + y = 0", { filas: filasEj(["∀x ∈ ℤ, ∃y ∈ ℤ / x + y = 0"]) }),
+      ej("Racionales", "∃x ∈ ℚ / 3x = 2", { filas: filasEj(["∃x ∈ ℚ / 3x = 2"]) }),
+      ej("En los reales", "∀x ∈ ℝ: x² ≥ 0 (no se evalúa)", { filas: filasEj(["∀x ∈ ℝ: x² ≥ 0"]) }),
+      ej("Por extensión y comprensión", "A = {1, …, 6}, B = {x ∈ ℕ / x es par ∧ x ≤ 10}", { filas: filasEj([
+        "A = {1, 2, 3, 4, 5, 6}", "B = {x ∈ ℕ / x es par ∧ x ≤ 10}", "∀x ∈ A: x ∈ B ∨ x es impar", "∃x ∈ A ∩ B / x > 5"]) }),
+      ej("Inclusión", "B = {x² / x ∈ A}: ¿B ⊆ A?", { filas: filasEj([
+        "A = {x ∈ ℤ / −3 ≤ x ≤ 3}", "B = {x² / x ∈ A}", "∀x ∈ B: x ∈ A"]) }),
+      ej("Pares por imagen", "P = {2k / k ∈ ℤ}", { filas: filasEj([
+        "P = {2k / k ∈ ℤ}", "∀x ∈ P: x es par", "∀x ∈ ℤ: x ∈ P ∨ x + 1 ∈ P"]) }),
+      ej("Operaciones entre conjuntos", "A − B, A ∪ B y ℤ − {0}", { filas: filasEj([
+        "A = {1, 2, …, 10}", "B = {x ∈ ℕ / x % 3 == 0}", "∃x ∈ A − B / x es primo ∧ x > 5", "∀x ∈ A ∪ B: x ≤ 10",
+        "∀x ∈ ℤ − {0}: x² > 0"]) }),
+    ],
     simpLogica: [
       ej("Absorción", "p ∨ (p ∧ q)", { filas: filasEj(["p ∨ (p ∧ q)"]) }),
       ej("Con condicional", "(p → q) ∧ p", { filas: filasEj(["(p → q) ∧ p"]) }),
@@ -21319,7 +22671,7 @@
   Object.keys(EJEMPLOS).forEach(function (k) { GEN[k].ejemplos = EJEMPLOS[k]; });
 
   // orden de las pestanas del panel (la primera es la que se abre por defecto)
-  var ORDEN = ["tabla", "razonamientos", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas"];
+  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas"];
   // nombre e icono (un simbolo) de cada generador en el menu desplegable
   // panel: titulo del panel cuando no es el nombre del item (los items solos
   // en su seccion no repiten el nombre de la seccion)
@@ -21351,6 +22703,7 @@
     simpConjuntos: { nombre: "Simplificación paso a paso", panel: "Simplificación: teoría de conjuntos", icono: "=" },
     plantillas: { nombre: "Plantillas", icono: "≡" },
     razonamientos: { nombre: "Razonamiento deductivo", icono: "∴" },
+    cuantificadores: { nombre: "Cuantificadores", panel: "Lógica: cuantificadores", icono: "∀" },
     // no es un generador: abre el panel de hojas.js
     hojas: { nombre: "Hojas A4", icono: "A4", externo: true },
     // no es un generador: abre un archivo .json de solucion (solucionario.js)
@@ -21359,7 +22712,7 @@
   // como se ordenan en el menu: los sueltos arriba (si hay) y despues las secciones,
   // con la unidad del programa de la materia a la que pertenecen
   var MENU_ORDEN = [
-    { grupo: "Lógica proposicional", unidad: 1, items: ["tabla", "simpLogica", "razonamientos"] },
+    { grupo: "Lógica proposicional", unidad: 1, items: ["tabla", "simpLogica", "razonamientos", "cuantificadores"] },
     { grupo: "Teoría de conjuntos", unidad: 2, items: ["conjuntos", "venn", "relaciones", "estructuras", "simpConjuntos"] },
     { grupo: "Álgebra de Boole", unidad: 3, items: ["boole", "simpBoole"] },
     { grupo: "Sistemas numéricos", unidad: 5, items: ["recta", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion"] },
@@ -22962,7 +24315,7 @@
       b.type = "button";
       b.className = "ToolIcon ToolIcon_type_toggle ToolIcon_size_medium pz-boton-generadores";
       b.setAttribute("data-testid", "toolbar-generadores");
-      b.title = "Generadores: lógica proposicional (tablas de verdad, razonamientos deductivos), álgebra de Boole, conjuntos, diagramas de Venn, relaciones, recta real, gráficos de funciones, estructuras algebraicas, combinatoria (cálculos y expresiones), MCM y MCD, identidad de Bézout, expresiones con valor absoluto, factorización de polinomios, números complejos, simplificación paso a paso y plantillas";
+      b.title = "Generadores: lógica proposicional (tablas de verdad, razonamientos deductivos, cuantificadores), álgebra de Boole, conjuntos, diagramas de Venn, relaciones, recta real, gráficos de funciones, estructuras algebraicas, combinatoria (cálculos y expresiones), MCM y MCD, identidad de Bézout, expresiones con valor absoluto, factorización de polinomios, números complejos, simplificación paso a paso y plantillas";
       b.setAttribute("aria-label", b.title);
       b.innerHTML = '<div class="ToolIcon__icon">' + ICONO + "</div>";
       b.setAttribute("aria-haspopup", "menu");
