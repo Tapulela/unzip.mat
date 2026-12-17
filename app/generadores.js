@@ -9825,8 +9825,46 @@
     });
   }
 
-  // ejercicios al azar
+  // ejercicios al azar con conjuntos definidos: las definiciones (por extensión,
+  // comprensión, imagen) y dos proposiciones que los usan
+  function aleatorioConjCuant(azar, dificultad) {
+    var dos = function (lista) {
+      var a = azar.elegir(lista), b;
+      do { b = azar.elegir(lista); } while (b === a);
+      return [a, b];
+    };
+    var n = azar.entero(5, 9), c = azar.entero(2, 5), m = azar.entero(10, 20), k = azar.elegir([2, 3, 4]);
+    var A, B, props;
+    if (dificultad === "facil") {
+      if (azar.entero(0, 1)) A = "A = {1, 2, …, " + n + "}";
+      else {
+        var l = [];
+        while (l.length < 5) { var x = azar.entero(1, 12); if (l.indexOf(x) < 0) l.push(x); }
+        A = "A = {" + l.sort(function (p, q) { return p - q; }).join(", ") + "}";
+      }
+      B = azar.entero(0, 1) ? "B = {x ∈ ℕ / " + k + " | x ∧ x ≤ " + m + "}" : "B = {x ∈ ℕ / x es par ∧ x ≤ " + m + "}";
+      props = dos(["∀x ∈ A: x ≤ " + (n - c), "∃x ∈ A / x ∈ B", "∀x ∈ B: x ∈ A", "∃x ∈ A / x es primo ∧ x > " + c,
+        "∀x ∈ A ∩ B: x es par", "∃x ∈ B / x > " + n, "∀x ∈ A: x ∈ B ∨ x es impar"]);
+    } else if (dificultad === "media") {
+      var a = azar.entero(2, 4), b = azar.entero(3, 6);
+      A = "A = {x ∈ ℤ / −" + a + " ≤ x ≤ " + a + "}";
+      B = azar.elegir(["B = {x ∈ ℤ / x es par ∧ −" + b + " ≤ x ≤ " + b + "}", "B = {x ∈ ℕ₀ / x ≤ " + b + "}",
+        "B = {x ∈ ℤ / " + k + " | x ∧ −" + b + " ≤ x ≤ " + b + "}"]);
+      props = dos(["∀x ∈ A: x² ≤ " + (a * a), "∃x ∈ A − B / x² = " + (c * c), "∀x ∈ A: x ∈ B ∨ x es impar",
+        "∃x ∈ A Δ B / x > " + a, "∀x ∈ A ∩ B: x es par", "∀x ∈ A: x < 0 → x ∉ B", "∃x ∈ B / x ∉ A ∧ x < 0",
+        "∀x ∈ B: x ∈ A ↔ x ≤ " + a]);
+    } else {
+      var a2 = azar.entero(2, 3);
+      A = azar.entero(0, 1) ? "A = {1, 2, …, " + n + "}" : "A = {x ∈ ℤ / −" + a2 + " ≤ x ≤ " + a2 + "}";
+      B = azar.elegir(["B = {x² / x ∈ A}", "B = {2x + 1 / x ∈ A}", "B = {x − " + c + " / x ∈ A}", "B = {x² / x ∈ A ∧ x > 0}"]);
+      props = dos(["∀x ∈ B: x ∈ A", "∀x ∈ A, ∃y ∈ B / y ≥ x", "∃x ∈ A, ∀y ∈ B: x ≤ y", "∃x ∈ A ∩ B / x es primo",
+        "∀x, y ∈ A: x + y ∈ B", "∃x ∈ B / x ∉ A ∧ x es par", "∀x ∈ A − B: x > 0", "∃x ∈ A, ∃y ∈ B / x + y = 0"]);
+    }
+    return [A, B].concat(props);
+  }
+  // ejercicios al azar: la mitad con conjuntos definidos
   function aleatorioCuant(azar, dificultad) {
+    if (azar.entero(0, 1)) return aleatorioConjCuant(azar, dificultad);
     var a = azar.entero(2, 9), b = azar.entero(2, 12), c = azar.entero(1, 5);
     var S = azar.elegir(["ℕ", "ℤ", "ℕ₀"]);
     var fin = azar.elegir(["{1, 2, 3, 4, 5}", "{−2, −1, 0, 1, 2}", "{0, 2, 4, …, 20}", "{1, 2, …, 10}"]);
@@ -22158,6 +22196,7 @@
       },
       contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
       aleatorio: aleatorioCuant,
+      versionPractica: 2,
       agregarFila: "+ Proposición",
       placeholder: "Ej: ∀x ∈ ℕ: x² ≥ x  ·  ∃x ∈ A / x + 3 = 0  ·  A = {x ∈ ℤ / x² < 10}",
       simbolos: [["∀", "∀", "Para todo"], ["∃", "∃", "Existe"], ["∄", "∄", "No existe"], ["∈", " ∈ ", "Pertenece"],
