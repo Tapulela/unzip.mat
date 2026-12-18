@@ -1640,12 +1640,12 @@
     });
     Object.keys(cols).forEach(function (k) {
       var es = cols[k], nc0 = es[0].customData.pizarraNotaCol;
-      var corr = es[0].x - nc0.x0; // lo que se corrio el bloque al ponerlo en la hoja
+      var corr = es[0].x - nc0.x0 - (nc0.dx || 0); // lo que se corrio el bloque al ponerlo en la hoja
       var nueva = Math.max.apply(null, es.map(function (e) { return e.customData.pizarraNotaCol.sede; })) + nc0.gap;
       var fueraW = 0;
       es.forEach(function (e) {
         var nc = e.customData.pizarraNotaCol;
-        if (nueva < nc.x0) e.x = corr + nueva;
+        if (nueva < nc.x0) e.x = corr + nueva + (nc.dx || 0); // dx: lugar dentro de la nota (fracciones)
         fueraW = Math.max(fueraW, e.x - corr + e.width);
         delete e.customData.pizarraNotaCol;
       });

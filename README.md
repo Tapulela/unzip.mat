@@ -153,7 +153,39 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   Boole (Unidad 3)» (Funciones booleanas, Simplificación paso a paso); «Sistemas numéricos (Unidad 5)» (Recta real, Combinatoria, Expresiones combinatorias, MCM y
   MCD, Identidad de Bézout, Expresiones con valor absoluto, Factorización de polinomios, División de polinomios, Inecuaciones de segundo grado, Inecuaciones racionales, Sucesiones aritméticas y geométricas, Inducción matemática); «Funciones (Unidad 6)» (Gráfico de funciones) y «Números complejos
   (Unidad 7)» (Formas y operaciones, Raíces n-ésimas). Al elegir uno se abre el panel
-  con ese generador. Uno de ellos genera una recta real con intervalos (fracciones, π, √, ∞, uniones). Se inserta como elementos nativos agrupados
+  con ese generador. Arriba del menú, un botón muestra la materia («Matemática discreta») y
+  ofrece cambiar a la otra («Álgebra lineal»); cada materia tiene sus secciones (en
+  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices y Ecuaciones matriciales) y «Otros» está en las
+  dos. La materia elegida se recuerda (`localStorage`, `pizarra-materia`).
+  **Operaciones con matrices**: cada fila es una matriz con su nombre (`1 0; 2 −1`: filas
+  con «;», elementos con espacios; enteros, fracciones o decimales) o una operación con
+  las de arriba (`A − 2C`, `C · (A + B)`, `C.(A+B)`, `Aᵗ`, `A²`, `−A`, `A⁻¹`). La inversa
+  se calcula aparte por Gauss-Jordan: (A | I) ~ … ~ (I | A⁻¹), con la operación de filas
+  de cada paso como nota (F₂ → F₂ − 2F₁, en un color por paso, y en ese color las filas
+  que cambian); si no es invertible, se muestra hasta la columna sin pivote. El método se
+  elige en el panel («Inversa»): Gauss-Jordan o «Determinante y adjunta» (hasta 3×3:
+  A⁻¹ = (1/|A|) · Adj(A), con el determinante desarrollado por la primera fila, los
+  cofactores Aᵢⱼ = (−1)ⁱ⁺ʲ · |Mᵢⱼ| con los menores dibujados, la traspuesta y el producto
+  por 1/|A|; si |A| = 0, no es invertible). Para la adjunta hay dos notaciones:
+  Adj(A) = Cof(A)ᵗ, o Adj(A) = cofactores y la fórmula con Adj(A)ᵗ. Se resuelve una
+  operación por vez (paréntesis, productos, sumas y restas), con la cuenta de cada
+  elemento antes del resultado (elemento a elemento, por el escalar o fila por columna) y
+  la nota de cada paso en el color de lo aplicado; si los órdenes no lo permiten, la fila
+  lo avisa y en el dibujo se escribe por qué no se puede. Tiene ejemplos (el ejercicio 1
+  del Práctico 2, órdenes distintos, traspuesta y potencia, fracciones, una operación
+  imposible) y «Practicar»: fácil (sumas, restas y escalar con dos matrices de 2×2),
+  media (tres de 2×2, producto y paréntesis) y difícil (2×3 y 3×2, producto en los dos
+  sentidos, traspuesta y potencia). El enunciado de la práctica lo dibuja el generador,
+  con las matrices escritas («Dadas las matrices: … Calcular: a) … b) …»). Las matrices se dibujan con el item `matriz` de los renglones (paréntesis
+  trazados del alto de la matriz, columnas centradas).
+  **Ecuaciones matriciales**: cada matriz va en su fila (A, B) y la ecuación en otra,
+  `A · X = B` o `X · A = B`; la incógnita es la letra sin matriz. Dos métodos: con la
+  inversa (A⁻¹ multiplicando del mismo lado en ambos miembros, con A⁻¹ · A tachado; la
+  inversa, por Gauss-Jordan o adjunta) o Gauss-Jordan sobre (A | B) (`X · A = B` se
+  traspone antes). Si A no es cuadrada o no es invertible, se sigue con Gauss-Jordan: no
+  hay solución (queda 0 = k) o hay infinitas (con parámetros t, s...). Opcional:
+  verificación. «Practicar»: fácil (2×2 y B columna), media (2×2, X a un lado u otro) y
+  difícil (3×3, o A no invertible); cuando hay solución única, es entera. Uno de ellos genera una recta real con intervalos (fracciones, π, √, ∞, uniones). Se inserta como elementos nativos agrupados
   (flecha, marcas, rayado, corchetes/paréntesis y textos), así que se sincroniza
   con la sala y se puede editar. Las opciones quedan en `customData` del grupo:
   al seleccionar la recta con el panel abierto, se regenera en vivo. Con el panel
