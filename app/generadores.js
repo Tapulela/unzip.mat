@@ -6453,13 +6453,30 @@
         if (typeof it.t !== "string") { piezas.push(it); return; }
         (it.t.match(/\s*\S+\s*?(?=\s|$)|\s+/g) || []).forEach(function (t) { piezas.push(Object.assign({}, it, { t: t })); });
       });
+      // palabras: empiezan donde hay un espacio y llevan pegados los items que siguen
+      // (una fracción); «θ = 3π/4» no se parte, si no es muy largo
+      var palabras = [], ancPal = function (w) { return medirItsF(w, tam, fuente).w; };
+      var soloEsp = function (w) { return w.every(function (q) { return /^\s+$/.test(q.t || ""); }); };
       piezas.forEach(function (p) {
+        var u = palabras[palabras.length - 1];
+        if (!u || /^\s/.test(p.t || "") && !soloEsp(u)) palabras.push([p]); else u.push(p);
+      });
+      palabras = palabras.reduce(function (res, w) {
+        var u = res[res.length - 1], esIgual = function (q) { return q && /^\s*=$/.test(q.t || ""); };
+        if (u && (esIgual(w[0]) || esIgual(u[u.length - 1])) && ancPal(u.concat(w)) < ancho * 0.4) res[res.length - 1] = u.concat(w);
+        else res.push(w);
+        return res;
+      }, []);
+      palabras.forEach(function (w) {
         var act = partes[partes.length - 1];
-        // (solo donde hay un espacio)
-        if (act.length && /^\s/.test(p.t || "") && medirItsF(act.concat([p]), tam, fuente).w > ancho) {
-          p.t = p.t.replace(/^\s+/, "");
-          partes.push(p.t ? [p] : []);
-        } else act.push(p);
+        if (act.length && ancPal(act.concat(w)) > ancho && !soloEsp(w)) {
+          w = w.slice();
+          while (w.length && /^\s/.test(w[0].t || "")) {
+            var t0 = w[0].t.replace(/^\s+/, "");
+            if (t0) w[0] = Object.assign({}, w[0], { t: t0 }); else w.shift();
+          }
+          partes.push(w);
+        } else partes[partes.length - 1] = act.concat(w);
       });
       partes.filter(function (p) { return p.length; }).forEach(function (p, i) {
         if (!i) { res.push(Object.assign({}, l, { der: p })); return; }
@@ -6500,6 +6517,37 @@
       if (u && w <= ancho) { u.its = junta; u.w = w; } else partes.push({ its: z, w: medirItsF(z, tam, fuente).w });
     });
     return partes;
+  }
+  // lo más chica que puede quedar la letra para que algo entre en la hoja
+  function tamMinF(tam, px) { return Math.min(px || 12, tam * (px || 12) / 20); }
+  // el tamaño más grande, hasta tam, con el que los items entran en `ancho`
+  function tamQueEntraF(its, ancho, tam, fuente) {
+    var t = tam, min = tamMinF(tam);
+    while (t - 1 >= min && medirItsF(its, t, fuente).w > ancho + 1) t--;
+    return t;
+  }
+  // en una hoja A4, si los dos miembros de una ecuación no entran a lo ancho (con el
+  // segundo ya cortado), todo el desarrollo va con la letra más chica: achicar solo el
+  // segundo dejaría los dos de distinto tamaño
+  function tamBloqueF(lineas, ancho, tam, fuente) {
+    function entra(t) {
+      var wg = [], g = -1, esp = medir(" ", t, fuente), wIg = medir("= ", t, fuente);
+      var gs = lineas.map(function (l, i) {
+        if (l.sub || l.corte || !i) wg[++g] = 0;
+        if (l.izq) wg[g] = Math.max(wg[g], (Array.isArray(l.izq) ? medirItsF(l.izq, t, fuente).w : medir(l.izq, t, fuente)) + esp);
+        return g;
+      });
+      return lineas.every(function (l, i) {
+        if (!l.izq || !l.rel) return true;
+        var lugar = ancho - wg[gs[i]] - wIg - (l.caja ? t * 0.6 : 0);
+        if (medirItsF(l.der, t, fuente).w <= lugar + 1) return true;
+        if (l.caja || l.arriba || l.marcar || l.reemplazos) return false;
+        return cortarCuentaF(l.der, lugar, t, fuente, true).every(function (p) { return p.w <= lugar + 1; });
+      });
+    }
+    var t = tam, min = tamMinF(tam, 14);
+    while (t - 1 >= min && !entra(t)) t--;
+    return t;
   }
   // renglon de una bifurcacion: «x₁ = ...» con una flecha desde la llave
   // del renglon anterior marcado con `llave`
@@ -7362,7 +7410,16 @@
     var agregar = bolsa(0, "resto");
     var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20;
     var lh = tam * fuente.lh, tamN = TAM_NOTA[op.tamTexto] || 16, hN = tamN * fuente.lh;
-    if (op.anchoHoja) lineas = cortarLibresF(lineas, op.notasMax - x, tam, fuente);
+    if (op.anchoHoja) {
+      var tamB = tamBloqueF(lineas, op.notasMax - x, tam, fuente);
+      if (tamB < tam && lineas.length) {
+        // el primer renglón queda a la altura de antes (la de su «a)»)
+        var ar0 = function (t) { return Math.max(medirItsF(lineas[0].der, t, fuente).ar, Array.isArray(lineas[0].izq) ? medirItsF(lineas[0].izq, t, fuente).ar : 0); };
+        y += ar0(tam) - ar0(tamB);
+        tam = tamB; lh = tam * fuente.lh;
+      }
+      lineas = cortarLibresF(lineas, op.notasMax - x, tam, fuente);
+    }
     // cada seccion (empieza con una linea `sub`) alinea sus "=" por su cuenta
     var grupos = [], g = -1;
     lineas.forEach(function (l, i) {
@@ -7389,12 +7446,12 @@
     if (op.anchoHoja) lineas = entrarEnHoja(lineas);
     // en una hoja A4, la cuenta que no entra sigue en otro renglón, desde el «=»; lo
     // que no se puede cortar (una matriz, un vector, un renglón con flechas) va con la
-    // letra más chica, hasta un 60 %
+    // letra más chica, hasta tamMinF
     function entrarEnHoja(lista) {
       var res = [];
       lista.forEach(function (l, i) {
         var ant = lista[i - 1], sg = lista[i + 1], mk = marcasL.get(l);
-        var ancho = op.notasMax - (l.rel === null ? x : x + grupos[l.grupo].w + wIg) - (l.caja ? tam * 0.45 : 0);
+        var ancho = op.notasMax - (l.rel === null ? x : x + grupos[l.grupo].w + wIg) - (l.caja ? tam * 0.6 : 0);
         var w = medirItsF(l.der, tam, fuente).w;
         res.push(l);
         if (w <= ancho + 1 || l.rama) return;
@@ -7402,7 +7459,7 @@
           // sin primer miembro, antes de bajar del 75 % se corre a la izquierda lo que
           // haga falta, en el lugar libre debajo del primer miembro de arriba
           var t = tam, libre = q.izq || q.rel === null ? 0 : grupos[q.grupo].w, w1;
-          while ((w1 = medirItsF(q.der, t, fuente).w) > ancho + 1 + (t <= tam * 0.75 ? libre : 0) && t > tam * 0.6) t--;
+          while ((w1 = medirItsF(q.der, t, fuente).w) > ancho + 1 + (t <= tam * 0.75 ? libre : 0) && t - 1 >= tamMinF(tam)) t--;
           if (t < tam) q.tamDer = t;
           if (libre && w1 > ancho + 1) q.corre = Math.min(libre, w1 - ancho);
         };
@@ -22225,7 +22282,7 @@
       var agregarEn = function (e) { e.__enunciado = true; return agregar(e); };
       var tamE = Math.max(20, tam), lhE = tamE * fuente.lh;
       nuevoPaso();
-      if (practica) { agregarEn(texto(ox, y, practica, tamE, fuente, TINTA, "left")); y += lhE; }
+      if (practica) { y = consignaHoja(agregarEn, op, ox, y, practica, tamE, fuente); y += lhE; }
       if (defs.length) {
         y = consignaHoja(agregarEn, op, ox, y, (defs.length > 1 ? "Dadas las matrices:" : "Dada la matriz:"), tamE, fuente); y += lhE * 1.2;
         y = bandaMatrices(P, op, defs, ox, y, agregarEn, false);
@@ -23057,7 +23114,7 @@
       var agregarEn = function (e) { e.__enunciado = true; return agregar(e); };
       var tamE = Math.max(20, tam), lhE = tamE * fuente.lh;
       nuevoPaso();
-      if (practica) { agregarEn(texto(ox, y, practica, tamE, fuente, TINTA, "left")); y += lhE; }
+      if (practica) { y = consignaHoja(agregarEn, op, ox, y, practica, tamE, fuente); y += lhE; }
       // «Dados los vectores: ...», «y los puntos: ...», «y el escalar: ...»
       var primero = true;
       [["el vector", "los vectores", function (r) { return r.v.vec && !r.punto; }], ["el punto", "los puntos", function (r) { return r.punto; }],
@@ -23084,6 +23141,16 @@
       ops.forEach(function (r) {
         var l = [TF((r.etiqueta && (op.numerar || practica) ? r.etiqueta + " " : "") + (verbo ? verbo(r) : ""))].concat(P.pedido(r));
         var m = medirItsF(l, tamE, fuente);
+        if (ancho && m.w > ancho - tam) {
+          // el pedido sigue en otro renglón, debajo de lo que va después de la letra
+          cerrar();
+          var sang = r.etiqueta && (op.numerar || practica) ? medir(r.etiqueta + " ", tamE, fuente) : 0;
+          cortarLibresF([libreF(LnF(null, null, l))], ancho - tam - sang, tamE, fuente).forEach(function (q, k) {
+            renglon.push({ its: q.der, m: medirItsF(q.der, tamE, fuente), x: k ? sang : 0 });
+            cerrar();
+          });
+          return;
+        }
         if (renglon.length && (verbo || xo + m.w > (ancho ? Math.min(tam * 40, ancho - tam) : tam * 40))) cerrar();
         renglon.push({ its: l, m: m, x: xo });
         xo += m.w + tamE * 2.5;
@@ -24874,7 +24941,7 @@
       var agregarEn = function (e) { e.__enunciado = true; return agregar0(e); };
       var tamE = Math.max(20, tam), lhE = tamE * fuente.lh;
       nuevoPaso();
-      if (practica) { agregarEn(texto(ox, y, practica, tamE, fuente, TINTA, "left")); y += lhE; }
+      if (practica) { y = consignaHoja(agregarEn, op, ox, y, practica, tamE, fuente); y += lhE; }
       y = consignaHoja(agregarEn, op, ox, y, (varias ? "Resolver las ecuaciones matriciales " : "Resolver la ecuación matricial ") +
         listaM(ecs.map(function (r) { return (varias ? r.etiqueta + " " : "") + textoEcMat(r); })) + ", siendo:", tamE, fuente); y += lhE * 1.2;
       y = bandaMatrices(P, op, defs, ox, y, agregarEn, false) + lhE * 0.6;
@@ -25540,7 +25607,7 @@
       var agregarEn = function (e) { e.__enunciado = true; return agregar0(e); };
       var tamE = Math.max(20, tam), lhE = tamE * fuente.lh;
       nuevoPaso();
-      if (practica) { agregarEn(texto(ox, y, practica, tamE, fuente, TINTA, "left")); y += lhE; }
+      if (practica) { y = consignaHoja(agregarEn, op, ox, y, practica, tamE, fuente); y += lhE; }
       // con «Escribir antes las matrices con su nombre», la igualdad va con las letras
       if (dadas) {
         y = consignaHoja(agregarEn, op, ox, y, defs.length > 1 ? "Dadas las matrices:" : "Dada la matriz:", tamE, fuente); y += lhE * 1.2;
@@ -25551,8 +25618,9 @@
       ecs.forEach(function (r) {
         var enun = dadas && !r.escritas ? [TF(r.texto2.join(" = "))] : itsMiembroM(r.izq).concat([TF(" = ")], itsMiembroM(r.der));
         if (varias) enun = [TF(r.etiqueta + "  ")].concat(enun);
-        var m = medirItsF(enun, tam, fuente);
-        dibujarItsF(enun, ox, y + m.ar, TINTA, tam, fuente, agregarEn);
+        var tamEc = op.anchoHoja ? tamQueEntraF(enun, op.notasMax - ox, tam, fuente) : tam;
+        var m = medirItsF(enun, tamEc, fuente);
+        dibujarItsF(enun, ox, y + m.ar, TINTA, tamEc, fuente, agregarEn);
         y += m.ar + m.ab + lhE * 0.4;
       });
       y += lhE;
@@ -25753,7 +25821,7 @@
       var agregarEn = function (e) { e.__enunciado = true; return agregar0(e); };
       var tamE = Math.max(20, tam), lhE = tamE * fuente.lh;
       nuevoPaso();
-      if (practica) { agregarEn(texto(ox, y, practica, tamE, fuente, TINTA, "left")); y += lhE; }
+      if (practica) { y = consignaHoja(agregarEn, op, ox, y, practica, tamE, fuente); y += lhE; }
       y = consignaHoja(agregarEn, op, ox, y, defs.length > 1 ? "Dadas las matrices:" : "Dada la matriz:", tamE, fuente); y += lhE * 1.2;
       y = bandaMatrices(P, op, defs, ox, y, agregarEn, false);
       var cons = consigna(peds, defs);
@@ -26244,7 +26312,7 @@
       var agregarEn = function (e) { e.__enunciado = true; return agregar0(e); };
       var tamE = Math.max(20, tam), lhE = tamE * fuente.lh;
       nuevoPaso();
-      if (practica) { agregarEn(texto(ox, y, practica, tamE, fuente, TINTA, "left")); y += lhE * 1.2; }
+      if (practica) { y = consignaHoja(agregarEn, op, ox, y, practica, tamE, fuente); y += lhE * 1.2; }
       var sabiendo = [TF("Sabiendo que ")];
       dadas.forEach(function (r, i) { sabiendo = sabiendo.concat(i ? [TF(i === dadas.length - 1 ? " y " : ", ")] : [], itsDada(r)); });
       y = bandaMatrices(P, op, [{ its: sabiendo.concat([TF(", calcular:")]) }], ox, y, agregarEn);
@@ -26743,7 +26811,7 @@
       var tamE = Math.max(20, tam), lhE = tamE * fuente.lh, letras = [];
       filas.forEach(function (r) { if (letras.indexOf(r.v) < 0) letras.push(r.v); });
       nuevoPaso();
-      if (practica) { agregarEn(texto(ox, y, practica, tamE, fuente, TINTA, "left")); y += lhE; }
+      if (practica) { y = consignaHoja(agregarEn, op, ox, y, practica, tamE, fuente); y += lhE; }
       y = consignaHoja(agregarEn, op, ox, y, "Encontrar los valores de " + (letras.length > 1 ? "los parámetros" : letras[0]) + " para los cuales " +
         (filas.length > 1 ? "las matrices dadas son invertibles:" : "la matriz dada es invertible:"), tamE, fuente);
       y += lhE * 1.2;
@@ -27563,7 +27631,7 @@
       var agregarEn = function (e) { e.__enunciado = true; return agregar0(e); };
       var tamE = Math.max(20, tam), lhE = tamE * fuente.lh;
       nuevoPaso();
-      if (practica) { agregarEn(texto(ox, y, practica, tamE, fuente, TINTA, "left")); y += lhE; }
+      if (practica) { y = consignaHoja(agregarEn, op, ox, y, practica, tamE, fuente); y += lhE; }
       y = consignaHoja(agregarEn, op, ox, y, "Resolver " + (varios ? "los siguientes sistemas" : "el siguiente sistema") + " de ecuaciones lineales " + metodo + ":", tamE, fuente); y += lhE * 1.2;
       sis.forEach(function (r) {
         var enun = (varios ? [TF(r.etiqueta + "  ")] : []).concat([r.ordenado ? sistemaM(r.M, r.vars) : sistemaEscritoM(r)]), m = medirItsF(enun, tam, fuente);
