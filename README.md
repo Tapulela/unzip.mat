@@ -155,7 +155,7 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   (Unidad 7)» (Formas y operaciones, Raíces n-ésimas). Al elegir uno se abre el panel
   con ese generador. Arriba del menú, un botón muestra la materia («Matemática discreta») y
   ofrece cambiar a la otra («Álgebra lineal»); cada materia tiene sus secciones (en
-  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan) y «Otros» está en las
+  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan) y «Otros» está en las
   dos. La materia elegida se recuerda (`localStorage`, `pizarra-materia`).
   **Operaciones con matrices**: cada fila es una matriz con su nombre (`1 0; 2 −1`: filas
   con «;», elementos con espacios; enteros, fracciones o decimales) o una operación con
@@ -196,6 +196,15 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   los cofactores (con los elementos nulos no hace falta) y se reemplaza. Se puede desmarcar el tachado de la fila
   y la columna de cada cofactor. «Practicar»: fácil (2×2, o 3×3 con un 0), media (3×3, por una
   fila y por una columna) y difícil (4×4, con dos ceros en la línea).
+  **Propiedades de los determinantes**: «sabiendo que |a b c; d e f; g h i| = 5, calcular…», sin
+  conocer los elementos. Una fila lleva la matriz dada y el valor (`a b c; d e f; g h i = 5`) y
+  las otras, las matrices a calcular (`a+d b+e c+f; d e f; g h i`). Se buscan las operaciones de
+  filas o de columnas que llevan a la matriz dada (T = P · B, B · Q o P · B · Q, también con Bᵗ) y
+  se usa una propiedad por vez: factor común, sumar un múltiplo de otra línea, intercambiar dos,
+  trasponer, o líneas nulas, iguales, proporcionales o que dependen de otras. La matriz dada puede
+  tener números. Si con el dato no alcanza lo avisa y, si se podría cambiando un solo elemento, dice
+  cuál (suele ser un error al copiar). «Practicar»: fácil (una propiedad por inciso), media (dos) y
+  difícil (también columnas, traspuesta y determinantes nulos).
   **Igualdad con incógnitas**: matrices con incógnitas en los elementos («calcular x, y, z en
   la siguiente suma»). Cada matriz va en su fila (`x−y −1 2; 1 y −x; 0 z 2`) y la ecuación en
   otra (`A + B = C`, `2A − B = C`, `A · B = C`, `A = Aᵗ`, `x · A + y · B = C`), o todo junto:
