@@ -25071,7 +25071,7 @@
   // circuito, recorrido cerrado; camino de Euler, pasa por todos los vértices y
   // una sola vez por cada arista; un lazo suma 1 al grado (opción: 2).
   // Grafo: { V: nombres, v: como se escriben, E: [{ a, b (índices), n }], dir, matriz, es }
-  var MAX_V_G = 12, MAX_E_G = 66, PASOS_G = 300000;
+  var MAX_V_G = 12, MAX_E_G = 66, PASOS_G = 300000, MAX_ESCRITOS_G = 40;
   var LETRA_G = "[A-Za-zÑñα-ωΑ-Ω]";
   function vG(n) {
     var m = new RegExp("^(" + LETRA_G + "+)_?(\\d+)('?)$").exec(n);
@@ -25488,15 +25488,12 @@
     });
     var estilo = g.E.map(function (e, i) { return (ext.de && ext.de(i)) || {}; });
     // las resaltadas, encima de las demás
-    rangoM(g.E.length).sort(function (i, j) { return (estilo[i].ancho || 0) - (estilo[j].ancho || 0) || i - j; }).forEach(function (i) {
-      var l = lineas[i], q = estilo[i], c = q.color || color, flecha = g.dir ? "arrow" : null;
-      var pts = l.lazo ? (g.dir && !circ ? l.slice(1, -1) : l) : corto(corto(l, circ ? rv : 0).reverse(), circ ? rv + (g.dir ? 3 : 0) : g.dir ? rv + 2 : 0).reverse();
-      poner(trazo(pts, { type: g.dir ? "arrow" : "line", endArrowhead: flecha, strokeColor: c, strokeWidth: q.ancho || 1.5,
-        strokeStyle: q.trazos ? "dashed" : "solid", roundness: pts.length > 2 ? { type: 2 } : null }));
-      var txt = q.txt || (ext.nombres ? g.E[i].n : null);
-      if (!txt) return;
-      var w = medir(txt, tamE, fuente), mejor = null;
-      if (l.lazo) mejor = { p: l.lazo };
+    var enOrden = rangoM(g.E.length).sort(function (i, j) { return (estilo[i].ancho || 0) - (estilo[j].ancho || 0) || i - j; });
+    var txtDe = function (i) { return estilo[i].txt || (ext.nombres ? g.E[i].n : null); };
+    // el nombre de la arista i, al costado, donde menos tape
+    var lugarE = function (i) {
+      var l = lineas[i], w = medir(txtDe(i), tamE, fuente), mejor = null;
+      if (l.lazo) mejor = { p: l.lazo, s: 0 };
       else [0.5, 0.4, 0.6, 0.3, 0.7].forEach(function (t, it) {
         var k = Math.min(l.length - 2, Math.floor(t * (l.length - 1))), f = t * (l.length - 1) - k, a = l[k], b = l[k + 1], d = Math.hypot(b[0] - a[0], b[1] - a[1]);
         var nx = -(b[1] - a[1]) / d, ny = (b[0] - a[0]) / d, sep = (Math.abs(nx) * w + Math.abs(ny) * tamE) / 2 + tam * 0.2;
@@ -25507,7 +25504,24 @@
         });
       });
       rotulos.push(cajaTxt(mejor.p, w, tamE));
-      poner(texto(mejor.p[0], mejor.p[1] - lhE / 2, txt, tamE, fuente, q.txt ? c : COLOR_PROD_M, "center"));
+      return mejor;
+    };
+    // se ubican de a uno; si alguno quedó encima de otro, de nuevo empezando por él
+    var lugares = null, peor = -Infinity, turno = enOrden.filter(txtDe), base0 = rotulos.length;
+    for (var vez = 0; vez < 6 && turno.length; vez++) {
+      rotulos.length = base0;
+      var L = {}, malo = turno[0];
+      turno.forEach(function (i) { L[i] = lugarE(i); if (L[i].s < L[malo].s) malo = i; });
+      if (L[malo].s > peor) { peor = L[malo].s; lugares = L; }
+      if (peor > -15) break;
+      turno = [malo].concat(turno.filter(function (i) { return i !== malo; }));
+    }
+    enOrden.forEach(function (i) {
+      var l = lineas[i], q = estilo[i], c = q.color || color, flecha = g.dir ? "arrow" : null, txt = txtDe(i);
+      var pts = l.lazo ? (g.dir && !circ ? l.slice(1, -1) : l) : corto(corto(l, circ ? rv : 0).reverse(), circ ? rv + (g.dir ? 3 : 0) : g.dir ? rv + 2 : 0).reverse();
+      poner(trazo(pts, { type: g.dir ? "arrow" : "line", endArrowhead: flecha, strokeColor: c, strokeWidth: q.ancho || 1.5,
+        strokeStyle: q.trazos ? "dashed" : "solid", roundness: pts.length > 2 ? { type: 2 } : null }));
+      if (txt) poner(texto(lugares[i].p[0], lugares[i].p[1] - lhE / 2, txt, tamE, fuente, q.txt ? c : COLOR_PROD_M, "center"));
     });
     // 3) los vértices
     P.forEach(function (p, v) {
@@ -25523,24 +25537,78 @@
   // ------------------------------------------------ búsqueda de caminos
   // un recorrido: { vs: vértices, es: índices de las aristas }
   function buscadorG(g) {
-    var ady = g.V.map(function (_, v) { return vecinosG(g, v); }), pasos;
-    // de `a` a `b` con L aristas; modo «simple» (sin repetir vértices; si a = b es un
-    // ciclo), «aristas» (sin repetir aristas) o «todos». Corta en `max` recorridos
+    var ady = g.V.map(function (_, v) { return vecinosG(g, v); });
+    // de `a` a `b` con L aristas y sin repetir vértices (si a = b, un ciclo): los
+    // primeros `max`. `sigo(u, en)` dice si se puede terminar desde u habiendo pasado
+    // por los vértices de `en` (un bit por vértice): así no se prueba ningún camino sin
+    // salida. `desde`: solo vértices desde ese (los ciclos, una sola vez cada uno)
+    function simples(a, b, L, max, desde, por) {
+      var r = [], vs = [a], es = [], memo, cada = desde !== undefined && !g.dir, seg;
+      por = por || 0;
+      if (a !== b && L >= g.V.length || L > g.V.length) return r;
+      var sirve = function (q, en, k) { return q.w === b ? k === 1 && (a === b || !(en >> b & 1)) && ((en | 1 << b) & por) === por : k > 1 && !(en >> q.w & 1) && !(desde > q.w); };
+      // el último paso de un ciclo: con otra arista que la de ida y, si es `cada`, en un solo sentido
+      var cierra = function (u, q) {
+        if (a !== b) return true;
+        if (L === 2 && !g.dir) return cada ? q.e > es[0] : q.e !== es[0];
+        return !cada || L < 3 || u > seg;
+      };
+      var sigo = function (u, en, k) {
+        var m = en * 16 + u;
+        if (memo[m] === undefined) memo[m] = ady[u].some(function (q) { return sirve(q, en, k) && (k === 1 ? cierra(u, q) : sigo(q.w, en | 1 << q.w, k - 1)); });
+        return memo[m];
+      };
+      (function ir(u, en, k) {
+        ady[u].forEach(function (q) {
+          if (r.length >= max || !sirve(q, en, k)) return;
+          if (es.length === 0) { seg = q.w; memo = {}; }
+          if (k === 1 && !cierra(u, q)) return;
+          vs.push(q.w); es.push(q.e);
+          if (k === 1) r.push({ vs: vs.slice(), es: es.slice() });
+          else if (sigo(q.w, en | 1 << q.w, k - 1)) ir(q.w, en | 1 << q.w, k - 1);
+          vs.pop(); es.pop();
+        });
+      })(a, 1 << a, L);
+      return r;
+    }
+    // cuántos hay de cada longitud (sin escribirlos): f[en][u], los que salen de `a`,
+    // pasan por los vértices de `en` y llegan a u. b = null: ciclos con `a` como primer vértice
+    function cuantos(a, b, por) {
+      var n = g.V.length, f = {}, t = rangoM(n + 1).map(function () { return 0; }), ciclo = b === null, capa = [1 << a];
+      var une = rangoM(n).map(function (u) { return rangoM(n).map(function (w) { return ady[u].filter(function (q) { return q.w === w; }).length; }); });
+      f[1 << a] = {}; f[1 << a][a] = 1;
+      for (var L = 0; L < n; L++) {
+        var otra = [];
+        capa.forEach(function (en) {
+          Object.keys(f[en]).forEach(function (u) {
+            var c = f[en][u];
+            if (ciclo) {
+              if ((en & por) === por) t[L + 1] += L === 1 && !g.dir ? c * (c - 1) / 2 : c * une[u][a] / (L > 1 && !g.dir ? 2 : 1);
+            } else if (+u === b) { if ((en & por) === por) t[L] += c; return; }
+            for (var w = ciclo ? a + 1 : 0; w < n; w++) if (une[u][w] && !(en >> w & 1)) {
+              var e2 = en | 1 << w;
+              if (!f[e2]) { f[e2] = {}; otra.push(e2); }
+              f[e2][w] = (f[e2][w] || 0) + c * une[u][w];
+            }
+          });
+          delete f[en];
+        });
+        capa = otra;
+      }
+      return t;
+    }
+    // de `a` a `b` con L aristas, sin repetir aristas («aristas») o repitiendo («todos»).
+    // Corta en `max` recorridos
     function buscar(a, b, L, modo, max) {
-      var r = [], vs = [a], es = [], enV = {}, enE = {};
-      pasos = PASOS_G;
-      enV[a] = true;
+      var r = [], vs = [a], es = [], enE = {}, pasos = PASOS_G;
       (function ir(u) {
         if (es.length === L) { if (u === b) r.push({ vs: vs.slice(), es: es.slice() }); return; }
         ady[u].forEach(function (q) {
-          if (r.length >= max || --pasos < 0) return;
-          if (modo !== "todos" && enE[q.e]) return;
-          var fin = es.length === L - 1;
-          if (modo === "simple" && enV[q.w] && !(fin && q.w === b && a === b)) return;
-          var antes = enV[q.w], ae = enE[q.e];
-          enV[q.w] = true; enE[q.e] = true; vs.push(q.w); es.push(q.e);
+          if (r.length >= max || --pasos < 0 || modo !== "todos" && enE[q.e]) return;
+          var ae = enE[q.e];
+          enE[q.e] = true; vs.push(q.w); es.push(q.e);
           ir(q.w);
-          vs.pop(); es.pop(); enV[q.w] = antes; enE[q.e] = ae;
+          vs.pop(); es.pop(); enE[q.e] = ae;
         });
       })(a);
       return r;
@@ -25561,31 +25629,36 @@
     // el mejor: sin vértices repetidos; si no hay, sin aristas repetidas; si no, cualquiera
     function uno(a, b, L, soloSimple) {
       var Ls = L ? [L] : rangoM(g.V.length).map(function (i) { return i + 1; }), r;
-      for (var i = 0; i < Ls.length; i++) if ((r = buscar(a, b, Ls[i], "simple", 1)[0])) return r;
-      if (soloSimple || !L) return null;
-      return buscar(a, b, L, "aristas", 1)[0] || conRepetidas(a, b, L);
+      for (var i = 0; i < Ls.length; i++) if ((r = simples(a, b, Ls[i], 1)[0])) return r;
+      if (soloSimple) return null;
+      r = conRepetidas(a, b, L || 2); // sin longitud, solo falta el de ida y vuelta: A, B, A
+      return r && L ? buscar(a, b, L, "aristas", 1)[0] || r : r;
     }
-    // todos los ciclos, cada uno una vez (empiezan en su primer vértice)
-    function ciclos(filtro) {
-      var r = [], visto = {};
-      for (var L = 1; L <= g.V.length; L++) g.V.forEach(function (_, a) {
-        buscar(a, a, L, "simple", 5000).forEach(function (c) {
-          if (c.vs.some(function (v) { return v < a; })) return;
-          var k = c.es.slice().sort(function (p, q) { return p - q; }).join();
-          if (visto[k] || filtro && !filtro(c)) return;
-          visto[k] = true; r.push(c);
-        });
-        if (pasos < 0) r.corto = true;
-      });
+    // los primeros `max` (más cortos primero) y, en .total, cuántos hay; L: solo los de esa longitud
+    function juntar(tandas, L, max) {
+      var r = [], n = g.V.length;
+      r.total = 0;
+      tandas.forEach(function (q) { q.c.forEach(function (c, k) { if (!L || k === L) r.total += c; }); });
+      for (var k = 1; k <= n; k++) if (!L || k === L) tandas.forEach(function (q) { if (q.c[k] && r.length < max) r = Object.assign(r.concat(q.de(k, max - r.length)), { total: r.total }); });
       return r;
     }
-    return { buscar: buscar, uno: uno, ciclos: ciclos };
+    function caminos(a, b, L, max) { return juntar([{ c: cuantos(a, b, 0), de: function (k, m) { return simples(a, b, k, m); } }], L, max); }
+    // los ciclos que pasan por los vértices `por`, cada uno una vez (empiezan en su primer vértice)
+    function ciclos(por, L, max) {
+      var bits = por.reduce(function (s, v) { return s | 1 << v; }, 0);
+      return juntar(g.V.map(function (_, a) { return { c: cuantos(a, null, bits), de: function (k, m) { return simples(a, a, k, m, a, bits); } }; }), L, max);
+    }
+    return { buscar: buscar, uno: uno, caminos: caminos, ciclos: ciclos };
   }
   // «v₁, v₂, v₃»; si hay aristas paralelas o con nombre, «v₁ e₁ v₂ e₂ v₃»
   function textoCaminoG(g, c, sinAristas) {
-    if (sinAristas || !(g.conNombres || g.paralelas.length)) return c.vs.map(function (v) { return g.v[v]; }).join(",\u00a0");
+    if (sinAristas || !usaNombresG(g)) return c.vs.map(function (v) { return g.v[v]; }).join(",\u00a0");
     return c.vs.map(function (v, i) { return (i ? "\u00a0" + g.E[c.es[i - 1]].n + "\u00a0" : "") + g.v[v]; }).join("");
   }
+  // qué arista es cada una: «e₁ = {A, B}, e₂ = ...»
+  function listaEG(g, H) { H.parr(g.E.map(function (e, i) { return { t: e.n + "\u00a0=\u00a0" + arG(g, e) + (i < g.E.length - 1 ? "," : "") }; })); }
+  // lo escrito usa los nombres de las aristas (si no, dos paralelas no se distinguirían)
+  function usaNombresG(g) { return g.conNombres || g.paralelas.length > 0; }
   function repetidosG(l) { return l.filter(function (x, i) { return l.indexOf(x) < i; }).filter(function (x, i, r) { return r.indexOf(x) === i; }); }
 
   // lo que se pide: «camino simple de v1 a v4 de longitud 5», «ciclo de longitud 3»,
@@ -25604,6 +25677,23 @@
       var i = g.V.indexOf(x);
       return i >= 0 ? i : g.V.map(function (q) { return q.toLowerCase(); }).indexOf(x.toLowerCase());
     };
+    // «que pase por A, B y C», «que contiene a C»: cualquier cantidad de vértices
+    var pasa = /\s(?:por|(?:contien|conteng)\w*(?:\s+a(?=\s+[^\s,]+(?:\s*,|\s+[ye]\s|$)))?)\s+(?:(?:los|el)\s+vértices?\s+)?(\S.*)$/i.exec(s.trim());
+    if (pasa) {
+      if (P.tipo !== "ciclo") fallaM("Los vértices por donde pasa se pueden pedir solo en los ciclos: «ciclo que pase por " + g.V[0] + "»");
+      var falta = true;
+      P.por = [];
+      pasa[1].split(/([\s,]+)/).forEach(function (x) {
+        if (/^[\s,]*$/.test(x)) { if (x.indexOf(",") >= 0) falta = true; return; }
+        if (!falta && /^[ye]$/i.test(x)) { falta = true; return; }
+        var v = ve(x);
+        if (v < 0) fallaM("«" + x + "» no es un vértice del grafo");
+        if (P.por.indexOf(v) < 0) P.por.push(v);
+        falta = false;
+      });
+      P.a = P.por[0]; P.b = P.por[1];
+      return P;
+    }
     m = /\s(?:entre|desde|de|conecta|une|en|por|contiene)\s+([^\s,-]+)(?:\s*(?:\s(?:a|hasta|hacia|y|e|con)\s|,|-)\s*([^\s,]+))?/i.exec(s);
     if (m) {
       [m[1], m[2]].forEach(function (x, i) {
@@ -25618,15 +25708,18 @@
       if (P.todos) P.tipo = "simple";
       if (P.a === P.b) P.tipo = P.tipo === "simple" ? "ciclo" : "cerrado";
     } else if (P.todos && P.tipo !== "ciclo") fallaM("«Todos» sirve para los ciclos y para los caminos simples entre dos vértices");
+    else if (P.tipo !== "ciclo" && P.b !== undefined && P.b !== P.a) fallaM("En un camino cerrado se indica un solo vértice, el de origen: «" + (P.tipo === "circuito" ? "circuito" : "camino cerrado") + " con origen en " + g.V[P.a] + "»");
     return P;
   }
+  // los vértices por los que tiene que pasar un ciclo
+  function porG(P) { return P.por || [P.a, P.b].filter(function (v, i, l) { return v !== undefined && l.indexOf(v) === i; }); }
   function textoPedidoG(P, g) {
     var largo = P.L ? " de longitud " + P.L : "", pl = P.todos;
     if (P.tipo === "camino" || P.tipo === "simple") {
       return (pl ? "todos los caminos simples" : "un camino" + (P.tipo === "simple" ? " simple" : "")) + largo + " de " + g.v[P.a] + " a " + g.v[P.b];
     }
     if (P.tipo === "ciclo") {
-      var por = [P.a, P.b].filter(function (v, i, l) { return v !== undefined && l.indexOf(v) === i; }).map(function (v) { return g.v[v]; });
+      var por = porG(P).map(function (v) { return g.v[v]; });
       return (pl ? "todos los ciclos" : "un ciclo") + largo + (por.length ? (pl ? " que pasan por " : " que pase por ") + unirY(por) : "");
     }
     return (P.tipo === "circuito" ? "un circuito" : "un camino cerrado") + largo + (P.a !== undefined ? " con origen en " + g.v[P.a] : "");
@@ -25634,23 +25727,17 @@
   function resolverPedidoG(P, g) {
     var B = buscadorG(g), r;
     if (P.tipo === "ciclo") {
-      var por = [P.a, P.b].filter(function (v) { return v !== undefined; });
-      var C = B.ciclos(function (c) { return (!P.L || c.es.length === P.L) && por.every(function (v) { return c.vs.indexOf(v) >= 0; }); });
+      var por = porG(P);
+      var C = B.ciclos(por, P.L, P.todos ? MAX_ESCRITOS_G : 1);
       // que empiece en el vértice pedido
       if (por.length) C.forEach(function (c) {
         var k = c.vs.indexOf(por[0]), vs = c.vs.slice(0, -1);
         c.vs = vs.slice(k).concat(vs.slice(0, k), [por[0]]);
         c.es = c.es.slice(k).concat(c.es.slice(0, k));
       });
-      if (P.todos) return C;
-      r = C.slice(0, 1); r.corto = C.corto;
-      return r;
+      return C;
     }
-    if (P.todos) {
-      r = [];
-      (P.L ? [P.L] : rangoM(g.V.length - 1).map(function (i) { return i + 1; })).forEach(function (L) { r = r.concat(B.buscar(P.a, P.b, L, "simple", 2000)); });
-      return r;
-    }
+    if (P.todos) return B.caminos(P.a, P.b, P.L, MAX_ESCRITOS_G);
     if (P.tipo === "camino" || P.tipo === "simple") { r = B.uno(P.a, P.b, P.L, P.tipo === "simple"); return r ? [r] : []; }
     // cerrado: con origen en a, o en cualquiera (primero uno sin repetir aristas)
     var de = P.a !== undefined ? [P.a] : rangoM(g.V.length), otro = null;
@@ -25807,6 +25894,7 @@
             return f;
           }));
         }
+        if (g.conNombres && (op.elementos || op.grados && op.detallar) && !(r.rotulos && (op.dibujar || en === "dibujo"))) listaEG(g, H);
         if (op.elementos) {
           var ais = todos.filter(function (v) { return !incidenG(g, v).length; });
           H.parr("Vértices aislados: " + ninguno(ais.map(function (v) { return g.v[v]; }), "no tiene"));
@@ -25883,7 +25971,7 @@
             if (ls.length) { ls[ls.length - 1].t = ls[ls.length - 1].t.replace(/;\u00a0$/, ""); H.parr(ls); }
           } else {
             N("Cada columna es una arista: " + (g.dir ? "el 1 está en el vértice de origen y el −1, en el de destino." : "los 1 están en los vértices que une" + (g.lazos.length ? " (si hay uno solo, es un lazo)." : ".")));
-            this.listaE(g, H);
+            listaEG(g, H);
           }
           H.parr(conjVG(g)); H.parr(conjEG(g)); H.esp(0.4);
           H.banda([r.figura()]);
@@ -25904,13 +25992,12 @@
         if (op.incidencia && g.es !== "incidencia" && g.E.length) {
           H.titulo("Matriz de incidencia");
           if (g.E.length > 24) { H.parr("Tiene " + g.V.length + " filas y " + g.E.length + " columnas: es demasiado grande para escribirla.", COLOR_MAL); return; }
-          if (!g.conNombres) this.listaE(g, H);
+          if (!g.conNombres || !r.rotulos || !op.dibujar && en !== "dibujo") listaEG(g, H);
           H.nota("Una fila por vértice y una columna por arista. " + (g.dir ? "Se escribe 1 en el vértice de origen, −1 en el de destino y 0 en los demás." : "Se escribe 1 si el vértice es un extremo de la arista, y 0 si no."));
           H.banda([cajaMatrizG("M" + sufijo, incidenciaG(g, g.dir ? 1 : lazoG(op)), g.v, g.E.map(function (e) { return e.n; }), op, r.color)]);
           if (!g.dir) N("Cada columna suma 2" + (g.lazos.length && lazoG(op) === 1 ? " (la de un lazo, 1)" : "") + " y cada fila suma el grado de su vértice.");
         }
       },
-      listaE: function (g, H) { H.parr(g.E.map(function (e, i) { return { t: e.n + "\u00a0=\u00a0" + arG(g, e) + (i < g.E.length - 1 ? "," : "") }; })); },
     },
 
     grafoComplemento: {
@@ -25952,11 +26039,13 @@
 
     grafoCaminos: {
       conPedidos: true,
-      nombres: function (op, g) { return g.paralelas.length > 0; },
+      nombres: function (op, g) { return usaNombresG(g); },
       tareas: function (op, r) { return r.pedidos.map(function (p) { return (p.P.tipo ? "hallar " : "") + textoPedidoG(p.P, r.g); }); },
       resolver: function (r, H, op, en) {
         var g = r.g, figs = [], varios = r.pedidos.length > 1;
         if (!en) { H.parr(conjVG(g)); H.parr(conjEG(g)); H.esp(0.4); if (!op.marcar) H.banda([r.figura()]); }
+        // en los dibujos con el recorrido van los números y no los nombres
+        if (usaNombresG(g) && !(r.rotulos && (en === "dibujo" || !en && !op.marcar))) listaEG(g, H);
         var DEF = { camino: "Camino: aristas una a continuación de la otra. Su longitud es la cantidad de aristas.",
           simple: "Camino simple: no repite vértices.", ciclo: "Ciclo: camino cerrado que no repite vértices (salvo el primero, que es también el último).",
           circuito: "Circuito: recorrido cerrado; puede repetir vértices.", cerrado: "Camino cerrado: empieza y termina en el mismo vértice." };
@@ -25966,14 +26055,14 @@
           H.nota(DEF[P.tipo], dx);
           if (!R.length) {
             var lejos = P.b !== undefined && componentesG(g).every(function (c) { return c.indexOf(P.a) < 0 || c.indexOf(P.b) < 0; });
-            H.parr(lejos ? "No existe: no hay ningún camino entre " + g.v[P.a] + " y " + g.v[P.b] + "." : R.corto ? "No se encontró ninguno." : "No existe" + (P.todos ? "n" : "") + ".", COLOR_MAL, dx);
+            H.parr(lejos ? "No existe: no hay ningún camino entre " + g.v[P.a] + " y " + g.v[P.b] + "." : "No existe" + (P.todos ? "n" : "") + ".", COLOR_MAL, dx);
           } else if (P.todos) {
-            var mostrados = R.slice(0, 40), Ls = mostrados.map(function (c) { return c.es.length; });
+            var Ls = R.map(function (c) { return c.es.length; });
             Ls.filter(function (L, k) { return Ls.indexOf(L) === k; }).forEach(function (L) {
-              var l = mostrados.filter(function (c) { return c.es.length === L; });
+              var l = R.filter(function (c) { return c.es.length === L; });
               H.parr(["De\u00a0longitud\u00a0" + L + ":\u00a0"].concat(l.map(function (c, k) { return { t: textoCaminoG(g, c) + (k < l.length - 1 ? "\u00a0;\u00a0" : ""), color: p.color }; })), null, dx);
             });
-            H.parr(R.length > 40 || R.corto ? "Hay " + (R.corto ? "más de " : "") + R.length + " en total (se escriben los primeros " + mostrados.length + ")." : R.length === 1 ? "Hay uno solo." : "Son " + R.length + " en total.", null, dx);
+            H.parr(R.total > R.length ? "Hay " + R.total + " en total (se escriben los primeros " + R.length + ")." : R.length === 1 ? "Hay uno solo." : "Son " + R.length + " en total.", null, dx);
           } else {
             var c = R[0], cerrado = c.vs[0] === c.vs[c.vs.length - 1], rv = repetidosG(cerrado ? c.vs.slice(0, -1) : c.vs), re = repetidosG(c.es);
             var aviso = re.length ? "(repite aristas)" : rv.length ? "(repite " + (rv.length > 1 ? "los vértices " : "el vértice ") + unirY(rv.map(function (v) { return g.v[v]; })) + ")" : "";
@@ -25992,6 +26081,7 @@
     },
 
     grafoConexo: {
+      nombres: function (op, g) { return op.euler && usaNombresG(g); },
       tareas: function (op, r) {
         var t = [];
         if (op.conexo) t.push("indicar si es conexo y justificar");
@@ -26044,6 +26134,7 @@
         if (!sirve) { H.fin(G + " no admite un camino euleriano", r.color); return; }
         var c = eulerG(g, ini);
         H.fin(G + " admite un camino euleriano" + (cerrado ? ", que empieza y termina en el mismo vértice" : " de " + nom(c.vs[0]) + " a " + nom(c.vs[c.vs.length - 1])), r.color);
+        if (usaNombresG(g) && !r.rotulos) listaEG(g, H);
         H.parr(["Por ejemplo:", { t: textoCaminoG(g, c), color: r.color }]);
         H.esp(0.3);
         if (op.marcar) { var f = r.figura({ recorrido: c, color: r.color }); f.titulo = "Orden en que se recorren las aristas"; H.banda([f]); }
@@ -26051,6 +26142,7 @@
     },
 
     grafoPotencias: {
+      nombres: function (op, g) { return op.listar && usaNombresG(g); },
       error: function (g, op) { try { paresPedidosG(op, g); } catch (e) { if (e && e.errorM) return e.errorM; throw e; } return null; },
       tareas: function (op, r) {
         var k = Math.max(2, +op.longitud || 2), t = ["hallar la matriz de adyacencia"];
@@ -26071,6 +26163,7 @@
           H.parr("Caminos de longitud " + h + ": " + potN(h) + " = " + potN(h - 1) + " · " + nA);
           H.banda([cajaMatrizG(potN(h), Ps[h], g.v, g.v, op, r.color)]);
         }
+        if (op.listar && usaNombresG(g) && !r.rotulos && paresPedidosG(op, g).length) listaEG(g, H);
         paresPedidosG(op, g).forEach(function (p) {
           var a = p[0], b = p[1];
           H.titulo("De " + g.v[a] + " a " + g.v[b]);
