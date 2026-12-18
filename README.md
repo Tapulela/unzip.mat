@@ -155,7 +155,7 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   (Unidad 7)» (Formas y operaciones, Raíces n-ésimas). Al elegir uno se abre el panel
   con ese generador. Arriba del menú, un botón muestra la materia («Matemática discreta») y
   ofrece cambiar a la otra («Álgebra lineal»); cada materia tiene sus secciones (en
-  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan) y «Otros» está en las
+  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan) y «Otros» está en las
   dos. La materia elegida se recuerda (`localStorage`, `pizarra-materia`).
   **Operaciones con matrices**: cada fila es una matriz con su nombre (`1 0; 2 −1`: filas
   con «;», elementos con espacios; enteros, fracciones o decimales) o una operación con
@@ -186,6 +186,12 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   fila). El cofactor se nombra con la letra de la matriz (A₁₃) o con C₁₃. Con «Redactar el
   enunciado» se escribe antes la consigna («Dada la matriz: … Determinar: a) …»). «Practicar»: fácil (un
   menor y un cofactor), media (dos y dos, de 3×3) y difícil (de 4×4).
+  **Determinantes**: cada fila es una matriz cuadrada (de 2×2 a 4×4) o la línea por la que se
+  desarrolla: `fila 2`, `columna 3` (también `F2`, `C3`, `tercera columna` o `fila 2 de B`). Se
+  escribe la suma de cada elemento por su cofactor (|A| = a₂₁ · A₂₁ + a₂₂ · A₂₂ + …), se calculan
+  los cofactores (con los elementos nulos no hace falta) y se reemplaza. Se puede desmarcar el tachado de la fila
+  y la columna de cada cofactor. «Practicar»: fácil (2×2, o 3×3 con un 0), media (3×3, por una
+  fila y por una columna) y difícil (4×4, con dos ceros en la línea).
   **Igualdad con incógnitas**: matrices con incógnitas en los elementos («calcular x, y, z en
   la siguiente suma»). Cada matriz va en su fila (`x−y −1 2; 1 y −x; 0 z 2`) y la ecuación en
   otra (`A + B = C`, `2A − B = C`, `A · B = C`, `A = Aᵗ`, `x · A + y · B = C`), o todo junto:

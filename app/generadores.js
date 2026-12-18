@@ -22725,7 +22725,8 @@
   // «M31 de B». Se tachan la fila i y la columna j, lo que queda es Mᵢⱼ, y el
   // cofactor es (−1)ⁱ⁺ʲ · |Mᵢⱼ|, con el determinante desarrollado.
   var MAX_COF_M = 4; // (los cofactores de 5×5 llevan determinantes de 4×4)
-  function analizarCofactores(op) {
+  // `leer`: cómo se lee un pedido (los determinantes usan el suyo)
+  function analizarCofactores(op, leer) {
     var defs = {}, malas = {}, letra = 0, ultima = null, primera = null;
     var usados = op.filas.map(function (f) { return normNombreM(f.nombre || ""); });
     var filas = op.filas.map(function (f) {
@@ -22750,7 +22751,7 @@
     });
     filas.forEach(function (r) {
       if (r.tipo !== "pedido") return;
-      try { leerPedidoCof(r, defs, malas, r.antes || primera); } catch (e) {
+      try { (leer || leerPedidoCof)(r, defs, malas, r.antes || primera); } catch (e) {
         if (e && e.errorM) r.errores.push(e.errorM); else throw e;
       }
       if (r.ok) r.etiqueta = "abcdefghijklmnopqrstuvwxyz".charAt(letra++ % 26) + ")";
@@ -22816,8 +22817,9 @@
     }
   }
 
-  // el desarrollo de un pedido: lista de renglones (LnF)
-  function desarrolloCofactor(r, op, P) {
+  // el desarrollo de un pedido: lista de renglones (LnF). `breve`: solo la cuenta
+  // del cofactor, sin las tachaduras ni la fórmula general
+  function desarrolloCofactor(r, op, P, breve) {
     var L = [], i = r.i, j = r.j, sub = subindice("" + (i + 1) + (j + 1)), M = menorM(r.A, i, j), n = M.length;
     var cT = COLOR_MAL, cS = COLOR_ESCALAR_M, cD = COLOR_PROD_M, color = op.colorResultado ? r.color : null;
     var num = P.num, nMen = "M" + sub, nCof = (op.letraCof === "C" ? "C" : r.de);
@@ -22828,17 +22830,20 @@
       L.push(tit);
     }
     // 1) se tachan la fila y la columna; lo que queda es la matriz menor
-    var tach = P.matriz(r.A);
-    tach.tacharFC = { i: i, j: j, color: cT };
-    poner(TF(r.de), [tach]).sub = true;
-    poner(TF(nMen), [P.matriz(M, r.cof ? null : color)], P.nota(["Suprimir la fila " + (i + 1) + " y la columna " + (j + 1), "(las de " + r.de.toLowerCase() + sub + ")"], cT));
+    if (!breve) {
+      var tach = P.matriz(r.A);
+      tach.tacharFC = { i: i, j: j, color: cT };
+      poner(TF(r.de), [tach]).sub = true;
+      poner(TF(nMen), [P.matriz(M, r.cof ? null : color)], P.nota(["Suprimir la fila " + (i + 1) + " y la columna " + (j + 1), "(las de " + r.de.toLowerCase() + sub + ")"], cT));
+    }
     if (!r.cof) return L;
     // 2) la fórmula, con i y j reemplazados
     var det = detM(M), par = (i + j) % 2 === 0, val = par ? det : frNeg(det);
     var detIt = function (m) { var it = P.matriz(m); it.delim = "|"; return it; };
-    poner(TF(nCof + "ᵢⱼ"), [TF("(−1)"), SupF("i + j"), TF(" · |Mᵢⱼ|")]).sub = true;
-    poner(TF(nCof + sub), [TF("(−1)"), SupF([TF((i + 1) + " + " + (j + 1), cS)]), TF(" · |"), TF(nMen, cS), TF("|")],
-      P.nota("Reemplazar i = " + (i + 1) + ", j = " + (j + 1), cS));
+    if (!breve) poner(TF(nCof + "ᵢⱼ"), [TF("(−1)"), SupF("i + j"), TF(" · |Mᵢⱼ|")]).sub = true;
+    var primero = poner(TF(nCof + sub), [TF("(−1)"), SupF([TF((i + 1) + " + " + (j + 1), breve ? null : cS)]), TF(" · |"), TF(nMen, breve ? null : cS), TF("|")],
+      breve ? null : P.nota("Reemplazar i = " + (i + 1) + ", j = " + (j + 1), cS));
+    if (breve) primero.sub = true;
     // (de 1×1, el determinante es el elemento: con barras parecería un valor absoluto)
     if (n === 1) poner(null, [TF("(−1)"), SupF(String(i + j + 2)), TF(" · ")].concat(num(M[0][0], null, true)), P.nota("El determinante de 1×1 es el elemento", cD));
     else poner(null, [TF("(−1)"), SupF(String(i + j + 2)), TF(" · "), detIt(M)], P.nota("Sumar y escribir el determinante", TINTA));
@@ -22871,14 +22876,22 @@
   }
 
   function generarCofactores(op, ox, oy, agregar) {
+    generarPedidosM("cofactores", analizarCofactores(op), desarrolloCofactor, function (peds) {
+      var uno = peds.length === 1 && textoPedidoCof(peds[0]);
+      return uno ? { pide: "Determinar " + uno[0].toLowerCase() + uno.slice(1) + "." } : { pide: "Determinar:", items: peds.map(textoPedidoCof) };
+    }, op, ox, oy, agregar);
+  }
+  // matrices y pedidos a), b)... sobre ellas (cofactores, determinantes).
+  // consigna(pedidos, matrices): { pide, items (si hay más de uno) }
+  function generarPedidosM(tipo, filas, desarrollo, consigna, op, ox, oy, agregar) {
     var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20, lh = tam * fuente.lh;
-    var y = oy, filas = analizarCofactores(op), P = piezasM(op), agregar0 = agregar, oculta = null;
+    var y = oy, P = piezasM(op), agregar0 = agregar, oculta = null;
     var peds = filas.filter(function (r) { return r.ok; });
     // solo las matrices que se usan (mientras no hay pedidos, todas)
     var defs = filas.filter(function (r) {
       return r.mat && (!peds.length || peds.some(function (p) { return p.de === r.nombre; }));
     });
-    var practica = peds.length ? encabezadoPractica("cofactores", op) : null;
+    var practica = peds.length ? encabezadoPractica(tipo, op) : null;
     // el enunciado, con la matriz dibujada: siempre al practicar y, si no, con su casilla
     if (practica || op.enunciado && peds.length) {
       var agregarEn = function (e) { e.__enunciado = true; return agregar0(e); };
@@ -22887,14 +22900,14 @@
       if (practica) { agregarEn(texto(ox, y, practica, tamE, fuente, TINTA, "left")); y += lhE; }
       agregarEn(texto(ox, y, defs.length > 1 ? "Dadas las matrices:" : "Dada la matriz:", tamE, fuente, TINTA, "left")); y += lhE * 1.2;
       y = bandaMatrices(P, op, defs, ox, y, agregarEn, false);
-      var uno = peds.length === 1 && textoPedidoCof(peds[0]);
-      agregarEn(texto(ox, y, uno ? "Determinar " + uno[0].toLowerCase() + uno.slice(1) + "." : "Determinar:", tamE, fuente, TINTA, "left")); y += lhE;
-      if (!uno) peds.forEach(function (r) { agregarEn(texto(ox + tam, y, r.etiqueta + " " + textoPedidoCof(r), tamE, fuente, TINTA, "left")); y += lhE; });
+      var cons = consigna(peds, defs);
+      agregarEn(texto(ox, y, cons.pide, tamE, fuente, TINTA, "left")); y += lhE;
+      (cons.items || []).forEach(function (t, k) { agregarEn(texto(ox + tam, y, peds[k].etiqueta + " " + t, tamE, fuente, TINTA, "left")); y += lhE; });
       y += lhE;
       if (practica && op.soloEnunciado) { oculta = []; agregar = function (e) { oculta.push(e); return e; }; }
     } else if (op.matricesDadas && defs.length) y = bandaMatrices(P, op, defs, ox, y, agregar, false);
     peds.forEach(function (r) {
-      var x = ox, L = desarrolloCofactor(r, op, P);
+      var x = ox, L = desarrollo(r, op, P);
       if (peds.length > 1) {
         var ar = Math.max(medirItsF(L[0].der, tam, fuente).ar, lh / 2);
         nuevoPaso();
@@ -22907,6 +22920,112 @@
       var b = cajaDe(oculta);
       agregar0(base("rectangle", { x: b.x0, y: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0, strokeColor: "transparent" }));
     }
+  }
+
+  // ============================================ DETERMINANTES
+  // (Álgebra lineal) Cada fila es una matriz o por dónde se desarrolla su
+  // determinante: «fila 2», «columna 3» (también F2, C3, «tercera columna» y
+  // «fila 2 de B»). Se escribe la suma de cada elemento de la línea por su
+  // cofactor, se calculan los cofactores (menos los de los elementos nulos, que
+  // no hacen falta) y se reemplaza.
+  var ORDINALES_M = ["primera", "segunda", "tercera", "cuarta"];
+  function analizarDeterminantes(op) { return analizarCofactores(op, leerPedidoDet); }
+  // completa r con { de (la matriz), A, col (por una columna), k (cuál, desde 0) }
+  function leerPedidoDet(r, defs, malas, cual) {
+    var FORMAS = "Escribí por dónde desarrollarlo: «fila 2» o «columna 3»";
+    if (r.nombre) fallaM("El pedido va sin nombre (el nombre es para las matrices)");
+    var s = r.texto.replace(/[₀-₉]/g, function (c) { return "₀₁₂₃₄₅₆₇₈₉".indexOf(c); }).replace(/^(?:(?:por|usando|la)\s+)+/i, "");
+    var de = /\s+de\s+([A-Z])$/.exec(s), k, col;
+    if (de) { cual = de[1]; s = s.slice(0, de.index); }
+    var m = /^(f|fila|c|col|columna)\s*_?\s*(\d+)$/i.exec(s), o = /^(primera?|segunda|tercera?|cuarta)\s+(fila|columna)$/i.exec(s);
+    if (m) { k = +m[2]; col = /^c/i.test(m[1]); }
+    else if (o) {
+      k = ["pri", "seg", "ter", "cua"].indexOf(o[1].slice(0, 3).toLowerCase()) + 1;
+      col = /^c/i.test(o[2]);
+    } else fallaM(FORMAS);
+    if (!cual) fallaM("Falta la matriz: agregala en otra fila (1 2 3; 4 5 6; 7 8 9)");
+    if (malas[cual]) fallaM("Revisá la matriz " + cual + ": tiene un error");
+    if (!defs[cual]) fallaM("Falta la matriz " + cual + ": agregala en otra fila");
+    var A = defs[cual];
+    if (A.length > MAX_COF_M) fallaM("El determinante se calcula para matrices de hasta " + MAX_COF_M + "×" + MAX_COF_M);
+    if (k < 1 || k > A.length) fallaM(cual + " es de " + ordenM(A) + ": no tiene " + (col ? "columna " : "fila ") + k);
+    r.de = cual; r.A = A; r.col = col; r.k = k - 1; r.ok = true;
+  }
+  function textoLineaDet(r) { return "la " + ORDINALES_M[r.k] + (r.col ? " columna" : " fila"); }
+  function erroresDeterminantes(t, op, i) {
+    var f = analizarDeterminantes(op)[i];
+    return f ? f.errores : [];
+  }
+
+  // fácil: de 2×2 o de 3×3 con un 0 en la línea pedida; media: de 3×3, por una
+  // fila y por una columna; difícil: de 4×4, con dos ceros en la línea pedida
+  function aleatorioDeterminantes(azar, dificultad) {
+    var n = dificultad === "dificil" ? 4 : dificultad === "facil" && azar.real() < 0.3 ? 2 : 3, max = n === 4 ? 3 : 5;
+    var ceros = dificultad === "dificil" ? 2 : dificultad === "facil" && n === 3 ? 1 : 0;
+    var A = rangoM(n).map(function () { return rangoM(n).map(function () { return fr(azar.elegir([-1, 1]) * azar.entero(1, max)); }); });
+    var col = azar.real() < 0.5, k = azar.entero(0, n - 1), nulos = {};
+    while (Object.keys(nulos).length < ceros) nulos[azar.entero(0, n - 1)] = true;
+    Object.keys(nulos).forEach(function (h) { if (col) A[+h][k] = fr(0); else A[k][+h] = fr(0); });
+    var f = [{ nombre: "A", texto: A.map(function (x) { return x.map(frTexto).join(" "); }).join("; ") },
+      { nombre: "", texto: (col ? "columna " : "fila ") + (k + 1) }];
+    if (dificultad === "media") f.push({ nombre: "", texto: (col ? "fila " : "columna ") + azar.entero(1, n) });
+    return f;
+  }
+
+  // el desarrollo de un determinante: lista de renglones (LnF)
+  function desarrolloDeterminante(r, op, P) {
+    var L = [], A = r.A, n = A.length, cL = COLOR_TRAS_M, cC = COLOR_ESCALAR_M, num = P.num;
+    var barras = [TF("|" + r.de + "|")], linea = (r.col ? "columna " : "fila ") + (r.k + 1);
+    var els = rangoM(n).map(function (h) {
+      var i = r.col ? h : r.k, j = r.col ? r.k : h, sub = subindice("" + (i + 1) + (j + 1));
+      var x = { i: i, j: j, a: A[i][j], nom: r.de.toLowerCase() + sub, cof: (op.letraCof === "C" ? "C" : r.de) + sub, nulo: frCero(A[i][j]) };
+      var d = detM(menorM(A, i, j));
+      x.val = (i + j) % 2 ? frNeg(d) : d;
+      return x;
+    });
+    function poner(izq, der, nt) { var l = LnF(izq, "=", der, nt); L.push(l); return l; }
+    function suelto(t, c) { var l = libreF(LnF(null, null, [TF(t, c || GUIA)])); l.sub = true; L.push(l); }
+    // términos con « + » en el medio
+    function suma(f) {
+      return [].concat.apply([], els.map(function (x, h) { return (h ? [TF(" + ")] : []).concat(f(x, h)); }));
+    }
+    var formula = function (c) { return suma(function (x) { return [TF(x.nom, c), TF(" · " + x.cof)]; }); };
+    if (op.titulos) suelto("Por " + textoLineaDet(r) + (op.variasM ? " de " + r.de : "") + ":");
+    // 1) la línea elegida, en color, y la suma de los productos
+    var det = P.matriz(A);
+    det.delim = "|";
+    els.forEach(function (x) { det.matriz[x.i][x.j] = num(x.a, cL); });
+    poner(barras, [det]).sub = true;
+    poner(null, formula(cL), P.nota(["Desarrollar por la " + linea + ": cada", "elemento por su cofactor"], cL));
+    // 2) los cofactores que hacen falta
+    var hacen = els.filter(function (x) { return !x.nulo; }), nulos = els.filter(function (x) { return x.nulo; });
+    if (nulos.length) {
+      suelto(listaM(nulos.map(function (x) { return x.nom + " = 0"; })) + ": " + (nulos.length > 1 ? "esos productos dan 0 y no hace falta calcular " : "ese producto da 0 y no hace falta calcular ") +
+        listaM(nulos.map(function (x) { return x.cof; })) + ".");
+    }
+    var opC = Object.assign({}, op, { titulos: false, colorResultado: false });
+    hacen.forEach(function (x) {
+      desarrolloCofactor({ cof: true, de: r.de, A: A, i: x.i, j: x.j }, opC, P, !op.tachar).forEach(function (l) { L.push(l); });
+    });
+    // 3) se reemplaza en la suma
+    poner(barras, formula()).sub = true;
+    poner(null, suma(function (x, h) {
+      return num(x.a, null, h > 0).concat([TF(" · ")], x.nulo ? [TF(x.cof)] : num(x.val, cC, true));
+    }), P.nota(hacen.length ? "Reemplazar los elementos y los cofactores" : "Reemplazar los elementos", cC));
+    poner(null, suma(function (x, h) { return num(frMul(x.a, x.val), null, h > 0); }), P.nota("Resolver los productos", TINTA));
+    poner(null, num(detM(A), op.colorResultado ? r.color : null), P.nota("Sumar", TINTA));
+    return L;
+  }
+
+  function generarDeterminantes(op, ox, oy, agregar) {
+    var filas = analizarDeterminantes(op), usadas = {};
+    filas.forEach(function (r) { if (r.ok) usadas[r.de] = true; });
+    var varias = Object.keys(usadas).length > 1;
+    generarPedidosM("determinantes", filas, desarrolloDeterminante, function (peds) {
+      if (varias) return { pide: "Calcular:", items: peds.map(function (r) { return "El determinante de " + r.de + " usando " + textoLineaDet(r); }) };
+      return peds.length === 1 ? { pide: "Calcular su determinante usando " + textoLineaDet(peds[0]) + "." }
+        : { pide: "Calcular su determinante usando:", items: peds.map(function (r) { var t = textoLineaDet(r); return "L" + t.slice(1); }) };
+    }, Object.assign({}, op, { variasM: varias }), ox, oy, agregar);
   }
 
   // ============================================ SISTEMAS DE ECUACIONES LINEALES
@@ -24717,7 +24836,54 @@
       opciones: function (ui, op) {
         var tam = Object.keys(TAMANOS).map(function (k) { return [k, k]; });
         ui.arriba(function () {
-          ui.seg("Cofactor", "letraCof", [["matriz", "A₁₃", "Con la letra de la matriz, en mayúscula"], ["C", "C₁₃", "Siempre con la letra C"]]);
+          ui.seg("Notación de Cofactor", "letraCof", [["matriz", "Aᵢⱼ", "Con la letra de la matriz, en mayúscula"], ["C", "Cᵢⱼ", "Siempre con la letra C"]]);
+          ui.chk("Escribir las matrices dadas", "matricesDadas");
+          ui.chk("Escribir qué se pide en cada caso", "titulos");
+          ui.chk("Escribir qué se hace en cada paso", "notas");
+        });
+        ui.seg("Texto", "tamTexto", tam);
+        ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
+        ui.chk("Resultado en el color de la fila", "colorResultado");
+      },
+    },
+
+    determinantes: {
+      titulo: "Determinantes",
+      dibujo: "cálculo", femenino: false,
+      clave: "pizarra-generador-determinantes",
+      enunciadoDibujado: true,
+      defecto: {
+        enunciado: true,
+        filas: [
+          { nombre: "A", texto: "−3 2 1; 4 5 6; 2 −3 1", color: COLORES[0] },
+          { nombre: "", texto: "fila 2", color: COLORES[0] },
+          { nombre: "", texto: "columna 3", color: COLORES[2] },
+        ],
+        letraCof: "matriz", tachar: true, matricesDadas: true, titulos: true, notas: true, colorResultado: true,
+        tamTexto: "M", fuente: "normal",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
+      },
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioDeterminantes,
+      agregarFila: "+ Matriz, fila o columna",
+      placeholder: "Ej: 1 2; 3 4   o   fila 2   o   columna 3",
+      nombreFila: { porDefecto: nombreMatriz, titulo: "Nombre de la matriz: A, B, C... En «fila 2» o «columna 3» se deja vacío" },
+      simbolos: [[";", "; ", "Nueva fila de la matriz"], ["−", "−", "Menos"],
+        ["fila", "fila ", "Desarrollar por una fila: escribí después su número"],
+        ["columna", "columna ", "Desarrollar por una columna: escribí después su número"]],
+      ayuda: "Cada fila es una matriz cuadrada (de 2×2 a 4×4) o por dónde se desarrolla su determinante. Una matriz se escribe por " +
+        "filas: los elementos separados con espacios y las filas con punto y coma (−3 2 1; 4 5 6; 2 −3 1). Para desarrollar, escribí " +
+        "«fila 2» o «columna 3» (también F2 o C3). Se suma cada elemento de esa línea por su cofactor; si un elemento es 0, su cofactor " +
+        "no se calcula. Si hay varias matrices, se usa la última de arriba, o la que se indique: «fila 2 de B». " +
+        "Seleccioná un cálculo ya insertado para editarlo.",
+      erroresFila: erroresDeterminantes,
+      posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 250 }; },
+      generar: generarDeterminantes,
+      opciones: function (ui, op) {
+        var tam = Object.keys(TAMANOS).map(function (k) { return [k, k]; });
+        ui.arriba(function () {
+          ui.seg("Notación de Cofactor", "letraCof", [["matriz", "Aᵢⱼ", "Con la letra de la matriz, en mayúscula"], ["C", "Cᵢⱼ", "Siempre con la letra C"]]);
+          ui.chk("Tachar la fila y la columna en cada cofactor", "tachar");
           ui.chk("Escribir las matrices dadas", "matricesDadas");
           ui.chk("Escribir qué se pide en cada caso", "titulos");
           ui.chk("Escribir qué se hace en cada paso", "notas");
@@ -25193,6 +25359,21 @@
         ej("Dos matrices", "El mismo elemento en A y en B", fc(["1 0 2; −1 3 1; 2 1 4", "0 1 −1; 2 2 0; 3 −1 1"], ["cofactor a21", "cofactor b21"])),
       ];
     })(),
+    determinantes: (function () {
+      function fd(mats, pedidos) {
+        return { filas: filasEj(mats.map(function (m, i) { return { nombre: "ABC"[i], texto: m, color: COLORES[0] }; }).concat(
+          pedidos.map(function (p, i) { return { nombre: "", texto: p, color: COLORES[[0, 2, 3, 4, 5][i % 5]] }; }))) };
+      }
+      return [
+        ej("Por una fila y por una columna", "De 3×3: da lo mismo por cualquier línea", fd(["−3 2 1; 4 5 6; 2 −3 1"], ["fila 2", "columna 3"])),
+        ej("Una línea con ceros", "Solo hace falta un cofactor", fd(["2 5 −1; 0 3 0; 4 1 6"], ["fila 2"])),
+        ej("Matriz de 2×2", "Por la primera fila", fd(["3 −1; 4 2"], ["fila 1"])),
+        ej("Matriz de 4×4", "Por la columna que tiene más ceros", fd(["1 0 2 −1; 3 0 1 2; 0 −2 1 1; 2 0 −1 4"], ["columna 2"])),
+        ej("Determinante nulo", "La tercera fila es la suma de las otras dos", fd(["1 2 −1; 3 0 2; 4 2 1"], ["columna 2"])),
+        ej("Con fracciones", "Elementos racionales", fd(["1/2 1 0; 2 −1/3 4; 1 3 2"], ["fila 1"])),
+        ej("Dos matrices", "Una por fila y otra por columna", fd(["1 0 2; −1 3 1; 2 1 4", "0 1 −1; 2 2 0; 3 −1 1"], ["fila 1 de A", "columna 3 de B"])),
+      ];
+    })(),
     igualdadMatrices: (function () {
       // mats: los textos de A, B, C...; ec: la ecuación
       function fi(mats, ec) {
@@ -25400,7 +25581,7 @@
   Object.keys(EJEMPLOS).forEach(function (k) { GEN[k].ejemplos = EJEMPLOS[k]; });
 
   // orden de las pestanas del panel (la primera es la que se abre por defecto)
-  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "igualdadMatrices", "ecMatriciales", "sistemas"];
+  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "igualdadMatrices", "ecMatriciales", "sistemas"];
   // nombre e icono (un simbolo) de cada generador en el menu desplegable
   // panel: titulo del panel cuando no es el nombre del item (los items solos
   // en su seccion no repiten el nombre de la seccion)
@@ -25435,6 +25616,7 @@
     cuantificadores: { nombre: "Cuantificadores", panel: "Lógica: cuantificadores", icono: "∀" },
     matrices: { nombre: "Operaciones con matrices", icono: "[ ]" },
     cofactores: { nombre: "Menor complementario y cofactor", icono: "Mᵢⱼ" },
+    determinantes: { nombre: "Determinantes", icono: "|A|" },
     igualdadMatrices: { nombre: "Igualdad con incógnitas", panel: "Igualdad de matrices con incógnitas", icono: "xy" },
     ecMatriciales: { nombre: "Ecuaciones matriciales", icono: "AX" },
     sistemas: { nombre: "Gauss-Jordan", panel: "Sistemas de ecuaciones: Gauss-Jordan", icono: "{" },
@@ -25453,7 +25635,7 @@
     lineal: { nombre: "Álgebra lineal", otra: "discreta" },
   };
   var MENU_LINEAL = [
-    { grupo: "Matrices", seccion: true, items: ["matrices", "cofactores", "igualdadMatrices", "ecMatriciales"] },
+    { grupo: "Matrices", seccion: true, items: ["matrices", "cofactores", "determinantes", "igualdadMatrices", "ecMatriciales"] },
     { grupo: "Sistemas de ecuaciones", seccion: true, items: ["sistemas"] },
     MENU_OTROS,
   ];
