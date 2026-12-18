@@ -83,14 +83,14 @@
     return Array.from(texto).map(function (c) { return { c: c, st: st }; });
   }
 
+  function porRenglon(a, b) {
+    var da = datos(a), db = datos(b);
+    return da.l - db.l || da.o - db.o;
+  }
+  function esPedazo(e) { return !e.isDeleted && e.type === "text" && !!grupoDe(e); }
   // pedazos de un grupo, ordenados por renglón y orden
   function miembros(g, elementos) {
-    return elementos.filter(function (e) {
-      return grupoDe(e) === g && !e.isDeleted && e.type === "text";
-    }).sort(function (a, b) {
-      var da = datos(a), db = datos(b);
-      return da.l - db.l || da.o - db.o;
-    });
+    return elementos.filter(function (e) { return esPedazo(e) && grupoDe(e) === g; }).sort(porRenglon);
   }
 
   // modelo de un grupo y en qué posición empieza cada pedazo
@@ -288,17 +288,43 @@
     A.updateScene({ elements: r.elementos, captureUpdate: "IMMEDIATELY" });
   }
 
+  // onChange avisa también al desplazar, hacer zoom, dibujar o mover el puntero:
+  // se recuerdan los pedazos que ya estaban en su lugar, para no volver a medirlos
+  // si ninguno cambió. Se miran las versiones y no solo los objetos, porque
+  // Excalidraw a veces modifica un elemento sin reemplazarlo.
+  var revisado = null; // { editando, pedazos, marcas: [version, versionNonce, ...] }
+  function yaRevisado(pedazos, editando) {
+    var r = revisado;
+    if (!r || r.editando !== editando || r.pedazos.length !== pedazos.length) return false;
+    for (var i = 0; i < pedazos.length; i++) {
+      var e = pedazos[i];
+      if (e !== r.pedazos[i] || e.version !== r.marcas[2 * i] || e.versionNonce !== r.marcas[2 * i + 1]) return false;
+    }
+    return true;
+  }
+  function recordar(pedazos, editando) {
+    var marcas = [];
+    pedazos.forEach(function (e) { marcas.push(e.version, e.versionNonce); });
+    revisado = { editando: editando, pedazos: pedazos, marcas: marcas };
+  }
+  // al cargar una fuente cambian las medidas: se revisa de nuevo
+  if (document.fonts && document.fonts.addEventListener) {
+    document.fonts.addEventListener("loadingdone", function () { revisado = null; });
+  }
+
   // corre los pedazos de cada grupo a su lugar (sin entrar en el historial)
   var reacomodando = false;
   function reacomodar(elementos, st) {
     if (reacomodando) return;
     if (st.isResizing || st.isRotating || st.selectedElementsAreBeingDragged) return;
     var editando = st.editingTextElement && st.editingTextElement.id;
+    var pedazos = elementos.filter(esPedazo);
+    if (yaRevisado(pedazos, editando)) return;
     var grupos = {};
-    elementos.forEach(function (e) { var g = grupoDe(e); if (g && !e.isDeleted) grupos[g] = true; });
+    pedazos.forEach(function (e) { var g = grupoDe(e); (grupos[g] || (grupos[g] = [])).push(e); });
     var cambios = {}, hay = false;
     Object.keys(grupos).forEach(function (g) {
-      var ms = miembros(g, elementos);
+      var ms = grupos[g].sort(porRenglon);
       if (ms.some(function (e) { return e.angle || e.containerId; })) return;
       var ref = refDe(ms), filas = [];
       ms.forEach(function (e) {
@@ -323,7 +349,7 @@
         cambios[e.id] = n; hay = true;
       });
     });
-    if (!hay) return;
+    if (!hay) { recordar(pedazos, editando); return; }
     var A = api();
     reacomodando = true;
     try {
@@ -397,6 +423,7 @@
   }, 500);
 
   window.__pizarraFormato = { formatear: formatear, reacomodar: function () {
+    revisado = null;
     var A = api(); if (A) reacomodar(A.getSceneElements(), A.getAppState());
   } };
 })();
