@@ -155,7 +155,7 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   (Unidad 7)» (Formas y operaciones, Raíces n-ésimas). Al elegir uno se abre el panel
   con ese generador. Arriba del menú, un botón muestra la materia («Matemática discreta») y
   ofrece cambiar a la otra («Álgebra lineal»); cada materia tiene sus secciones (en
-  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud) y «Otros» está en las
+  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Vectores» → Operaciones con vectores, Módulo, versor y ángulos, Hallar un vector o una componente, y Puntos y vectores (gráfico); «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud) y «Otros» está en las
   dos. La materia elegida se recuerda (`localStorage`, `pizarra-materia`).
   **Operaciones con matrices**: cada fila es una matriz con su nombre (`1 0; 2 −1`: filas
   con «;», elementos con espacios; enteros, fracciones o decimales) o una operación con
@@ -267,6 +267,45 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   elige el método del determinante (cofactores, Sarrus o triangulación; los de 4×4 se triangulan) y
   la notación (|A|, |Aₓ| o Δ, Δₓ). Opcional: clasificar y verificar. «Practicar»: fácil
   (2×2) y media (3×3), con solución entera, y difícil (3×3 con fracciones en la solución o con |A| = 0).
+  **Operaciones con vectores**: cada fila es un dato o una operación. El nombre (en su casilla o en
+  la misma fila) dice qué es: minúscula, un vector, por componentes (`u = (−1; 0; 3)`) o con los
+  versores (`−2i + 9j`); mayúscula, un punto (`P(2; 1; 4)`); un número, un escalar (`k = −3`). Las
+  componentes son exactas: enteros, fracciones y raíces (`√2/2`, `1 + √2`; `nuV` y compañía: sumas
+  de racionales por raíces). Operaciones: `−4v + w − 1/2u`, `k · u`, `−(w + u)`, producto escalar
+  `u · v`, vectorial `u × v` (determinante con i, j, k desarrollado por la primera fila, y la
+  verificación de que es ortogonal a los dos) y `PQ`, el vector de P a Q (`OP`, desde el origen).
+  Con «=» se verifica una igualdad (`2(u + v) = 2u + 2v`). Primero se hacen todos los productos que
+  ya se pueden y después las sumas, componente a componente, con denominador común si hay fracciones. Un vector del plano
+  escrito con i, j que se opera con uno del espacio se completa con 0 en k, y se aclara; si no,
+  se escribe por qué no se puede. «Practicar»: fácil (plano), media (espacio y puntos) y difícil
+  (fracciones, producto vectorial y una propiedad). La flecha de un nombre (u, PQ) se escribe con
+  U+20D7 después de cada letra y se dibuja como un trazo (`expandirFlechas`), en cualquier texto generado.
+  **Módulo, versor y ángulos**: los mismos datos, y en cada fila sin nombre un pedido: `|u|` (con la
+  raíz simplificada y su valor aproximado), `versor de u` (se escribe con un sombrero, U+0302),
+  `unitario u` (si no lo es, un versor paralelo), `cosenos de u` (con sus ángulos y la verificación
+  de que los cuadrados suman 1), `ángulo u, v` (producto escalar, los dos módulos, coseno y arccos;
+  los ángulos notables, exactos) y `posición u, v` (o solo `u, v`: componentes homólogas
+  proporcionales, y si no, producto escalar 0). En lugar de un vector puede ir una operación o dos
+  puntos (`|PQ|`, `ángulo PQ, PR`): primero se calcula, y lo ya calculado no se repite. Usa la
+  lectura y el dibujo de «Operaciones con vectores» (`analizarVectores` con `leerPedidoV`,
+  `piezasV`, `dibujarPedidosV`). Racionalizar los denominadores es opcional.
+  **Hallar un vector o una componente**: los datos pueden tener una incógnita, `v = (4; r)` o
+  `P(x + 1; 2)` (cada componente es un polinomio con coeficientes exactos, `polSumaH` y compañía), y
+  cada fila sin nombre es una condición que se resuelve por separado: `u ⊥ v`, `u ∥ v`, `u · v = 5`,
+  `|v| = 3`, `unitario v`, `|PQ| = 5` y `ángulo u, v = π/4` (ángulos notables; se eleva al cuadrado y
+  se verifica el signo para descartar las soluciones de más). Con `|w| = 3, θ = π/3` se halla el
+  vector del plano por su módulo y su dirección. Las ecuaciones se despejan con las operaciones en
+  ambos miembros y lo que se cancela tachado; las cuadráticas completas usan `metodoFormula`. Si no
+  hay solución o sirve cualquier valor, lo dice.
+  **Puntos y vectores (gráfico)**: con los mismos datos, dibuja en el plano (dos componentes) o en el
+  espacio (tres). Los puntos llevan guías punteadas (en el espacio, la caja completa o solo el camino
+  x, y, z) y, si se pide, en qué cuadrante u octante están (del primero al cuarto, sobre el plano xy
+  y en el orden de los cuadrantes; del quinto al octavo, debajo). Los vectores van desde el origen,
+  y cada fila sin nombre es una operación que se dibuja y se calcula: `PQ` (de P a Q), `2u`, `u + v`
+  (con el paralelogramo o la poligonal), `u desde P` (calcula el extremo) y `u hasta B` (calcula el
+  origen); con «representantes fijos» se agrega el que parte de O. El espacio se ve en perspectiva
+  caballera (x hacia adelante, y a la derecha, z arriba) o axonométrica. Las etiquetas se acomodan
+  solas donde tapan menos (`acomodar`). Sin las coordenadas escritas, sirve para leerlas del gráfico.
   **Teoría de grafos**: seis generadores con el mismo motor (`ESPEC_G` tiene lo que resuelve cada
   uno). El grafo (hasta 12 vértices, dirigido o no) se escribe con sus conjuntos (`V = {A, B, C}; E =
   {AB, {B, C}}`; con paréntesis, `(1, 2)`, las aristas tienen sentido), solo con las aristas
