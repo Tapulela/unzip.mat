@@ -155,7 +155,7 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   (Unidad 7)» (Formas y operaciones, Raíces n-ésimas). Al elegir uno se abre el panel
   con ese generador. Arriba del menú, un botón muestra la materia («Matemática discreta») y
   ofrece cambiar a la otra («Álgebra lineal»); cada materia tiene sus secciones (en
-  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer) y «Otros» está en las
+  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud) y «Otros» está en las
   dos. La materia elegida se recuerda (`localStorage`, `pizarra-materia`).
   **Operaciones con matrices**: cada fila es una matriz con su nombre (`1 0; 2 −1`: filas
   con «;», elementos con espacios; enteros, fracciones o decimales) o una operación con
@@ -267,6 +267,24 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   elige el método del determinante (cofactores, Sarrus o triangulación; los de 4×4 se triangulan) y
   la notación (|A|, |Aₓ| o Δ, Δₓ). Opcional: clasificar y verificar. «Practicar»: fácil
   (2×2) y media (3×3), con solución entera, y difícil (3×3 con fracciones en la solución o con |A| = 0).
+  **Teoría de grafos**: seis generadores con el mismo motor (`ESPEC_G` tiene lo que resuelve cada
+  uno). El grafo (hasta 12 vértices, dirigido o no) se escribe con sus conjuntos (`V = {A, B, C}; E =
+  {AB, {B, C}}`; con paréntesis, `(1, 2)`, las aristas tienen sentido), solo con las aristas
+  (`e1: v1v2, e2: v2v2`), con los vecinos (`A: B, C; B: C`), con su matriz o como `K5`. Los vértices
+  se ubican solos buscando la menor cantidad de cruces (o en círculo, en dos filas o con uno en el
+  centro), o donde se indique (`A (0, 0); B (2, 1)`), para copiar una figura; las aristas paralelas
+  se curvan y los nombres se ponen donde no tapen nada. El enunciado da los conjuntos o el dibujo.
+  *Representación y grados*: V y E, una a tres representaciones, vértices aislados, lazos, paralelas,
+  grados (de entrada y de salida si es dirigido), suma de los grados y vértice de mayor grado.
+  *Matrices*: de adyacencia y de incidencia, y el grafo a partir de una de ellas (si la de adyacencia no
+  es simétrica, es dirigido). *Completo y complemento*: Kₙ, n(n − 1)/2 y las aristas que faltan.
+  *Caminos, ciclos y circuitos*: después del grafo, una fila por pedido (`camino simple de A a F de
+  longitud 5`, `ciclo que pase por A y C`, `circuito de longitud 9`, `todos los ciclos`); cada uno se
+  marca y se numera en un dibujo, y si no existe lo dice. *Conexo y euleriano*: componentes, vértices
+  de grado impar y un camino. *Cantidad de caminos*: potencias de la matriz de adyacencia y cuáles son
+  los caminos entre los pares que se indiquen. Siguen la teoría de la materia: un lazo suma 1 al grado
+  y las aristas paralelas son un solo 1 en la matriz de adyacencia (se cambia en las opciones), y un
+  camino euleriano tiene que pasar por todos los vértices. Todos tienen «Practicar».
   Uno de los generadores de Matemática discreta genera una recta real con intervalos (fracciones, π, √, ∞, uniones). Se inserta como elementos nativos agrupados
   (flecha, marcas, rayado, corchetes/paréntesis y textos), así que se sincroniza
   con la sala y se puede editar. Las opciones quedan en `customData` del grupo:

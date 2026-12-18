@@ -25063,6 +25063,1265 @@
     }
   }
 
+  // ============================================ TEORÍA DE GRAFOS
+  // Seis generadores con el mismo motor: se lee el grafo (conjuntos, lista de
+  // aristas, «A: B, C», matriz o K5), se ubican los vértices, se dibuja y cada
+  // generador (ESPEC_G) resuelve lo suyo. Definiciones de la materia: camino simple,
+  // sin vértices repetidos; ciclo, camino cerrado sin otros vértices repetidos;
+  // circuito, recorrido cerrado; camino de Euler, pasa por todos los vértices y
+  // una sola vez por cada arista; un lazo suma 1 al grado (opción: 2).
+  // Grafo: { V: nombres, v: como se escriben, E: [{ a, b (índices), n }], dir, matriz, es }
+  var MAX_V_G = 12, MAX_E_G = 66, PASOS_G = 300000;
+  var LETRA_G = "[A-Za-zÑñα-ωΑ-Ω]";
+  function vG(n) {
+    var m = new RegExp("^(" + LETRA_G + "+)_?(\\d+)('?)$").exec(n);
+    return m ? m[1] + subindice(m[2]) + m[3] : n;
+  }
+  function sinSubG(s) { return String(s || "").replace(/[₀-₉]/g, function (c) { return "₀₁₂₃₄₅₆₇₈₉".indexOf(c); }); }
+  function ordenNatG(a, b) { return a.localeCompare(b, "es", { numeric: true }); }
+  // separa por comas y punto y coma que no estén dentro de llaves o paréntesis
+  function partirG(s) {
+    var r = [], act = "", prof = 0;
+    s.split("").forEach(function (c) {
+      if (/[{(\[]/.test(c)) prof++;
+      if (/[})\]]/.test(c)) prof--;
+      if (!prof && /[,;\n]/.test(c)) { r.push(act); act = ""; } else act += c;
+    });
+    r.push(act);
+    return r.map(function (x) { return x.trim(); }).filter(Boolean);
+  }
+  function encerradoG(s) {
+    if (s[0] !== "{" || s[s.length - 1] !== "}") return false;
+    for (var i = 0, p = 0; i < s.length; i++) {
+      if (s[i] === "{") p++;
+      if (s[i] === "}" && !--p) return i === s.length - 1;
+    }
+    return false;
+  }
+  // una arista escrita: {a, b}, (a, b), a-b, a→b, AB, v1v2, {a} (lazo). V: los vértices, si se dieron
+  function ladoG(s, V) {
+    var m = /^([{(\[])\s*([^,;\s{}()\[\]]+)\s*(?:[,;\s]\s*([^,;\s{}()\[\]]+)\s*)?[})\]]$/.exec(s);
+    if (m) {
+      if (!m[3] && !(V && V.indexOf(m[2]) >= 0)) { var d = ladoG(m[2], V); if (d) return d; }
+      return { a: m[2], b: m[3] || m[2], ord: m[1] === "(" };
+    }
+    if ((m = /^([^→\-\s]+)\s*(→|-)\s*([^→\-\s]+)$/.exec(s))) return { a: m[1], b: m[3], ord: m[2] === "→" };
+    if (V) {
+      if (V.indexOf(s) >= 0) return null;
+      for (var i = 1; i < s.length; i++) if (V.indexOf(s.slice(0, i)) >= 0 && V.indexOf(s.slice(i)) >= 0) return { a: s.slice(0, i), b: s.slice(i) };
+      return null;
+    }
+    m = new RegExp("^(" + LETRA_G + "\\d*'?)(" + LETRA_G + "\\d*'?)$").exec(s) || /^(\d)(\d)$/.exec(s);
+    return m ? { a: m[1], b: m[2] } : null;
+  }
+  function leerGrafo(t, op) {
+    var s = sinSubG(t).replace(/->|⟶|⇒/g, "→").replace(/[−–—]/g, "-").trim(), tipo = op.tipoGrafo || "auto", V = null, E = [], m;
+    if (!s) fallaM("Escribí el grafo: V = {A, B, C}; E = {AB, BC}");
+    s = s.replace(/^[A-Z]\s*=\s*\(\s*V\s*,\s*[EA]\s*\)\s*[:;,]?\s*/, "");
+    if ((m = /^K_?(\d+)$/.exec(s))) {
+      if (+m[1] < 1 || +m[1] > MAX_V_G) fallaM("El grafo puede tener de 1 a " + MAX_V_G + " vértices");
+      V = rangoM(+m[1]).map(function (i) { return "v" + (i + 1); });
+      V.forEach(function (a, i) { V.slice(i + 1).forEach(function (b) { E.push({ a: a, b: b }); }); });
+      return armarG(V, E, false);
+    }
+    if ((m = /(?:^|[^A-Za-z])V\s*=\s*\{([^{}]*)\}/.exec(s))) {
+      V = m[1].split(/[,;\s]+/).filter(Boolean);
+      V.forEach(function (a, i) { if (V.indexOf(a) < i) fallaM("El vértice " + a + " está repetido en V"); });
+      s = s.replace(m[0], " ").replace(/^[\s;,]+|[\s;,]+$/g, "");
+    }
+    var conE = /^(?:y\s+)?[EAM]\s*=\s*(?=[\[({\d])/.exec(s);
+    if (conE) s = s.slice(conE[0].length).trim();
+    if (encerradoG(s)) {
+      var dentro = s.slice(1, -1), ps = partirG(dentro);
+      var par = ps.length === 2 && ps.every(function (p) { return new RegExp("^(" + LETRA_G + "\\d*'?|\\d+)$").test(p); });
+      if (conE || !par) s = dentro.trim();
+    }
+    if (!s) {
+      if (!V) fallaM("Faltan los vértices: V = {A, B, C}; E = {AB, BC}");
+      return armarG(V, [], tipo === "si");
+    }
+    // una matriz de números
+    if (/^[\[\]()\d\s;|,-]+$/.test(s) && (/^\[\s*\[/.test(s) || /\d\s+-?\d/.test(s) && /[;|\n]/.test(s))) return matrizAG(s, V, op);
+
+    var agregarE = function (a, b, ord, n) { E.push({ a: a, b: b, ord: !!ord, n: n }); };
+    // lista de adyacencia: A: B, C; B: C, D
+    var segs = s.split(/\s*[;\n]\s*/).filter(Boolean).map(function (x) { return /^([^\s:={}()\[\],→-]+)\s*:\s*(.*)$/.exec(x); });
+    if (segs.every(function (q) { return q && !ladoG(partirG(q[2])[0] || "", V); })) {
+      var cuenta = {}, orden = [];
+      segs.forEach(function (q) {
+        if (orden.indexOf(q[1]) < 0) orden.push(q[1]);
+        q[2].split(/\s*,\s*|\s+y\s+|\s+/).filter(Boolean).forEach(function (b) {
+          if (orden.indexOf(b) < 0) orden.push(b);
+          var k = q[1] + "\n" + b, al = b + "\n" + q[1];
+          cuenta[k] = (cuenta[k] || 0) + 1;
+          // no dirigido: «A: B» y «B: A» son la misma arista
+          if (tipo === "si" || k === al || cuenta[k] > (cuenta[al] || 0)) agregarE(q[1], b);
+        });
+      });
+      return armarG(V || orden.sort(ordenNatG), E, tipo === "si");
+    }
+    var sueltos = [];
+    partirG(s).forEach(function (it) {
+      var q = /^([A-Za-zÑñ]\w*'?)\s*[:=]\s*(.+)$/.exec(it), l = ladoG(q ? q[2].trim() : it, V);
+      if (l) agregarE(l.a, l.b, l.ord, q && q[1]);
+      else if (!V && !q && /^[\wÑñα-ωΑ-Ω']+$/.test(it)) sueltos.push(it);
+      else fallaM(V ? "«" + it + "» no es una arista entre dos vértices de V" : "No entiendo la arista «" + it + "»");
+    });
+    if (!V) {
+      V = [];
+      E.forEach(function (e) { sueltos.push(e.a, e.b); });
+      sueltos.forEach(function (a) { if (V.indexOf(a) < 0) V.push(a); });
+      V.sort(ordenNatG);
+    }
+    var conSentido = E.filter(function (e) { return e.ord; }).length;
+    if (tipo === "auto" && conSentido && conSentido < E.length) fallaM("Hay aristas con sentido y sin sentido: escribí todas como {a, b} o todas como (a, b)");
+    return armarG(V, E, tipo === "si" || tipo === "auto" && conSentido > 0);
+  }
+  function armarG(V, E, dir) {
+    if (!V.length) fallaM("El grafo tiene que tener al menos un vértice");
+    if (V.length > MAX_V_G) fallaM("El grafo puede tener como máximo " + MAX_V_G + " vértices");
+    if (E.length > MAX_E_G) fallaM("El grafo puede tener como máximo " + MAX_E_G + " aristas");
+    var usados = {}, k = 1;
+    E.forEach(function (e) {
+      if (!e.n) return;
+      if (usados[e.n]) fallaM("Hay dos aristas llamadas " + e.n);
+      usados[e.n] = true;
+    });
+    var g = { V: V, v: V.map(vG), dir: dir, conNombres: E.some(function (e) { return e.n; }) };
+    g.E = E.map(function (e) {
+      var a = V.indexOf(e.a), b = V.indexOf(e.b);
+      [[a, e.a], [b, e.b]].forEach(function (q) { if (q[0] < 0) fallaM("El vértice " + q[1] + " no está en V"); });
+      var n = e.n;
+      if (!n) { while (usados["e" + k]) k++; n = "e" + k++; }
+      return { a: a, b: b, n: vG(n) };
+    });
+    g.lazos = g.E.filter(function (e) { return e.a === e.b; });
+    var grupos = {};
+    g.E.forEach(function (e) { var q = claveG(g, e.a, e.b); (grupos[q] = grupos[q] || []).push(e); });
+    g.paralelas = Object.keys(grupos).map(function (q) { return grupos[q]; }).filter(function (l) { return l.length > 1; });
+    g.simple = !g.lazos.length && !g.paralelas.length;
+    return g;
+  }
+  function claveG(g, a, b) { return g.dir || a <= b ? a + "," + b : b + "," + a; }
+  // grafo a partir de su matriz de adyacencia o de incidencia
+  function matrizAG(s, V, op) {
+    var M = s.replace(/\]\s*[,;]?\s*\[/g, ";").replace(/[()\[\]]/g, " ").split(/[;|\n]/).filter(function (f) { return f.trim(); })
+      .map(function (f) { return f.trim().split(/[\s,]+/).map(Number); });
+    var n = M.length, c = M[0].length, tipo = op.tipoGrafo || "auto", E = [], dir = tipo === "si";
+    M.forEach(function (f, i) {
+      if (f.length !== c) fallaM("Todas las filas tienen que tener la misma cantidad de elementos (la fila 1 tiene " + c + " y la fila " + (i + 1) + " tiene " + f.length + ")");
+      if (f.some(isNaN)) fallaM("No entiendo la fila " + (i + 1) + " de la matriz");
+    });
+    if (V && V.length !== n) fallaM("V tiene " + V.length + " vértices y la matriz, " + n + " filas");
+    if (n > MAX_V_G) fallaM("El grafo puede tener como máximo " + MAX_V_G + " vértices");
+    V = V || rangoM(n).map(function (i) { return "v" + (i + 1); });
+    if (op.matrizEs === "incidencia") {
+      rangoM(c).forEach(function (j) {
+        var no0 = rangoM(n).filter(function (i) { return M[i][j]; }), v = no0.map(function (i) { return M[i][j]; });
+        if (no0.length === 2 && v[0] === 1 && v[1] === 1) E.push({ a: V[no0[0]], b: V[no0[1]] });
+        else if (no0.length === 1 && (v[0] === 1 || v[0] === 2)) E.push({ a: V[no0[0]], b: V[no0[0]] });
+        else if (no0.length === 2 && v[0] + v[1] === 0 && Math.abs(v[0]) === 1) {
+          dir = true;
+          E.push({ a: V[no0[v[0] > 0 ? 0 : 1]], b: V[no0[v[0] > 0 ? 1 : 0]], arco: true });
+        } else fallaM("La columna " + (j + 1) + " no es la de una arista: tiene que tener dos 1 (o uno solo, si es un lazo)");
+      });
+      if (E.some(function (e) { return e.arco; }) && E.some(function (e) { return !e.arco && e.a !== e.b; })) fallaM("Hay columnas con −1 y columnas sin −1");
+    } else {
+      if (n !== c) fallaM("La matriz de adyacencia tiene que ser cuadrada (esta es de " + n + "×" + c + "); la de incidencia se elige en «Matrices de un grafo»");
+      var sim = M.every(function (f, i) { return f.every(function (x, j) { return x === M[j][i]; }); });
+      if (M.some(function (f) { return f.some(function (x) { return x < 0 || x > 9; }); })) fallaM("Los elementos de la matriz de adyacencia tienen que ser 0, 1, 2...");
+      if (tipo === "no" && !sim) fallaM("La matriz no es simétrica: no es la de un grafo no dirigido");
+      dir = dir || !sim;
+      M.forEach(function (f, i) { f.forEach(function (x, j) { if (dir || j >= i) rangoM(x).forEach(function () { E.push({ a: V[i], b: V[j] }); }); }); });
+    }
+    var g = armarG(V, E, dir);
+    g.matriz = M; g.es = op.matrizEs === "incidencia" ? "incidencia" : "adyacencia";
+    return g;
+  }
+
+  // «{v₁, v₂}» o «(v₁, v₂)», con espacios que no cortan el renglón
+  function arG(g, e) { var t = g.v[e.a] + ",\u00a0" + g.v[e.b]; return g.dir ? "(" + t + ")" : "{" + t + "}"; }
+  function conjVG(g) { return "V\u00a0=\u00a0{" + g.v.join(", ") + "}"; }
+  function conjEG(g) { return g.E.length ? "E\u00a0=\u00a0{" + g.E.map(function (e) { return arG(g, e); }).join(", ") + "}" : "E\u00a0=\u00a0∅"; }
+  // aristas que inciden en v, y su grado (cada lazo suma `lazo`)
+  function incidenG(g, v) { return g.E.filter(function (e) { return e.a === v || e.b === v; }); }
+  function gradoG(g, v, lazo) { return incidenG(g, v).reduce(function (s, e) { return s + (e.a === e.b ? lazo : 1); }, 0); }
+  function vecinosG(g, v, sinSentido) {
+    var r = [];
+    g.E.forEach(function (e, i) {
+      if (e.a === v) r.push({ w: e.b, e: i });
+      else if (e.b === v && (!g.dir || sinSentido)) r.push({ w: e.a, e: i });
+    });
+    return r.sort(function (p, q) { return p.w - q.w || p.e - q.e; });
+  }
+  // recorrido desde v sin mirar el sentido: los pasos { de, a: [vértices nuevos] } y los vértices
+  function alcanceG(g, v) {
+    var visto = {}, cola = [v], pasos = [], orden = [v];
+    visto[v] = true;
+    while (cola.length) {
+      var u = cola.shift(), nuevos = [];
+      vecinosG(g, u, true).forEach(function (q) { if (!visto[q.w]) { visto[q.w] = true; nuevos.push(q.w); cola.push(q.w); orden.push(q.w); } });
+      if (nuevos.length) pasos.push({ de: u, a: nuevos });
+    }
+    return { pasos: pasos, vs: orden.sort(function (a, b) { return a - b; }) };
+  }
+  function componentesG(g) {
+    var hechos = {}, r = [];
+    g.V.forEach(function (_, v) { if (!hechos[v]) { var c = alcanceG(g, v).vs; c.forEach(function (w) { hechos[w] = true; }); r.push(c); } });
+    return r;
+  }
+
+  // ------------------------------------------------ lugar de los vértices
+  // lugares para n vértices, a distancia 1 o más entre sí
+  function lugaresG(forma, n) {
+    var r = [], circ = function (k, R, giro) {
+      rangoM(k).forEach(function (i) { var t = giro + 2 * Math.PI * i / k; r.push([R * Math.cos(t), R * Math.sin(t)]); });
+    };
+    var radio = function (k) { return k < 2 ? 0 : Math.max(0.6, 0.5 / Math.sin(Math.PI / k)); };
+    var giro = function (k) { return k === 2 ? Math.PI : -Math.PI / 2 - (k % 2 ? 0 : Math.PI / k); };
+    if (forma === "centro" && n >= 4) { circ(n - 1, Math.max(1, radio(n - 1)), giro(n - 1)); r.push([0, 0]); }
+    else if (forma === "anillos" && n >= 6 && n % 2 === 0) { var k = n / 2, ri = radio(k); circ(k, ri + 1.25, giro(k)); circ(k, ri, giro(k)); }
+    else if (forma === "filas" && n >= 4) {
+      var a = Math.ceil(n / 2), b = n - a;
+      rangoM(a).forEach(function (i) { r.push([i * 1.3, 0]); });
+      rangoM(b).forEach(function (i) { r.push([(i + (a - b) / 2) * 1.3, 1.5]); });
+    } else if (forma === "linea") rangoM(n).forEach(function (i) { r.push([i * 1.1, 0]); });
+    else circ(n, radio(n), giro(n));
+    return r;
+  }
+  function distSegG(p, a, b) {
+    var dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy;
+    var t = l ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l)) : 0;
+    return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+  }
+  function cruzanG(a, b, c, d) {
+    var o = function (p, q, r) { return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); };
+    return o(a, b, c) * o(a, b, d) < -1e-9 && o(c, d, a) * o(c, d, b) < -1e-9;
+  }
+  // pares de vértices distintos unidos por alguna arista
+  function paresG(g) {
+    var visto = {};
+    return g.E.filter(function (e) {
+      var k = Math.min(e.a, e.b) + "," + Math.max(e.a, e.b);
+      return e.a !== e.b && !visto[k] && (visto[k] = true);
+    });
+  }
+  // costo de un dibujo: cruces, aristas que pasan por encima de un vértice y largo
+  function costoG(P, pares) {
+    var c = 0;
+    pares.forEach(function (e, i) {
+      c += Math.hypot(P[e.a][0] - P[e.b][0], P[e.a][1] - P[e.b][1]);
+      for (var j = 0; j < i; j++) {
+        var f = pares[j];
+        if (e.a !== f.a && e.a !== f.b && e.b !== f.a && e.b !== f.b && cruzanG(P[e.a], P[e.b], P[f.a], P[f.b])) c += 100;
+      }
+      P.forEach(function (p, v) { if (v !== e.a && v !== e.b && distSegG(p, P[e.a], P[e.b]) < 0.2) c += 130; });
+    });
+    return c;
+  }
+  var CACHE_G = {}, CACHE_N_G = 0;
+  // forma: «auto» (la de menos cruces), «circulo» (en orden), «filas», «centro», «linea»
+  function ubicarG(g, forma) {
+    var pares = paresG(g), n = g.V.length;
+    var clave = forma + "|" + n + "|" + pares.map(function (e) { return e.a + "-" + e.b; }).join();
+    if (CACHE_G[clave]) return CACHE_G[clave];
+    if (CACHE_N_G++ > 300) { CACHE_G = {}; CACHE_N_G = 0; }
+    var mejor = null;
+    if (forma === "circulo" || pares.length > 30) return (CACHE_G[clave] = lugaresG(forma === "auto" ? "circulo" : forma, n));
+    (forma === "auto" ? ["circulo", "centro", "anillos", "filas"] : [forma]).forEach(function (fm, orden) {
+      var L = lugaresG(fm, n);
+      rangoM(4).forEach(function (sem) {
+        var azar = azarConSemilla("grafo" + sem), p = rangoM(n);
+        if (sem) for (var z = n - 1; z > 0; z--) { var w = azar.entero(0, z), tmp = p[z]; p[z] = p[w]; p[w] = tmp; }
+        var con = function () { return p.map(function (k) { return L[k]; }); }, c = costoG(con(), pares), sigue = true;
+        for (var vuelta = 0; sigue && vuelta < 10; vuelta++) {
+          sigue = false;
+          for (var i = 0; i < n; i++) for (var j = i + 1; j < n; j++) {
+            var q = p[i]; p[i] = p[j]; p[j] = q;
+            var c2 = costoG(con(), pares);
+            if (c2 < c - 1e-6) { c = c2; sigue = true; } else { p[j] = p[i]; p[i] = q; }
+          }
+        }
+        if (!mejor || c + orden * 8 < mejor.c - 1e-6) mejor = { c: c + orden * 8, P: con() };
+      });
+    });
+    return (CACHE_G[clave] = mejor.P);
+  }
+  // posiciones escritas: v1 (0, 0); v2 (1, 2)... (la y, hacia arriba)
+  function leerPosG(t, g) {
+    var P = [], re = /([^\s(),;:=]+)\s*[:=]?\s*\(\s*(-?\d+(?:\.\d+)?)\s*[,;]\s*(-?\d+(?:\.\d+)?)\s*\)/g, m;
+    var s = sinSubG(t).replace(/[−–]/g, "-");
+    if (!s.trim()) return null;
+    while ((m = re.exec(s))) {
+      var i = g.V.indexOf(m[1]);
+      if (i < 0) fallaM("Posiciones: " + m[1] + " no es un vértice");
+      P[i] = [+m[2], -m[3]];
+    }
+    var faltan = g.V.filter(function (_, i) { return !P[i]; });
+    if (faltan.length) fallaM("Posiciones: falta" + (faltan.length > 1 ? "n " : " ") + faltan.join(", ") + " (se escriben A (0, 0); B (2, 1))");
+    P.forEach(function (p, i) { P.forEach(function (q, j) { if (i < j && p[0] === q[0] && p[1] === q[1]) fallaM("Posiciones: " + g.V[i] + " y " + g.V[j] + " están en el mismo lugar"); }); });
+    return P;
+  }
+  // varias representaciones distintas: la elegida y después otras
+  function representacionesG(g, primera, cuantas) {
+    var firma = function (P) {
+      var x0 = Math.min.apply(null, P.map(function (p) { return p[0]; })), y0 = Math.min.apply(null, P.map(function (p) { return p[1]; }));
+      return P.map(function (p) { return Math.round((p[0] - x0) * 10) + "," + Math.round((p[1] - y0) * 10); }).join();
+    };
+    var r = [primera], f = [firma(primera)];
+    ["auto", "circulo", "filas", "centro", "linea"].forEach(function (fm) {
+      if (r.length >= cuantas) return;
+      var P = ubicarG(g, fm);
+      if (f.indexOf(firma(P)) < 0) { r.push(P); f.push(firma(P)); }
+    });
+    return r;
+  }
+
+  // ------------------------------------------------ dibujo del grafo
+  // Devuelve { els, w, h } con la esquina en (0, 0). ext: { color, nombres (escribir
+  // los de las aristas), de(i): { color, txt, ancho, trazos } de la arista i }
+  // ORDEN: las aristas con su nombre y después los vértices.
+  function figuraG(g, P, op, ext) {
+    ext = ext || {};
+    var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20, lh = tam * fuente.lh;
+    var circ = op.vertices === "circulos", n = g.V.length, els = [], poner = function (e) { els.push(e); return e; };
+    var rv = circ ? Math.max(tam * 0.85, Math.max.apply(null, g.v.map(function (t) { return medir(t, tam, fuente); })) / 2 + 7) : tam * 0.22;
+    var dmin = Infinity;
+    P.forEach(function (p, i) { P.forEach(function (q, j) { if (i < j) dmin = Math.min(dmin, Math.hypot(p[0] - q[0], p[1] - q[1])); }); });
+    var U = (tam * ({ chico: 4, medio: 5.2, grande: 7 }[op.tamGrafo] || 5.2) + (circ ? 2 * rv : 0)) / (isFinite(dmin) ? dmin : 1);
+    P = P.map(function (p) { return [p[0] * U, p[1] * U]; });
+    // 1) por dónde pasa cada arista
+    var grupos = {}, lineas = [], lazosV = {};
+    g.E.forEach(function (e, i) {
+      if (e.a === e.b) { (lazosV[e.a] = lazosV[e.a] || []).push(i); return; }
+      var k = Math.min(e.a, e.b) + "," + Math.max(e.a, e.b);
+      (grupos[k] = grupos[k] || []).push(i);
+    });
+    var curva = function (a, b, off) { // de a hasta b, separada `off` del segmento en el medio
+      if (!off) return [a, b];
+      var d = Math.hypot(b[0] - a[0], b[1] - a[1]), nx = -(b[1] - a[1]) / d, ny = (b[0] - a[0]) / d, r = [];
+      for (var i = 0; i <= 8; i++) { var t = i / 8, h = 4 * t * (1 - t) * off; r.push([a[0] + (b[0] - a[0]) * t + nx * h, a[1] + (b[1] - a[1]) * t + ny * h]); }
+      return r;
+    };
+    var distPoli = function (p, l) { var d = Infinity; for (var i = 1; i < l.length; i++) d = Math.min(d, distSegG(p, l[i - 1], l[i])); return d; };
+    Object.keys(grupos).forEach(function (k) {
+      var l = grupos[k], A = Math.min(g.E[l[0]].a, g.E[l[0]].b), B = Math.max(g.E[l[0]].a, g.E[l[0]].b);
+      var libre = function (off) { var c = curva(P[A], P[B], off); return P.every(function (p, v) { return v === A || v === B || distPoli(p, c) > rv + tam * 0.45; }); };
+      var offs = l.map(function (_, i) { return (i - (l.length - 1) / 2) * tam * 1.7; });
+      if (l.length === 1 && !libre(0)) {
+        for (var h = 1; h < 14; h++) { var o = [h, -h].filter(function (q) { return libre(q * tam * 0.8); })[0]; if (o) { offs = [o * tam * 0.8]; break; } }
+      }
+      l.forEach(function (i, j) {
+        var c = curva(P[A], P[B], offs[j]);
+        lineas[i] = g.E[i].a === A ? c : c.reverse();
+      });
+    });
+    // los lazos, hacia el hueco más grande que dejan las demás aristas
+    Object.keys(lazosV).forEach(function (v) {
+      v = +v;
+      var usados = [];
+      lineas.forEach(function (c, i) {
+        if (!c) return;
+        var e = g.E[i], q = e.a === v ? c[1] : e.b === v ? c[c.length - 2] : null;
+        if (q) usados.push(Math.atan2(q[1] - P[v][1], q[0] - P[v][0]));
+      });
+      lazosV[v].forEach(function (i) {
+        var mejor = null, rl = Math.max(tam * 0.75, circ ? rv * 0.6 : 0), D = circ ? rv + rl * 0.55 : rl;
+        rangoM(24).forEach(function (k) {
+          var t = -Math.PI / 2 + k * Math.PI / 12;
+          var d = usados.reduce(function (s, u) { return Math.min(s, Math.abs(Math.atan2(Math.sin(t - u), Math.cos(t - u)))); }, Math.PI);
+          if (!mejor || d > mejor.d + 1e-6) mejor = { d: d, t: t };
+        });
+        usados.push(mejor.t);
+        var c0 = [P[v][0] + D * Math.cos(mejor.t), P[v][1] + D * Math.sin(mejor.t)];
+        var fi = circ ? Math.acos(Math.max(-1, Math.min(1, (D * D + rl * rl - rv * rv) / (2 * D * rl)))) : 0, c = [];
+        for (var q = 0; q <= 14; q++) { var a = mejor.t + Math.PI + fi + (2 * Math.PI - 2 * fi) * q / 14; c.push([c0[0] + rl * Math.cos(a), c0[1] + rl * Math.sin(a)]); }
+        c.centro = c0; c.radio = rl;
+        c.lazo = [c0[0] + (rl + tam * 0.6) * Math.cos(mejor.t), c0[1] + (rl + tam * 0.6) * Math.sin(mejor.t)];
+        lineas[i] = c;
+      });
+    });
+    // 2) las aristas, cortadas en el borde de los vértices
+    var corto = function (c, rad) {
+      c = c.slice();
+      var o = c[0];
+      if (!rad) return c;
+      while (c.length > 2 && Math.hypot(c[1][0] - o[0], c[1][1] - o[1]) < rad) c.shift();
+      var d0 = Math.hypot(c[0][0] - o[0], c[0][1] - o[1]), d1 = Math.hypot(c[1][0] - o[0], c[1][1] - o[1]);
+      var t = Math.max(0, Math.min(0.95, (rad - d0) / ((d1 - d0) || 1)));
+      c[0] = [c[0][0] + (c[1][0] - c[0][0]) * t, c[0][1] + (c[1][1] - c[0][1]) * t];
+      return c;
+    };
+    var rotulos = [], color = ext.color || TINTA, tamE = Math.max(14, Math.round(tam * 0.8)), lhE = tamE * fuente.lh;
+    var cajaTxt = function (p, w, h) { return [p[0] - w / 2, p[1] - h / 2, p[0] + w / 2, p[1] + h / 2]; };
+    // cuánto se aleja de lo dibujado un texto centrado en p (negativo: se encima)
+    var holgura = function (p, w, h, menos) {
+      var c = cajaTxt(p, w, h), d = Infinity;
+      var dCaja = function (q) { return Math.hypot(Math.max(c[0] - q[0], 0, q[0] - c[2]), Math.max(c[1] - q[1], 0, q[1] - c[3])); };
+      lineas.forEach(function (l, i) {
+        if (i === menos) return;
+        for (var k = 1; k < l.length; k++) {
+          var m = Math.max(1, Math.ceil(Math.hypot(l[k][0] - l[k - 1][0], l[k][1] - l[k - 1][1]) / 6));
+          for (var z = 0; z <= m; z++) d = Math.min(d, dCaja([l[k - 1][0] + (l[k][0] - l[k - 1][0]) * z / m, l[k - 1][1] + (l[k][1] - l[k - 1][1]) * z / m]));
+        }
+      });
+      P.forEach(function (q) { d = Math.min(d, dCaja(q) - rv); });
+      // adentro de un lazo tampoco
+      lineas.forEach(function (l) { if (l.lazo && Math.hypot(p[0] - l.centro[0], p[1] - l.centro[1]) < l.radio) d = -20; });
+      rotulos.forEach(function (r) { if (r[0] < c[2] && r[2] > c[0] && r[1] < c[3] && r[3] > c[1]) d = -20; });
+      return d;
+    };
+    // el nombre de cada vértice (con puntos), donde no tape nada; si se puede, hacia afuera
+    var cx = 0, cy = 0;
+    P.forEach(function (p) { cx += p[0] / n; cy += p[1] / n; });
+    var lugarV = circ ? [] : g.v.map(function (nom, v) {
+      var w = medir(nom, tam, fuente), h = tam, mejor = null;
+      var fuera = Math.hypot(P[v][0] - cx, P[v][1] - cy) < 1 ? -Math.PI / 2 : Math.atan2(P[v][1] - cy, P[v][0] - cx);
+      rangoM(16).forEach(function (k) {
+        var t = fuera + k * Math.PI / 8, ux = Math.cos(t), uy = Math.sin(t);
+        var r = rv + tam * 0.22 + Math.min(Math.abs(w / 2 / (ux || 1e-9)), Math.abs(h / 2 / (uy || 1e-9)));
+        var p = [P[v][0] + ux * r, P[v][1] + uy * r], s = Math.min(holgura(p, w, h), tam * 0.35) + Math.cos(t - fuera) * tam * 0.08;
+        if (!mejor || s > mejor.s + 1e-6) mejor = { s: s, p: p };
+      });
+      rotulos.push(cajaTxt(mejor.p, w, h));
+      return mejor.p;
+    });
+    var estilo = g.E.map(function (e, i) { return (ext.de && ext.de(i)) || {}; });
+    // las resaltadas, encima de las demás
+    rangoM(g.E.length).sort(function (i, j) { return (estilo[i].ancho || 0) - (estilo[j].ancho || 0) || i - j; }).forEach(function (i) {
+      var l = lineas[i], q = estilo[i], c = q.color || color, flecha = g.dir ? "arrow" : null;
+      var pts = l.lazo ? (g.dir && !circ ? l.slice(1, -1) : l) : corto(corto(l, circ ? rv : 0).reverse(), circ ? rv + (g.dir ? 3 : 0) : g.dir ? rv + 2 : 0).reverse();
+      poner(trazo(pts, { type: g.dir ? "arrow" : "line", endArrowhead: flecha, strokeColor: c, strokeWidth: q.ancho || 1.5,
+        strokeStyle: q.trazos ? "dashed" : "solid", roundness: pts.length > 2 ? { type: 2 } : null }));
+      var txt = q.txt || (ext.nombres ? g.E[i].n : null);
+      if (!txt) return;
+      var w = medir(txt, tamE, fuente), mejor = null;
+      if (l.lazo) mejor = { p: l.lazo };
+      else [0.5, 0.4, 0.6, 0.3, 0.7].forEach(function (t, it) {
+        var k = Math.min(l.length - 2, Math.floor(t * (l.length - 1))), f = t * (l.length - 1) - k, a = l[k], b = l[k + 1], d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        var nx = -(b[1] - a[1]) / d, ny = (b[0] - a[0]) / d, sep = (Math.abs(nx) * w + Math.abs(ny) * tamE) / 2 + tam * 0.2;
+        [1, -1].forEach(function (sg) {
+          var p = [a[0] + (b[0] - a[0]) * f + nx * sep * sg, a[1] + (b[1] - a[1]) * f + ny * sep * sg];
+          var s = Math.min(holgura(p, w, tamE, i), tam * 0.4) - it * 0.6;
+          if (!mejor || s > mejor.s + 1e-6) mejor = { s: s, p: p };
+        });
+      });
+      rotulos.push(cajaTxt(mejor.p, w, tamE));
+      poner(texto(mejor.p[0], mejor.p[1] - lhE / 2, txt, tamE, fuente, q.txt ? c : COLOR_PROD_M, "center"));
+    });
+    // 3) los vértices
+    P.forEach(function (p, v) {
+      poner(base("ellipse", { x: p[0] - rv, y: p[1] - rv, width: 2 * rv, height: 2 * rv, backgroundColor: circ ? "transparent" : TINTA, strokeWidth: circ ? 2 : 1 }));
+      var l = circ ? p : lugarV[v];
+      poner(texto(l[0], l[1] - lh / 2, g.v[v], tam, fuente, TINTA, "center"));
+    });
+    var b = cajaDe(els);
+    els.forEach(function (e) { e.x -= b.x0; e.y -= b.y0; });
+    return { els: els, w: b.x1 - b.x0, h: b.y1 - b.y0 };
+  }
+
+  // ------------------------------------------------ búsqueda de caminos
+  // un recorrido: { vs: vértices, es: índices de las aristas }
+  function buscadorG(g) {
+    var ady = g.V.map(function (_, v) { return vecinosG(g, v); }), pasos;
+    // de `a` a `b` con L aristas; modo «simple» (sin repetir vértices; si a = b es un
+    // ciclo), «aristas» (sin repetir aristas) o «todos». Corta en `max` recorridos
+    function buscar(a, b, L, modo, max) {
+      var r = [], vs = [a], es = [], enV = {}, enE = {};
+      pasos = PASOS_G;
+      enV[a] = true;
+      (function ir(u) {
+        if (es.length === L) { if (u === b) r.push({ vs: vs.slice(), es: es.slice() }); return; }
+        ady[u].forEach(function (q) {
+          if (r.length >= max || --pasos < 0) return;
+          if (modo !== "todos" && enE[q.e]) return;
+          var fin = es.length === L - 1;
+          if (modo === "simple" && enV[q.w] && !(fin && q.w === b && a === b)) return;
+          var antes = enV[q.w], ae = enE[q.e];
+          enV[q.w] = true; enE[q.e] = true; vs.push(q.w); es.push(q.e);
+          ir(q.w);
+          vs.pop(); es.pop(); enV[q.w] = antes; enE[q.e] = ae;
+        });
+      })(a);
+      return r;
+    }
+    // un recorrido cualquiera con L aristas (pueden repetirse), sin probar todos
+    function conRepetidas(a, b, L) {
+      var llega = [g.V.map(function (_, v) { return v === b; })];
+      for (var k = 1; k <= L; k++) llega.push(ady.map(function (l) { return l.some(function (q) { return llega[k - 1][q.w]; }); }));
+      if (!llega[L][a]) return null;
+      var r = { vs: [a], es: [] };
+      for (k = L - 1; k >= 0; k--) {
+        var ops = ady[r.vs[r.vs.length - 1]].filter(function (q) { return llega[k][q.w]; });
+        var q = ops.filter(function (o) { return r.vs.indexOf(o.w) < 0; })[0] || ops.filter(function (o) { return r.es.indexOf(o.e) < 0; })[0] || ops[0];
+        r.vs.push(q.w); r.es.push(q.e);
+      }
+      return r;
+    }
+    // el mejor: sin vértices repetidos; si no hay, sin aristas repetidas; si no, cualquiera
+    function uno(a, b, L, soloSimple) {
+      var Ls = L ? [L] : rangoM(g.V.length).map(function (i) { return i + 1; }), r;
+      for (var i = 0; i < Ls.length; i++) if ((r = buscar(a, b, Ls[i], "simple", 1)[0])) return r;
+      if (soloSimple || !L) return null;
+      return buscar(a, b, L, "aristas", 1)[0] || conRepetidas(a, b, L);
+    }
+    // todos los ciclos, cada uno una vez (empiezan en su primer vértice)
+    function ciclos(filtro) {
+      var r = [], visto = {};
+      for (var L = 1; L <= g.V.length; L++) g.V.forEach(function (_, a) {
+        buscar(a, a, L, "simple", 5000).forEach(function (c) {
+          if (c.vs.some(function (v) { return v < a; })) return;
+          var k = c.es.slice().sort(function (p, q) { return p - q; }).join();
+          if (visto[k] || filtro && !filtro(c)) return;
+          visto[k] = true; r.push(c);
+        });
+        if (pasos < 0) r.corto = true;
+      });
+      return r;
+    }
+    return { buscar: buscar, uno: uno, ciclos: ciclos };
+  }
+  // «v₁, v₂, v₃»; si hay aristas paralelas o con nombre, «v₁ e₁ v₂ e₂ v₃»
+  function textoCaminoG(g, c, sinAristas) {
+    if (sinAristas || !(g.conNombres || g.paralelas.length)) return c.vs.map(function (v) { return g.v[v]; }).join(",\u00a0");
+    return c.vs.map(function (v, i) { return (i ? "\u00a0" + g.E[c.es[i - 1]].n + "\u00a0" : "") + g.v[v]; }).join("");
+  }
+  function repetidosG(l) { return l.filter(function (x, i) { return l.indexOf(x) < i; }).filter(function (x, i, r) { return r.indexOf(x) === i; }); }
+
+  // lo que se pide: «camino simple de v1 a v4 de longitud 5», «ciclo de longitud 3»,
+  // «todos los ciclos», «camino cerrado con origen en v4 de longitud 6», «circuito de longitud 9»
+  var RE_PEDIDO_G = /^\s*(?:(?:un|otro|hallar|encontrar|todos|los)\s+)*(?:caminos?|ciclos?|circuitos?|recorridos?)(?![\wáéíóú:=])/i;
+  function leerPedidoG(t, g) {
+    var s = sinSubG(t).replace(/[.,;:]+\s*$/, ""), P = {}, m;
+    if ((m = /(?:de\s+)?(?:longitud|largo)\s*=?\s*(\d+)/i.exec(s))) {
+      P.L = +m[1];
+      if (P.L < 1 || P.L > 30) fallaM("La longitud tiene que estar entre 1 y 30");
+      s = s.replace(m[0], " ");
+    }
+    P.todos = /\btodos\b/i.test(s);
+    P.tipo = /ciclo/i.test(s) ? "ciclo" : /circuito/i.test(s) ? "circuito" : /cerrado/i.test(s) ? "cerrado" : /simple/i.test(s) ? "simple" : "camino";
+    var ve = function (x) {
+      var i = g.V.indexOf(x);
+      return i >= 0 ? i : g.V.map(function (q) { return q.toLowerCase(); }).indexOf(x.toLowerCase());
+    };
+    m = /\s(?:entre|desde|de|conecta|une|en|por|contiene)\s+([^\s,-]+)(?:\s*(?:\s(?:a|hasta|hacia|y|e|con)\s|,|-)\s*([^\s,]+))?/i.exec(s);
+    if (m) {
+      [m[1], m[2]].forEach(function (x, i) {
+        if (!x) return;
+        var v = ve(x);
+        if (v < 0) fallaM("«" + x + "» no es un vértice del grafo");
+        P[i ? "b" : "a"] = v;
+      });
+    } else if ((m = /(?:caminos?|circuitos?|ciclos?|simples?|cerrados?)\s+([^\s,-]+)[\s,-]+([^\s,-]+)\s*$/i.exec(s)) && ve(m[1]) >= 0 && ve(m[2]) >= 0) { P.a = ve(m[1]); P.b = ve(m[2]); }
+    if (P.tipo === "camino" || P.tipo === "simple") {
+      if (P.a === undefined || P.b === undefined) fallaM("Indicá entre qué vértices: «camino de " + g.V[0] + " a " + g.V[g.V.length - 1] + "»");
+      if (P.todos) P.tipo = "simple";
+      if (P.a === P.b) P.tipo = P.tipo === "simple" ? "ciclo" : "cerrado";
+    } else if (P.todos && P.tipo !== "ciclo") fallaM("«Todos» sirve para los ciclos y para los caminos simples entre dos vértices");
+    return P;
+  }
+  function textoPedidoG(P, g) {
+    var largo = P.L ? " de longitud " + P.L : "", pl = P.todos;
+    if (P.tipo === "camino" || P.tipo === "simple") {
+      return (pl ? "todos los caminos simples" : "un camino" + (P.tipo === "simple" ? " simple" : "")) + largo + " de " + g.v[P.a] + " a " + g.v[P.b];
+    }
+    if (P.tipo === "ciclo") {
+      var por = [P.a, P.b].filter(function (v, i, l) { return v !== undefined && l.indexOf(v) === i; }).map(function (v) { return g.v[v]; });
+      return (pl ? "todos los ciclos" : "un ciclo") + largo + (por.length ? (pl ? " que pasan por " : " que pase por ") + unirY(por) : "");
+    }
+    return (P.tipo === "circuito" ? "un circuito" : "un camino cerrado") + largo + (P.a !== undefined ? " con origen en " + g.v[P.a] : "");
+  }
+  function resolverPedidoG(P, g) {
+    var B = buscadorG(g), r;
+    if (P.tipo === "ciclo") {
+      var por = [P.a, P.b].filter(function (v) { return v !== undefined; });
+      var C = B.ciclos(function (c) { return (!P.L || c.es.length === P.L) && por.every(function (v) { return c.vs.indexOf(v) >= 0; }); });
+      // que empiece en el vértice pedido
+      if (por.length) C.forEach(function (c) {
+        var k = c.vs.indexOf(por[0]), vs = c.vs.slice(0, -1);
+        c.vs = vs.slice(k).concat(vs.slice(0, k), [por[0]]);
+        c.es = c.es.slice(k).concat(c.es.slice(0, k));
+      });
+      if (P.todos) return C;
+      r = C.slice(0, 1); r.corto = C.corto;
+      return r;
+    }
+    if (P.todos) {
+      r = [];
+      (P.L ? [P.L] : rangoM(g.V.length - 1).map(function (i) { return i + 1; })).forEach(function (L) { r = r.concat(B.buscar(P.a, P.b, L, "simple", 2000)); });
+      return r;
+    }
+    if (P.tipo === "camino" || P.tipo === "simple") { r = B.uno(P.a, P.b, P.L, P.tipo === "simple"); return r ? [r] : []; }
+    // cerrado: con origen en a, o en cualquiera (primero uno sin repetir aristas)
+    var de = P.a !== undefined ? [P.a] : rangoM(g.V.length), otro = null;
+    for (var i = 0; i < de.length; i++) {
+      r = B.uno(de[i], de[i], P.L);
+      if (r && !repetidosG(r.es).length) return [r];
+      otro = otro || r;
+    }
+    return otro ? [otro] : [];
+  }
+
+  // camino de Euler (Hierholzer) desde v: { vs, es }
+  function eulerG(g, v) {
+    var ady = g.V.map(function (_, u) { return vecinosG(g, u); }), usada = {}, pila = [{ v: v, e: null }], r = [];
+    while (pila.length) {
+      var u = pila[pila.length - 1].v, q = ady[u].filter(function (x) { return !usada[x.e]; })[0];
+      if (q) { usada[q.e] = true; pila.push({ v: q.w, e: q.e }); } else r.push(pila.pop());
+    }
+    r.reverse();
+    return { vs: r.map(function (x) { return x.v; }), es: r.slice(1).map(function (x) { return x.e; }) };
+  }
+
+  // ------------------------------------------------ la hoja: textos, figuras y matrices
+  // va escribiendo hacia abajo desde (ox, y); H.y es donde sigue
+  function hojaG(op, ox, y, agregar) {
+    var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20, lh = tam * fuente.lh;
+    var H = { y: y, tam: tam, lh: lh, ancho: tam * 40 };
+    // palabras: textos (se cortan en los espacios) u { t, color, tachar } (enteras)
+    H.parr = function (palabras, color, dx) {
+      var toks = [], x0 = ox + (dx || 0), lineas = [[]], w = 0, esp = medirExacto(" ", tam, fuente);
+      (Array.isArray(palabras) ? palabras : [palabras]).forEach(function (p) {
+        if (typeof p === "string") p.split(" ").forEach(function (t) { if (t) toks.push({ t: t, color: color }); });
+        else toks.push({ t: p.t, color: p.color || color, tachar: p.tachar });
+      });
+      toks.forEach(function (t) {
+        var wt = medirExacto(t.t, tam, fuente);
+        if (w && w + wt > H.ancho - (dx || 0)) { lineas.push([]); w = 0; }
+        lineas[lineas.length - 1].push(t);
+        w += wt + esp;
+      });
+      nuevoPaso();
+      lineas.forEach(function (l) {
+        var x = x0;
+        for (var i = 0; i < l.length;) {
+          var j = i + 1;
+          while (!l[i].tachar && j < l.length && !l[j].tachar && l[j].color === l[i].color) j++;
+          var s = l.slice(i, j).map(function (t) { return t.t; }).join(" "), ws = medirExacto(s, tam, fuente);
+          agregar(texto(x, H.y, s, tam, fuente, l[i].color || TINTA, "left"));
+          if (l[i].tachar) agregar(trazo([[x - 2, H.y + lh * 0.75], [x + ws - tam * 0.2, H.y + lh * 0.25]], { strokeColor: l[i].tachar, strokeWidth: 1.5 }));
+          x += ws + esp;
+          i = j;
+        }
+        H.y += lh;
+      });
+      H.y += lh * 0.2;
+    };
+    // definición o explicación general: una sola vez por dibujo, aunque haya varios grafos
+    var dichas = {};
+    H.nota = function (t, dx) { if (op.notas && !dichas[t]) { dichas[t] = true; H.parr(t, GUIA, dx); } };
+    H.esp = function (k) { H.y += lh * k; };
+    H.titulo = function (t, color) {
+      var ts = tamTitulo(tam);
+      nuevoPaso();
+      agregar(texto(ox, H.y, t, ts, fuente, color || TINTA, "left"));
+      H.y += ts * fuente.lh + lh * 0.3;
+    };
+    H.bloque = function (L, dx) { if (L.length) H.y = dibujarBloqueF(L, ox + (dx || 0), H.y, op, agregar) + lh * 0.3; };
+    // conclusión recuadrada
+    H.fin = function (t, color) {
+      var l = libreF(LnF(null, null, [TF(t, color)]));
+      l.caja = color || TINTA;
+      H.y += lh * 0.2;
+      H.bloque([l], tam * 0.45);
+      H.y += lh * 0.2;
+    };
+    // dibujos { els, w, h, titulo, color } uno al lado del otro, cortando si no entran
+    H.banda = function (lista) {
+      var fila = [], w = 0, gap = tam * 2.5;
+      var ancho = function (f) { return Math.max(f.w, f.titulo ? medir(f.titulo, tam, fuente) : 0); };
+      var cerrar = function () {
+        if (!fila.length) return;
+        var conT = fila.some(function (f) { return f.titulo; }), alto = Math.max.apply(null, fila.map(function (f) { return f.h; })), x = ox + tam * 0.5;
+        fila.forEach(function (f) {
+          nuevoPaso();
+          if (f.titulo) agregar(texto(x, H.y, f.titulo, tam, fuente, f.color || TINTA, "left"));
+          var y0 = H.y + (conT ? lh * 1.3 : 0) + (f.arriba ? 0 : (alto - f.h) / 2);
+          f.els.forEach(function (e) { e.x += x; e.y += y0; agregar(e); });
+          x += ancho(f) + gap;
+        });
+        H.y += alto + (conT ? lh * 1.3 : 0) + lh * 0.8;
+        fila = []; w = 0;
+      };
+      lista.forEach(function (f) {
+        if (fila.length && w + ancho(f) > H.ancho * 1.45) cerrar();
+        fila.push(f); w += ancho(f) + gap;
+      });
+      cerrar();
+    };
+    return H;
+  }
+  // matriz con los nombres de sus filas y columnas: { els, w, h }
+  function cajaMatrizG(nombre, M, filas, cols, op, color) {
+    var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20, lh = tam * fuente.lh, els = [];
+    var ag = function (e) { els.push(e); return e; };
+    var it = MatrizF(M.map(function (f) { return f.map(function (x) { return String(x).replace("-", "−"); }); }));
+    it.gap = Math.max(1.1, Math.max.apply(null, cols.map(function (c) { return medir(c, tam, fuente); })) / tam);
+    var md = medidasMatrizF(it, tam, fuente), wN = nombre ? medir(nombre + " = ", tam, fuente) : 0;
+    var wF = Math.max.apply(null, filas.map(function (t) { return medir(t, tam, fuente); })) + tam * 0.3, x = wN + wF, top = lh * 1.3;
+    if (nombre) ag(texto(0, top + md.alto / 2 - lh / 2, nombre + " =", tam, fuente, TINTA, "left"));
+    cols.forEach(function (c, j) { ag(texto(x + md.xs[j] + md.cols[j] / 2, 0, c, tam, fuente, COLOR_PROD_M, "center")); });
+    filas.forEach(function (f, i) { ag(texto(wN + wF - tam * 0.3, top + md.filas[i].y - lh / 2, f, tam, fuente, COLOR_PROD_M, "right")); });
+    dibujarItsF([it], x, top + md.alto / 2, color || TINTA, tam, fuente, ag);
+    return { els: els, w: x + md.w, h: top + md.alto + 3, arriba: true };
+  }
+  function adyacenciaG(g, contar) {
+    var M = g.V.map(function () { return g.V.map(function () { return 0; }); });
+    g.E.forEach(function (e) {
+      M[e.a][e.b] = contar ? M[e.a][e.b] + 1 : 1;
+      if (!g.dir && e.a !== e.b) M[e.b][e.a] = M[e.a][e.b];
+    });
+    return M;
+  }
+  function incidenciaG(g, lazo) {
+    return g.V.map(function (_, v) {
+      return g.E.map(function (e) { return e.a === e.b ? (e.a === v ? lazo : 0) : e.a === v ? 1 : e.b === v ? (g.dir ? -1 : 1) : 0; });
+    });
+  }
+  function letraG(i) { return i < 26 ? String.fromCharCode(97 + i) + ") " : (i + 1) + ") "; }
+  function lazoG(op) { return op.lazo === "2" ? 2 : 1; }
+
+  // ------------------------------------------------ lo que resuelve cada generador
+  // tareas(op, r): lo que se pide, para el enunciado. resolver(r, H, op, en): escribe
+  // la resolución; `en`: qué da el enunciado («conjuntos», «dibujo», «matriz» o null).
+  var ESPEC_G = {
+    grafos: {
+      tareas: function (op, r) {
+        var t = [], g = r.g, dato = r.dato;
+        if (op.conjuntos && dato !== "conjuntos") t.push("escribir el conjunto de vértices y el de aristas");
+        if (op.dibujar && (dato !== "dibujo" || +op.representaciones > 1)) t.push(+op.representaciones > 1 ? "construir " + (op.representaciones === "3" ? "tres" : "dos") + " representaciones gráficas" : "representarlo gráficamente");
+        if (op.elementos) t.push("indicar los vértices aislados, los lazos y las aristas paralelas");
+        if (op.grados) t.push(g.dir ? "hallar el grado de entrada y el de salida de cada vértice" : "hallar el grado de cada vértice");
+        if (op.suma) t.push("verificar la relación entre los grados y la cantidad de aristas");
+        if (op.maximo) t.push("indicar qué vértice tiene el mayor grado");
+        return t;
+      },
+      resolver: function (r, H, op, en) {
+        var g = r.g, todos = rangoM(g.V.length), ninguno = function (l, vacio) { return l.length ? l.join(", ") : vacio; };
+        if (op.conjuntos && en !== "conjuntos") { H.parr(conjVG(g)); H.parr(conjEG(g)); H.esp(0.4); }
+        if (op.dibujar && (en !== "dibujo" || +op.representaciones > 1)) {
+          var n = +op.representaciones || 1;
+          H.banda(representacionesG(g, r.P, n).map(function (P, i) {
+            var f = r.figura({ P: P });
+            if (n > 1) f.titulo = "Representación " + (i + 1);
+            return f;
+          }));
+        }
+        if (op.elementos) {
+          var ais = todos.filter(function (v) { return !incidenG(g, v).length; });
+          H.parr("Vértices aislados: " + ninguno(ais.map(function (v) { return g.v[v]; }), "no tiene"));
+          H.parr("Lazos: " + ninguno(g.lazos.map(function (e) { return (g.conNombres ? e.n + "\u00a0=\u00a0" : "") + arG(g, e); }), "no tiene"));
+          H.parr("Aristas paralelas: " + ninguno(g.paralelas.map(function (l) {
+            return g.conNombres ? l.map(function (e) { return e.n; }).join("\u00a0y\u00a0") + "\u00a0(entre\u00a0" + g.v[l[0].a] + "\u00a0y\u00a0" + g.v[l[0].b] + ")" : arG(g, l[0]) + "\u00a0(" + l.length + "\u00a0veces)";
+          }), "no tiene"));
+          H.esp(0.4);
+        }
+        var lazo = lazoG(op), sal = todos.map(function (v) { return g.E.filter(function (e) { return e.a === v; }).length; });
+        var ent = todos.map(function (v) { return g.E.filter(function (e) { return e.b === v; }).length; });
+        var gr = todos.map(function (v) { return g.dir ? sal[v] + ent[v] : gradoG(g, v, lazo); });
+        if (op.grados) {
+          H.nota(g.dir ? "Grado de salida gr⁺: aristas que salen del vértice. Grado de entrada gr⁻: aristas que llegan. El grado es la suma."
+            : "Grado de un vértice: cantidad de aristas que inciden en él" + (g.lazos.length ? " (cada lazo se cuenta " + (lazo === 1 ? "una vez" : "dos veces") + ")." : "."));
+          H.bloque(todos.map(function (v) {
+            var k = [TF(String(gr[v]), r.color)], inc = incidenG(g, v);
+            if (g.dir) return LnF([TF("gr(" + g.v[v] + ")")], "=", [TF("gr⁺(" + g.v[v] + ") + gr⁻(" + g.v[v] + ") = " + sal[v] + " + " + ent[v] + " = ")].concat(k));
+            return LnF([TF("gr(" + g.v[v] + ")")], "=", k.concat(op.detallar && inc.length ? [TF("      " + inc.map(function (e) { return g.conNombres ? e.n : arG(g, e); }).join(", "), GUIA)] : []));
+          }));
+        }
+        if (op.suma) {
+          var suma = function (t, l, sub) {
+            var s = l.reduce(function (a, b) { return a + b; }, 0), x = LnF([TF(t)], "=", [TF(l.join(" + ") + (l.length > 1 ? " = " + s : ""))]);
+            x.sub = sub;
+            return { l: x, s: s };
+          };
+          var m = g.E.length;
+          if (g.dir) {
+            H.bloque([suma("Suma de los grados de salida", sal, true).l, suma("Suma de los grados de entrada", ent).l, LnF([TF("|E|")], "=", [TF(m + " "), MarcaF(true)])]);
+          } else {
+            var S = suma("Suma de los grados", gr, true), L = [S.l];
+            // con los lazos contados una vez, a la suma le falta un extremo por lazo
+            if (S.s !== 2 * m) L.push(LnF([TF("Suma + cantidad de lazos")], "=", [TF(S.s + " + " + g.lazos.length + " = " + (S.s + g.lazos.length))],
+              op.notas ? notaF(["Cada lazo se contó una sola vez, y", "sus dos extremos están en el vértice"], GUIA) : null));
+            L.push(LnF([TF("2 · |E|")], "=", [TF("2 · " + m + " = " + 2 * m + " "), MarcaF(true)]));
+            H.bloque(L);
+          }
+        }
+        if (op.maximo) {
+          var mx = Math.max.apply(null, gr), l = todos.filter(function (v) { return gr[v] === mx; }).map(function (v) { return g.v[v]; });
+          H.fin("El mayor grado es " + mx + ": " + (l.length > 1 ? "los vértices " : "el vértice ") + unirY(l), r.color);
+        }
+      },
+    },
+
+    grafoMatrices: {
+      nombres: function (op, g) { return op.incidencia || g.es === "incidencia"; },
+      tareas: function (op, r) {
+        var t = [], es = r.g.es;
+        if (es) t.push("representar el grafo");
+        else if (op.dibujar && r.dato === "conjuntos") t.push("representarlo gráficamente");
+        if (op.adyacencia && es !== "adyacencia") t.push("escribir su matriz de adyacencia");
+        if (op.incidencia && es !== "incidencia") t.push("escribir su matriz de incidencia");
+        return t;
+      },
+      resolver: function (r, H, op, en) {
+        var g = r.g, vi = function (i, j) { return subindice(i + 1) + (g.V.length > 9 ? "," : "") + subindice(j + 1); }, M = g.matriz, N = function (t) { if (op.notas) H.parr(t, GUIA); };
+        var sufijo = r.nombre.replace(/^[A-Z]/, ""); // G₁ → A₁, M₁
+        if (M) {
+          if (!en) H.banda([r.cajaDato()]);
+          if (g.es === "adyacencia") {
+            var dif = null;
+            M.forEach(function (f, i) { f.forEach(function (x, j) { if (!dif && i < j && x !== M[j][i]) dif = [i, j]; }); });
+            if (!g.dir) N("La matriz es simétrica: el grafo es no dirigido. Cada arista se lee una sola vez, en la diagonal o arriba de ella.");
+            else {
+              if (dif) N("La matriz no es simétrica (a" + vi(dif[0], dif[1]) + " = " + M[dif[0]][dif[1]] + " y a" + vi(dif[1], dif[0]) + " = " + M[dif[1]][dif[0]] + "): el grafo es dirigido.");
+              H.nota("La fila es el vértice de origen y la columna, el de destino.");
+            }
+            var ls = [];
+            M.forEach(function (f, i) { f.forEach(function (x, j) {
+              if (x && (g.dir || j >= i)) ls.push({ t: ("a" + vi(i, j) + " = " + x + " → " + arG(g, { a: i, b: j })).replace(/ /g, "\u00a0") + (x > 1 ? "\u00a0(" + x + "\u00a0aristas)" : "") + ";\u00a0" });
+            }); });
+            if (ls.length) { ls[ls.length - 1].t = ls[ls.length - 1].t.replace(/;\u00a0$/, ""); H.parr(ls); }
+          } else {
+            N("Cada columna es una arista: " + (g.dir ? "el 1 está en el vértice de origen y el −1, en el de destino." : "los 1 están en los vértices que une" + (g.lazos.length ? " (si hay uno solo, es un lazo)." : ".")));
+            this.listaE(g, H);
+          }
+          H.parr(conjVG(g)); H.parr(conjEG(g)); H.esp(0.4);
+          H.banda([r.figura()]);
+        } else if (op.dibujar && en !== "dibujo") {
+          if (!en) { H.parr(conjVG(g)); H.parr(conjEG(g)); H.esp(0.4); }
+          H.banda([r.figura()]);
+        }
+        if (op.adyacencia && g.es !== "adyacencia") {
+          var cuenta = op.paralelas === "cantidad" && g.paralelas.length;
+          var une = g.dir ? "que van del vértice de la fila al de la columna" : "que unen el vértice de la fila con el de la columna";
+          H.titulo("Matriz de adyacencia");
+          H.nota(cuenta ? "Cada elemento es la cantidad de aristas " + une + "." : "Se escribe 1 si hay aristas " + une + ", y 0 si no.");
+          H.banda([cajaMatrizG("A" + sufijo, adyacenciaG(g, cuenta), g.v, g.v, op, r.color)]);
+          if (!g.dir) N("Es simétrica porque el grafo es no dirigido" + (g.lazos.length ? "; los 1 de la diagonal son los lazos." : ", y la diagonal tiene ceros porque no hay lazos."));
+          if (g.paralelas.length && !cuenta) N("Las aristas paralelas no se distinguen en esta matriz.");
+          H.esp(0.4);
+        }
+        if (op.incidencia && g.es !== "incidencia" && g.E.length) {
+          H.titulo("Matriz de incidencia");
+          if (g.E.length > 24) { H.parr("Tiene " + g.V.length + " filas y " + g.E.length + " columnas: es demasiado grande para escribirla.", COLOR_MAL); return; }
+          if (!g.conNombres) this.listaE(g, H);
+          H.nota("Una fila por vértice y una columna por arista. " + (g.dir ? "Se escribe 1 en el vértice de origen, −1 en el de destino y 0 en los demás." : "Se escribe 1 si el vértice es un extremo de la arista, y 0 si no."));
+          H.banda([cajaMatrizG("M" + sufijo, incidenciaG(g, g.dir ? 1 : lazoG(op)), g.v, g.E.map(function (e) { return e.n; }), op, r.color)]);
+          if (!g.dir) N("Cada columna suma 2" + (g.lazos.length && lazoG(op) === 1 ? " (la de un lazo, 1)" : "") + " y cada fila suma el grado de su vértice.");
+        }
+      },
+      listaE: function (g, H) { H.parr(g.E.map(function (e, i) { return { t: e.n + "\u00a0=\u00a0" + arG(g, e) + (i < g.E.length - 1 ? "," : "") }; })); },
+    },
+
+    grafoComplemento: {
+      error: function (g) {
+        return g.dir ? "El complemento es para grafos no dirigidos" : !g.simple ? "El complemento es para grafos simples (sin lazos ni aristas paralelas)" : null;
+      },
+      tareas: function (op) {
+        var t = [];
+        if (op.completo) t.push("trazar el grafo completo con los mismos vértices");
+        if (op.complemento) t.push("trazar su complemento");
+        return t;
+      },
+      resolver: function (r, H, op, en) {
+        var g = r.g, n = g.V.length, hay = {}, K = armarG(g.V, [], false), figs = [], Kn = "K" + subindice(n), cG = r.color;
+        g.E.forEach(function (e) { hay[claveG(g, e.a, e.b)] = true; });
+        rangoM(n).forEach(function (a) { for (var b = a + 1; b < n; b++) K.E.push({ a: a, b: b, n: "", deG: !!hay[a + "," + b] }); });
+        var C = armarG(g.V, [], false);
+        C.E = K.E.filter(function (e) { return !e.deG; });
+        if (en !== "conjuntos") { H.parr(conjVG(g)); H.parr(conjEG(g)); H.esp(0.4); }
+        if (op.completo) {
+          H.parr("Grafo completo " + Kn + ": tiene una arista entre cada par de vértices.");
+          if (op.cuentas) H.bloque([LnF([TF("Cantidad de aristas")], "=", [FrF("n · (n − 1)", "2")]), LnF(null, "=", [FrF(n + " · " + (n - 1), "2")], op.notas ? notaF("n = " + n + " vértices", GUIA) : null), LnF(null, "=", [TF(String(K.E.length))])]);
+        }
+        if (op.complemento) {
+          H.parr("Complemento " + r.nombre + "': los mismos vértices y las aristas de " + Kn + " que no están en " + r.nombre + " (se tachan las de " + r.nombre + ").");
+          if (K.E.length) H.parr(["E(" + Kn + ")\u00a0=\u00a0{"].concat(K.E.map(function (e, i) { return { t: arG(K, e) + (i < K.E.length - 1 ? "," : ""), tachar: e.deG ? COLOR_TACHADO : null, color: e.deG ? TINTA : cG }; }), ["}"]));
+          H.parr("E' = {".replace(/ /g, "\u00a0") + C.E.map(function (e) { return arG(C, e); }).join(", ") + "}", cG);
+          if (op.cuentas) H.bloque([LnF([TF("|E'|")], "=", [TF(K.E.length + " − " + g.E.length + " = " + C.E.length)])]);
+          if (!C.E.length) H.parr(r.nombre + " ya es completo: su complemento no tiene aristas.");
+        }
+        H.esp(0.3);
+        var poner = function (t, x, ext) { var f = figuraG(x, r.P, op, ext); f.titulo = t; figs.push(f); };
+        if (en !== "dibujo" || op.completo || op.complemento) poner(r.nombre, g, {});
+        if (op.completo) poner(Kn, K, { de: function (i) { return K.E[i].deG || !op.complemento ? null : { color: cG, trazos: true }; } });
+        if (op.complemento) poner(r.nombre + "' (complemento)", C, { color: cG });
+        H.banda(figs);
+      },
+    },
+
+    grafoCaminos: {
+      conPedidos: true,
+      nombres: function (op, g) { return g.paralelas.length > 0; },
+      tareas: function (op, r) { return r.pedidos.map(function (p) { return (p.P.tipo ? "hallar " : "") + textoPedidoG(p.P, r.g); }); },
+      resolver: function (r, H, op, en) {
+        var g = r.g, figs = [], varios = r.pedidos.length > 1;
+        if (!en) { H.parr(conjVG(g)); H.parr(conjEG(g)); H.esp(0.4); if (!op.marcar) H.banda([r.figura()]); }
+        var DEF = { camino: "Camino: aristas una a continuación de la otra. Su longitud es la cantidad de aristas.",
+          simple: "Camino simple: no repite vértices.", ciclo: "Ciclo: camino cerrado que no repite vértices (salvo el primero, que es también el último).",
+          circuito: "Circuito: recorrido cerrado; puede repetir vértices.", cerrado: "Camino cerrado: empieza y termina en el mismo vértice." };
+        r.pedidos.forEach(function (p, i) {
+          var P = p.P, R = resolverPedidoG(P, g), letra = varios ? letraG(i) : "", dx = varios ? H.tam * 1.4 : 0;
+          H.parr((letra + capEn(textoPedidoG(P, g)) + ":"));
+          H.nota(DEF[P.tipo], dx);
+          if (!R.length) {
+            var lejos = P.b !== undefined && componentesG(g).every(function (c) { return c.indexOf(P.a) < 0 || c.indexOf(P.b) < 0; });
+            H.parr(lejos ? "No existe: no hay ningún camino entre " + g.v[P.a] + " y " + g.v[P.b] + "." : R.corto ? "No se encontró ninguno." : "No existe" + (P.todos ? "n" : "") + ".", COLOR_MAL, dx);
+          } else if (P.todos) {
+            var mostrados = R.slice(0, 40), Ls = mostrados.map(function (c) { return c.es.length; });
+            Ls.filter(function (L, k) { return Ls.indexOf(L) === k; }).forEach(function (L) {
+              var l = mostrados.filter(function (c) { return c.es.length === L; });
+              H.parr(["De\u00a0longitud\u00a0" + L + ":\u00a0"].concat(l.map(function (c, k) { return { t: textoCaminoG(g, c) + (k < l.length - 1 ? "\u00a0;\u00a0" : ""), color: p.color }; })), null, dx);
+            });
+            H.parr(R.length > 40 || R.corto ? "Hay " + (R.corto ? "más de " : "") + R.length + " en total (se escriben los primeros " + mostrados.length + ")." : R.length === 1 ? "Hay uno solo." : "Son " + R.length + " en total.", null, dx);
+          } else {
+            var c = R[0], cerrado = c.vs[0] === c.vs[c.vs.length - 1], rv = repetidosG(cerrado ? c.vs.slice(0, -1) : c.vs), re = repetidosG(c.es);
+            var aviso = re.length ? "(repite aristas)" : rv.length ? "(repite " + (rv.length > 1 ? "los vértices " : "el vértice ") + unirY(rv.map(function (v) { return g.v[v]; })) + ")" : "";
+            H.parr([{ t: textoCaminoG(g, c), color: p.color }].concat(P.L ? [] : [{ t: "\u00a0\u00a0(longitud\u00a0" + c.es.length + ")", color: GUIA }], aviso ? [{ t: "\u00a0\u00a0" + aviso.replace(/ /g, "\u00a0"), color: GUIA }] : []), null, dx);
+          }
+          if (op.marcar && R.length <= 6) R.forEach(function (c, k) {
+            var f = r.figura({ recorrido: c, color: p.color });
+            f.titulo = varios || R.length > 1 ? letra + (R.length > 1 ? textoCaminoG(g, c, true) : "") : "";
+            f.color = p.color;
+            figs.push(f);
+          });
+          H.esp(0.3);
+        });
+        H.banda(figs);
+      },
+    },
+
+    grafoConexo: {
+      tareas: function (op, r) {
+        var t = [];
+        if (op.conexo) t.push("indicar si es conexo y justificar");
+        if (op.euler) t.push("indicar si admite un camino euleriano y, si lo admite, mostrar uno");
+        return t;
+      },
+      resolver: function (r, H, op, en) {
+        var g = r.g, n = g.V.length, C = componentesG(g), con = C.length === 1, nom = function (v) { return g.v[v]; }, G = r.nombre;
+        if (!en) { H.parr(conjVG(g)); H.parr(conjEG(g)); H.esp(0.4); }
+        if (en !== "dibujo") H.banda([r.figura()]);
+        if (op.conexo) {
+          H.nota("Es conexo si hay un camino entre cada par de vértices" + (g.dir ? " (sin tener en cuenta el sentido de las aristas)." : "."));
+          if (op.detallar && n > 1) {
+            var A = alcanceG(g, 0);
+            H.parr("Desde " + nom(0) + (A.pasos.length ? ", pasando de un vértice a los vecinos nuevos:" : " no se puede ir a ningún otro vértice."));
+            H.bloque(A.pasos.map(function (p) { return libreF(LnF(null, null, [TF(nom(p.de) + "  →  " + p.a.map(nom).join(", "))])); }), H.tam);
+          }
+          if (con) H.fin("Se llega a todos los vértices: " + G + " es conexo", r.color);
+          else {
+            var fuera = rangoM(n).filter(function (v) { return C[0].indexOf(v) < 0; });
+            H.fin("Desde " + nom(0) + " no se llega a " + unirY(fuera.map(nom)) + ": " + G + " no es conexo", r.color);
+            H.parr("Componentes conexas: " + C.map(function (c) { return "{" + c.map(nom).join(",\u00a0") + "}"; }).join(", "));
+          }
+          H.esp(0.3);
+        }
+        if (!op.euler) return;
+        var sal = g.V.map(function (_, v) { return g.E.filter(function (e) { return e.a === v; }).length; }), ent = g.V.map(function (_, v) { return g.E.filter(function (e) { return e.b === v; }).length; });
+        H.nota("Camino euleriano: pasa por todos los vértices y recorre cada arista una sola vez. Un grafo conexo lo admite si " +
+          (g.dir ? "en cada vértice entran tantas aristas como salen, salvo a lo sumo en el de partida (sale una más) y en el de llegada (entra una más)."
+            : "tiene 0 vértices de grado impar (empieza y termina en el mismo vértice) o 2 (empieza en uno y termina en el otro)."));
+        if (!con && !op.conexo) H.parr("No hay ningún camino entre " + nom(C[0][0]) + " y " + nom(C[1][0]) + ".");
+        if (!con) { H.fin(G + " no es conexo: no admite un camino euleriano", r.color); return; }
+        if (!g.E.length) { H.fin(G + " no tiene aristas que recorrer", r.color); return; }
+        var ini, cerrado, sirve;
+        if (g.dir) {
+          H.bloque(g.V.map(function (_, v) {
+            return LnF([TF("gr⁺(" + nom(v) + ")")], "=", [TF(sal[v] + "    gr⁻(" + nom(v) + ") = " + ent[v], sal[v] !== ent[v] ? COLOR_MAL : null)]);
+          }));
+          var de = rangoM(n).filter(function (v) { return sal[v] !== ent[v]; }), p = de.filter(function (v) { return sal[v] === ent[v] + 1; });
+          cerrado = !de.length; sirve = cerrado || de.length === 2 && p.length === 1 && de.some(function (v) { return ent[v] === sal[v] + 1; });
+          ini = p[0] || 0;
+        } else {
+          // los lazos no cambian la paridad: suman 2 a los extremos
+          var gr = g.V.map(function (_, v) { return gradoG(g, v, 2); }), imp = rangoM(n).filter(function (v) { return gr[v] % 2; });
+          H.parr(g.V.map(function (_, v) { return { t: "gr(" + nom(v) + ")\u00a0=\u00a0" + gr[v] + (v < n - 1 ? "," : ""), color: gr[v] % 2 ? COLOR_MAL : TINTA }; }));
+          if (g.lazos.length && op.notas) H.parr("Para recorrer un lazo se sale del vértice y se vuelve a él: acá cada lazo cuenta 2 (no cambia la paridad).", GUIA);
+          H.parr(imp.length ? "Vértices de grado impar: " + imp.map(nom).join(", ") + " (son " + imp.length + ")." : "Todos los vértices tienen grado par.");
+          cerrado = !imp.length; sirve = cerrado || imp.length === 2; ini = imp[0] || 0;
+        }
+        if (!sirve) { H.fin(G + " no admite un camino euleriano", r.color); return; }
+        var c = eulerG(g, ini);
+        H.fin(G + " admite un camino euleriano" + (cerrado ? ", que empieza y termina en el mismo vértice" : " de " + nom(c.vs[0]) + " a " + nom(c.vs[c.vs.length - 1])), r.color);
+        H.parr(["Por ejemplo:", { t: textoCaminoG(g, c), color: r.color }]);
+        H.esp(0.3);
+        if (op.marcar) { var f = r.figura({ recorrido: c, color: r.color }); f.titulo = "Orden en que se recorren las aristas"; H.banda([f]); }
+      },
+    },
+
+    grafoPotencias: {
+      error: function (g, op) { try { paresPedidosG(op, g); } catch (e) { if (e && e.errorM) return e.errorM; throw e; } return null; },
+      tareas: function (op, r) {
+        var k = Math.max(2, +op.longitud || 2), t = ["hallar la matriz de adyacencia"];
+        t.push("hallar cuántos caminos de longitud " + unirY(rangoM(k - 1).map(function (i) { return String(i + 2); })) + " hay entre cada par de vértices");
+        paresPedidosG(op, r.g).forEach(function (p) { t.push("indicar cuántos y cuáles son los caminos de esas longitudes de " + r.g.v[p[0]] + " a " + r.g.v[p[1]]); });
+        return t;
+      },
+      resolver: function (r, H, op, en) {
+        var g = r.g, n = g.V.length, k = Math.max(2, +op.longitud || 2), A = adyacenciaG(g, true), Ps = [null, A], B = buscadorG(g), s = r.nombre.replace(/^[A-Z]/, ""), nA = "A" + s;
+        for (var h = 2; h <= k; h++) Ps[h] = rangoM(n).map(function (i) { return rangoM(n).map(function (j) { return rangoM(n).reduce(function (t, q) { return t + Ps[h - 1][i][q] * A[q][j]; }, 0); }); });
+        if (!en) { H.parr(conjVG(g)); H.parr(conjEG(g)); H.esp(0.4); }
+        if (en !== "dibujo") H.banda([r.figura()]);
+        var potN = function (q) { return nA + (q > 1 ? superindice(q) : ""); };
+        H.parr("Matriz de adyacencia:");
+        H.banda([cajaMatrizG(nA, A, g.v, g.v, op)]);
+        H.nota("El elemento de la fila i y la columna j de " + nA + "ⁿ es la cantidad de caminos de longitud n del vértice i al vértice j (pueden repetir vértices y aristas).");
+        for (h = 2; h <= k; h++) {
+          H.parr("Caminos de longitud " + h + ": " + potN(h) + " = " + potN(h - 1) + " · " + nA);
+          H.banda([cajaMatrizG(potN(h), Ps[h], g.v, g.v, op, r.color)]);
+        }
+        paresPedidosG(op, g).forEach(function (p) {
+          var a = p[0], b = p[1];
+          H.titulo("De " + g.v[a] + " a " + g.v[b]);
+          for (var q = 2; q <= k; q++) {
+            var c = Ps[q][a][b], its = [], cF = COLOR_PROD_M, cC = COLOR_PROP;
+            rangoM(n).forEach(function (z) { if (z) its.push(TF(" + ")); its.push(TF(String(Ps[q - 1][a][z]), cF), TF(" · "), TF(String(A[z][b]), cC)); });
+            H.parr(["Elemento de " + potN(q) + ":", { t: ("fila " + g.v[a] + " de " + potN(q - 1)).replace(/ /g, "\u00a0"), color: cF }, "por", { t: ("columna " + g.v[b] + " de " + nA).replace(/ /g, "\u00a0"), color: cC }]);
+            H.bloque([libreF(LnF(null, null, its.concat([TF(" = "), TF(String(c), r.color)])))], H.tam);
+            if (!c) { H.parr("No hay caminos de longitud " + q + "."); continue; }
+            var l = op.listar ? B.buscar(a, b, q, "todos", 40) : [];
+            H.parr([(c === 1 ? "Hay 1 camino" : "Hay " + c + " caminos") + " de longitud " + q + (l.length ? ":" : ".")].concat(l.map(function (x, i) {
+              return { t: textoCaminoG(g, x) + (i < l.length - 1 ? "\u00a0;\u00a0" : c > l.length ? "\u00a0; ..." : ""), color: r.color };
+            })));
+            H.esp(0.3);
+          }
+        });
+      },
+    },
+  };
+  // «a-d, b-e» (los pares de vértices de «Cantidad de caminos») -> [[i, j]]
+  function paresPedidosG(op, g) {
+    return String(op.pares || "").split(/[,;]/).map(function (t) { return sinSubG(t).replace(/[−–—→]/g, "-").trim(); }).filter(Boolean).map(function (t) {
+      var p = t.split(/\s*-\s*|\s+(?:a|y)\s+|\s+/).map(function (x) { return g.V.indexOf(x); });
+      if (p.length !== 2 || p[0] < 0 || p[1] < 0) fallaM("No entiendo el par «" + t + "»: escribí dos vértices del grafo (" + g.V[0] + "-" + g.V[g.V.length - 1] + ")");
+      return p;
+    });
+  }
+
+  // ------------------------------------------------ filas y dibujo
+  function analizarG(tipo, op) {
+    var spec = ESPEC_G[tipo], filas = op.filas || [], ult = null, i = 0;
+    var esPed = function (f) { return spec.conPedidos && RE_PEDIDO_G.test(f.texto || ""); };
+    var cuantos = filas.filter(function (f) { return !esPed(f) && String(f.texto || "").trim(); }).length;
+    return filas.map(function (f) {
+      var r = { color: f.color, errores: [], texto: f.texto };
+      try {
+        if (esPed(f)) {
+          if (!ult) fallaM("Primero va una fila con el grafo");
+          if (!ult.ok) { r.pedido = true; return r; }
+          r.pedido = { P: leerPedidoG(f.texto, ult.g), color: f.color };
+          ult.pedidos.push(r.pedido);
+          return r;
+        }
+        ult = r;
+        r.pedidos = [];
+        if (String(f.texto || "").trim()) i++;
+        r.nombre = normNombreM(f.nombre || "") || (cuantos > 1 ? "G" + subindice(i) : "G");
+        r.g = leerGrafo(f.texto, op);
+        var e = spec.error && spec.error(r.g, op);
+        if (e) fallaM(e);
+        r.P = leerPosG(f.pos, r.g) || ubicarG(r.g, op.forma || "auto");
+        r.dato = r.g.matriz ? "matriz" : op.dato === "dibujo" ? "dibujo" : "conjuntos";
+        r.ok = true;
+      } catch (e2) { if (e2 && e2.errorM) r.errores.push(e2.errorM); else throw e2; }
+      return r;
+    });
+  }
+  function erroresG(tipo) {
+    return function (t, op, i) { var r = analizarG(tipo, op)[i]; return r ? r.errores : []; };
+  }
+  function generadorG(tipo) { return function (op, ox, oy, agregar) { generarG(tipo, op, ox, oy, agregar); }; }
+  function generarG(tipo, op, ox, oy, agregar) {
+    var spec = ESPEC_G[tipo], rs = analizarG(tipo, op).filter(function (r) { return r.ok; }), agregar0 = agregar, oculta = null, y = oy;
+    if (!rs.length) return;
+    var varios = rs.length > 1, practica = encabezadoPractica(tipo, op), enun = !!(practica || op.enunciado);
+    rs.forEach(function (r) {
+      var nombres = r.g.conNombres || !!(spec.nombres && spec.nombres(op, r.g)) || !!op.nombresAristas;
+      // ext: { P (otra ubicación), recorrido (se resalta, con el orden de las aristas), color }
+      r.figura = function (ext) {
+        ext = ext || {};
+        var orden = {};
+        if (ext.recorrido) ext.recorrido.es.forEach(function (e, i) { (orden[e] = orden[e] || []).push(i + 1); });
+        return figuraG(r.g, ext.P || r.P, op, { nombres: nombres && !ext.recorrido, de: function (i) {
+          return orden[i] ? { color: ext.color, ancho: 3, txt: op.numerar === false ? null : orden[i].join(", ") } : null;
+        } });
+      };
+      r.cajaDato = function () {
+        return cajaMatrizG((r.g.es === "incidencia" ? "M" : "A") + r.nombre.replace(/^[A-Z]/, ""), r.g.matriz, r.g.v,
+          r.g.es === "incidencia" ? r.g.E.map(function (e) { return e.n; }) : r.g.v, op);
+      };
+    });
+    if (enun) {
+      var agregarEn = function (e) { e.__enunciado = true; return agregar0(e); };
+      var opE = copiar(op);
+      opE.tamTexto = (TAMANOS[op.tamTexto] || 20) < 20 ? "M" : op.tamTexto;
+      var H0 = hojaG(opE, ox, y, agregarEn), tam = H0.tam, fuente = FUENTES[op.fuente] || FUENTES.normal;
+      if (practica) H0.parr(practica);
+      var conj = rs.filter(function (r) { return r.dato === "conjuntos"; }), otros = rs.filter(function (r) { return r.dato !== "conjuntos"; });
+      var conjuntos = function (r) { return r.nombre + " = (V, E) con ".replace(/ /g, "\u00a0") + conjVG(r.g) + " y " + conjEG(r.g); };
+      var dir = function (r) { return r.g.dir ? "grafo dirigido " : "grafo "; };
+      if (!varios) {
+        var r0 = rs[0];
+        H0.parr(r0.dato === "conjuntos" ? "Dado el " + dir(r0) + conjuntos(r0) + ":" : r0.dato === "dibujo" ? "Dado el " + dir(r0) + r0.nombre + " de la figura:"
+          : "Dada la siguiente matriz de " + r0.g.es + " de un grafo " + r0.nombre + ":");
+      } else {
+        var es = rs[0].g.es;
+        H0.parr(es && rs.every(function (r) { return r.g.es === es; }) ? "Dadas las siguientes matrices de " + es + ":" : "Dados los siguientes grafos:");
+        conj.forEach(function (r) { H0.parr(conjuntos(r)); });
+      }
+      if (otros.length) H0.banda(otros.map(function (r) {
+        if (r.dato === "matriz") return r.cajaDato();
+        var f = r.figura();
+        if (varios) f.titulo = r.nombre;
+        return f;
+      }));
+      var escribir = function (t) {
+        if (!t.length) return;
+        H0.y = dibujarEnunciado(t.length === 1 ? [capEn(t[0]) + "."] : letrasEn(t, true), ox, H0.y, tam, fuente, H0.ancho, agregarEn);
+      };
+      if (spec.conPedidos && varios) rs.forEach(function (r) { if (r.pedidos.length) { H0.parr("En " + r.nombre + ":"); escribir(spec.tareas(op, r)); } });
+      else {
+        // lo que se pide de todos: la lista más larga (los que se dan con su matriz piden otras cosas)
+        var T = rs.map(function (r) { return spec.tareas(op, r); }).sort(function (a, b) { return b.length - a.length; })[0];
+        if (varios && T.length) H0.parr("Para cada uno:");
+        escribir(T);
+      }
+      y = H0.y + H0.lh;
+      if (practica && op.soloEnunciado) { oculta = []; agregar = function (e) { oculta.push(e); return e; }; }
+    }
+    var H = hojaG(op, ox, y, agregar);
+    rs.forEach(function (r, i) {
+      if (i) H.esp(0.8);
+      if (varios) H.titulo("Grafo " + r.nombre, r.color);
+      spec.resolver(r, H, op, enun ? r.dato : null);
+    });
+    if (oculta && oculta.length) {
+      var b = cajaDe(oculta);
+      agregar0(base("rectangle", { x: b.x0, y: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0, strokeColor: "transparent" }));
+    }
+  }
+
+  // ------------------------------------------------ ejercicios al azar
+  function nombresAlG(azar, n) {
+    var k = azar.entero(0, 3);
+    return rangoM(n).map(function (i) { return k === 0 ? "ABCDEFGH"[i] : k === 1 ? "abcdefgh"[i] : k === 2 ? String(i + 1) : "v" + (i + 1); });
+  }
+  // pares al azar: un árbol con los `n` vértices (menos los `sueltos` últimos) y otros hasta `m`
+  function paresAlG(azar, n, m, sueltos) {
+    var r = [], k = n - (sueltos || 0), hay = {};
+    var poner = function (a, b) { var q = Math.min(a, b) + "," + Math.max(a, b); if (a === b || hay[q]) return false; hay[q] = true; r.push([Math.min(a, b), Math.max(a, b)]); return true; };
+    for (var i = 1; i < k; i++) poner(i, azar.entero(0, i - 1));
+    for (var t = 0; r.length < Math.min(m, k * (k - 1) / 2) && t < 500; t++) poner(azar.entero(0, k - 1), azar.entero(0, k - 1));
+    return r.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+  }
+  function textoGrafoG(V, pares, dir) {
+    return "V = {" + V.join(", ") + "}; E = {" + pares.map(function (p) { return (dir ? "(" : "{") + V[p[0]] + ", " + V[p[1]] + (dir ? ")" : "}"); }).join(", ") + "}";
+  }
+  function ejG(filas, opciones) {
+    return { filas: filas.map(function (f) { return { nombre: "", pos: "", texto: f }; }), opciones: opciones };
+  }
+  function aleatorioGrafos(azar, dif) {
+    var n = dif === "facil" ? azar.entero(4, 5) : azar.entero(5, 6), V = nombresAlG(azar, n);
+    if (dif === "dificil") {
+      var p = paresAlG(azar, n, n + 1, 1), d = azar.elegir(p), l = azar.entero(0, n - 2);
+      return ejG([textoGrafoG(V, p.concat([d, [l, l]]))], { dato: "dibujo", tipoGrafo: "auto" });
+    }
+    return ejG([textoGrafoG(V, paresAlG(azar, n, n + azar.entero(0, 2)))], { dato: dif === "facil" ? "conjuntos" : "dibujo", tipoGrafo: "auto" });
+  }
+  function aleatorioGrafoMatrices(azar, dif) {
+    var n = dif === "facil" ? 4 : 5, V = nombresAlG(azar, n), p = paresAlG(azar, n, n + azar.entero(0, 1));
+    if (dif === "facil") return ejG([textoGrafoG(V, p)], { dato: "conjuntos", tipoGrafo: "auto", matrizEs: "adyacencia" });
+    if (dif === "dificil") {
+      var l = azar.entero(0, n - 1);
+      return ejG([textoGrafoG(V, p.concat([azar.elegir(p), [l, l]]))], { dato: "dibujo", tipoGrafo: "auto", matrizEs: "adyacencia" });
+    }
+    var M = adyacenciaG({ V: V, E: p.map(function (q) { return { a: q[0], b: q[1] }; }) });
+    return ejG([M.map(function (f) { return f.join(" "); }).join("; ")], { dato: "conjuntos", tipoGrafo: "auto", matrizEs: "adyacencia" });
+  }
+  function aleatorioComplemento(azar, dif) {
+    var n = dif === "facil" ? 4 : dif === "media" ? 5 : 6, V = nombresAlG(azar, n);
+    return ejG([textoGrafoG(V, paresAlG(azar, n, n + azar.entero(0, n - 4)))], { dato: dif === "facil" ? "conjuntos" : "dibujo", tipoGrafo: "auto" });
+  }
+  function aleatorioCaminos(azar, dif) {
+    var n = dif === "facil" ? 5 : dif === "media" ? 6 : 7, t, filas;
+    for (var v = 0; v < 200; v++) {
+      var V = nombresAlG(azar, n), a = azar.entero(0, 1), b = n - 1 - azar.entero(0, 1);
+      t = textoGrafoG(V, paresAlG(azar, n, n + (dif === "facil" ? 1 : 3)));
+      var g = leerGrafo(t, {}), de = " de " + V[a] + " a " + V[b], ped = dif === "facil" ? ["camino" + de, "todos los ciclos"]
+        : ["camino simple" + de + " de longitud " + (n - 2), "ciclo de longitud 3", "ciclo de longitud " + (dif === "media" ? 4 : 5)];
+      if (dif === "dificil") ped.push("camino cerrado con origen en " + V[b] + " de longitud " + azar.entero(5, 6), "circuito de longitud " + azar.entero(7, 9));
+      filas = [t].concat(ped);
+      var bien = ped.every(function (q) {
+        var P = leerPedidoG(q, g), R = resolverPedidoG(P, g);
+        return R.length && R.length <= 6 && (P.tipo === "circuito" || P.tipo === "cerrado" ? !repetidosG(R[0].es).length : true);
+      });
+      if (bien) break;
+    }
+    return ejG(filas, { dato: "dibujo", tipoGrafo: "auto" });
+  }
+  function aleatorioConexo(azar, dif) {
+    var n = dif === "facil" ? azar.entero(4, 5) : dif === "media" ? 6 : 7, caso = azar.entero(0, 3), t;
+    // 0: no conexo; 1: todos de grado par; 2: dos de grado impar; 3: más de dos
+    for (var v = 0; v < 800; v++) {
+      var V = nombresAlG(azar, n), p = paresAlG(azar, n, n + azar.entero(0, dif === "facil" ? 1 : 3), caso === 0 ? 1 : 0), g = leerGrafo(t = textoGrafoG(V, p), {});
+      var imp = g.V.filter(function (_, i) { return gradoG(g, i, 2) % 2; }).length;
+      if (caso === 0 || (caso === 1 ? imp === 0 : caso === 2 ? imp === 2 : imp > 2)) break;
+    }
+    return ejG([t], { dato: "dibujo", tipoGrafo: "auto" });
+  }
+  function aleatorioPotencias(azar, dif) {
+    var n = dif === "facil" ? 4 : 5, V = nombresAlG(azar, n);
+    return ejG([textoGrafoG(V, paresAlG(azar, n, n + (dif === "dificil" ? 2 : 1)))],
+      { dato: dif === "facil" ? "conjuntos" : "dibujo", tipoGrafo: "auto", longitud: dif === "facil" ? "2" : "3", pares: V[0] + "-" + V[n - 1] });
+  }
+
+  // ------------------------------------------------ la definición de cada generador
+  // def: lo propio (titulo, filas, defecto, contenido, aleatorio, ayuda, arriba(ui, op))
+  function genG(tipo, def) {
+    var defecto = { enunciado: true, filas: def.filas, dato: "conjuntos", tipoGrafo: "auto" };
+    Object.keys(def.defecto).forEach(function (k) { defecto[k] = def.defecto[k]; });
+    [["notas", true], ["forma", "auto"], ["vertices", "puntos"], ["nombresAristas", false], ["tamGrafo", "medio"], ["tamTexto", "M"], ["fuente", "normal"],
+      ["semilla", ""], ["dificultad", "media"], ["practica", false], ["soloEnunciado", false]].forEach(function (q) { defecto[q[0]] = q[1]; });
+    return {
+      titulo: def.titulo, dibujo: "dibujo", femenino: false, clave: "pizarra-generador-" + tipo, enunciadoDibujado: true, defecto: defecto,
+      contenido: ["filas", "dato", "tipoGrafo"].concat(def.contenido || [], ["semilla", "dificultad", "practica", "soloEnunciado"]),
+      aleatorio: def.aleatorio,
+      agregarFila: def.agregarFila || "+ Grafo",
+      placeholder: def.placeholder || "V = {A, B, C}; E = {AB, BC}",
+      nombreFila: { porDefecto: function () { return ""; }, titulo: "Nombre del grafo: G, H, G1... (vacío: G, o G₁, G₂ si hay varios)" },
+      extrasFila: [
+        { clave: "pos", etiqueta: "en", placeholder: "lugares: A (0, 0); B (2, 1)... (vacío = solo)",
+          titulo: "Opcional: dónde va cada vértice, como en un par de ejes (la segunda coordenada crece hacia arriba)",
+          visible: function (op, i) { return !(ESPEC_G[tipo].conPedidos && op.filas[i] && RE_PEDIDO_G.test(op.filas[i].texto || "")); },
+          errores: function () { return []; } }],
+      simbolos: (def.simbolos || []).concat([["V, E", "V = {A, B, C}; E = {AB, BC}", "Vértices y aristas"], ["{ , }", "{A, B}", "Arista sin sentido"],
+        ["( , )", "(A, B)", "Arista con sentido, de A a B (grafo dirigido)"], [";", "; ", "Separa (también las filas de una matriz)"]]),
+      ayuda: def.ayuda + " El grafo se escribe con sus conjuntos, V = {A, B, C}; E = {AB, BC, {A, C}}; solo con las aristas (AB, BC; un vértice solo, si está " +
+        "aislado; AA es un lazo y una arista repetida, dos paralelas); con los vecinos de cada vértice (A: B, C; B: C); con su matriz de adyacencia " +
+        "(0 1 1; 1 0 0; 1 0 0) o como K5, el completo de 5 vértices. Con paréntesis, (1, 2), las aristas tienen sentido. Se les puede poner nombre: " +
+        "e1: v1v2. Con «en» se elige el lugar de cada vértice, para copiar una figura. Hasta " + MAX_V_G + " vértices. Seleccioná un dibujo ya insertado para editarlo.",
+      erroresFila: erroresG(tipo),
+      posicion: function (op, cx, cy) { return { x: cx - 350, y: cy - 250 }; },
+      generar: generadorG(tipo),
+      opciones: function (ui, op) {
+        ui.arriba(function () {
+          if (!op.practica) ui.seg("El enunciado da", "dato", [["conjuntos", "Conjuntos", "V y E escritos"], ["dibujo", "Dibujo", "La figura del grafo"]]);
+          def.arriba(ui, op);
+        });
+        ui.seg("Ubicación", "forma", [["auto", "Sin cruces", "La que menos cruces tiene"], ["circulo", "Círculo", "Los vértices en orden"], ["filas", "Dos filas"], ["centro", "Con centro", "Uno en el medio y los demás alrededor"]]);
+        ui.seg("Vértices", "vertices", [["puntos", "Puntos", "Con el nombre al lado"], ["circulos", "Círculos", "Con el nombre adentro"]]);
+        ui.seg("Tamaño", "tamGrafo", [["chico", "Chico"], ["medio", "Medio"], ["grande", "Grande"]]);
+        ui.seg("Texto", "tamTexto", Object.keys(TAMANOS).map(function (k) { return [k, k]; }));
+        ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
+        ui.seg("Aristas", "tipoGrafo", [["auto", "Según se escriben", "{A, B} sin sentido y (A, B) con sentido"], ["no", "No dirigido"], ["si", "Dirigido"]]);
+        ui.chk("Escribir el nombre de las aristas en el dibujo (e₁, e₂...)", "nombresAristas");
+        ui.chk("Escribir las definiciones y las explicaciones", "notas");
+      },
+    };
+  }
+  var OPCIONES_LAZO_G = [["1", "Una vez", "gr = cantidad de aristas que inciden, como en la teoría de la materia"], ["2", "Dos veces", "La suma de los grados queda igual a 2 · |E|"]];
+
   // ====================================================== GENERADORES
   // Cada generador define su contenido (filas), opciones, panel y como dibujar.
   // contenido: claves que "Restablecer" no toca (lo que se grafica, no el aspecto).
@@ -26988,6 +28247,110 @@
     }),
 
     // sin filas: se marcan las definiciones a insertar
+    grafos: genG("grafos", {
+      titulo: "Grafos: representación y grados",
+      filas: [{ nombre: "", texto: "V = {A, B, C, D}; E = {{A, B}, {A, C}, {B, C}, {C, D}}", color: COLORES[0] }],
+      defecto: { representaciones: "1", dibujar: true, conjuntos: true, elementos: false, grados: true, detallar: true, suma: false, maximo: false, lazo: "1" },
+      contenido: ["representaciones", "dibujar", "conjuntos", "elementos", "grados", "suma", "maximo"],
+      aleatorio: aleatorioGrafos,
+      ayuda: "Dibuja un grafo (también dirigido), escribe sus conjuntos de vértices y aristas, señala vértices aislados, lazos y aristas paralelas, y halla los grados.",
+      arriba: function (ui, op) {
+        ui.chk("Dibujar el grafo", "dibujar", true);
+        if (op.dibujar) ui.seg("Representaciones", "representaciones", [["1", "Una"], ["2", "Dos"], ["3", "Tres", "Distintos dibujos del mismo grafo"]]);
+        ui.chk("Escribir V y E", "conjuntos");
+        ui.chk("Vértices aislados, lazos y aristas paralelas", "elementos");
+        ui.chk("Grado de cada vértice", "grados", true);
+        if (op.grados) ui.chk("Escribir las aristas que inciden en cada vértice", "detallar");
+        ui.chk("Verificar que la suma de los grados es 2 · |E|", "suma");
+        ui.chk("Vértice de mayor grado", "maximo");
+        ui.seg("Un lazo se cuenta", "lazo", OPCIONES_LAZO_G);
+      },
+    }),
+
+    grafoMatrices: genG("grafoMatrices", {
+      titulo: "Matrices de un grafo",
+      filas: [{ nombre: "", texto: "V = {a, b, c, d, e}; E = {ab, ac, bc, bd, de}", color: COLORES[0] }],
+      defecto: { matrizEs: "adyacencia", dibujar: true, adyacencia: true, incidencia: true, paralelas: "uno", lazo: "1" },
+      contenido: ["matrizEs", "dibujar", "adyacencia", "incidencia"],
+      aleatorio: aleatorioGrafoMatrices,
+      placeholder: "V = {A, B}; E = {AB}   o   0 1; 1 0",
+      ayuda: "Matriz de adyacencia y de incidencia de un grafo y, al revés, el grafo a partir de cualquiera de las dos (si la de adyacencia no es simétrica, es dirigido).",
+      arriba: function (ui, op) {
+        ui.seg("Si se da una matriz, es de", "matrizEs", [["adyacencia", "Adyacencia"], ["incidencia", "Incidencia", "Filas: vértices; columnas: aristas"]]);
+        ui.chk("Dibujar el grafo", "dibujar");
+        ui.chk("Matriz de adyacencia", "adyacencia", true);
+        if (op.adyacencia) ui.seg("Aristas paralelas", "paralelas", [["uno", "Un 1", "Como en la teoría de la materia: no se distinguen"], ["cantidad", "La cantidad", "2 si hay dos aristas"]]);
+        ui.chk("Matriz de incidencia", "incidencia", true);
+        if (op.incidencia) ui.seg("Un lazo se escribe", "lazo", [["1", "1"], ["2", "2"]]);
+      },
+    }),
+
+    grafoComplemento: genG("grafoComplemento", {
+      titulo: "Grafo completo y complemento",
+      filas: [{ nombre: "", texto: "V = {1, 2, 3, 4, 5}; E = {12, 14, 15, 24, 34, 35, 45}", color: COLORES[0] }],
+      defecto: { completo: true, complemento: true, cuentas: true },
+      contenido: ["completo", "complemento"],
+      aleatorio: aleatorioComplemento,
+      ayuda: "El grafo completo con los mismos vértices (y cuántas aristas tiene) y el complemento: las aristas que le faltan al grafo para ser completo. Es para grafos simples no dirigidos.",
+      arriba: function (ui) {
+        ui.chk("Grafo completo Kₙ", "completo");
+        ui.chk("Complemento", "complemento");
+        ui.chk("Contar las aristas", "cuentas");
+      },
+    }),
+
+    grafoCaminos: genG("grafoCaminos", {
+      titulo: "Caminos, ciclos y circuitos",
+      filas: [
+        { nombre: "", texto: "V = {A, B, C, D, E, F}; E = {AB, BC, CA, CD, DE, EF, FD}", color: COLORES[0] },
+        { nombre: "", texto: "camino de A a F", color: COLORES[0] },
+        { nombre: "", texto: "todos los ciclos", color: COLORES[1] },
+      ],
+      defecto: { marcar: true, numerar: true },
+      aleatorio: aleatorioCaminos,
+      agregarFila: "+ Grafo o pedido",
+      placeholder: "Un grafo, o: camino simple de A a F de longitud 5",
+      simbolos: [["camino", "camino de A a F", "Un camino entre dos vértices (el más corto, o «de longitud 6»)"], ["simple", "camino simple de A a F de longitud 5", "Sin repetir vértices"],
+        ["ciclo", "ciclo de longitud 3", "También «ciclo que pase por A y B» o «todos los ciclos»"], ["cerrado", "camino cerrado con origen en A de longitud 6", "Empieza y termina en el mismo vértice"],
+        ["circuito", "circuito de longitud 9", "Puede repetir vértices"]],
+      ayuda: "Primero una fila con el grafo y después una por cada cosa que se busca: «camino de A a F», «camino simple de A a F de longitud 5», «ciclo de longitud 3», " +
+        "«ciclo que pase por A y C», «camino cerrado con origen en D de longitud 6», «circuito de longitud 9», «todos los ciclos», «todos los caminos de A a F». " +
+        "Se muestra uno que no repita vértices; si no hay, uno que no repita aristas. Los pedidos son del último grafo de arriba.",
+      arriba: function (ui, op) {
+        ui.chk("Marcar cada recorrido en un dibujo", "marcar", true);
+        if (op.marcar) ui.chk("Numerar las aristas en el orden en que se recorren", "numerar");
+      },
+    }),
+
+    grafoConexo: genG("grafoConexo", {
+      titulo: "Grafo conexo y camino euleriano",
+      filas: [{ nombre: "", texto: "V = {A, B, C, D, E, F}; E = {AB, BC, CA, CD, DE, EF, FD}", color: COLORES[0] }],
+      defecto: { conexo: true, euler: true, detallar: true, marcar: true, numerar: true },
+      contenido: ["conexo", "euler"],
+      aleatorio: aleatorioConexo,
+      ayuda: "Dice si un grafo es conexo (si no, escribe sus componentes) y si admite un camino euleriano, por los vértices de grado impar, y muestra uno.",
+      arriba: function (ui, op) {
+        ui.chk("¿Es conexo?", "conexo", true);
+        if (op.conexo) ui.chk("Mostrar a qué vértices se va llegando", "detallar");
+        ui.chk("¿Admite un camino euleriano?", "euler", true);
+        if (op.euler) ui.chk("Numerar el camino euleriano en un dibujo", "marcar");
+      },
+    }),
+
+    grafoPotencias: genG("grafoPotencias", {
+      titulo: "Cantidad de caminos de una longitud",
+      filas: [{ nombre: "", texto: "V = {a, b, c, d, e}; E = {ab, ad, ae, bc, cd, de}", color: COLORES[0] }],
+      defecto: { longitud: "3", pares: "a-d", listar: true },
+      contenido: ["longitud", "pares"],
+      aleatorio: aleatorioPotencias,
+      ayuda: "Cuántos caminos de longitud 2, 3... hay entre cada par de vértices, con las potencias de la matriz de adyacencia, y cuáles son los de los pares que se indiquen.",
+      arriba: function (ui, op) {
+        ui.seg("Hasta longitud", "longitud", [["2", "2"], ["3", "3"], ["4", "4"], ["5", "5"]]);
+        ui.campos("Detallar entre", [{ clave: "pares", prefijo: "", ancho: 150, titulo: "Pares de vértices: a-d, b-e (vacío: ninguno)" }]);
+        ui.chk("Escribir cuáles son los caminos", "listar");
+      },
+    }),
+
     plantillas: {
       titulo: "Plantillas",
       dibujo: "plantillas", femenino: true, plural: true, sinFilas: true,
@@ -27599,6 +28962,92 @@
         marcarPlantillas(["pl_permutaciones", "pl_variaciones", "pl_combinaciones", "pl_variacionesR", "pl_combinacionesR",
           "pl_permutacionesR"])),
     ],
+    // ------------------------------------------------ teoría de grafos
+    grafos: (function () {
+      // solo lo que se marca: los demás pedidos quedan sin marcar
+      function fi(l, o) {
+        var r = { filas: filasEj(l.map(function (f) { return typeof f === "string" ? { nombre: "", texto: f } : f; })), dibujar: true, conjuntos: true, elementos: false, grados: false, suma: false, maximo: false };
+        for (var k in o) r[k] = o[k];
+        return r;
+      }
+      return [
+        ej("Dibujar y hallar los grados", "Un grafo dado por sus conjuntos", fi(["V = {A, B, C, D}; E = {{A, B}, {A, C}, {B, C}, {C, D}}"], { grados: true, suma: true })),
+        ej("Grafo dirigido", "Aristas orientadas, con grados de entrada y de salida", fi(["E = {(1, 2), (2, 3), (3, 1), (2, 1)}"], { grados: true })),
+        ej("Conjuntos, aislados y grados a partir de la figura", "Dos grafos dados por su dibujo", fi([
+          { nombre: "", texto: "V = {1, 2, 3, 4, 5, 6, 7}; E = {24, 27, 34, 35, 36, 45, 46, 47, 56, 67}", pos: "1 (0, 4.4); 2 (2.4, 4.2); 3 (5.8, 4); 4 (0.6, 2); 5 (3.4, 2.5); 6 (5.9, 2.2); 7 (3.4, 0)" },
+          { nombre: "", texto: "V = {1, 2, 3, 4, 5, 6, 7}; E = {12, 24, 27, 35, 36, 45, 46, 47, 56, 67}", pos: "1 (0, 4.4); 2 (2.4, 4.2); 3 (5.8, 4); 4 (0.6, 2); 5 (3.4, 2.5); 6 (5.9, 2.2); 7 (3.4, 0)" }],
+          { dato: "dibujo", elementos: true, grados: true })),
+        ej("Con lazos y aristas paralelas", "Un multigrafo con las aristas con nombre", fi([
+          { nombre: "", texto: "e1: v1v2, e2: v2v3, e3: v1v3, e4: v1v2, e5: v2v2, e6: v2v4", pos: "v1 (0, 2); v2 (3, 2); v3 (1.4, 0.6); v4 (4.4, 0.8)" }], { dato: "dibujo", elementos: true, grados: true, suma: true })),
+        ej("Tres representaciones del mismo grafo", "Los mismos conjuntos, dibujos distintos", fi(["V = {a, b, c, d, e}; E = {ab, bc, be, cd, de, ad}"], { representaciones: "3" })),
+        ej("Red de servidores", "Con quién está conectado cada uno, y el que tiene más conexiones", fi(["A: B, C; B: C, D; C: D, E; D: E"], { grados: true, maximo: true })),
+      ];
+    })(),
+    grafoMatrices: (function () {
+      function fi(l, o) {
+        var r = { filas: filasEj(l.map(function (t) { return { nombre: "", texto: t }; })) };
+        for (var k in o) r[k] = o[k];
+        return r;
+      }
+      return [
+        ej("Adyacencia e incidencia", "Las dos matrices de un grafo", fi(["V = {1, 2, 3, 4, 5}; E = {12, 14, 15, 24, 34, 35, 45}"])),
+        ej("Seis vértices, dado por el dibujo", "Un prisma triangular", fi(["V = {a, b, c, d, e, f}; E = {ab, ac, ae, bc, bf, cd, de, df, ef}"], { dato: "dibujo" })),
+        ej("El grafo a partir de su matriz de adyacencia", "Tres matrices; la última no es simétrica", fi(["0 1 1 1; 1 0 1 0; 1 1 0 0; 1 0 0 0", "0 1 1 0; 1 0 0 1; 1 0 0 1; 0 1 1 0", "0 0 1 0; 0 0 1 1; 1 1 0 1; 1 1 1 0"], { incidencia: false })),
+        ej("El grafo a partir de su matriz de incidencia", "Una columna por arista", fi(["1 0 0 0 0 1; 1 1 0 0 0 0; 0 1 1 0 0 0; 0 0 1 1 1 0; 0 0 0 1 1 1"], { matrizEs: "incidencia", adyacencia: false })),
+        ej("Con lazos y aristas paralelas", "Qué se pierde en la matriz de adyacencia", fi(["e1: v1v2, e2: v2v3, e3: v1v3, e4: v1v2, e5: v2v2, e6: v2v4"], { dato: "dibujo" })),
+        ej("Grafo dirigido", "La matriz de adyacencia no es simétrica", fi(["V = {1, 2, 3}; E = {(1, 2), (2, 3), (3, 1), (2, 1)}"])),
+      ];
+    })(),
+    grafoComplemento: (function () {
+      function fi(t) { return { filas: filasEj([{ nombre: "", texto: t }]) }; }
+      return [
+        ej("Cinco vértices", "El completo K₅ y las aristas que faltan", fi("V = {1, 2, 3, 4, 5}; E = {12, 14, 15, 24, 34, 35, 45}")),
+        ej("Seis vértices", "El completo K₆ y el complemento, que es un ciclo", fi("V = {a, b, c, d, e, f}; E = {ab, ac, ae, bc, bf, cd, de, df, ef}")),
+        ej("Aristas de un grafo completo", "Cuántas tiene K₆", Object.assign(fi("K6"), { complemento: false })),
+      ];
+    })(),
+    grafoCaminos: (function () {
+      function fi(g, pos, ped, o) {
+        var r = { filas: filasEj([{ nombre: "", texto: g, pos: pos, color: COLORES[0] }].concat(ped.map(function (t, i) { return { nombre: "", texto: t, color: COLORES[i % COLORES.length] }; }))) };
+        for (var k in o) r[k] = o[k];
+        return r;
+      }
+      return [
+        ej("Un camino y todos los ciclos", "Dos triángulos unidos por una arista", fi("V = {A, B, C, D, E, F}; E = {AB, BC, CA, CD, DE, EF, FD}", "", ["camino de A a F", "todos los ciclos"])),
+        ej("Caminos, ciclos y circuitos de una longitud dada", "Siete pedidos sobre la misma figura", fi("E = {v1v2, v1v6, v2v3, v2v6, v2v7, v3v4, v3v5, v4v5, v5v6, v6v7}",
+          "v1 (0, 1); v2 (1, 2); v3 (4, 2); v4 (5, 1); v5 (4, 0); v6 (1, 0); v7 (2, 1)", ["camino de v1 a v2", "camino simple de v1 a v4 de longitud 5", "camino de v1 a v4 de longitud 6",
+            "camino cerrado con origen en v4 de longitud 6", "ciclo de longitud 3", "ciclo de longitud 4", "ciclo de longitud 6", "circuito de longitud 9"], { dato: "dibujo" })),
+        ej("Un ciclo que pase por dos vértices", "En un grafo que no es conexo", fi("V = {1, 2, 3, 4, 5, 6}; E = {{1, 2}, {2, 3}, {3, 1}, {4, 5}}", "", ["camino de 1 a 3", "ciclo que pase por 1 y 3", "camino de 1 a 5"])),
+        ej("Todos los caminos entre dos vértices", "Una red de servidores", fi("A: B, C; B: C, D; C: D, E; D: E", "", ["camino de A a E", "todos los caminos de A a E"])),
+      ];
+    })(),
+    grafoConexo: (function () {
+      function fi(l, o) {
+        var r = { filas: filasEj(l.map(function (f) { return typeof f === "string" ? { nombre: "", texto: f } : f; })), conexo: true, euler: true };
+        for (var k in o) r[k] = o[k];
+        return r;
+      }
+      return [
+        ej("Conexo, con camino euleriano", "Dos vértices de grado impar", fi(["V = {A, B, C, D, E, F}; E = {AB, BC, CA, CD, DE, EF, FD}"])),
+        ej("No conexo", "Con sus componentes", fi(["V = {1, 2, 3, 4, 5, 6}; E = {{1, 2}, {2, 3}, {3, 1}, {4, 5}}"], { euler: false })),
+        ej("¿Cuáles son conexos?", "Tres figuras", fi([{ nombre: "", texto: "v1v2, v2v3", pos: "v1 (0, 0); v2 (2, 1.6); v3 (2, 0)" },
+          { nombre: "", texto: "v1v2, v2v3, v2v4, v2v5, v5v6, v5v7, v6v7", pos: "v1 (0, 2); v2 (2, 2); v3 (3, 2.8); v4 (3, 1.3); v5 (2, 0.9); v6 (2.8, 0); v7 (1.2, 0)" },
+          { nombre: "", texto: "V = {v1, v2, v3, v4}; E = {v1v2, v2v3}" }], { dato: "dibujo", euler: false })),
+        ej("¿Cuáles admiten un camino euleriano?", "Seis figuras", fi([{ nombre: "", texto: "V = {v1, v2, v3, v4}; E = {v1v2, v2v3, v1v3}" }, "e1: v1v2", "e1: v1v2, e2: v1v2", "e1: v1v2, e2: v2v3, e3: v1v3",
+          { nombre: "", texto: "e1: v1v2, e2: v2v3, e3: v3v4, e4: v1v4, e5: v1v3", pos: "v1 (0, 1); v2 (1.5, 1); v3 (1.5, 0); v4 (0, 0)" },
+          { nombre: "", texto: "e1: v1v2, e2: v2v3, e3: v3v4, e4: v2v4, e5: v2v5, e6: v1v5", pos: "v1 (0.5, 1); v2 (1.5, 0.5); v3 (3, 1); v4 (2.5, 0); v5 (0, 0)" }], { dato: "dibujo", conexo: false })),
+        ej("Dirigido", "Con los grados de entrada y de salida", fi(["E = {(1, 2), (2, 3), (3, 1), (2, 1)}"])),
+      ];
+    })(),
+    grafoPotencias: (function () {
+      function fi(t, k, p, pos, dato) { return { filas: filasEj([{ nombre: "", texto: t, pos: pos || "" }]), longitud: k, pares: p, dato: dato || "conjuntos" }; }
+      return [
+        ej("Caminos entre las casas de un mapa", "De longitud 2 y 3, y cuáles unen dos casas", fi("V = {a, b, c, d, e}; E = {ab, ad, ae, bc, cd, de}", "3", "a-d",
+          "a (2.3, 1.9); b (2.3, 3.3); c (0, 2.7); d (2.8, 0); e (4.5, 2.6)", "dibujo")),
+        ej("Grafo completo", "Todos los vértices están unidos", fi("V = {A, B, C, D}; E = {AB, AC, AD, BC, BD, CD}", "2", "A-B")),
+        ej("Grafo dirigido", "La cantidad depende del sentido", fi("V = {1, 2, 3}; E = {(1, 2), (2, 3), (3, 1), (2, 1)}", "3", "1-2, 2-1")),
+      ];
+    })(),
   };
   // inducción: en subsecciones (sumatorias, productorias, inecuaciones y
   // divisibilidad), en ese orden
@@ -27619,7 +29068,7 @@
   Object.keys(EJEMPLOS).forEach(function (k) { GEN[k].ejemplos = EJEMPLOS[k]; });
 
   // orden de las pestanas del panel (la primera es la que se abre por defecto)
-  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "sistemas", "cramer"];
+  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "sistemas", "cramer", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias"];
   // nombre e icono (un simbolo) de cada generador en el menu desplegable
   // panel: titulo del panel cuando no es el nombre del item (los items solos
   // en su seccion no repiten el nombre de la seccion)
@@ -27662,6 +29111,12 @@
     ecMatriciales: { nombre: "Ecuaciones matriciales", icono: "AX" },
     sistemas: { nombre: "Gauss-Jordan", panel: "Sistemas de ecuaciones: Gauss-Jordan", icono: "{" },
     cramer: { nombre: "Regla de Cramer", panel: "Sistemas de ecuaciones: regla de Cramer", icono: "|Aₓ|" },
+    grafos: { nombre: "Representación y grados", panel: "Grafos: representación y grados", icono: "G" },
+    grafoMatrices: { nombre: "Matrices de adyacencia e incidencia", panel: "Matrices de un grafo", icono: "[01]" },
+    grafoComplemento: { nombre: "Grafo completo y complemento", icono: "Kₙ" },
+    grafoCaminos: { nombre: "Caminos, ciclos y circuitos", icono: "a–b" },
+    grafoConexo: { nombre: "Grafo conexo y camino euleriano", icono: "⟲" },
+    grafoPotencias: { nombre: "Cantidad de caminos de una longitud", icono: "Aⁿ" },
     // no es un generador: abre el panel de hojas.js
     hojas: { nombre: "Hojas A4", icono: "A4", externo: true },
     // no es un generador: abre un archivo .json de solucion (solucionario.js)
@@ -27679,6 +29134,7 @@
   var MENU_LINEAL = [
     { grupo: "Matrices", seccion: true, items: ["matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales"] },
     { grupo: "Sistemas de ecuaciones", seccion: true, items: ["sistemas", "cramer"] },
+    { grupo: "Teoría de grafos", seccion: true, items: ["grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias"] },
     MENU_OTROS,
   ];
   function materiaActual() {
@@ -29339,7 +30795,7 @@
       b.type = "button";
       b.className = "ToolIcon ToolIcon_type_toggle ToolIcon_size_medium pz-boton-generadores";
       b.setAttribute("data-testid", "toolbar-generadores");
-      b.title = "Generadores: lógica proposicional (tablas de verdad, razonamientos deductivos, cuantificadores), álgebra de Boole, conjuntos, diagramas de Venn, relaciones, recta real, gráficos de funciones, estructuras algebraicas, combinatoria (cálculos y expresiones), MCM y MCD, identidad de Bézout, expresiones con valor absoluto, factorización de polinomios, números complejos, simplificación paso a paso, plantillas y, en Álgebra lineal, operaciones con matrices, igualdad de matrices con incógnitas y ecuaciones matriciales (el botón de arriba del menú cambia de materia)";
+      b.title = "Generadores: lógica proposicional (tablas de verdad, razonamientos deductivos, cuantificadores), álgebra de Boole, conjuntos, diagramas de Venn, relaciones, recta real, gráficos de funciones, estructuras algebraicas, combinatoria (cálculos y expresiones), MCM y MCD, identidad de Bézout, expresiones con valor absoluto, factorización de polinomios, números complejos, simplificación paso a paso, plantillas y, en Álgebra lineal, operaciones con matrices, igualdad de matrices con incógnitas, ecuaciones matriciales y teoría de grafos (el botón de arriba del menú cambia de materia)";
       b.setAttribute("aria-label", b.title);
       b.innerHTML = '<div class="ToolIcon__icon">' + ICONO + "</div>";
       b.setAttribute("aria-haspopup", "menu");
