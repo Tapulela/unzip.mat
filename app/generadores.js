@@ -6795,6 +6795,12 @@
         });
         if (it.delim !== "" && it.delim !== "{") trazoParenF(it.delim || ")", x + mz.w - mz.pw, topM - 3, topM + mz.alto + 3, mz.pw, c, agregar);
         if (mz.xBarra !== null) agregar(trazo([[x + mz.xBarra, topM - 2], [x + mz.xBarra, topM + mz.alto + 2]], { strokeColor: c, strokeWidth: 1.5 }));
+        // tacharFC { i, j, color }: una raya sobre la fila i y otra sobre la columna j
+        if (it.tacharFC) {
+          var tfc = it.tacharFC, yFC = topM + mz.filas[tfc.i].y, xFC = x + mz.xs[tfc.j] + mz.cols[tfc.j] / 2, pFC = { strokeColor: tfc.color, strokeWidth: 2 };
+          agregar(trazo([[x + mz.pw, yFC], [x + mz.w - mz.pw, yFC]], pFC));
+          agregar(trazo([[xFC, topM], [xFC, topM + mz.alto]], pFC));
+        }
         if (it.exp) agregar(texto(x + mz.w + tam * 0.05, topM - 3 - tam * 0.35, it.exp, tamSupF(tam), fuente, it.colorExp || c, "left"));
       } else if (it.esp !== undefined) {
         // espacio: no se dibuja nada
@@ -21433,12 +21439,12 @@
       // la fórmula en su renglón
       L.push(LnF(inv, "=", [FrF("1", "|" + lab + "|"), TF(" · " + adjTx)].concat(adjEsCof ? [SupF("t")] : [])));
       // 1) el determinante
-      var det = detM(A), prod = function (a, b) { return num(a, null, false).concat([TF(" · ")], num(b, null, true)); };
+      var det = detM(A), prod = function (a, b, par) { return num(a, null, par).concat([TF(" · ")], num(b, null, true)); };
       var lD = LnF(barras, "=", [detIt(A)], nota("Calcular el determinante", cD));
       lD.sub = true;
       L.push(lD);
       if (n === 2) {
-        L.push(LnF(null, "=", prod(A[0][0], A[1][1]).concat([TF(" − ", cD)], prod(A[0][1], A[1][0])),
+        L.push(LnF(null, "=", prod(A[0][0], A[1][1]).concat([TF(" − ", cD)], prod(A[0][1], A[1][0], true)),
           nota("Producto de la diagonal principal menos el de la secundaria", cD)));
         if (op.detallar) L.push(LnF(null, "=", num(frMul(A[0][0], A[1][1])).concat([TF(" − ")], num(frMul(A[0][1], A[1][0]), null, true)),
           nota("Resolver los productos", TINTA)));
@@ -21450,7 +21456,7 @@
         L.push(LnF(null, "=", todos(function (M) { return [detIt(M)]; }),
           nota(["Desarrollar por la primera fila:", "a₁ⱼ · |M₁ⱼ| con signos + − +"], cD)));
         L.push(LnF(null, "=", todos(function (M) {
-          return [TF("(")].concat(prod(M[0][0], M[1][1]), [TF(" − ")], prod(M[0][1], M[1][0]), [TF(")")]);
+          return [TF("(")].concat(prod(M[0][0], M[1][1]), [TF(" − ")], prod(M[0][1], M[1][0], true), [TF(")")]);
         }), nota("Determinantes de 2×2", TINTA)));
         if (op.detallar) L.push(LnF(null, "=", todos(function (M) { return num(detM(M), null, true); }), nota("Resolver", TINTA)));
       }
@@ -21474,7 +21480,7 @@
       if (n === 3 && op.detallar) {
         L.push(LnF(null, "=", [cofIt(function (i, j) {
           var M = menorM(A, i, j);
-          return [TF(signo(i, j), cC), TF("(")].concat(prod(M[0][0], M[1][1]), [TF(" − ")], prod(M[0][1], M[1][0]), [TF(")")]);
+          return [TF(signo(i, j), cC), TF("(")].concat(prod(M[0][0], M[1][1]), [TF(" − ")], prod(M[0][1], M[1][0], true), [TF(")")]);
         })], nota("Determinantes de 2×2", TINTA)));
       }
       L.push(LnF(null, "=", [matriz(cof)], nota("Resolver", TINTA)));
@@ -22683,6 +22689,195 @@
       if (varias) {
         nuevoPaso();
         var ar = Math.max(medirItsF(L[0].der, tam, fuente).ar, medirItsF(L[0].izq, tam, fuente).ar);
+        agregar(texto(ox, y + ar - lh / 2, r.etiqueta, tam, fuente, TINTA, "left"));
+        x = ox + Math.round(tam * 2);
+      }
+      y = dibujarBloqueF(L, x, y, op, agregar) + lh * 1.2;
+    });
+    if (oculta && oculta.length) {
+      var b = cajaDe(oculta);
+      agregar0(base("rectangle", { x: b.x0, y: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0, strokeColor: "transparent" }));
+    }
+  }
+
+  // ============================================ MENOR COMPLEMENTARIO Y COFACTOR
+  // (Álgebra lineal) Cada fila es una matriz (A = 1 2 3; 4 5 6; 7 8 9) o un
+  // pedido: M31 (la matriz menor complementaria de a₃₁) o C13 (el cofactor de
+  // a₁₃); también «menor a31», «cofactor b13» (la letra dice de qué matriz) y
+  // «M31 de B». Se tachan la fila i y la columna j, lo que queda es Mᵢⱼ, y el
+  // cofactor es (−1)ⁱ⁺ʲ · |Mᵢⱼ|, con el determinante desarrollado.
+  var MAX_COF_M = 4; // (los cofactores de 5×5 llevan determinantes de 4×4)
+  function analizarCofactores(op) {
+    var defs = {}, malas = {}, letra = 0, ultima = null, primera = null;
+    var usados = op.filas.map(function (f) { return normNombreM(f.nombre || ""); });
+    var filas = op.filas.map(function (f) {
+      var t = String(f.texto || "").trim(), lit = leerMatrizM(t);
+      var r = { color: f.color, errores: [], nombre: normNombreM(f.nombre || ""), texto: t, tipo: lit ? "def" : "pedido", antes: ultima };
+      if (!lit) return r;
+      for (var k = 0; !r.nombre && k < LETRAS_M.length; k++) {
+        if (LETRAS_M[k] !== "M" && usados.indexOf(LETRAS_M[k]) < 0) { r.nombre = LETRAS_M[k]; usados.push(r.nombre); }
+      }
+      if (!/^[A-Z]$/.test(r.nombre)) r.errores.push("El nombre tiene que ser una letra mayúscula (A, B, C...)");
+      else if (r.nombre === "M") r.errores.push("La letra M queda para la matriz menor: usá otra (A, B, C...)");
+      else if (defs[r.nombre] || malas[r.nombre]) r.errores.push("Ya hay otra matriz llamada " + r.nombre);
+      else {
+        ultima = r.nombre;
+        primera = primera || r.nombre;
+        if (lit.error) r.errores.push(lit.error);
+        else if (lit.m.length !== lit.m[0].length) r.errores.push("Tiene que ser una matriz cuadrada (esta es de " + ordenM(lit.m) + ")");
+        else if (lit.m.length < 2) r.errores.push("La matriz tiene que ser de 2×2 o más");
+        if (r.errores.length) malas[r.nombre] = true; else r.mat = defs[r.nombre] = lit.m;
+      }
+      return r;
+    });
+    filas.forEach(function (r) {
+      if (r.tipo !== "pedido") return;
+      try { leerPedidoCof(r, defs, malas, r.antes || primera); } catch (e) {
+        if (e && e.errorM) r.errores.push(e.errorM); else throw e;
+      }
+      if (r.ok) r.etiqueta = "abcdefghijklmnopqrstuvwxyz".charAt(letra++ % 26) + ")";
+    });
+    return filas;
+  }
+  // completa r con { cof (cofactor o menor), de (la matriz), A, i, j (desde 0) }
+  function leerPedidoCof(r, defs, malas, cual) {
+    var FORMAS = "Escribí M31 (la matriz menor complementaria de a₃₁) o C13 (el cofactor de a₁₃)";
+    if (r.nombre) fallaM("El pedido va sin nombre (el nombre es para las matrices)");
+    var s = r.texto.replace(/[₀-₉]/g, function (c) { return "₀₁₂₃₄₅₆₇₈₉".indexOf(c); });
+    var m = /^(.*?)([A-Za-z])\s*_?\s*[{(]?\s*(\d)\s*[,;]?\s*(\d)\s*[)}]?(?:\s+de\s+([A-Z]))?$/.exec(s);
+    if (!m) fallaM(FORMAS);
+    var antes = m[1].trim(), L = m[2].toUpperCase();
+    if (antes) {
+      if (/cofactor|adjunto/i.test(antes)) r.cof = true;
+      else if (/menor|complementari/i.test(antes)) r.cof = false;
+      else fallaM(FORMAS);
+      cual = m[5] || L;
+    } else {
+      // (una minúscula sola es el elemento: falta decir qué se pide)
+      if (m[2] !== L) fallaM(FORMAS);
+      r.cof = L !== "M";
+      if (m[5]) cual = m[5];
+      else if (r.cof && (defs[L] || malas[L])) cual = L;
+      else if (r.cof && L !== "A" && L !== "C") fallaM("Falta la matriz " + L + ": agregala en otra fila");
+    }
+    if (!cual) fallaM("Falta la matriz: agregala en otra fila (1 2 3; 4 5 6; 7 8 9)");
+    if (malas[cual]) fallaM("Revisá la matriz " + cual + ": tiene un error");
+    if (!defs[cual]) fallaM("Falta la matriz " + cual + ": agregala en otra fila");
+    var A = defs[cual], n = A.length, i = +m[3], j = +m[4];
+    if (i < 1 || j < 1 || i > n || j > n) {
+      fallaM(cual + " es de " + ordenM(A) + ": no tiene un elemento en la fila " + i + " y la columna " + j);
+    }
+    if (r.cof && n > MAX_COF_M) fallaM("El cofactor se calcula para matrices de hasta " + MAX_COF_M + "×" + MAX_COF_M);
+    r.de = cual; r.A = A; r.i = i - 1; r.j = j - 1; r.ok = true;
+  }
+  function textoPedidoCof(r) {
+    return (r.cof ? "El cofactor de " : "La matriz menor complementaria de ") + r.de.toLowerCase() + subindice("" + (r.i + 1) + (r.j + 1));
+  }
+  function erroresCofactores(t, op, i) {
+    var f = analizarCofactores(op)[i];
+    return f ? f.errores : [];
+  }
+
+  // fácil: de 3×3 (o de 2×2), un menor y un cofactor; media: de 3×3, dos y dos;
+  // difícil: de 4×4, un menor y dos cofactores. No se repite el elemento y los
+  // cofactores no dan 0.
+  function aleatorioCofactores(azar, dificultad) {
+    var n = dificultad === "dificil" ? 4 : dificultad === "facil" && azar.real() < 0.25 ? 2 : 3, max = n === 4 ? 3 : dificultad === "facil" ? 5 : 7;
+    var pide = dificultad === "facil" ? "MC" : dificultad === "media" ? "MMCC" : "MCC";
+    for (;;) {
+      var A = rangoM(n).map(function () { return rangoM(n).map(function () { return fr(azar.entero(-max, max)); }); });
+      var vistos = {}, sirve = true, f = [{ nombre: "A", texto: A.map(function (x) { return x.map(frTexto).join(" "); }).join("; ") }];
+      pide.split("").forEach(function (p) {
+        var i, j;
+        do { i = azar.entero(1, n); j = azar.entero(1, n); } while (vistos[i + "," + j]);
+        vistos[i + "," + j] = true;
+        if (p === "C" && frCero(detM(menorM(A, i - 1, j - 1)))) sirve = false;
+        f.push({ nombre: "", texto: p + i + j });
+      });
+      if (sirve) return f;
+    }
+  }
+
+  // el desarrollo de un pedido: lista de renglones (LnF)
+  function desarrolloCofactor(r, op, P) {
+    var L = [], i = r.i, j = r.j, sub = subindice("" + (i + 1) + (j + 1)), M = menorM(r.A, i, j), n = M.length;
+    var cT = COLOR_MAL, cS = COLOR_ESCALAR_M, cD = COLOR_PROD_M, color = op.colorResultado ? r.color : null;
+    var num = P.num, nMen = "M" + sub, nCof = (op.letraCof === "C" ? "C" : r.de);
+    function poner(izq, der, nt) { var l = LnF(izq && [].concat(izq), "=", der, nt); L.push(l); return l; }
+    if (op.titulos) {
+      var tit = libreF(LnF(null, null, [TF(textoPedidoCof(r) + ":", GUIA)]));
+      tit.sub = true;
+      L.push(tit);
+    }
+    // 1) se tachan la fila y la columna; lo que queda es la matriz menor
+    var tach = P.matriz(r.A);
+    tach.tacharFC = { i: i, j: j, color: cT };
+    poner(TF(r.de), [tach]).sub = true;
+    poner(TF(nMen), [P.matriz(M, r.cof ? null : color)], P.nota(["Suprimir la fila " + (i + 1) + " y la columna " + (j + 1), "(las de " + r.de.toLowerCase() + sub + ")"], cT));
+    if (!r.cof) return L;
+    // 2) la fórmula, con i y j reemplazados
+    var det = detM(M), par = (i + j) % 2 === 0, val = par ? det : frNeg(det);
+    var detIt = function (m) { var it = P.matriz(m); it.delim = "|"; return it; };
+    poner(TF(nCof + "ᵢⱼ"), [TF("(−1)"), SupF("i + j"), TF(" · |Mᵢⱼ|")]).sub = true;
+    poner(TF(nCof + sub), [TF("(−1)"), SupF([TF((i + 1) + " + " + (j + 1), cS)]), TF(" · |"), TF(nMen, cS), TF("|")],
+      P.nota("Reemplazar i = " + (i + 1) + ", j = " + (j + 1), cS));
+    // (de 1×1, el determinante es el elemento: con barras parecería un valor absoluto)
+    if (n === 1) poner(null, [TF("(−1)"), SupF(String(i + j + 2)), TF(" · ")].concat(num(M[0][0], null, true)), P.nota("El determinante de 1×1 es el elemento", cD));
+    else poner(null, [TF("(−1)"), SupF(String(i + j + 2)), TF(" · "), detIt(M)], P.nota("Sumar y escribir el determinante", TINTA));
+    var sg = function (c) { return [TF(par ? "1" : "(−1)", c), TF(" · ")]; };
+    var prod = function (a, b, par) { return num(a, null, par).concat([TF(" · ")], num(b, null, true)); };
+    var dos = function (m) { return prod(m[0][0], m[1][1]).concat([TF(" − ", cD)], prod(m[0][1], m[1][0], true)); };
+    var enPar = function (its) { return [TF("(")].concat(its, [TF(")")]); };
+    poner(null, sg(cS).concat(n === 1 ? num(M[0][0], null, true) : [detIt(M)]),
+      P.nota((par ? "Exponente par: " : "Exponente impar: ") + "(−1)" + String(i + j + 2).split("").map(function (d) { return "⁰¹²³⁴⁵⁶⁷⁸⁹"[d]; }).join("") + " = " + (par ? "1" : "−1"), cS));
+    // 3) el determinante
+    if (n === 2) {
+      poner(null, sg().concat(enPar(dos(M))), P.nota(["Producto de la diagonal principal", "menos el de la secundaria"], cD));
+      poner(null, sg().concat(enPar(num(frMul(M[0][0], M[1][1])).concat([TF(" − ")], num(frMul(M[0][1], M[1][0]), null, true)))), P.nota("Resolver los productos", TINTA));
+    } else if (n === 3) {
+      var todos = function (g) {
+        var its = [];
+        M[0].forEach(function (a, k) {
+          if (k) its.push(TF(k % 2 ? " − " : " + ", cD));
+          its = its.concat(num(a, null, k > 0), [TF(" · ")], g(menorM(M, 0, k)));
+        });
+        return sg().concat([TF("[")], its, [TF("]")]);
+      };
+      poner(null, todos(function (m) { return [detIt(m)]; }), P.nota(["Desarrollar por la primera fila,", "con signos + − +"], cD));
+      poner(null, todos(function (m) { return enPar(dos(m)); }), P.nota("Determinantes de 2×2", cD));
+      poner(null, todos(function (m) { return num(detM(m), null, true); }), P.nota("Resolver los paréntesis", TINTA));
+    }
+    if (n > 1) poner(null, sg().concat(num(det, null, true)), P.nota(n === 2 ? "Restar" : "Resolver el corchete", TINTA));
+    poner(null, num(val, color), P.nota("Multiplicar", TINTA));
+    return L;
+  }
+
+  function generarCofactores(op, ox, oy, agregar) {
+    var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20, lh = tam * fuente.lh;
+    var y = oy, filas = analizarCofactores(op), P = piezasM(op), agregar0 = agregar, oculta = null;
+    var peds = filas.filter(function (r) { return r.ok; });
+    // solo las matrices que se usan (mientras no hay pedidos, todas)
+    var defs = filas.filter(function (r) {
+      return r.mat && (!peds.length || peds.some(function (p) { return p.de === r.nombre; }));
+    });
+    var practica = peds.length ? encabezadoPractica("cofactores", op) : null;
+    if (practica) {
+      var agregarEn = function (e) { e.__enunciado = true; return agregar0(e); };
+      var tamE = Math.max(20, tam), lhE = tamE * fuente.lh;
+      nuevoPaso();
+      agregarEn(texto(ox, y, practica, tamE, fuente, TINTA, "left")); y += lhE;
+      agregarEn(texto(ox, y, "Dada la matriz:", tamE, fuente, TINTA, "left")); y += lhE * 1.2;
+      y = bandaMatrices(P, op, defs, ox, y, agregarEn, false);
+      agregarEn(texto(ox, y, "Determinar:", tamE, fuente, TINTA, "left")); y += lhE;
+      peds.forEach(function (r) { agregarEn(texto(ox + tam, y, r.etiqueta + " " + textoPedidoCof(r), tamE, fuente, TINTA, "left")); y += lhE; });
+      y += lhE;
+      if (op.soloEnunciado) { oculta = []; agregar = function (e) { oculta.push(e); return e; }; }
+    } else if (op.matricesDadas && defs.length) y = bandaMatrices(P, op, defs, ox, y, agregar, false);
+    peds.forEach(function (r) {
+      var x = ox, L = desarrolloCofactor(r, op, P);
+      if (peds.length > 1) {
+        var ar = Math.max(medirItsF(L[0].der, tam, fuente).ar, lh / 2);
+        nuevoPaso();
         agregar(texto(ox, y + ar - lh / 2, r.etiqueta, tam, fuente, TINTA, "left"));
         x = ox + Math.round(tam * 2);
       }
@@ -24452,6 +24647,52 @@
       },
     },
 
+    cofactores: {
+      titulo: "Menor complementario y cofactor",
+      dibujo: "cálculo", femenino: false,
+      clave: "pizarra-generador-cofactores",
+      defecto: {
+        filas: [
+          { nombre: "A", texto: "1 2 3; 4 5 6; 7 8 9", color: COLORES[0] },
+          { nombre: "", texto: "M31", color: COLORES[0] },
+          { nombre: "", texto: "M22", color: COLORES[2] },
+          { nombre: "", texto: "C13", color: COLORES[3] },
+          { nombre: "", texto: "C32", color: COLORES[4] },
+        ],
+        letraCof: "matriz", matricesDadas: true, titulos: true, notas: true, colorResultado: true,
+        tamTexto: "M", fuente: "normal",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
+      },
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioCofactores,
+      agregarFila: "+ Matriz, menor o cofactor",
+      placeholder: "Ej: 1 2; 3 4   o   M31   o   C13",
+      nombreFila: { porDefecto: nombreMatriz, titulo: "Nombre de la matriz: A, B, C... En un menor o un cofactor se deja vacío" },
+      simbolos: [[";", "; ", "Nueva fila de la matriz"], ["−", "−", "Menos"],
+        ["Mᵢⱼ", "M", "Matriz menor complementaria: M y los números de la fila y la columna (M31)"],
+        ["Cᵢⱼ", "C", "Cofactor: C y los números de la fila y la columna (C13)"]],
+      ayuda: "Cada fila es una matriz cuadrada o lo que se pide de ella. Una matriz se escribe por filas: los elementos separados " +
+        "con espacios y las filas con punto y coma (1 2 3; 4 5 6; 7 8 9). M31 es la matriz menor complementaria de a₃₁ (la que queda al " +
+        "suprimir la fila 3 y la columna 1) y C13, el cofactor de a₁₃: (−1)¹⁺³ · |M₁₃|. También se puede escribir «menor a31» o " +
+        "«cofactor a13». Si hay varias matrices, se usa la última de arriba, o la que se indique: «cofactor b13», «M31 de B». Los " +
+        "cofactores son para matrices de hasta 4×4. Seleccioná un cálculo ya insertado para editarlo.",
+      erroresFila: erroresCofactores,
+      posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 250 }; },
+      generar: generarCofactores,
+      opciones: function (ui, op) {
+        var tam = Object.keys(TAMANOS).map(function (k) { return [k, k]; });
+        ui.arriba(function () {
+          ui.seg("Cofactor", "letraCof", [["matriz", "A₁₃", "Con la letra de la matriz, en mayúscula"], ["C", "C₁₃", "Siempre con la letra C"]]);
+          ui.chk("Escribir las matrices dadas", "matricesDadas");
+          ui.chk("Escribir qué se pide en cada caso", "titulos");
+          ui.chk("Escribir qué se hace en cada paso", "notas");
+        });
+        ui.seg("Texto", "tamTexto", tam);
+        ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
+        ui.chk("Resultado en el color de la fila", "colorResultado");
+      },
+    },
+
     igualdadMatrices: {
       titulo: "Igualdad de matrices con incógnitas",
       dibujo: "ecuación", femenino: true,
@@ -24897,6 +25138,22 @@
         ej("A no es cuadrada", "A de 2×3: se resuelve con Gauss-Jordan", fe("1 2 −1; 2 5 1", "3; 4")),
       ];
     })(),
+    cofactores: (function () {
+      function fc(mats, pedidos) {
+        return { filas: filasEj(mats.map(function (m, i) { return { nombre: "ABC"[i], texto: m, color: COLORES[0] }; }).concat(
+          // (sin rojo: un resultado en rojo parece un error)
+          pedidos.map(function (p, i) { return { nombre: "", texto: p, color: COLORES[[0, 2, 3, 4, 5][i % 5]] }; }))) };
+      }
+      return [
+        ej("Menores y cofactores de 3×3", "M₃₁, M₂₂ y los cofactores de a₁₃ y a₃₂", fc(["1 2 3; 4 5 6; 7 8 9"], ["M31", "M22", "C13", "C32"])),
+        ej("Matriz de 2×2", "El menor es un solo elemento", fc(["3 −1; 4 2"], ["M11", "C11", "C12"])),
+        ej("Matriz de 4×4", "El cofactor lleva un determinante de 3×3", fc(["1 0 2 −1; 3 1 0 2; 0 −2 1 1; 2 1 −1 0"], ["M23", "C23"])),
+        ej("Cofactores de una fila", "Los signos se alternan: + − +", fc(["2 −1 0; 1 3 −2; 4 0 5"], ["C11", "C12", "C13"])),
+        ej("Cofactor nulo", "El menor tiene determinante 0", fc(["2 5 1; 1 3 2; 2 7 4"], ["C12"])),
+        ej("Con fracciones", "Elementos racionales", fc(["1/2 1 0; 2 −1/3 4; 1 3 2/5"], ["M13", "C33"])),
+        ej("Dos matrices", "El mismo elemento en A y en B", fc(["1 0 2; −1 3 1; 2 1 4", "0 1 −1; 2 2 0; 3 −1 1"], ["cofactor a21", "cofactor b21"])),
+      ];
+    })(),
     igualdadMatrices: (function () {
       // mats: los textos de A, B, C...; ec: la ecuación
       function fi(mats, ec) {
@@ -25104,7 +25361,7 @@
   Object.keys(EJEMPLOS).forEach(function (k) { GEN[k].ejemplos = EJEMPLOS[k]; });
 
   // orden de las pestanas del panel (la primera es la que se abre por defecto)
-  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "igualdadMatrices", "ecMatriciales", "sistemas"];
+  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "igualdadMatrices", "ecMatriciales", "sistemas"];
   // nombre e icono (un simbolo) de cada generador en el menu desplegable
   // panel: titulo del panel cuando no es el nombre del item (los items solos
   // en su seccion no repiten el nombre de la seccion)
@@ -25138,6 +25395,7 @@
     razonamientos: { nombre: "Razonamiento deductivo", icono: "∴" },
     cuantificadores: { nombre: "Cuantificadores", panel: "Lógica: cuantificadores", icono: "∀" },
     matrices: { nombre: "Operaciones con matrices", icono: "[ ]" },
+    cofactores: { nombre: "Menor complementario y cofactor", icono: "Mᵢⱼ" },
     igualdadMatrices: { nombre: "Igualdad con incógnitas", panel: "Igualdad de matrices con incógnitas", icono: "xy" },
     ecMatriciales: { nombre: "Ecuaciones matriciales", icono: "AX" },
     sistemas: { nombre: "Gauss-Jordan", panel: "Sistemas de ecuaciones: Gauss-Jordan", icono: "{" },
@@ -25156,7 +25414,7 @@
     lineal: { nombre: "Álgebra lineal", otra: "discreta" },
   };
   var MENU_LINEAL = [
-    { grupo: "Matrices", seccion: true, items: ["matrices", "igualdadMatrices", "ecMatriciales"] },
+    { grupo: "Matrices", seccion: true, items: ["matrices", "cofactores", "igualdadMatrices", "ecMatriciales"] },
     { grupo: "Sistemas de ecuaciones", seccion: true, items: ["sistemas"] },
     MENU_OTROS,
   ];
