@@ -129,6 +129,7 @@
   function ponerEjercicio(op, ej, previas, gen) {
     op.filas = filasDeEjercicio(ej, previas, gen);
     for (var k in ej.opciones || {}) op[k] = ej.opciones[k];
+    if (op.vista) op.vista = null; // la vista movida con la mano era del ejercicio anterior
   }
   // filas para el panel a partir del ejercicio: cada una conserva lo que no es del
   // ejercicio (color, nombre) de la fila que estaba en su lugar
@@ -979,7 +980,8 @@
   function erroresPuntos(fila, op, i) {
     var pts = leerPuntos(fila.puntos);
     var errores = pts.filter(function (p) { return p.error; }).map(function (p) { return p.error; });
-    var c = compilar(fila.texto), dom = leerDominio(op), restr = leerRestriccion(fila.dominio);
+    var c = compilar(fila.texto), dom = leerDominio(op), restr = leerRestriccion(fila.dominio), vista = vistaDe(op);
+    if (vista) dom = { a: vista.x, b: vista.x + vista.ancho };
     if (!c.f) return errores;
     var nombre = String(fila.nombre || "").trim() || nombrePorDefecto(i);
     pts.forEach(function (p) {
@@ -1061,7 +1063,45 @@
     return { a: a, b: b };
   }
 
+  // Vista elegida con la mano o el zoom (ver `mano`): op.vista = { x, y, ancho,
+  // alto, prop, pasoX, pasoY, clave }, con (x, y) el extremo inferior izquierdo,
+  // prop el alto del dibujo sobre su ancho y los pasos de la graduacion. Los ejes
+  // escritos en el panel no se tocan: son la vista original. Si se cambian (o lo
+  // que define las medidas), la clave deja de coincidir y la vista no se usa mas.
+  function claveVista(op) {
+    return JSON.stringify([op.xMin, op.xMax, !!op.yAuto, op.yAuto ? "" : op.yMin, op.yAuto ? "" : op.yMax,
+      !!op.escalaIgual, !!op.cuadrada, !!op.soloEnteros]);
+  }
+  function vistaDe(op) {
+    var v = op.vista;
+    return v && v.ancho > 0 && v.alto > 0 && v.pasoX > 0 && v.pasoY > 0 && v.clave === claveVista(op) ? v : null;
+  }
+  // pasos de la graduacion al hacer zoom, para unos 10 cuadros a lo ancho. Con
+  // cuadricula cuadrada se mantiene la relacion entre los dos (si no, los cuadros
+  // dejarian de ser cuadrados) y se busca que los dos sean numeros redondos.
+  function pasosVista(v, op, H) {
+    if (op.cuadrada) {
+      var r = v.pasoY / v.pasoX, ideal = v.ancho / 10, k0 = Math.floor(Math.log10(ideal)), mejor = null, dif = Infinity;
+      for (var k = k0 - 1; k <= Math.max(k0 + 2, 2); k++) {
+        [1, 2, 5].forEach(function (m) {
+          var px = m * Math.pow(10, k), py = px * r, man = py / Math.pow(10, Math.floor(Math.log10(py) + 1e-9));
+          if (![1, 2, 2.5, 4, 5].some(function (q) { return Math.abs(q - man) < 1e-6; })) return;
+          if (op.soloEnteros && [px, py].some(function (q) { return q < 1 - 1e-9 || Math.abs(q - Math.round(q)) > 1e-9; })) return;
+          var d = Math.abs(Math.log(px / ideal));
+          if (d < dif) dif = d, mejor = [px, py];
+        });
+      }
+      if (mejor) return mejor;
+      var p = pasoLindo(v.ancho, op.soloEnteros);
+      return [p, p * r];
+    }
+    var pasoY = pasoLindo(v.alto, op.soloEnteros), lh = (TAMANOS[op.tamNumeros] || 16) * (FUENTES[op.fuente] || FUENTES.normal).lh;
+    for (var i = 0; i < 12 && pasoY / v.alto * H < lh + 4; i++) pasoY = pasoSiguiente(pasoY);
+    return [pasoLindo(v.ancho, op.soloEnteros), pasoY];
+  }
+
   // Arma el grafico. (ox, oy) = esquina superior izquierda de la zona del grafico.
+  // Devuelve sus medidas.
   // ORDEN: ejes (x e y), cuadricula, marcas y numeracion, marco de la referencia; despues
   // por cada funcion su linea en la referencia, sus puntos marcados (trazos y
   // cruz, en el orden escrito) y su curva (de izquierda a derecha).
@@ -1085,14 +1125,16 @@
       });
     });
 
-    var dom = leerDominio(op);
+    var dom = leerDominio(op), vista = vistaDe(op);
     var xmin = dom.error ? -5 : dom.a, xmax = dom.error ? 5 : dom.b;
+    if (vista) { xmin = vista.x; xmax = vista.x + vista.ancho; H = W * vista.prop; }
 
     // rango y: manual, o automatico mirando los valores (sin los extremos
     // mas raros, para que una asintota no aplaste todo)
     var ymin, ymax;
     var rango = op.yAuto ? { error: true } : leerRango(op);
-    if (!rango.error) { ymin = rango.a; ymax = rango.b; }
+    if (vista) { ymin = vista.y; ymax = vista.y + vista.alto; }
+    else if (!rango.error) { ymin = rango.a; ymax = rango.b; }
     else {
       var valores = [];
       funciones.forEach(function (fn) {
@@ -1120,7 +1162,7 @@
 
     // misma escala en x y en y: el alto sale de la proporcion (con limites);
     // si no entra, se ajusta el rango y alrededor de su centro
-    if (op.escalaIgual) {
+    if (op.escalaIgual && !vista) {
       var pxu = W / (xmax - xmin);
       H = Math.round(Math.max(W * 0.3, Math.min(W * 1.2, (ymax - ymin) * pxu)));
       var cy = (ymin + ymax) / 2, mitad = H / pxu / 2;
@@ -1132,7 +1174,8 @@
 
     // pasos de la graduacion (se agrandan si los numeros no entran)
     var pasoX = pasoLindo(xmax - xmin, op.soloEnteros), pasoY = pasoLindo(ymax - ymin, op.soloEnteros);
-    if (!op.ocultarNumeros) {
+    if (vista) { pasoX = vista.pasoX; pasoY = vista.pasoY; }
+    else if (!op.ocultarNumeros) {
       for (var n1 = 0; n1 < 12; n1++) {
         var anchoMax = 0;
         for (var j = Math.ceil(xmin / pasoX); j * pasoX <= xmax + 1e-9; j++)
@@ -1149,7 +1192,7 @@
     // en x y en y, y el rango y se extiende hasta multiplos de su paso (asi la
     // cuadricula cierra justo arriba y abajo). Si queda demasiado alto, se usa
     // un paso y mas grande. Con misma escala, el paso y es el mismo que el x.
-    if (op.cuadrada) {
+    if (op.cuadrada && !vista) {
       var lado = pasoX / (xmax - xmin) * W; // px de cada cuadro
       if (op.escalaIgual) pasoY = pasoX;
       for (var n3 = 0; n3 < 20; n3++) {
@@ -1162,6 +1205,23 @@
     var marcasX = [], marcasY = [];
     for (var a = Math.ceil(xmin / pasoX - 1e-9); a * pasoX <= xmax + 1e-9; a++) marcasX.push(a * pasoX);
     for (var b = Math.ceil(ymin / pasoY - 1e-9); b * pasoY <= ymax + 1e-9; b++) marcasY.push(b * pasoY);
+
+    // con la vista movida el paso queda fijo (si no, la cuadricula saltaria al
+    // arrastrar): si los numeros no entran, se escribe uno cada tantos. Y si el
+    // eje y esta contra el borde izquierdo, sus numeros van del otro lado, asi el
+    // dibujo no se ensancha y el titulo no se corre.
+    var cadaX = 1, cadaY = 1, numerosDer = false;
+    function seEscribe(v, paso, cada) { return Math.round(v / paso) % cada === 0; }
+    if (vista && !op.ocultarNumeros) {
+      var entran = [1, 2, 5, 10, 20, 50, 100];
+      var anchoDe = function (marcas) {
+        return Math.max.apply(null, [0].concat(marcas.map(function (v) { return medir(formatear(v), tamN, fuente); })));
+      };
+      var anX = anchoDe(marcasX) + 10, anY = tamN * fuente.lh + 4;
+      cadaX = entran.filter(function (k) { return k * pasoX / vista.ancho * W >= anX; })[0] || 200;
+      cadaY = entran.filter(function (k) { return k * pasoY / vista.alto * H >= anY; })[0] || 200;
+      numerosDer = (xmin > 0 ? ox : xmax < 0 ? ox + W : X(0)) - 8 - anchoDe(marcasY) < ox - 10;
+    }
 
     // los ejes pasan por el 0; si el 0 no se ve, van por el borde
     var yEje = ymin <= 0 && ymax >= 0 ? Y(0) : (ymin > 0 ? oy + H : oy);
@@ -1191,6 +1251,7 @@
       var x = X(v), cero = Math.abs(v) < 1e-9;
       if (cero && Math.abs(x - xEje) < 0.5) return;
       agregar(linea(x, yEje - 5, [[0, 0], [0, 10]], {}));
+      if (vista && (!seEscribe(v, pasoX, cadaX) || x - medir(formatear(v), tamN, fuente) / 2 < ox - 10)) return;
       if (!op.ocultarNumeros) agregar(texto(x, yEje + 8, formatear(v), tamN, fuente, TINTA, "center"));
     });
     marcasY.forEach(function (v) {
@@ -1199,9 +1260,10 @@
       agregar(linea(xEje - 5, y, [[0, 0], [10, 0]], {}));
       // un número negativo pegado al eje x se pisaría con los números de ese eje
       var lhY = tamN * fuente.lh, pisaEjeX = y > yEje && y - lhY / 2 < yEje + 8 + lhY && marcasX.length;
-      if (!op.ocultarNumeros && !pisaEjeX) agregar(texto(xEje - 8, y - lhY / 2, formatear(v), tamN, fuente, TINTA, "right"));
+      if (!op.ocultarNumeros && !pisaEjeX && seEscribe(v, pasoY, cadaY))
+        agregar(texto(xEje + (numerosDer ? 8 : -8), y - lhY / 2, formatear(v), tamN, fuente, TINTA, numerosDer ? "left" : "right"));
     });
-    if (origenVisible) agregar(texto(xEje - 6, yEje + 6, "0", tamN, fuente, TINTA, "right"));
+    if (origenVisible) agregar(texto(xEje + (numerosDer ? 6 : -6), yEje + 6, "0", tamN, fuente, TINTA, numerosDer ? "left" : "right"));
 
     // 1. (cont.) marco de la referencia: una funcion por renglon, fuera de la
     // cuadricula. "derecha": a la derecha del grafico, alineada arriba (pasando
@@ -1289,6 +1351,7 @@
       if (a.x !== undefined && a.x > xmin && a.x < xmax) agregar(linea(X(a.x), oy, [[0, 0], [0, H]], est));
       if (a.y !== undefined && a.y > ymin && a.y < ymax) agregar(linea(ox, Y(a.y), [[0, 0], [W, 0]], est));
     });
+    return { W: W, H: H, xmin: xmin, xmax: xmax, ymin: ymin, ymax: ymax, pasoX: pasoX, pasoY: pasoY };
   }
 
   // ========================================= GENERADOR: TABLAS DE VERDAD
@@ -26490,9 +26553,9 @@
         tamano: "medio", escalaIgual: false, tamNumeros: "S", fuente: "normal", grosor: "normal",
         cuadricula: true, cuadrada: true, soloEnteros: false, ocultarNumeros: false,
         referencia: true, posReferencia: "derecha", marcarExtremos: true, titulos: true,
-        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false, vista: null,
       },
-      contenido: ["filas", "xMin", "xMax", "yAuto", "yMin", "yMax", "semilla", "dificultad", "practica", "soloEnunciado"],
+      contenido: ["filas", "xMin", "xMax", "yAuto", "yMin", "yMax", "vista", "semilla", "dificultad", "practica", "soloEnunciado"],
       aleatorio: aleatorioFuncion,
       versionPractica: 2,
       agregarFila: "+ Función",
@@ -26522,7 +26585,8 @@
         "En «Dominio» de cada función se puede limitar dónde se grafica: x > 1, (1, ∞), " +
         "-2 < x <= 3. En «Puntos x» se escriben valores de x para marcar sus puntos " +
         "con líneas de trazos y una cruz (como al graficar con una tabla de valores). " +
-        "Seleccioná un gráfico ya insertado para editarlo.",
+        "Seleccioná un gráfico ya insertado para editarlo; con la barra que aparece debajo se lo " +
+        "desplaza (mano) y se le hace zoom.",
       erroresFila: function (t) {
         var c = compilar(t);
         return c.error ? [c.error] : [];
@@ -26549,6 +26613,7 @@
               { clave: "yMax", prefijo: "a", texto: true },
             ], function () { var r = leerRango(op); return r.error || ""; });
           }
+          ui.vistaMovida();
         });
         ui.seg("Tamaño", "tamano", [["mini", "Mini"], ["chico", "Chico"], ["medio", "Medio"], ["grande", "Grande"]]);
         ui.seg("Números", "tamNumeros", tam);
@@ -29737,8 +29802,9 @@
     ".pz-gen label.chk{display:flex;gap:6px;align-items:center;grid-column:1/3;cursor:pointer}",
     ".pz-gen .grupo{grid-column:1/3;display:flex;gap:8px;align-items:baseline;margin-top:6px}",
     ".pz-gen .grupo:first-child{margin-top:0}",
-    ".pz-gen .grupo .enlace{border:0;background:none;color:#6965db;cursor:pointer;padding:0;font:inherit;font-size:12px}",
-    ".pz-gen .grupo .enlace:hover{text-decoration:underline}",
+    ".pz-gen .grupo .enlace,.pz-gen .vista-movida .enlace{border:0;background:none;color:#6965db;cursor:pointer;padding:0;font:inherit;font-size:12px}",
+    ".pz-gen .grupo .enlace:hover,.pz-gen .vista-movida .enlace:hover{text-decoration:underline}",
+    ".pz-gen.oscuro .vista-movida .enlace{color:#b2aeff}",
     ".pz-gen .ayuda{font-size:12px;opacity:.7;margin-top:10px}",
     ".pz-gen button.animar.activo{background:rgba(127,127,127,.18)}",
     ".pz-gen details.avanzado{grid-column:1/3;margin-top:6px;border-top:1px solid #e0dfe6;padding-top:8px}",
@@ -30290,6 +30356,25 @@
           n.textContent = txt;
           destino.appendChild(n);
         },
+        // aviso de que el gráfico se movió con la mano o el zoom, y cómo volver
+        // (cambiar los ejes también vuelve: ver vistaDe y cambio)
+        vistaMovida: function () {
+          var v = vistaDe(op);
+          if (!v) return;
+          var n = document.createElement("div");
+          n.className = "nota vista-movida";
+          var nu = function (q, largo) {
+            return formatear(Number(q.toFixed(Math.max(0, Math.min(6, 2 - Math.floor(Math.log10(largo)))))));
+          };
+          n.textContent = "Vista movida: x de " + nu(v.x, v.ancho) + " a " + nu(v.x + v.ancho, v.ancho) +
+            ", y de " + nu(v.y, v.alto) + " a " + nu(v.y + v.alto, v.alto) + ". ";
+          var b = document.createElement("button");
+          b.className = "enlace";
+          b.textContent = "Volver a la original";
+          b.onclick = function () { op.vista = null; self.cambio(); };
+          n.appendChild(b);
+          destino.appendChild(n);
+        },
         // botones excluyentes; repintar: vuelve a armar las opciones al cambiar
         seg: function (txt, clave, opciones, repintar) {
           etiqueta(txt);
@@ -30509,6 +30594,8 @@
     // cada cambio: se guarda y, si hay un dibujo vinculado, se redibuja en vivo
     cambio: function () {
       (this.validadores || []).forEach(function (v) { v(); });
+      var movida = this.el.querySelector(".vista-movida");
+      if (movida) movida.style.display = vistaDe(this.op) ? "" : "none";
       this.guardar();
       var self = this, tipo = this.tipo;
       clearTimeout(this.temporizador);
@@ -30611,6 +30698,408 @@
       if (tipo !== panel.tipo) panel.mostrar(tipo);
     }
     panel.modo();
+  }
+
+  // ------------------------------------------------- mano y zoom del gráfico
+  // Con un gráfico de funciones seleccionado aparece una barra debajo: la mano
+  // (arrastrar desplaza el gráfico y la rueda hace zoom), zoom − y +, y volver a
+  // la vista original. Mientras dura el gesto se dibuja en un lienzo propio, sin
+  // tocar la escena; al terminar se redibuja una sola vez con la vista nueva
+  // (op.vista, ver vistaDe): un gesto es un solo paso de Ctrl+Z y la sala no
+  // recibe los dibujos intermedios.
+  var mano = {
+    activa: null,      // gid del gráfico con la mano puesta
+    ultimo: null,      // gid del gráfico seleccionado
+    previa: null,      // vista que muestra el lienzo propio ({ base: true }: la original)
+    esperando: null,   // ancla vieja: se confirmó y falta que llegue el redibujo
+    punteros: {}, gesto: null, reloj: null, cuadro: 0, geo: null,
+    barra: null, capa: null, lienzo: null,
+
+    iniciar: function () {
+      var self = this, css = document.createElement("style");
+      css.textContent =
+        "#pz-mano-lienzo,#pz-mano-capa,#pz-mano-barra{position:fixed;left:0;top:0;display:none}" +
+        "#pz-mano-lienzo{pointer-events:none;z-index:2}" +
+        "#pz-mano-capa{z-index:2;cursor:grab;touch-action:none;outline:2px solid #6965db;outline-offset:2px;border-radius:2px}" +
+        "#pz-mano-capa.agarrando{cursor:grabbing}" +
+        "#pz-mano-barra{z-index:3;gap:2px;padding:4px;border-radius:8px;background:#fff;color:#1b1b1f;" +
+        "box-shadow:0 1px 5px rgba(0,0,0,.25);user-select:none}" +
+        "#pz-mano-barra.oscuro{background:#232329;color:#e3e3e8}" +
+        "#pz-mano-barra button{width:32px;height:32px;padding:6px;border:0;border-radius:6px;background:transparent;" +
+        "color:inherit;cursor:pointer;box-sizing:border-box}" +
+        "#pz-mano-barra button:hover{background:rgba(127,127,127,.15)}" +
+        "#pz-mano-barra button.activo{background:#6965db;color:#fff}" +
+        "#pz-mano-barra svg{display:block;width:20px;height:20px}";
+      document.head.appendChild(css);
+      this.lienzo = document.createElement("canvas");
+      this.lienzo.id = "pz-mano-lienzo";
+      this.capa = document.createElement("div");
+      this.capa.id = "pz-mano-capa";
+      this.barra = document.createElement("div");
+      this.barra.id = "pz-mano-barra";
+      this.barra.setAttribute("role", "toolbar");
+      this.barra.setAttribute("aria-label", "Vista del gráfico");
+      function boton(clase, titulo, dibujo, accion) {
+        var b = document.createElement("button");
+        b.type = "button"; b.className = clase; b.title = titulo;
+        b.setAttribute("aria-label", titulo);
+        b.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+          'stroke-linecap="round" stroke-linejoin="round">' + dibujo + "</svg>";
+        b.onclick = accion;
+        self.barra.appendChild(b);
+        return b;
+      }
+      this.bMano = boton("mano", "Mano: arrastrar desplaza el gráfico y la rueda hace zoom (Escape: salir)",
+        '<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12M11 5.5v-2a1.5 1.5 0 0 1 3 0V12M14 5.5a1.5 1.5 0 0 1 3 0V12"/>' +
+        '<path d="M17 7.5a1.5 1.5 0 0 1 3 0V16a6 6 0 0 1-6 6h-2a7 7 0 0 1-5-3l-3.3-5.7a1.5 1.5 0 0 1 2.6-1.5L8 13"/>',
+        function () { self.poner(!self.activa); });
+      boton("alejar", "Alejar", '<path d="M5 12h14"/>', function () { self.zoom(1.25); });
+      boton("acercar", "Acercar", '<path d="M5 12h14M12 5v14"/>', function () { self.zoom(0.8); });
+      this.bVolver = boton("volver", "Volver a la vista original",
+        '<path d="M4 4v6h6"/><path d="M4.5 10a8 8 0 1 1-.5 4"/>', function () { self.volver(); });
+      document.body.appendChild(this.lienzo);
+      document.body.appendChild(this.capa);
+      document.body.appendChild(this.barra);
+
+      // sin quitarle el foco a la pizarra (Ctrl+Z sigue andando)
+      [this.capa, this.barra].forEach(function (el) {
+        el.addEventListener("mousedown", function (e) { e.preventDefault(); });
+      });
+      this.capa.addEventListener("pointerdown", function (e) {
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        e.preventDefault();
+        try { self.capa.setPointerCapture(e.pointerId); } catch (err) {}
+        self.punteros[e.pointerId] = { x: e.clientX, y: e.clientY };
+        self.empezar();
+      });
+      this.capa.addEventListener("pointermove", function (e) {
+        var p = self.punteros[e.pointerId];
+        if (!p || !self.gesto) return;
+        p.x = e.clientX; p.y = e.clientY;
+        self.seguir();
+      });
+      ["pointerup", "pointercancel"].forEach(function (ev) {
+        self.capa.addEventListener(ev, function (e) {
+          if (!self.punteros[e.pointerId]) return;
+          delete self.punteros[e.pointerId];
+          if (Object.keys(self.punteros).length) self.empezar(); // quedó un dedo: sigue desde ahí
+          else self.soltar();
+        });
+      });
+      this.capa.addEventListener("wheel", function (e) {
+        e.preventDefault();
+        var d = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 300 : 1);
+        // ctrlKey: el pellizco del panel táctil, que llega con pasos chicos
+        d = Math.max(-120, Math.min(120, d)) * (e.ctrlKey && Math.abs(d) < 50 ? 0.01 : 0.0015);
+        if (d) self.zoom(Math.exp(d), e.clientX, e.clientY);
+      }, { passive: false });
+      // Escape: deshace el gesto a medio hacer; si no hay, saca la mano
+      window.addEventListener("keydown", function (e) {
+        if (!self.activa || e.key !== "Escape" || e.isComposing) return;
+        if (selectorColor.el || menuEjemplos.el || menu.abierto ||
+            document.querySelector(".excalidraw .Modal, .excalidraw .Dialog")) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (self.gesto || self.reloj) self.cancelar();
+        else self.poner(false);
+      }, true);
+      window.addEventListener("resize", function () { self.actualizar(); });
+    },
+
+    // el gráfico de funciones seleccionado (él solo), o null
+    elegido: function () {
+      var A = api(), st = A && A.getAppState();
+      if (!st || st.viewModeEnabled || st.isResizing || st.isRotating || st.selectedElementsAreBeingDragged ||
+          st.editingTextElement || (st.activeTool && st.activeTool.type !== "selection")) return null;
+      var ids = Object.keys(st.selectedElementIds || {}).filter(function (id) { return st.selectedElementIds[id]; });
+      if (!ids.length) return null;
+      var todos = A.getSceneElements(), porId = {}, gid = null;
+      todos.forEach(function (e) { porId[e.id] = e; });
+      for (var i = 0; i < ids.length; i++) {
+        var d = datosDe(porId[ids[i]]);
+        if (!d || d.tipo !== "funcion" || (gid && d.gid !== gid)) return null;
+        gid = d.gid;
+      }
+      return this.grafico(gid, todos);
+    },
+    // { gid, ancla, els, op, ox, oy }: (ox, oy) es la esquina de la zona del gráfico
+    grafico: function (gid, todos) {
+      var els = elementosDe(gid, todos || api().getSceneElements());
+      var ancla = els.filter(function (e) { return datosDe(e).eje; })[0];
+      if (!ancla || !datosDe(ancla).opciones) return null;
+      var op = this.completar(datosDe(ancla).opciones), o = datosDe(ancla).origen || [0, 0];
+      if (op.practica && op.soloEnunciado) return null; // el gráfico está oculto
+      return { gid: gid, ancla: ancla, els: els, op: op, ox: ancla.x - o[0], oy: ancla.y - o[1] };
+    },
+    completar: function (op) { return Object.assign(copiar(GEN.funcion.defecto), copiar(op)); },
+
+    // medidas del gráfico tal como está dibujado (se recuerdan por ancla)
+    medidas: function (g) {
+      if (!this.geo || this.geo.ancla !== g.ancla.id) {
+        this.geo = { ancla: g.ancla.id, m: generarFunciones(g.op, 0, 0, function (e) { return e; }) };
+      }
+      return this.geo.m;
+    },
+    // vista de la que parte un gesto: la que se está mostrando o la del dibujo
+    vistaActual: function (g) {
+      if (this.previa && !this.previa.base) return copiar(this.previa);
+      var m = this.medidas(g);
+      return { x: m.xmin, y: m.ymin, ancho: m.xmax - m.xmin, alto: m.ymax - m.ymin,
+        prop: m.H / m.W, pasoX: m.pasoX, pasoY: m.pasoY };
+    },
+
+    poner: function (si) {
+      var self = this, g = si && this.elegido();
+      if (!g) {
+        this.terminar();
+        this.activa = null;
+        this.actualizar();
+        return;
+      }
+      // las medidas dependen de la fuente de los números
+      cargarFuentes((FUENTES[g.op.fuente] || FUENTES.normal).css).then(function () {
+        self.geo = null;
+        self.activa = g.gid;
+        self.actualizar();
+      });
+    },
+
+    // zona del gráfico en la pantalla
+    zona: function (g) {
+      var st = api().getAppState(), z = st.zoom.value, m = this.medidas(g);
+      return { x: (g.ox + st.scrollX) * z + st.offsetLeft, y: (g.oy + st.scrollY) * z + st.offsetTop, w: m.W * z, h: m.H * z };
+    },
+    // la vista v con los rangos multiplicados por s y lo que estaba en (x0, y0) de
+    // la pantalla llevado a (x1, y1); null si se pasa de los límites del zoom
+    mover: function (v, g, x0, y0, x1, y1, s) {
+      var r = this.zona(g), n = copiar(v);
+      n.ancho = v.ancho * s; n.alto = v.alto * s;
+      if (s < 1 && Math.min(n.ancho, n.alto) < 1e-3) return null;
+      if (s > 1 && Math.max(n.ancho, n.alto) > 1e6) return null;
+      n.x = v.x + (x0 - r.x) / r.w * v.ancho - (x1 - r.x) / r.w * n.ancho;
+      n.y = v.y + v.alto - (y0 - r.y) / r.h * v.alto + (y1 - r.y) / r.h * n.alto - n.alto;
+      if (s !== 1) {
+        var p = pasosVista(n, g.op, this.medidas(g).H);
+        n.pasoX = p[0]; n.pasoY = p[1];
+      }
+      return n;
+    },
+
+    // centro de los dedos (o el mouse) y separación entre ellos
+    centro: function () {
+      var self = this, ps = Object.keys(this.punteros).map(function (k) { return self.punteros[k]; });
+      var x = 0, y = 0;
+      ps.forEach(function (p) { x += p.x / ps.length; y += p.y / ps.length; });
+      return { x: x, y: y, d: ps.length > 1 ? Math.max(20, Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y)) : 0 };
+    },
+    empezar: function () {
+      var g = this.elegido();
+      if (!g) return;
+      var f = document.activeElement;
+      if (f && panel.el.contains(f)) f.blur(); // Ctrl+Z vuelve a ser de la pizarra
+      this.gesto = { v: this.vistaActual(g), c: this.centro(), g: g, movio: false };
+      this.capa.classList.add("agarrando");
+    },
+    seguir: function () {
+      var q = this.gesto, c = this.centro();
+      if (!q.movio && Math.hypot(c.x - q.c.x, c.y - q.c.y) < 2 && Math.abs(c.d - q.c.d) < 2) return;
+      q.movio = true;
+      var n = this.mover(q.v, q.g, q.c.x, q.c.y, c.x, c.y, c.d && q.c.d ? q.c.d / c.d : 1);
+      if (n) this.mostrar(n);
+    },
+    soltar: function () {
+      this.gesto = null;
+      this.capa.classList.remove("agarrando");
+      if (this.previa && !this.esperando && !this.reloj) this.confirmar();
+    },
+    // zoom alrededor de un punto de la pantalla (o del centro del gráfico). Los
+    // pasos seguidos de la rueda o de los botones se juntan en un solo cambio
+    zoom: function (s, x, y) {
+      var self = this, g = this.elegido();
+      if (!g) return;
+      var r = this.zona(g);
+      if (x === undefined) x = r.x + r.w / 2, y = r.y + r.h / 2;
+      var n = this.mover(this.vistaActual(g), g, x, y, x, y, s);
+      if (!n) return;
+      this.mostrar(n);
+      if (this.gesto) this.empezar();
+      clearTimeout(this.reloj);
+      this.reloj = setTimeout(function () {
+        self.reloj = null;
+        if (!self.gesto) self.confirmar();
+      }, 400);
+    },
+    volver: function () {
+      if (!this.elegido()) return;
+      this.cancelar();
+      this.mostrar({ base: true });
+      this.confirmar();
+    },
+
+    mostrar: function (v) {
+      var self = this;
+      this.previa = v;
+      this.esperando = null;
+      if (!this.cuadro) this.cuadro = requestAnimationFrame(function () { self.cuadro = 0; self.dibujar(); });
+    },
+    dejarGesto: function () {
+      clearTimeout(this.reloj);
+      this.reloj = null; this.gesto = null; this.punteros = {};
+      this.capa.classList.remove("agarrando");
+    },
+    // cierra lo que haya en curso: terminar lo aplica y cancelar no
+    terminar: function () {
+      this.dejarGesto();
+      if (this.previa && !this.esperando) this.confirmar();
+    },
+    cancelar: function () {
+      this.dejarGesto();
+      this.ocultar();
+    },
+    ocultar: function () {
+      this.previa = null; this.esperando = null;
+      this.lienzo.style.display = "none";
+    },
+
+    // redibuja el gráfico con la vista del lienzo
+    confirmar: function () {
+      var self = this, v = this.previa, g = v && this.ultimo && this.grafico(this.ultimo);
+      if (!g) { this.ocultar(); return; }
+      // lo que se acaba de cambiar en el panel puede no estar dibujado todavía
+      var enPanel = panel.abierto && panel.tipo === "funcion" && vinculo === g.gid;
+      var op = enPanel ? this.completar(panel.op) : g.op;
+      op.vista = v.base ? null : copiar(v);
+      if (op.vista) op.vista.clave = claveVista(op);
+      clearTimeout(panel.temporizador);
+      vinculo = g.gid;
+      if (panel.abierto) {
+        panel.cargar("funcion", op);
+        if (panel.tipo !== "funcion") panel.mostrar("funcion");
+        panel.guardar();
+      }
+      var viejo = this.esperando = g.ancla.id;
+      setTimeout(function () { if (self.esperando === viejo) self.ocultar(); }, 2000);
+      aplicar("funcion", op, false);
+    },
+
+    // cambió la escena, la selección o la vista de la pizarra
+    actualizar: function () {
+      if (!this.barra) return;
+      var self = this, g = this.elegido();
+      if ((this.gesto || this.reloj) && (!g || g.gid !== this.ultimo)) this.cancelar();
+      if (this.esperando && (!g || g.ancla.id !== this.esperando)) {
+        this.previa = null; this.esperando = null;
+        // Excalidraw pinta la escena nueva en el próximo cuadro: recién ahí se destapa
+        requestAnimationFrame(function () {
+          requestAnimationFrame(function () { if (!self.previa) self.lienzo.style.display = "none"; });
+        });
+      }
+      if (!g) {
+        this.ultimo = null; this.activa = null;
+        this.barra.style.display = this.capa.style.display = "none";
+        return;
+      }
+      this.ultimo = g.gid;
+      if (this.activa !== g.gid) this.activa = null;
+      var st = api().getAppState(), z = st.zoom.value, r = this.zona(g), c = cajaDe(g.els);
+      this.bMano.classList.toggle("activo", !!this.activa);
+      this.bMano.setAttribute("aria-pressed", this.activa ? "true" : "false");
+      this.bVolver.style.display = vistaDe(g.op) ? "" : "none";
+      this.barra.classList.toggle("oscuro", st.theme === "dark");
+      // la barra va debajo del dibujo; si no entra en la pantalla, encima de su borde
+      var izq = st.offsetLeft, arr = st.offsetTop, der = izq + st.width, aba = arr + st.height;
+      var y0 = (c.y0 + st.scrollY) * z + arr, y1 = (c.y1 + st.scrollY) * z + arr;
+      var fuera = r.x + r.w < izq || r.x > der || y1 < arr || y0 > aba;
+      this.barra.style.display = fuera ? "none" : "flex";
+      if (!fuera) {
+        var w = this.barra.offsetWidth, h = this.barra.offsetHeight;
+        var bx = Math.max(izq + 8, Math.min(der - w - 8, r.x + r.w / 2 - w / 2));
+        var by = Math.max(arr + 70, Math.min(aba - h - 64, y1 + 14));
+        this.barra.style.transform = "translate(" + Math.round(bx) + "px," + Math.round(by) + "px)";
+      }
+      this.capa.style.display = this.activa ? "block" : "none";
+      if (this.activa) {
+        this.capa.style.transform = "translate(" + r.x + "px," + r.y + "px)";
+        this.capa.style.width = r.w + "px";
+        this.capa.style.height = r.h + "px";
+      }
+      if (this.previa) this.dibujar();
+    },
+
+    // dibuja en el lienzo propio los mismos elementos que se van a insertar
+    dibujar: function () {
+      var g = this.previa && this.ultimo && this.grafico(this.ultimo);
+      if (!g) return;
+      var st = api().getAppState(), z = st.zoom.value, op = g.op, lista = [];
+      op.vista = this.previa.base ? null : this.previa;
+      if (op.vista) op.vista.clave = claveVista(op);
+      generarConEnunciado("funcion", op, g.ox, g.oy, function (e) {
+        expandirRaices(e).forEach(function (p) { lista.push(p); });
+        return e;
+      });
+      if (!lista.length) return;
+      // tapa el dibujo viejo y el nuevo, sin pasarse de los bordes de la pizarra
+      var c = cajaDe(lista.concat(g.els)), pad = 4;
+      var x0 = Math.max(0, Math.floor((c.x0 - pad + st.scrollX) * z)), y0 = Math.max(0, Math.floor((c.y0 - pad + st.scrollY) * z));
+      var x1 = Math.min(st.width, Math.ceil((c.x1 + pad + st.scrollX) * z)), y1 = Math.min(st.height, Math.ceil((c.y1 + pad + st.scrollY) * z));
+      var L = this.lienzo, dpr = window.devicePixelRatio || 1;
+      if (x1 <= x0 || y1 <= y0) { L.style.display = "none"; return; }
+      var an = Math.round((x1 - x0) * dpr), al = Math.round((y1 - y0) * dpr);
+      if (L.width !== an) L.width = an;
+      if (L.height !== al) L.height = al;
+      L.style.width = x1 - x0 + "px";
+      L.style.height = y1 - y0 + "px";
+      L.style.transform = "translate(" + (x0 + st.offsetLeft) + "px," + (y0 + st.offsetTop) + "px)";
+      // los colores del tema oscuro de Excalidraw equivalen a este filtro
+      L.style.filter = st.theme === "dark" ? "invert(93%) hue-rotate(180deg)" : "none";
+      var ctx = L.getContext("2d");
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ["#ffffff", st.viewBackgroundColor || "#ffffff"].forEach(function (color) {
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, an, al);
+      });
+      ctx.setTransform(z * dpr, 0, 0, z * dpr, (st.scrollX * z - x0) * dpr, (st.scrollY * z - y0) * dpr);
+      lista.forEach(function (e) { pintarElemento(ctx, e); });
+      L.style.display = "block";
+    },
+  };
+
+  // pinta un elemento en un lienzo como lo hace Excalidraw (solo lo que usan los
+  // gráficos de funciones: líneas, flechas, textos, rectángulos y elipses)
+  function pintarElemento(ctx, e) {
+    ctx.save();
+    ctx.translate(e.x, e.y);
+    ctx.globalAlpha = e.opacity / 100;
+    ctx.lineCap = ctx.lineJoin = "round";
+    ctx.strokeStyle = ctx.fillStyle = e.strokeColor;
+    ctx.lineWidth = e.strokeWidth;
+    if (e.strokeStyle === "dashed") { ctx.setLineDash([8, 8 + e.strokeWidth]); ctx.lineWidth += 0.5; }
+    if (e.type === "text") {
+      ctx.font = e.fontSize + "px " + fuenteDeId(e.fontFamily).css + ", sans-serif";
+      ctx.textAlign = e.textAlign;
+      var m = ctx.measureText("x"), sube = m.fontBoundingBoxAscent, baja = m.fontBoundingBoxDescent;
+      var alto = e.fontSize * e.lineHeight, x = e.textAlign === "center" ? e.width / 2 : e.textAlign === "right" ? e.width : 0;
+      e.text.split("\n").forEach(function (t, i) { ctx.fillText(t, x, i * alto + (alto - sube - baja) / 2 + sube); });
+    } else {
+      ctx.beginPath();
+      if (e.points) e.points.forEach(function (p, i) { ctx[i ? "lineTo" : "moveTo"](p[0], p[1]); });
+      else if (e.type === "ellipse") ctx.ellipse(e.width / 2, e.height / 2, e.width / 2, e.height / 2, 0, 0, 2 * Math.PI);
+      else ctx.roundRect(0, 0, e.width, e.height, e.roundness ? Math.min(32, Math.min(e.width, e.height) / 4) : 0);
+      if (e.backgroundColor !== "transparent") { ctx.fillStyle = e.backgroundColor; ctx.fill(); }
+      ctx.stroke();
+      if (e.endArrowhead) {
+        var n = e.points.length, f = e.points[n - 1], a = e.points[n - 2], dir = Math.atan2(f[1] - a[1], f[0] - a[0]);
+        var largo = Math.min(25, Math.hypot(f[0] - a[0], f[1] - a[1]) / 2);
+        ctx.beginPath();
+        [-1, 1].forEach(function (s) {
+          var an = dir + Math.PI + s * Math.PI / 9;
+          ctx.moveTo(f[0] + largo * Math.cos(an), f[1] + largo * Math.sin(an));
+          ctx.lineTo(f[0], f[1]);
+        });
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
   }
 
   // ------------------------------------------------- menu desplegable
@@ -30947,6 +31436,7 @@
     });
     var tipo = ORDEN[0];
     try { tipo = localStorage.getItem("pizarra-generador-tipo") || ORDEN[0]; } catch (e) {}
+    mano.iniciar(); // antes que el panel: Escape saca primero la mano
     panel.construir();
     panel.mostrar(GEN[tipo] ? tipo : ORDEN[0]);
     menu.construir();
@@ -30957,7 +31447,7 @@
       var A = api();
       if (!A || !A.onChange) return;
       clearInterval(espera);
-      A.onChange(function () { seleccionCambio(); });
+      A.onChange(function () { seleccionCambio(); mano.actualizar(); });
     }, 300);
   }
 

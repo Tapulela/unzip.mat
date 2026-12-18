@@ -315,6 +315,12 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   (x, f(x)), simulando el graficado manual con tabla de valores. El código de las
   funciones se ejecuta en la página y viaja dentro del dibujo (`customData`) a
   las otras ventanas de la sala.
+  Con un gráfico seleccionado aparece debajo una barra con la **mano** (arrastrar lo
+  desplaza; la rueda o dos dedos hacen zoom), alejar, acercar y volver a la vista
+  original. Durante el gesto se dibuja en un lienzo propio encima de la pizarra y al
+  terminar se redibuja una sola vez: es un solo paso de Ctrl+Z y las otras ventanas
+  ven el cambio al soltar. La vista se guarda en `opciones.vista`, sin tocar los ejes
+  escritos en el panel (si se cambian, se descarta). El tamaño del dibujo no cambia.
   Un tercer generador, **Lógica proposicional**, arma tablas de verdad de expresiones
   de lógica proposicional: se elige la cantidad de variables (1 a 5) y sus
   nombres, y cada fila es una expresión (¬ ∧ ∨ ⊻ → ↔, con equivalentes en ASCII
