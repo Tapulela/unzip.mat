@@ -289,6 +289,9 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   puntos (`|PQ|`, `ángulo PQ, PR`): primero se calcula, y lo ya calculado no se repite. Usa la
   lectura y el dibujo de «Operaciones con vectores» (`analizarVectores` con `leerPedidoV`,
   `piezasV`, `dibujarPedidosV`). Racionalizar los denominadores es opcional.
+  «Dibujar el gráfico» (`graficosModulo`) representa antes de las cuentas los vectores de los pedidos con
+  `dibujarGraficoV`: los versores en trazo grueso, θ con su arco (o la escuadra si es recto) y α, β, γ en los
+  cosenos directores. Si hay vectores del plano y del espacio, son dos gráficos. El del espacio también admite la cámara libre.
   **Hallar un vector o una componente**: los datos pueden tener una incógnita, `v = (4; r)` o
   `P(x + 1; 2)` (cada componente es un polinomio con coeficientes exactos, `polSumaH` y compañía), y
   cada fila sin nombre es una condición que se resuelve por separado: `u ⊥ v`, `u ∥ v`, `u · v = 5`,

@@ -23196,7 +23196,7 @@
     var agregar0 = agregar;
     agregar = agregarRes;
     if (op.datos && defs.length && !conEnun) y = banda(defs, y, agregar, op.colorResultado);
-    if (P.grafico && filas.some(function (r) { return r.dib; })) y = P.grafico(ox, y, agregar);
+    if (P.grafico && (P.hayGrafico || filas.some(function (r) { return r.dib; }))) y = P.grafico(ox, y, agregar);
     ops.forEach(function (r) {
       if (P.sinCuentas && P.sinCuentas(r) && !r.noOpera) return;
       var conEtiqueta = r.etiqueta && op.numerar, x = conEtiqueta ? ox + Math.round(tam * 2) : ox;
@@ -23593,11 +23593,103 @@
       }
       return [TF("Determinar si ")].concat(a, [TF(" y ")], b, [TF(" son paralelos, ortogonales o ninguno")]);
     }
-    return { resolucion: resolucion, pedido: pedido, dato: P.dato };
+    return { resolucion: resolucion, pedido: pedido, dato: P.dato, its: its, barras: barras, etiqueta: etiqueta, etiquetaPar: etiquetaPar };
   }
 
+  // Lo que se dibuja de los pedidos: un gráfico con los vectores del plano y otro con
+  // los del espacio. Cada uno es una lista de filas como las de analizarGraficoV (solo
+  // los datos que se usan, y los argumentos que son una operación o PQ), con
+  //   versores: [{ o, v, its, color }]   arcos: [{ o, a, b, its, color, recto }]
+  function graficosModulo(filas, P) {
+    var res = [], cero = function (n) { return rangoM(n).map(function () { return []; }); };
+    var num = function (v) { return v.map(nuValorV); }, norma = function (v) { return Math.hypot.apply(null, v); };
+    [2, 3].forEach(function (dim) {
+      var usados = {}, ops = [], vistos = {}, G = [];
+      function usar(n) {
+        if (!n) return;
+        if (n.k === "nom") usados[n.n] = true;
+        if (n.k === "entre") { usados[n.p] = true; usados[n.q] = true; }
+        usar(n.a); usar(n.b);
+      }
+      filas.forEach(function (r) {
+        if (r.errores.length || r.tipo === "def") return;
+        var args = r.que ? r.args : r.lados && r.lados.length === 1 ? r.lados : [];
+        if (!args.length || args.some(function (a) { return !a.valor || !a.valor.vec || a.valor.vec.length !== dim; })) return;
+        args.forEach(function (a) { usar(a.arbol); });
+        ops.push({ r: r, args: args });
+      });
+      if (!ops.length) return;
+      filas.forEach(function (r) {
+        if (r.errores.length || r.tipo !== "def" || !usados[r.nombre] || !r.v.vec) return;
+        var v = r.v.vec.length < dim && r.v.versores ? r.v.vec.concat([[]]) : r.v.vec;
+        if (v.length === dim) G.push(Object.assign({}, r, { dib: { v: v, o: cero(dim) } }));
+      });
+      var defs = G.slice();
+      G.versores = []; G.arcos = [];
+      // el argumento, con su origen: PQ va de P a Q
+      function argumento(a, r, nombre) {
+        var n = sinParV(a.arbol), ts = terminosGV(a.arbol, a.conValores, false), t0 = ts[0], o = null;
+        if (t0.n.k === "entre" && !t0.neg) defs.forEach(function (d) { if (d.punto && d.nombre === t0.n.p) o = d.dib.v; });
+        o = o || cero(dim);
+        var k = JSON.stringify([num(o), P.its(n)]);
+        if (!(n.k === "nom" && !n.versor) && !vistos[k]) {
+          vistos[k] = true;
+          G.push({ tipo: "op", nombre: nombre || "", errores: [], color: r.color, terminos: ts, lados: [{ arbol: n, conValores: a.conValores, valor: a.valor }], dib: { v: a.valor.vec, o: o } });
+        }
+        return { o: num(o), v: num(a.valor.vec), its: P.etiqueta(a), color: r.color };
+      }
+      // los dos con el mismo origen: si no, se llevan al origen de coordenadas
+      function llevar(x) {
+        if (x.o.some(Boolean)) G.versores.push({ o: num(cero(dim)), v: x.v, its: x.its, color: x.color, punteado: true });
+      }
+      ops.forEach(function (q) {
+        var r = q.r, l = q.args.map(function (a) { return argumento(a, r, r.que ? "" : r.nombre); }), x = l[0], y = l[1];
+        var m = norma(x.v);
+        if ((r.que === "versor" || r.que === "unitario") && m && Math.abs(m - 1) > 1e-9) {
+          var n = sinParV(q.args[0].arbol), nom = n.k === "nom" && !n.versor ? n.n : n.k === "entre" ? n.p + n.q : null;
+          G.versores.push({ o: x.o, v: x.v.map(function (c) { return c / m; }), color: r.color, grueso: true,
+            its: nom ? [TF(nom.split("").map(function (c) { return c + SOMBRERO; }).join(""))] : [FrF("1", P.barras(P.etiqueta(q.args[0]))), TF(" · ")].concat(P.etiquetaPar(q.args[0])) });
+        }
+        if (r.que === "cosenos") {
+          llevar(x);
+          rangoM(dim).forEach(function (i) {
+            G.arcos.push({ o: num(cero(dim)), a: rangoM(dim).map(function (j) { return i === j ? m : 0; }), b: x.v, its: [TF("αβγ"[i])], color: r.color, eje: true });
+          });
+        }
+        if (!y || !m || !norma(y.v)) return;
+        var recto = Math.abs(x.v.reduce(function (s, c, i) { return s + c * y.v[i]; }, 0)) < 1e-9 * m * norma(y.v);
+        if (r.que === "posicion" && !recto) return;
+        var o = x.o;
+        if (x.o.join() !== y.o.join()) { llevar(x); llevar(y); o = num(cero(dim)); }
+        G.arcos.push({ o: o, a: x.v, b: y.v, its: r.que === "angulo" ? [TF("θ")] : null, color: r.color, recto: recto });
+      });
+      G.dim = dim;
+      res.push(G);
+    });
+    return res;
+  }
+
+  // las opciones de dibujarGraficoV que acá son fijas
+  function opGraficoModulo(op) {
+    return Object.assign({}, op, { coordenadas: true, componentes: false, fijos: false, guias: "camino", suma: "paralelogramo", piso: false });
+  }
   function generarModulo(op, ox, oy, agregar) {
-    dibujarPedidosV("moduloVectores", op, analizarModulo(op), piezasModV(op), function () { return ""; }, ox, oy, agregar);
+    var filas = analizarModulo(op), P = piezasModV(op), graficos = op.grafico ? graficosModulo(filas, P) : [];
+    if (graficos.length) {
+      var opG = opGraficoModulo(op);
+      P.hayGrafico = true;
+      // el del plano y el del espacio, uno al lado del otro (en una hoja A4, uno abajo del otro)
+      P.grafico = function (x, y, ag) {
+        var sep = (TAMANOS[op.tamTexto] || 20) * 2, fin = y;
+        graficos.forEach(function (G) {
+          var b = dibujarGraficoV(opG, G, piezasV(op), x, y, ag);
+          fin = Math.max(fin, b.y1);
+          if (op.anchoHoja) y = b.y1 + sep; else x = b.x1 + sep * 1.5;
+        });
+        return fin + sep;
+      };
+    }
+    dibujarPedidosV("moduloVectores", op, filas, P, function () { return ""; }, ox, oy, agregar);
   }
 
   // fácil: módulo, versor y posición en el plano, con módulos enteros; media:
@@ -23766,7 +23858,11 @@
     return [[-s, Math.sin(a) * c], [c, Math.sin(a) * s], [0, -Math.cos(a)]];
   }
   // solo la figura, para la vista previa: devuelve las medidas de la cámara, o null
-  function figuraCamara(op, agregar) {
+  function figuraCamara(tipo, op, agregar) {
+    if (tipo === "moduloVectores") {
+      var G = op.grafico ? graficosModulo(analizarModulo(op), piezasModV(op)).filter(function (g) { return g.dim === 3; })[0] : null;
+      return G ? dibujarGraficoV(opGraficoModulo(op), G, piezasV(op), 0, 0, agregar).camara : null;
+    }
     var filas = analizarGraficoV(op);
     return filas.dim === 3 ? dibujarGraficoV(op, filas, piezasV(op), 0, 0, agregar).camara : null;
   }
@@ -23833,6 +23929,9 @@
         o = mas(o, v);
       });
     });
+
+    // (ver graficosModulo) los versores, encima de su vector
+    (filas.versores || []).forEach(function (v) { agVector(v.o, v.v, v.its, v.color, v.punteado ? { punteado: true } : { grueso: true }); });
 
     // --- límites de cada eje y escala
     var todos = [O].concat(puntos.map(function (p) { return p.p; }), vectores.map(function (v) { return v.o; }), vectores.map(function (v) { return mas(v.o, v.v); }), [].concat.apply([], lineas));
@@ -24004,6 +24103,38 @@
       marcar([h[0] - 4, h[1]], [h[0] + 4, h[1]], 4);
       if (p.its) etiquetas.push({ p: h, its: p.its, color: p.color });
     });
+    // los ángulos (ver graficosModulo): un arco con su letra, o la escuadra si es recto
+    var arcosEn = {};
+    (filas.arcos || []).forEach(function (q) {
+      var la = Math.hypot.apply(null, q.a), lb = Math.hypot.apply(null, q.b), ko = clave(q.o, []);
+      var a = q.a.map(function (x) { return x / la; }), b = q.b.map(function (x) { return x / lb; });
+      var cos = a.reduce(function (t, x, i) { return t + x * b[i]; }, 0), ang = Math.acos(Math.max(-1, Math.min(1, cos)));
+      if (ang < 1e-6) return;
+      var orden = q.eje ? 0 : (arcosEn[ko] = (arcosEn[ko] || 0) + 1) - 1;
+      var rad = Math.min(Math.min(la, lb) * 0.5, (q.recto && !q.its ? 14 : 34 + 13 * orden) / s);
+      // perpendicular a `a`, en el plano de los dos (si son opuestos, cualquiera)
+      var n = b.map(function (x, i) { return x - cos * a[i]; }), ln = Math.hypot.apply(null, n);
+      if (ln < 1e-6) {
+        n = esp ? (Math.abs(a[2]) < 0.9 ? [-a[2] * a[0], -a[2] * a[1], 1 - a[2] * a[2]] : [1 - a[0] * a[0], -a[0] * a[1], -a[0] * a[2]]) : [-a[1], a[0]];
+        ln = Math.hypot.apply(null, n);
+      }
+      n = n.map(function (x) { return x / ln; });
+      var en = function (c, d) { return H(q.o.map(function (x, i) { return x + rad * (c * a[i] + d * n[i]); })); }, pts = [];
+      if (q.recto) pts = [en(1, 0), en(1, 1), en(0, 1)];
+      else for (var i = 0, N = Math.max(6, Math.ceil(ang * 10)); i <= N; i++) pts.push(en(Math.cos(ang * i / N), Math.sin(ang * i / N)));
+      nuevoPaso();
+      // (con la cámara libre, solo lo que entra en el cuadrado)
+      var tramo = [];
+      pts.concat([null]).forEach(function (p) {
+        if (p && seVe(p)) { tramo.push(p); return; }
+        if (tramo.length > 1) agregar(trazo(tramo, { strokeColor: q.color, strokeWidth: 1.5 }));
+        tramo = [];
+      });
+      pts.forEach(function (p, i) { if (i) marcar(pts[i - 1], p, 2); });
+      var c = q.recto ? pts[1] : pts[Math.floor(pts.length / 2)], o = H(q.o);
+      if (!q.its || !seVe(c)) return;
+      etiquetas.push({ p: c, its: q.its, color: q.color, ang: Math.atan2(o[1] - c[1], c[0] - o[0]), sep: 2 });
+    });
     if (lineas.length) nuevoPaso();
     lineas.forEach(function (l) { seg(l[0], l[1], { strokeColor: GUIA, strokeWidth: 1, strokeStyle: "dashed" }, 1); });
     vectores.forEach(function (v) {
@@ -24015,10 +24146,15 @@
         etiquetas.push({ p: a, its: v.its.concat([TF(" = "), TF(conFlechaV("0"))]), color: v.color });
         return;
       }
-      if (op.guiasVectores && !v.punteado) guiasUnaVez(mas(v.o, v.v), v.color);
-      seg(v.o, mas(v.o, v.v), { type: "arrow", endArrowhead: "arrow", strokeColor: v.color, strokeWidth: v.punteado ? 1.5 : 2.5, strokeStyle: v.punteado ? "dashed" : "solid" }, 3);
+      if (op.guiasVectores && !v.punteado && !v.grueso && !(filas.arcos && (!esp || v.o.some(Boolean)))) guiasUnaVez(mas(v.o, v.v), v.color);
+      seg(v.o, mas(v.o, v.v), { type: "arrow", endArrowhead: "arrow", strokeColor: v.color, strokeWidth: v.punteado ? 1.5 : v.grueso ? 4 : 2.5, strokeStyle: v.punteado ? "dashed" : "solid" }, 3);
       var rc = recortar(a, b);
-      if (rc) etiquetas.push({ a: rc.a, b: rc.b, its: v.its, color: v.color });
+      if (rc) etiquetas.push({ a: rc.a, b: rc.b, its: v.its, color: v.color, sep: v.grueso ? [8, 16] : null });
+      // (la punta de un versor es grande para su largo: las etiquetas la esquivan)
+      if (v.grueso) {
+        var lv = Math.hypot(b[0] - a[0], b[1] - a[1]), dv = Math.atan2(a[1] - b[1], a[0] - b[0]), pv = Math.min(30, lv / 2);
+        [-0.35, 0.35].forEach(function (g) { marcar(b, [b[0] + pv * Math.cos(dv + g), b[1] + pv * Math.sin(dv + g)], 6); });
+      }
     });
 
     // cada etiqueta va en el lugar con menos cosas debajo, cerca de lo que nombra
@@ -24026,7 +24162,7 @@
       var m = medirItsF(e.its, tamN, fuente), w = m.w, h = m.ar + m.ab, mejor = null, cands = [];
       var poner = function (x, y, ang, sep, pena) { cands.push([x + Math.cos(ang) * (w / 2 + sep), y - Math.sin(ang) * (h / 2 + sep), pena]); };
       if (e.p) {
-        for (var i = 0; i < 12; i++) [7, 16].forEach(function (sep, j) { poner(e.p[0], e.p[1], Math.PI / 4 + (i % 2 ? -1 : 1) * Math.ceil(i / 2) * Math.PI / 6, sep, i * 0.3 + j * 3); });
+        for (var i = 0; i < 12; i++) [e.sep || 7, 16].forEach(function (sep, j) { poner(e.p[0], e.p[1], (e.ang === undefined ? Math.PI / 4 : e.ang) + (i % 2 ? -1 : 1) * Math.ceil(i / 2) * Math.PI / 6, sep, i * 0.3 + j * 3); });
       } else {
         var ang = Math.atan2(e.a[1] - e.b[1], e.b[0] - e.a[0]);
         [0.55, 0.7, 0.4, 0.82, 0.28].forEach(function (t, i) {
@@ -24034,7 +24170,7 @@
           [1, -1].forEach(function (l, j) {
             // a distancia justa del trazo, según hacia dónde va
             var n = ang + l * Math.PI / 2, cx = Math.cos(n), cy = Math.sin(n), d = Math.abs(cx) * w / 2 + Math.abs(cy) * h / 2;
-            [4, 12].forEach(function (sep, q) { cands.push([x + cx * (d + sep), y - cy * (d + sep), i + j * 0.5 + q * 3]); });
+            (e.sep || [4, 12]).forEach(function (sep, q) { cands.push([x + cx * (d + sep), y - cy * (d + sep), i + j * 0.5 + q * 3]); });
           });
         });
         poner(e.b[0], e.b[1], ang, 6, 1.5);
@@ -30699,6 +30835,7 @@
         ],
         datos: true, numerar: true, formulas: true, detallar: true, notas: true, aprox: true, racionalizar: false,
         radianes: true, angulos: true, verificarCosenos: true, barras: "simples", separador: "punto",
+        grafico: true, tamGrafico: "medio", guiasVectores: true, perspectiva: "caballera", cuadricula: true, numeros: true,
         colorResultado: true, tamTexto: "M", fuente: "normal",
         semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
@@ -30715,7 +30852,8 @@
         "longitud), «versor de u», «unitario u» (si no lo es, se halla un versor paralelo), «cosenos de u» (cosenos directores), " +
         "«ángulo u, v» y «posición u, v» (o solo «u, v»: paralelos, ortogonales o ninguno). En lugar de un vector puede ir una operación " +
         "o dos puntos: |PQ|, |u + v|, ángulo PQ, PR; primero se calcula. Con nombre (w = u − 2v) una operación se puede usar en las filas " +
-        "de abajo. Seleccioná un cálculo ya insertado para editarlo.",
+        "de abajo. El gráfico muestra los vectores de los pedidos, con los versores y los ángulos (si hay vectores del plano y del " +
+        "espacio, son dos). Seleccioná un cálculo ya insertado para editarlo.",
       erroresFila: erroresModulo,
       posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 250 }; },
       generar: generarModulo,
@@ -30734,6 +30872,20 @@
           ui.chk("Verificar que los cuadrados de los cosenos suman 1", "verificarCosenos");
           ui.seg("Módulo", "barras", [["simples", "|v|"], ["dobles", "||v||"]]);
           ui.seg("Componentes", "separador", [["punto", "(a; b)"], ["coma", "(a, b)"]]);
+          ui.chk("Dibujar el gráfico", "grafico", true);
+          if (op.grafico) {
+            ui.seg("Tamaño del gráfico", "tamGrafico", [["chico", "Chico"], ["medio", "Medio"], ["grande", "Grande"]]);
+            ui.seg("Espacio", "perspectiva", [["caballera", "Caballera", "El eje x hacia adelante, en diagonal"], ["axonometrica", "Axonométrica", "Vista desde un costado, con los ejes x e y en diagonal"],
+              ["libre", "Cámara libre", "Se gira, se acerca y se aleja con la barra que aparece al seleccionar el dibujo"]], true);
+            if (op.perspectiva === "libre") {
+              ui.nota("Con el dibujo seleccionado aparece una barra al costado del gráfico del espacio: con la mano, arrastrar gira la cámara, " +
+                "la rueda acerca o aleja, y arrastrar con Mayús (o el botón derecho) desplaza.");
+              ui.camaraMovida();
+            }
+            ui.chk("Guías punteadas en los vectores del espacio", "guiasVectores");
+            ui.chk("Cuadrícula (en el plano)", "cuadricula");
+            ui.chk("Numerar los ejes", "numeros");
+          }
         });
         ui.seg("Texto", "tamTexto", tam);
         ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
@@ -33999,17 +34151,20 @@
   // (op.vista, ver vistaDe): un gesto es un solo paso de Ctrl+Z y la sala no
   // recibe los dibujos intermedios. Las otras ventanas lo ven en vivo porque se
   // les manda solo la vista (ver `vivo`).
-  // Lo mismo con «Puntos y vectores» en el espacio y la cámara libre: ahí la mano gira la
+  // Lo mismo con «Puntos y vectores» y «Módulo, versor y ángulos» en el espacio y la cámara libre: ahí la mano gira la
   // cámara, y con Mayús, el botón derecho o dos dedos desplaza (ver camaraDe).
   var TITULO_MANO = {
     funcion: "Mano: arrastrar desplaza el gráfico y la rueda hace zoom (Escape: salir)",
     graficoVectores: "Mano: arrastrar gira la cámara, la rueda acerca o aleja y con Mayús se desplaza (Escape: salir)",
+    moduloVectores: "Mano: arrastrar gira la cámara, la rueda acerca o aleja y con Mayús se desplaza (Escape: salir)",
   };
-  function vistaMovidaDe(tipo, op) { return tipo === "graficoVectores" ? op.perspectiva === "libre" && sirveCamara(op.vista) : !!vistaDe(op); }
+  function conCamara(tipo) { return tipo === "graficoVectores" || tipo === "moduloVectores"; }
+  function camaraLibre(tipo, op) { return op.perspectiva === "libre" && (tipo !== "moduloVectores" || op.grafico); }
+  function vistaMovidaDe(tipo, op) { return conCamara(tipo) ? camaraLibre(tipo, op) && sirveCamara(op.vista) : !!vistaDe(op); }
   // pone en op la vista v (sin ella, la original)
   function ponerVista(tipo, op, v) {
     op.vista = !v || v.base ? null : copiar(v);
-    if (op.vista) op.vista.clave = tipo === "graficoVectores" ? claveCamara(op) : claveVista(op);
+    if (op.vista) op.vista.clave = conCamara(tipo) ? claveCamara(op) : claveVista(op);
   }
   // el rectángulo invisible que marca el cuadrado de la cámara libre
   function marcoCamara(els) {
@@ -34141,8 +34296,8 @@
       var tipo = datosDe(ancla).tipo, op = this.completar(tipo, datosDe(ancla).opciones), o = datosDe(ancla).origen || [0, 0];
       if (op.practica && op.soloEnunciado) return null; // el gráfico está oculto
       var g = { gid: gid, tipo: tipo, ancla: ancla, els: els, op: op, ox: ancla.x - o[0], oy: ancla.y - o[1] };
-      if (tipo === "graficoVectores") {
-        g.camara = op.perspectiva === "libre" ? marcoCamara(els) : null;
+      if (conCamara(tipo)) {
+        g.camara = camaraLibre(tipo, op) ? marcoCamara(els) : null;
         if (!g.camara) return null;
       } else if (tipo !== "funcion") return null;
       else if (datosDe(ancla).anchoHoja) op.anchoHoja = datosDe(ancla).anchoHoja;
@@ -34154,7 +34309,7 @@
     medidas: function (g) {
       if (!this.geo || this.geo.ancla !== g.ancla.id) {
         var nada = function (e) { return e; };
-        this.geo = { ancla: g.ancla.id, m: g.camara ? figuraCamara(g.op, nada) : generarFunciones(g.op, 0, 0, nada) };
+        this.geo = { ancla: g.ancla.id, m: g.camara ? figuraCamara(g.tipo, g.op, nada) : generarFunciones(g.op, 0, 0, nada) };
       }
       return this.geo.m;
     },
@@ -34389,7 +34544,7 @@
       ponerVista(g.tipo, op, vista);
       if (g.camara) {
         // solo cambia la figura; lo demás se pinta como está
-        var mc = g.camara, junto = datosDe(mc).junto, m = figuraCamara(op, juntar);
+        var mc = g.camara, junto = datosDe(mc).junto, m = figuraCamara(g.tipo, op, juntar);
         if (!m) return;
         escalarHoja(lista, 0, 0, mc.width / m.lado);
         lista.forEach(function (e) { e.x += mc.x; e.y += mc.y; });
