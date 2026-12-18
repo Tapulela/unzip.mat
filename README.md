@@ -742,8 +742,9 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   al comienzo de su área útil. Usa las hojas siguientes si están vacías; si no, inserta
   hojas nuevas después y corre a la derecha, con su contenido y renumeradas, las que
   siguen. El grupo común a toda la selección (un dibujo de los generadores) se parte en
-  un grupo por hoja y deja de estar vinculado a su generador. Una nota escrita arriba
-  de su renglón no queda sola al pie de la hoja, y los grafos y los gráficos de vectores
+  un grupo por hoja y deja de estar vinculado a su generador. Lo que anuncia lo que
+  sigue (una nota escrita arriba de su renglón, un título, un subtítulo (en gris, de color o subrayado) o un texto
+  que termina en «:») no queda solo al pie de la hoja, y los grafos y los gráficos de vectores
   no se parten (`customData.pizarra.junto`, ver `marcarFigura`).
   Los generadores de Álgebra lineal, insertados dentro de una hoja, se acomodan a su ancho
   (`anchoPara`, que `aplicar` les pasa como `op.anchoHoja`, sin guardarla): las notas que

@@ -721,6 +721,29 @@
     return { dx: util.x0 - b.x0, dy: y - b.y0, frameId: f.id };
   }
 
+  // si un renglon anuncia lo que le sigue (a `sep` px): `principal` es el tamaño del
+  // texto que mas se usa en lo que se reparte
+  var GRIS = "#868e96", TINTA_GEN = "#1e1e1e"; // (GUIA, la de los subtitulos, y TINTA en generadores.js)
+  function esTrazo(e) { return e.type === "line" || e.type === "arrow"; }
+  function anunciaLoQueSigue(els, sep, principal) {
+    var textos = els.filter(function (e) { return e.type === "text"; });
+    if (!textos.length) return false;
+    var soloTexto = textos.length === els.length;
+    // una nota, pegada a su renglon
+    if (soloTexto && textos.every(function (e) { return e.fontSize < principal; })) return sep < principal * 0.6;
+    // un titulo (puede llevar una flecha dibujada)
+    if (els.every(function (e) { return e.type === "text" || esTrazo(e); }) && textos.every(function (e) { return e.fontSize > principal * 1.15; })) return true;
+    // «...:» (sin contar las notas de la derecha)
+    var grandes = textos.filter(function (e) { return e.fontSize >= principal; }), ultimo = null;
+    grandes.forEach(function (e) { if (!ultimo || caja(e).x1 > caja(ultimo).x1) ultimo = e; });
+    if (ultimo && /:\s*$/.test(ultimo.text)) return true;
+    // un subtitulo de color, sin cuentas
+    if (els.every(function (e) { return e.type === "text" ? e.strokeColor !== TINTA_GEN && e.strokeColor !== GRIS && !/[=<>≤≥≈∴]/.test(e.text) : e.type === "arrow"; })) return sep < principal * 1.2;
+    // un subtitulo en gris, con la letra del inciso adelante o no
+    var resto = els.filter(function (e) { return !(e.type === "text" && (e.fontSize < principal || /^\s*\w\)\s*$/.test(e.text))); });
+    return resto.length > 0 && sep < principal * 1.2 && resto.every(function (e) { return e.strokeColor === GRIS; });
+  }
+
   // Ancho util para un dibujo de los generadores: si es nuevo (marcoId null), el de
   // la hoja del centro de la vista; si no, lo que queda en su hoja desde x. 0 si no
   // esta en una hoja.
@@ -777,24 +800,31 @@
       if (ult && un.y0 < ult.y1 - 0.5) { ult.els = ult.els.concat(un.els); ult.y1 = Math.max(ult.y1, un.y1); }
       else bloques.push({ els: un.els.slice(), y0: un.y0, y1: un.y1 });
     });
-    // una nota escrita arriba de su renglon (solo textos mas chicos que el
-    // principal, pegados a lo que sigue) no queda sola al pie de la hoja
+    // lo que anuncia lo que sigue no queda solo al pie de la hoja: una nota escrita
+    // arriba de su renglon, un titulo, un subtitulo en gris, de color o subrayado, o un
+    // texto con «:» al final
     var letras = {}, principal = 0;
     sel.forEach(function (e) { if (e.type === "text") letras[e.fontSize] = (letras[e.fontSize] || 0) + 1; });
     for (var t in letras) if (!principal || letras[t] > letras[principal]) principal = +t;
-    for (var q = bloques.length - 2; q >= 0; q--) {
-      var nb = bloques[q], sg = bloques[q + 1];
-      if (sg.y0 - nb.y1 < principal * 0.6 && nb.els.every(function (e) { return e.type === "text" && e.fontSize < principal; })) {
-        bloques.splice(q, 2, { els: nb.els.concat(sg.els), y0: nb.y0, y1: sg.y1 });
-      }
-    }
-
     var total = cajaDeLista(sel);
     var inicio = hojas.filter(function (f) {
       return adentro(f, (total.x0 + total.x1) / 2, (bloques[0].y0 + bloques[0].y1) / 2);
     })[0];
     if (!inicio) { avisar("Lo seleccionado tiene que empezar dentro de una hoja.", true); return; }
     var bandas = bandasDe(todos), util0 = areaUtil(inicio, bandas);
+    // (de abajo hacia arriba: un titulo con su subtitulo y el renglon que sigue)
+    for (var q = bloques.length - 2; q >= 0; q--) {
+      var nb = bloques[q], sg = bloques[q + 1];
+      // el subrayado de un subtitulo queda en el renglon de abajo: primero se junta
+      var raya = q && sg && nb.y1 - nb.y0 < 2 && nb.els.every(esTrazo) ? bloques[q - 1] : null;
+      if (raya && nb.y0 - raya.y1 < principal * 0.3 && raya.els.some(function (e) { return e.type === "text"; })) {
+        bloques.splice(q - 1, 2, { els: raya.els.concat(nb.els), y0: raya.y0, y1: nb.y1, subrayado: true });
+        continue;
+      }
+      if ((nb.subrayado || anunciaLoQueSigue(nb.els, sg.y0 - nb.y1, principal)) && sg.y1 - nb.y0 <= util0.y1 - util0.y0) {
+        bloques.splice(q, 2, { els: nb.els.concat(sg.els), y0: nb.y0, y1: sg.y1 });
+      }
+    }
 
     // paginas: la primera queda donde esta; en las siguientes, el primer
     // renglon va al comienzo del area util y los demas mantienen su distancia
