@@ -222,8 +222,9 @@ GRAFICOS DE FUNCIONES (prototipo)
   activada, arrastra para desplazarte por el grafico y usa la rueda (o dos
   dedos) para el zoom; tambien estan los botones - y +. La flecha vuelve a la
   vista original (la de "Eje x" y "Eje y"). Escape cancela el arrastre o saca
-  la mano. Cada movimiento se deshace con un Ctrl+Z, y las otras ventanas lo
-  ven al soltar. Lo que dibujaste a mano encima del grafico no se mueve.
+  la mano. Cada movimiento se deshace con un Ctrl+Z. Las otras ventanas de la
+  sala (y la proyeccion) lo ven moverse mientras lo arrastras. Lo que dibujaste
+  a mano encima del grafico no se mueve.
 - Al animar, aparece en este orden: los dos ejes, la cuadricula, la
   numeracion, y despues cada funcion (su linea en la referencia, sus puntos
   marcados en el orden en que los escribiste y su curva de izquierda a

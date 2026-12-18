@@ -30706,7 +30706,8 @@
   // la vista original. Mientras dura el gesto se dibuja en un lienzo propio, sin
   // tocar la escena; al terminar se redibuja una sola vez con la vista nueva
   // (op.vista, ver vistaDe): un gesto es un solo paso de Ctrl+Z y la sala no
-  // recibe los dibujos intermedios.
+  // recibe los dibujos intermedios. Las otras ventanas lo ven en vivo porque se
+  // les manda solo la vista (ver `vivo`).
   var mano = {
     activa: null,      // gid del gráfico con la mano puesta
     ultimo: null,      // gid del gráfico seleccionado
@@ -30718,8 +30719,8 @@
     iniciar: function () {
       var self = this, css = document.createElement("style");
       css.textContent =
-        "#pz-mano-lienzo,#pz-mano-capa,#pz-mano-barra{position:fixed;left:0;top:0;display:none}" +
-        "#pz-mano-lienzo{pointer-events:none;z-index:2}" +
+        "#pz-mano-lienzo,.pz-mano-lienzo,#pz-mano-capa,#pz-mano-barra{position:fixed;left:0;top:0;display:none}" +
+        "#pz-mano-lienzo,.pz-mano-lienzo{pointer-events:none;z-index:2}" +
         "#pz-mano-capa{z-index:2;cursor:grab;touch-action:none;outline:2px solid #6965db;outline-offset:2px;border-radius:2px}" +
         "#pz-mano-capa.agarrando{cursor:grabbing}" +
         "#pz-mano-barra{z-index:3;gap:2px;padding:4px;border-radius:8px;background:#fff;color:#1b1b1f;" +
@@ -30941,6 +30942,7 @@
       this.previa = v;
       this.esperando = null;
       if (!this.cuadro) this.cuadro = requestAnimationFrame(function () { self.cuadro = 0; self.dibujar(); });
+      vivo.programar();
     },
     dejarGesto: function () {
       clearTimeout(this.reloj);
@@ -30954,6 +30956,7 @@
     },
     cancelar: function () {
       this.dejarGesto();
+      if (!this.esperando) vivo.cancelar();
       this.ocultar();
     },
     ocultar: function () {
@@ -30977,6 +30980,7 @@
         if (panel.tipo !== "funcion") panel.mostrar("funcion");
         panel.guardar();
       }
+      vivo.enviar(); // la vista final, antes que el dibujo
       var viejo = this.esperando = g.ancla.id;
       setTimeout(function () { if (self.esperando === viejo) self.ocultar(); }, 2000);
       aplicar("funcion", op, false);
@@ -31029,9 +31033,11 @@
     // dibuja en el lienzo propio los mismos elementos que se van a insertar
     dibujar: function () {
       var g = this.previa && this.ultimo && this.grafico(this.ultimo);
-      if (!g) return;
+      if (g) this.pintar(this.lienzo, g, this.previa);
+    },
+    pintar: function (L, g, vista) {
       var st = api().getAppState(), z = st.zoom.value, op = g.op, lista = [];
-      op.vista = this.previa.base ? null : this.previa;
+      op.vista = vista.base ? null : vista;
       if (op.vista) op.vista.clave = claveVista(op);
       generarConEnunciado("funcion", op, g.ox, g.oy, function (e) {
         expandirRaices(e).forEach(function (p) { lista.push(p); });
@@ -31042,7 +31048,7 @@
       var c = cajaDe(lista.concat(g.els)), pad = 4;
       var x0 = Math.max(0, Math.floor((c.x0 - pad + st.scrollX) * z)), y0 = Math.max(0, Math.floor((c.y0 - pad + st.scrollY) * z));
       var x1 = Math.min(st.width, Math.ceil((c.x1 + pad + st.scrollX) * z)), y1 = Math.min(st.height, Math.ceil((c.y1 + pad + st.scrollY) * z));
-      var L = this.lienzo, dpr = window.devicePixelRatio || 1;
+      var dpr = window.devicePixelRatio || 1;
       if (x1 <= x0 || y1 <= y0) { L.style.display = "none"; return; }
       var an = Math.round((x1 - x0) * dpr), al = Math.round((y1 - y0) * dpr);
       if (L.width !== an) L.width = an;
@@ -31061,6 +31067,101 @@
       ctx.setTransform(z * dpr, 0, 0, z * dpr, (st.scrollX * z - x0) * dpr, (st.scrollY * z - y0) * dpr);
       lista.forEach(function (e) { pintarElemento(ctx, e); });
       L.style.display = "block";
+    },
+  };
+
+  // La vista en vivo en las otras ventanas de la sala (y la proyección). La que
+  // mueve el gráfico manda, hasta unas 15 veces por segundo, { gid, ancla, vista };
+  // las demás dibujan esa vista en un lienzo encima del gráfico, sin tocar la
+  // escena, y lo sacan cuando llega el dibujo definitivo (que trae otra ancla),
+  // con { fin: true } (se canceló) o si dejan de llegar mensajes. Va por el canal
+  // de camara.js: sin servidor o fuera de una sala no se manda nada.
+  var vivo = {
+    CADA: 66, LATIDO: 1000, VENCE: 3500,
+    reloj: null, ultimoEnvio: 0, gid: null, // lo que se está mandando
+    mirando: {},                            // gid -> { ancla, vista, lienzo, vence }
+    salientes: {},                          // gid -> lienzo por sacar
+
+    iniciar: function () {
+      var self = this;
+      window.addEventListener("pizarra-grafico-vista", function (e) { self.recibir(e.detail); });
+    },
+
+    // ---- la ventana que mueve el gráfico
+    programar: function () {
+      var self = this;
+      if (!window.__pizarraSala) return;
+      var falta = this.ultimoEnvio + this.CADA - Date.now();
+      if (falta <= 0) { this.enviar(); return; }
+      clearTimeout(this.reloj);
+      this.reloj = setTimeout(function () { self.enviar(); }, falta);
+    },
+    enviar: function () {
+      var self = this, v = mano.previa, g = v && !mano.esperando && mano.ultimo && mano.grafico(mano.ultimo);
+      clearTimeout(this.reloj);
+      this.reloj = null;
+      if (!g || !window.__pizarraSala) return;
+      this.ultimoEnvio = Date.now();
+      this.gid = g.gid;
+      window.__pizarraSala.emitir("grafico-vista", { gid: g.gid, ancla: g.ancla.id, vista: v });
+      // con el mouse quieto en medio de un arrastre, para que no venza
+      if (mano.gesto || mano.reloj) this.reloj = setTimeout(function () { self.enviar(); }, this.LATIDO);
+    },
+    cancelar: function () {
+      clearTimeout(this.reloj);
+      this.reloj = null;
+      if (mano.previa && this.gid && window.__pizarraSala) window.__pizarraSala.emitir("grafico-vista", { gid: this.gid, fin: true });
+      this.gid = null;
+    },
+
+    // ---- las ventanas que miran
+    sirve: function (v) {
+      if (!v) return false;
+      if (v.base) return true;
+      return ["x", "y", "ancho", "alto", "prop", "pasoX", "pasoY"].every(function (k) { return typeof v[k] === "number" && isFinite(v[k]); }) &&
+        v.ancho > 0 && v.alto > 0 && v.prop > 0 && v.pasoX > 0 && v.pasoY > 0 &&
+        v.ancho / v.pasoX < 1000 && v.alto / v.pasoY < 1000;
+    },
+    recibir: function (d) {
+      if (!d || !d.gid || !api()) return;
+      if (d.fin) { this.sacar(d.gid); return; }
+      if (!this.sirve(d.vista) || (mano.previa && mano.ultimo === d.gid)) return;
+      // si el dibujo que tiene esta ventana es otro (todavía no llegó, o ya llegó
+      // el definitivo), no hay nada que mostrar
+      var self = this, g = mano.grafico(d.gid);
+      if (!g || g.ancla.id !== d.ancla) return;
+      var m = this.mirando[d.gid];
+      if (!m) {
+        m = this.mirando[d.gid] = { ancla: d.ancla, lienzo: document.createElement("canvas") };
+        m.lienzo.className = "pz-mano-lienzo";
+        // uno anterior que espera el próximo cuadro (no llega con la ventana tapada)
+        if (this.salientes[d.gid]) this.salientes[d.gid].remove();
+        document.body.appendChild(m.lienzo);
+      }
+      m.vista = d.vista;
+      clearTimeout(m.vence);
+      m.vence = setTimeout(function () { self.sacar(d.gid); }, this.VENCE);
+      // se dibuja acá y no en requestAnimationFrame: la ventana proyectada suele
+      // estar tapada y ahí el navegador lo frena
+      mano.pintar(m.lienzo, g, m.vista);
+    },
+    sacar: function (gid, pintada) {
+      var m = this.mirando[gid];
+      if (!m) return;
+      clearTimeout(m.vence);
+      delete this.mirando[gid];
+      if (!pintada) { m.lienzo.remove(); return; }
+      this.salientes[gid] = m.lienzo;
+      // Excalidraw pinta el dibujo definitivo en el próximo cuadro
+      requestAnimationFrame(function () { requestAnimationFrame(function () { m.lienzo.remove(); }); });
+    },
+    // cambió la escena o la vista de esta ventana
+    actualizar: function () {
+      for (var gid in this.mirando) {
+        var m = this.mirando[gid], g = mano.grafico(gid);
+        if (!g || g.ancla.id !== m.ancla) this.sacar(gid, true);
+        else mano.pintar(m.lienzo, g, m.vista);
+      }
     },
   };
 
@@ -31436,6 +31537,7 @@
     });
     var tipo = ORDEN[0];
     try { tipo = localStorage.getItem("pizarra-generador-tipo") || ORDEN[0]; } catch (e) {}
+    vivo.iniciar();
     mano.iniciar(); // antes que el panel: Escape saca primero la mano
     panel.construir();
     panel.mostrar(GEN[tipo] ? tipo : ORDEN[0]);
@@ -31447,7 +31549,7 @@
       var A = api();
       if (!A || !A.onChange) return;
       clearInterval(espera);
-      A.onChange(function () { seleccionCambio(); mano.actualizar(); });
+      A.onChange(function () { seleccionCambio(); mano.actualizar(); vivo.actualizar(); });
     }, 300);
   }
 

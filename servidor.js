@@ -404,7 +404,9 @@ io.on("connection", (socket) => {
   socket.on("camara-unirse", (roomID) => {
     if (typeof roomID === "string") socket.join(`camara@${roomID}`);
   });
-  for (const evento of ["camara-estado", "camara-mover", "camara-pedir", "camara-rol"]) {
+  // grafico-vista: la vista de un gráfico de funciones mientras se lo mueve con la
+  // mano (app/generadores.js), para que las otras ventanas lo vean en vivo.
+  for (const evento of ["camara-estado", "camara-mover", "camara-pedir", "camara-rol", "grafico-vista"]) {
     socket.on(evento, (roomID, datos) => {
       if (typeof roomID !== "string") return;
       socket.broadcast.to(`camara@${roomID}`).emit(evento, datos);

@@ -318,8 +318,10 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   Con un gráfico seleccionado aparece debajo una barra con la **mano** (arrastrar lo
   desplaza; la rueda o dos dedos hacen zoom), alejar, acercar y volver a la vista
   original. Durante el gesto se dibuja en un lienzo propio encima de la pizarra y al
-  terminar se redibuja una sola vez: es un solo paso de Ctrl+Z y las otras ventanas
-  ven el cambio al soltar. La vista se guarda en `opciones.vista`, sin tocar los ejes
+  terminar se redibuja una sola vez: es un solo paso de Ctrl+Z. Las otras ventanas de
+  la sala lo ven moverse en vivo: por el canal de la cámara (`grafico-vista`) se les
+  manda solo la vista, unas 15 veces por segundo, y cada una la dibuja encima del
+  gráfico hasta que llega el definitivo. La vista se guarda en `opciones.vista`, sin tocar los ejes
   escritos en el panel (si se cambian, se descarta). El tamaño del dibujo no cambia.
   Un tercer generador, **Lógica proposicional**, arma tablas de verdad de expresiones
   de lógica proposicional: se elige la cantidad de variables (1 a 5) y sus

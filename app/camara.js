@@ -32,6 +32,10 @@
     if (socket && socket.connected && sala) socket.emit(evento, sala, datos);
   }
 
+  // canal de la sala para otros módulos (generadores.js: un gráfico que se mueve
+  // con la mano). Lo que llega se avisa con un evento de window.
+  window.__pizarraSala = { emitir: emitir };
+
   function unirse() {
     var s = salaActual();
     if (!socket || !socket.connected || !s) return;
@@ -442,6 +446,9 @@
   function conectar() {
     socket = window.io(location.origin, { transports: ["websocket", "polling"] });
     socket.on("connect", function () { sala = null; unirse(); });
+    socket.on("grafico-vista", function (d) {
+      window.dispatchEvent(new CustomEvent("pizarra-grafico-vista", { detail: d }));
+    });
     window.addEventListener("hashchange", unirse);
     setInterval(unirse, 1000);
     proyeccion.iniciar();
