@@ -6595,6 +6595,13 @@
     var hay = (its || []).some(function (q) { return typeof q === "string" ? q.indexOf("√") >= 0 : q && typeof q.t === "string" && q.t.indexOf("√") >= 0; });
     return hay ? Math.round(tam * 0.25) : 0;
   }
+  // llave «{» de alto h: dos curvas que se juntan en la punta del medio
+  function llaveAbreF(x, top, h, tam, c, agregar) {
+    var mid = top + h / 2, bot = top + h, bw = tam * 0.45;
+    agregar(trazo([[x + bw, top], [x + bw * 0.45, top + h * 0.1], [x + bw * 0.45, mid - h * 0.12], [x, mid],
+      [x + bw * 0.45, mid + h * 0.12], [x + bw * 0.45, bot - h * 0.1], [x + bw, bot]],
+      { strokeColor: c, strokeWidth: 1.5, roundness: { type: 2 } }));
+  }
   function medirItF(it, tam, fuente) {
     var lh = tam * fuente.lh;
     if (it.tabla) { var mt = medidasTablaF(it, tam, fuente); return { w: mt.w, ar: mt.alto / 2, ab: mt.alto / 2 }; }
@@ -6777,14 +6784,16 @@
         // matriz: paréntesis dibujados del alto de la matriz y las columnas centradas
         var mz = medidasMatrizF(it, tam, fuente), topM = mid - mz.alto / 2;
         // (delim "": sin paréntesis, una grilla)
-        if (it.delim !== "") trazoParenF(it.delim || "(", x, topM - 3, topM + mz.alto + 3, mz.pw, c, agregar);
+        if (it.delim === "{") llaveAbreF(x, topM - 2, mz.alto + 4, tam, c, agregar);
+        else if (it.delim !== "") trazoParenF(it.delim || "(", x, topM - 3, topM + mz.alto + 3, mz.pw, c, agregar);
         it.matriz.forEach(function (f, i) {
           f.forEach(function (celda, j) {
             var wc = medirItsF(celda, tam, fuente).w;
-            dibujarItsF(celda, x + mz.xs[j] + (mz.cols[j] - wc) / 2, topM + mz.filas[i].y, c, tam, fuente, agregar);
+            var al = it.alinear && it.alinear[j], sobra = mz.cols[j] - wc;
+            dibujarItsF(celda, x + mz.xs[j] + (al === "d" ? sobra : al === "i" ? 0 : sobra / 2), topM + mz.filas[i].y, c, tam, fuente, agregar);
           });
         });
-        if (it.delim !== "") trazoParenF(it.delim || ")", x + mz.w - mz.pw, topM - 3, topM + mz.alto + 3, mz.pw, c, agregar);
+        if (it.delim !== "" && it.delim !== "{") trazoParenF(it.delim || ")", x + mz.w - mz.pw, topM - 3, topM + mz.alto + 3, mz.pw, c, agregar);
         if (mz.xBarra !== null) agregar(trazo([[x + mz.xBarra, topM - 2], [x + mz.xBarra, topM + mz.alto + 2]], { strokeColor: c, strokeWidth: 1.5 }));
         if (it.exp) agregar(texto(x + mz.w + tam * 0.05, topM - 3 - tam * 0.35, it.exp, tamSupF(tam), fuente, it.colorExp || c, "left"));
       } else if (it.esp !== undefined) {
@@ -6801,11 +6810,8 @@
         agregar(trazo([[x1, mid - t2 / 2], [x1 + t2, mid + t2 / 2]], { strokeColor: COLOR_MAL, strokeWidth: 3 }));
         agregar(trazo([[x1 + t2, mid - t2 / 2], [x1, mid + t2 / 2]], { strokeColor: COLOR_MAL, strokeWidth: 3 }));
       } else if (it.sistema) {
-        // llave «{»: dos curvas que se juntan en la punta del medio
-        var hS = it.sistema.length * lh, top = mid - hS / 2, bot = mid + hS / 2, bw = tam * 0.45;
-        agregar(trazo([[x + bw, top], [x + bw * 0.45, top + hS * 0.1], [x + bw * 0.45, mid - hS * 0.12], [x, mid],
-          [x + bw * 0.45, mid + hS * 0.12], [x + bw * 0.45, bot - hS * 0.1], [x + bw, bot]],
-          { strokeColor: c, strokeWidth: 1.5, roundness: { type: 2 } }));
+        var hS = it.sistema.length * lh, top = mid - hS / 2;
+        llaveAbreF(x, top, hS, tam, c, agregar);
         it.sistema.forEach(function (f, j) { dibujarItsF(f, x + tam * 0.7, top + lh * (j + 0.5), c, tam, fuente, agregar); });
       } else if (it.frac) {
         var n = medirItsF(it.frac[0], tam, fuente), d = medirItsF(it.frac[1], tam, fuente);
@@ -21089,7 +21095,9 @@
   // termina en la primera columna sin pivote (`columna`); si no, la saltea y sigue
   // con la de al lado, y termina si una fila queda 0 ... 0 | k con k ≠ 0
   // (`absurda`: no hay solución). pivotes[i]: la columna del pivote de la fila i.
-  function escalonarM(M, n, cortar) {
+  // Con `buscarUno`, si el pivote no es 1 se prefiere una fila de abajo que tenga
+  // un 1 (o un −1) en esa columna, para no arrastrar fracciones.
+  function escalonarM(M, n, cortar, buscarUno) {
     M = M.map(function (f) { return f.slice(); });
     var pasos = [], F = function (i) { return "F" + subindice(String(i + 1)); };
     var copiaM = function () { return M.map(function (f) { return f.slice(); }); };
@@ -21107,6 +21115,12 @@
       var h = pivotes.length, p = -1;
       if (h === M.length) break;
       for (var r = h; r < M.length && p < 0; r++) if (!frCero(M[r][c])) p = r;
+      if (buscarUno && p >= 0 && !frUno(M[p][c])) {
+        var conUno = rangoM(M.length).filter(function (i) { return i >= h && frUno(frAbs(M[i][c])); });
+        var justo = conUno.filter(function (i) { return frUno(M[i][c]); });
+        // (un −1 que ya está en su lugar se cambia de signo: no hace falta intercambiar)
+        if (conUno.length && conUno[0] !== h) p = justo.length ? justo[0] : conUno[0];
+      }
       if (p < 0) { if (cortar) return { pasos: pasos, mat: M, pivotes: pivotes, columna: c }; continue; }
       pivotes.push(c);
       if (p !== h) {
@@ -21301,10 +21315,12 @@
 
   // ------------------------------------------------ dibujo: item «matriz»
   // { matriz: filas de celdas (listas de items) }: entre paréntesis dibujados
-  // del alto de la matriz, con las columnas centradas
+  // del alto de la matriz, con las columnas centradas (o como diga `alinear`:
+  // «d» a la derecha, «i» a la izquierda). Con delim "{" solo lleva la llave de
+  // la izquierda (un sistema de ecuaciones)
   function MatrizF(celdas) { return { matriz: celdas.map(function (f) { return f.map(itF); }) }; }
   function medidasMatrizF(it, tam, fuente) {
-    var lh = tam * fuente.lh, cols = [], filas = [], gap = tam * (it.gap || 1.1), pw = it.delim === "" ? 0 : anchoParenF(tam) * 1.15, pad = tam * 0.25;
+    var lh = tam * fuente.lh, cols = [], filas = [], gap = tam * (it.gap || 1.1), pw = it.delim === "" ? 0 : it.delim === "{" ? tam * 0.5 : anchoParenF(tam) * 1.15, pad = tam * 0.25;
     it.matriz.forEach(function (f, i) {
       var fila = { ar: lh / 2, ab: lh / 2 };
       f.forEach(function (celda, j) {
@@ -21322,7 +21338,7 @@
       if (it.barra && j === it.barra) { xBarra = x - gap / 2 + tam * 0.3; x += tam * 0.6; }
       var x0 = x; x += w + gap; return x0;
     });
-    return { cols: cols, xs: xs, filas: filas, alto: alto, pw: pw, w: x - gap + pad + pw, xBarra: xBarra };
+    return { cols: cols, xs: xs, filas: filas, alto: alto, pw: pw, w: x - gap + (it.delim === "{" ? 0 : pad + pw), xBarra: xBarra };
   }
 
   // ------------------------------------------------ dibujo: desarrollo
@@ -22668,6 +22684,260 @@
         nuevoPaso();
         var ar = Math.max(medirItsF(L[0].der, tam, fuente).ar, medirItsF(L[0].izq, tam, fuente).ar);
         agregar(texto(ox, y + ar - lh / 2, r.etiqueta, tam, fuente, TINTA, "left"));
+        x = ox + Math.round(tam * 2);
+      }
+      y = dibujarBloqueF(L, x, y, op, agregar) + lh * 1.2;
+    });
+    if (oculta && oculta.length) {
+      var b = cajaDe(oculta);
+      agregar0(base("rectangle", { x: b.x0, y: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0, strokeColor: "transparent" }));
+    }
+  }
+
+  // ============================================ SISTEMAS DE ECUACIONES LINEALES
+  // (Álgebra lineal) Cada fila es un sistema, con las ecuaciones separadas con
+  // «;»: x + y − z = 7; 4x − y + 5z = 4. Se escribe la matriz ampliada, se la
+  // lleva a la forma reducida por Gauss-Jordan y se vuelve al sistema. Si sobran
+  // incógnitas, las de las columnas sin pivote son libres; si queda 0 = k, no
+  // hay solución.
+  var LETRAS_PARAM = ["t", "s", "r", "k", "p", "q", "m", "h"];
+  function analizarSistemas(op) {
+    var letra = 0;
+    return op.filas.map(function (f) {
+      var r = { color: f.color, errores: [], texto: String(f.texto || "").trim() };
+      try { leerSistema(r); } catch (e) {
+        if (e && e.errorM) r.errores.push(e.errorM); else throw e;
+      }
+      if (r.ok) r.etiqueta = "abcdefghijklmnopqrstuvwxyz".charAt(letra++ % 26) + ")";
+      return r;
+    });
+  }
+  // completa r con { vars, M (la ampliada), escritas (los textos de las ecuaciones),
+  // ordenado: ya está escrito con las incógnitas en orden de un lado y el número del otro }
+  function leerSistema(r) {
+    var ecs = r.texto.replace(/^\{|\}$/g, "").toLowerCase().split(/[;\n]/).map(function (e) { return e.trim(); }).filter(function (e) { return e; });
+    if (!ecs.length) fallaM("Escribí las ecuaciones separadas con «;» (x + y = 3; x − y = 1)");
+    var leidas = ecs.map(function (e, i) {
+      var l = e.split("=");
+      if (l.length !== 2 || !l[0].trim() || !l[1].trim()) fallaM("La ecuación " + (i + 1) + " tiene que ser una igualdad («" + e + "»)");
+      try { return l.map(leerLinM); } catch (x) {
+        if (x && x.errorM) fallaM("Ecuación " + (i + 1) + ": " + x.errorM.replace("el elemento", "la expresión")); else throw x;
+      }
+    });
+    // las incógnitas: x, y, z primero, después las demás como van apareciendo;
+    // las que llevan subíndice, por su número
+    var vars = [];
+    leidas.forEach(function (l, i) {
+      // (del texto, así también cuenta una que se cancela o va con coeficiente 0)
+      (ecs[i].match(/[a-z](?:_?\d+|[₀-₉]+)?/g) || []).map(normNombreM).forEach(function (v) { if (vars.indexOf(v) < 0) vars.push(v); });
+    });
+    if (!vars.length) fallaM("No hay incógnitas: escribilas con letras (x, y, z o x1, x2, x3)");
+    var aparece = vars.slice();
+    var clave = function (v) {
+      var sub = v.slice(1).split("").map(function (c) { return "₀₁₂₃₄₅₆₇₈₉".indexOf(c); }).join("");
+      var xyz = "xyz".indexOf(v[0]);
+      return [xyz < 0 ? 3 + (sub ? v.charCodeAt(0) : 0) : xyz, sub ? +sub : -1, aparece.indexOf(v)];
+    };
+    vars.sort(function (a, b) {
+      var p = clave(a), q = clave(b);
+      return p[0] - q[0] || p[1] - q[1] || p[2] - q[2];
+    });
+    if (ecs.length > MAX_ORDEN_M || vars.length > MAX_ORDEN_M) fallaM("Como máximo, " + MAX_ORDEN_M + " ecuaciones y " + MAX_ORDEN_M + " incógnitas");
+    r.vars = vars;
+    r.M = leidas.map(function (l) {
+      var d = linSumaM(l[0], l[1], true), k = function (v) { var t = d.filter(function (x) { return x.v === v; })[0]; return t ? t.k : fr(0); };
+      return vars.map(k).concat([frNeg(k(""))]);
+    });
+    r.escritas = ecs.map(function (e) {
+      return e.replace(/([a-z])_?(\d+)/g, function (a, v, n) { return v + subindice(n); }).replace(/[-–]/g, "−").replace(/\*/g, "·")
+        .replace(/\s+/g, "").replace(/=/g, " = ").replace(/([^\s(=·\/])([+−])/g, "$1 $2 ");
+    });
+    r.ordenado = r.escritas.every(function (e) {
+      var l = e.replace(/\s+/g, "").split("="), num = "\\d+(?:[.,]\\d+)?(?:\\/\\d+)?";
+      if (!new RegExp("^[+−]?" + num + "$").test(l[1])) return false;
+      if (!new RegExp("^[+−]?(?:" + num + ")?·?[a-z][₀-₉]*(?:[+−](?:" + num + ")?·?[a-z][₀-₉]*)*$").test(l[0])) return false;
+      var pos = l[0].match(/[a-z][₀-₉]*/g).map(function (v) { return vars.indexOf(v); });
+      return pos.every(function (p, i) { return !i || p > pos[i - 1]; });
+    });
+    r.ok = true;
+  }
+  function erroresSistema(t, op, i) {
+    var f = analizarSistemas(op)[i];
+    return f ? f.errores : [];
+  }
+
+  // Se parte del sistema ya resuelto (la matriz reducida) y se lo mezcla con una
+  // matriz inversible de enteros: la solución no tiene fracciones. fácil: 2×2;
+  // media: 3×3 con solución única; difícil: 3 ecuaciones con 3 o 4 incógnitas,
+  // con infinitas soluciones o sin solución, o 4×3 con solución única.
+  function aleatorioSistema(azar, dificultad) {
+    var ent = function (max) { return fr(azar.entero(-max, max)); };
+    function inversible(n, max, det) {
+      for (;;) {
+        var m = rangoM(n).map(function () { return rangoM(n).map(function () { return ent(max); }); }), d = Math.abs(detM(m).n);
+        if (d >= 1 && d <= det) return m;
+      }
+    }
+    // la reducida: identidad en las primeras `rango` columnas, y las demás al azar
+    function reducida(rango, n) {
+      return rangoM(rango).map(function (i) {
+        return rangoM(n + 1).map(function (j) { return j < rango ? fr(i === j ? 1 : 0) : ent(j < n ? 2 : 4); });
+      });
+    }
+    var caso = dificultad === "dificil" ? azar.elegir(["infinitas", "infinitas4", "sin", "sobra"]) : "";
+    for (;;) {
+      var R, n = caso === "infinitas4" ? 4 : dificultad === "facil" ? 2 : 3;
+      if (!caso) R = reducida(n, n);
+      else if (caso === "infinitas4") R = reducida(3, 4);
+      else if (caso === "sobra") R = reducida(3, 3).concat([rangoM(4).map(function () { return fr(0); })]);
+      else R = reducida(2, 3).concat([[fr(0), fr(0), fr(0), fr(caso === "sin" ? azar.elegir([-2, -1, 1, 2]) : 0)]]);
+      var M = prodM(inversible(R.length, caso === "sobra" ? 2 : 3, dificultad === "facil" ? 3 : 2), R);
+      var vars = ["x", "y", "z", "w"].slice(0, n);
+      if (M.some(function (f) { return f.slice(0, n).filter(function (x) { return !frCero(x); }).length < 2; })) continue;
+      if (!trasM(M).slice(0, n).every(function (c) { return !c.every(frCero); })) continue;
+      if (M.some(function (f) { return f.some(function (x) { return Math.abs(x.n) > 15; }); })) continue;
+      return M.map(function (f) {
+        return linTextoM(vars.map(function (v, j) { return { v: v, k: f[j] }; }).filter(function (t) { return !frCero(t.k); }))
+          .replace(/(.)([+−])/g, "$1 $2 ") + " = " + frTexto(f[n]);
+      }).join("; ");
+    }
+  }
+
+  // ------------------------------------------------ dibujo
+  // renglones de celdas detrás de una llave, con las columnas alineadas
+  // (alinear: «d» derecha, «i» izquierda, lo demás centrada)
+  function llaveSisM(celdas, alinear) {
+    var it = MatrizF(celdas);
+    it.delim = "{"; it.gap = 0.28; it.alinear = alinear;
+    return it;
+  }
+  // el sistema de una ampliada: cada incógnita en su columna
+  function sistemaM(M, vars, filasC, color) {
+    var n = vars.length, alin = [];
+    vars.forEach(function () { alin.push("c", "d"); });
+    return llaveSisM(M.map(function (f, i) {
+      var c = filasC && filasC.indexOf(i) >= 0 ? color : null, hay = false, celdas = [];
+      vars.forEach(function (v, j) {
+        var k = f[j];
+        if (frCero(k)) { celdas.push([TF("")], [TF(!hay && j === n - 1 ? "0" : "", c)]); return; }
+        celdas.push([TF(hay ? (k.n < 0 ? "−" : "+") : "", c)], linItsM([{ v: v, k: hay ? frAbs(k) : k }], c));
+        hay = true;
+      });
+      return celdas.concat([[TF(" = ", c)], linItsM(linNumM(f[n]), c)]);
+    }), alin.concat(["c", "d"]));
+  }
+
+  // el desarrollo de un sistema: lista de renglones (LnF). `sinSistema`: ya está
+  // escrito en el enunciado
+  function desarrolloSistema(r, op, P, sinSistema) {
+    var L = [], vars = r.vars, n = vars.length, color = op.colorResultado ? r.color : TINTA;
+    function suelto(it, nt) { var l = LnF(null, null, [it], nt); l.sub = true; L.push(l); return l; }
+    function aviso(t, c) { var l = libreF(LnF(null, null, Array.isArray(t) ? t : [TF(t, c || GUIA)])); l.sub = true; L.push(l); return l; }
+    function solucion(its) { aviso([TF("S = ", color)].concat(its)).caja = color; }
+    if (!sinSistema) {
+      if (!r.ordenado) suelto(llaveSisM(r.escritas.map(function (e) { return e.split("=").reduce(function (a, b) { return [[TF(a.trim())], [TF(" = ")], [TF(b.trim())]]; }); }), ["d", "c", "i"]));
+    }
+    if (!sinSistema || !r.ordenado) {
+      suelto(sistemaM(r.M, vars), r.ordenado ? null : P.nota(["Ordenar: las incógnitas de un lado", "y los números del otro"], TINTA));
+    }
+    // 1) la matriz ampliada y Gauss-Jordan
+    var amp = LnF([TF("(A | B)")], "=", [P.ampliada(r.M, n)], P.nota("Escribir la matriz ampliada", TINTA));
+    amp.sub = true;
+    L.push(amp);
+    var e = escalonarM(r.M, n, false, op.pivoteUno);
+    e.pasos.forEach(function (p, k) {
+      var c = COLORES_PASO_C[k % COLORES_PASO_C.length];
+      L.push(LnF(null, "~", [P.ampliada(p.mat, n, p.filas, c)], P.nota(p.notas, c)));
+    });
+    // 2) 0 = k: no hay solución
+    if (e.absurda !== undefined) {
+      var ceros = vars.map(function (v) { return "0" + v; }).join(" + ");
+      aviso([TF("La fila " + (e.absurda + 1) + " dice que " + ceros + " = ", COLOR_MAL)].concat(linItsM(linNumM(e.mat[e.absurda][n]), COLOR_MAL), [TF(", y eso es absurdo.", COLOR_MAL)]));
+      if (op.clasificar) aviso("rg(A) < rg(A | B): sistema incompatible (no tiene solución).", TINTA);
+      solucion([TF("∅", color)]);
+      return L;
+    }
+    // 3) se vuelve al sistema (sin las filas de ceros)
+    var rango = e.pivotes.length, libres = rangoM(n).filter(function (j) { return e.pivotes.indexOf(j) < 0; });
+    var red = e.mat.slice(0, rango), val = {};
+    suelto(sistemaM(red, vars), P.nota(r.M.length > rango ? ["Volver al sistema", "(las filas de ceros, 0 = 0, no aportan nada)"] : "Volver al sistema", TINTA));
+    if (libres.length) {
+      // x = 3 − 2y − w, con las incógnitas libres del otro lado
+      var despejadas = red.map(function (f) {
+        return linNumM(f[n]).concat(libres.filter(function (j) { return !frCero(f[j]); }).map(function (j) { return { v: vars[j], k: frNeg(f[j]) }; }));
+      });
+      var filaSis = function (v, its) { return [[TF(v)], [TF(" = ")], its]; }, alin = ["d", "c", "i"];
+      var nomLibres = libres.map(function (j) { return vars[j]; });
+      if (despejadas.some(function (d) { return linVarsM(d).length; })) {
+        suelto(llaveSisM(despejadas.map(function (d, i) { return filaSis(vars[e.pivotes[i]], linItsM(d)); }), alin),
+          P.nota(["Despejar las incógnitas de los pivotes;", (libres.length > 1 ? "son libres " : "es libre ") + listaM(nomLibres) + " (sin pivote)"], COLOR_TRAS_M));
+      }
+      var params = nomLibres;
+      if (op.parametros !== "incognitas") {
+        params = LETRAS_PARAM.filter(function (l) { return vars.indexOf(l) < 0; }).slice(0, libres.length);
+        var cP = COLOR_PROD_M, cambio = {};
+        nomLibres.forEach(function (v, i) { cambio[v] = params[i]; });
+        // (solo las letras de los parámetros en el color del paso)
+        var conParam = function (d) {
+          return linItsM(d).map(function (it) { return cambio[it.t] ? TF(cambio[it.t], cP) : it; });
+        };
+        despejadas = despejadas.map(function (d) { return d.map(function (t) { return { v: t.v ? cambio[t.v] : "", k: t.k, antes: t.v }; }); });
+        suelto(llaveSisM(vars.map(function (v, j) {
+          var i = e.pivotes.indexOf(j);
+          return filaSis(v, i < 0 ? [TF(cambio[v], cP)] : conParam(despejadas[i].map(function (t) { return { v: t.antes, k: t.k }; })));
+        }), alin), P.nota("Llamar " + listaM(nomLibres.map(function (v, i) { return v + " = " + params[i]; })), cP));
+      }
+      libres.forEach(function (j, i) { val[vars[j]] = [{ v: params[i], k: fr(1) }]; });
+      e.pivotes.forEach(function (j, i) { val[vars[j]] = despejadas[i]; });
+    } else red.forEach(function (f, i) { val[vars[i]] = linNumM(f[n]); });
+    // 4) la clasificación y el conjunto solución
+    if (op.clasificar) {
+      aviso("rg(A) = rg(A | B) = " + rango + " y hay " + n + (n > 1 ? " incógnitas" : " incógnita") + ": sistema compatible " +
+        (libres.length ? "indeterminado (infinitas soluciones)." : "determinado (solución única)."), TINTA);
+    }
+    var tupla = [TF("{(", color)];
+    if (n === 1) tupla = [TF("{", color)];
+    vars.forEach(function (v, j) { tupla = tupla.concat(j ? [TF("; ", color)] : [], linItsM(val[v], color)); });
+    tupla.push(TF((n === 1 ? "" : ")") + (libres.length ? " / " + params.join(", ") + " ∈ ℝ" : "") + "}", color));
+    solucion(tupla);
+    if (op.verificar) {
+      aviso("Verificación:");
+      r.M.forEach(function (f) {
+        var its = [];
+        vars.forEach(function (v, j) {
+          var k = f[j], ab = frAbs(k), neg = k.n < 0, hay = its.length > 0, x = val[v];
+          if (frCero(k)) return;
+          if (hay || neg) its.push(TF(hay ? (neg ? " − " : " + ") : "−"));
+          if (!frUno(ab)) its = its.concat(itF(itemRac(ab)), [TF(" · ")], linParM(x));
+          else its = its.concat(hay || neg ? linParM(x, null, !neg) : linItsM(x));
+        });
+        L.push(LnF(its.length ? its : [TF("0")], "=", linItsM(linNumM(f[n])).concat([MarcaF(true)])));
+      });
+    }
+    return L;
+  }
+
+  function generarSistemas(op, ox, oy, agregar) {
+    var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20, lh = tam * fuente.lh;
+    var y = oy, P = piezasM(op), agregar0 = agregar, oculta = null;
+    var sis = analizarSistemas(op).filter(function (r) { return r.ok; }), varios = sis.length > 1;
+    var practica = sis.length ? encabezadoPractica("sistemas", op) : null;
+    if (practica) {
+      var agregarEn = function (e) { e.__enunciado = true; return agregar0(e); };
+      var tamE = Math.max(20, tam), lhE = tamE * fuente.lh;
+      nuevoPaso();
+      agregarEn(texto(ox, y, practica, tamE, fuente, TINTA, "left")); y += lhE;
+      agregarEn(texto(ox, y, "Resolver el siguiente sistema de ecuaciones lineales por el algoritmo de Gauss-Jordan:", tamE, fuente, TINTA, "left")); y += lhE * 1.2;
+      var enun = [sistemaM(sis[0].M, sis[0].vars)], m = medirItsF(enun, tam, fuente);
+      dibujarItsF(enun, ox + tam, y + m.ar, TINTA, tam, fuente, agregarEn);
+      y += m.ar + m.ab + lhE * 1.4;
+      if (op.soloEnunciado) { oculta = []; agregar = function (e) { oculta.push(e); return e; }; }
+    }
+    sis.forEach(function (r) {
+      var x = ox, L = desarrolloSistema(r, op, P, !!practica);
+      if (varios) {
+        nuevoPaso();
+        agregar(texto(ox, y + medirItsF(L[0].der, tam, fuente).ar - lh / 2, r.etiqueta, tam, fuente, TINTA, "left"));
         x = ox + Math.round(tam * 2);
       }
       y = dibujarBloqueF(L, x, y, op, agregar) + lh * 1.2;
@@ -24230,6 +24500,46 @@
       },
     },
 
+    sistemas: {
+      titulo: "Sistemas de ecuaciones lineales",
+      dibujo: "sistema",
+      clave: "pizarra-generador-sistemas",
+      defecto: {
+        filas: [{ texto: "x + y + z = 6; 2x − y + z = 3; x + 2y − z = 2", color: COLORES[0] }],
+        pivoteUno: true, clasificar: true, parametros: "letras", verificar: false, notas: true, colorResultado: true,
+        tamTexto: "M", fuente: "normal",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
+      },
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioSistema,
+      agregarFila: "+ Sistema",
+      placeholder: "Ej: x + y = 3; 2x − y = 0",
+      simbolos: [[";", "; ", "Otra ecuación del sistema"], ["=", " = ", "Igual"], ["−", " − ", "Menos"],
+        ["x₁", "x₁", "Incógnita con subíndice (también x1)"], ["x₂", "x₂", "También x2"], ["x₃", "x₃", "También x3"], ["x₄", "x₄", "También x4"]],
+      ayuda: "Cada fila es un sistema, con las ecuaciones separadas con punto y coma: x + y − z = 7; 4x − y + 5z = 4. " +
+        "Las incógnitas son letras (x, y, z, w) o letras con subíndice (x1, x2, x3), y los coeficientes, enteros, fracciones " +
+        "(1/2x) o decimales; hasta 6 ecuaciones y 6 incógnitas. Puede haber incógnitas de los dos lados: primero se ordena. " +
+        "Se resuelve por Gauss-Jordan sobre la matriz ampliada (A | B), con la operación de filas de cada paso, y se indica si " +
+        "tiene solución única, infinitas o ninguna. Seleccioná un sistema ya insertado para editarlo.",
+      erroresFila: erroresSistema,
+      posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 250 }; },
+      generar: generarSistemas,
+      opciones: function (ui, op) {
+        var tam = Object.keys(TAMANOS).map(function (k) { return [k, k]; });
+        ui.arriba(function () {
+          ui.chk("Intercambiar filas para tener un 1 de pivote", "pivoteUno");
+          ui.chk("Clasificar el sistema con los rangos", "clasificar");
+          ui.seg("Infinitas soluciones", "parametros", [["letras", "Con parámetros t, s", "y = t, con t ∈ ℝ"],
+            ["incognitas", "Con las incógnitas libres", "y ∈ ℝ"]], true);
+          ui.chk("Verificar la solución en cada ecuación", "verificar");
+          ui.chk("Escribir qué se hace en cada paso", "notas");
+        });
+        ui.seg("Texto", "tamTexto", tam);
+        ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
+        ui.chk("Resultado en el color del sistema", "colorResultado");
+      },
+    },
+
     simpLogica: genSimp("logica", {
       clave: "pizarra-generador-simp-logica",
       filas: [{ texto: "¬(p → q) ∨ (p ∧ q)", color: COLORES[0] }],
@@ -24606,6 +24916,26 @@
         ej("Infinitas soluciones", "Las matrices que conmutan con A", fi(["1 1; 0 1", "x y; z w"], "A · B = B · A")),
       ];
     })(),
+    sistemas: (function () {
+      var uno = ["x1 + x2 − x3 = 7; 4x1 − x2 + 5x3 = 4; 6x1 + x2 + 3x3 = 20",
+        "x1 − 2x2 + x3 + x4 = 2; 3x1 + 2x3 − 2x4 = −8; 4x2 − x3 − x4 = 1; 5x1 + 3x3 − x4 = −3",
+        "x + 2y − z + 3w = 3; 2x + 4y + 4z + 3w = 3; 3x + 6y − z + 5w = 1",
+        "x + y = 4; z + v = 1; v + u = 6; u + x = 2",
+        "x + 2y − z + 3w = 3; 2x + 4y + 4z + 3w = 9; 3x + 6y − z + 8w = 10",
+        "2x + 3y − 3z − 2w = 1; 3x − 2y + 2z + w = 5; 5x − 3y − z − 3w = 6",
+        "x + 2y + 2z = 2; 3x − 2y − z = 5; 2x − 5y + 3z = −4; x + 4y + 6z = 0"];
+      var fs = function (t) { return { filas: filasEj([t]) }; };
+      return uno.map(function (t, i) {
+        var v = { filas: [{ texto: t, color: COLORES[0] }] }, r = analizarSistemas(v)[0];
+        return ej("Ejercicio 10 " + "abcdefg"[i] + ")", r.M.length + " ecuaciones con " + r.vars.length + " incógnitas", fs(t));
+      }).concat([
+        ej("Solución única", "2 ecuaciones con 2 incógnitas", fs("x + 2y = 5; 3x − y = 1")),
+        ej("Infinitas soluciones", "Una ecuación es combinación de las otras", fs("x + y + z = 6; x − y + 2z = 5; 2x + 3z = 11")),
+        ej("Sin solución", "Queda 0 = k", fs("x + y + z = 1; x − y + 2z = 2; 2x + 3z = 5")),
+        ej("Homogéneo", "Términos independientes nulos", fs("x + 2y − z = 0; 2x − y + 3z = 0; 3x + y + 2z = 0")),
+        ej("Hay que ordenarlo", "Incógnitas de los dos lados", fs("2x = 3 − y; y + 4 = x + 1")),
+      ]);
+    })(),
     complejos: [
       ej("Expresiones con números complejos", "1/(1 + i), (2 + i)² e i⁷", { filas: [
         { nombre: "z₁", texto: "1/(1 + i)", color: COLORES[0] }, { nombre: "z₂", texto: "(2 + i)^2", color: COLORES[1] },
@@ -24777,7 +25107,7 @@
   Object.keys(EJEMPLOS).forEach(function (k) { GEN[k].ejemplos = EJEMPLOS[k]; });
 
   // orden de las pestanas del panel (la primera es la que se abre por defecto)
-  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "igualdadMatrices", "ecMatriciales"];
+  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "igualdadMatrices", "ecMatriciales", "sistemas"];
   // nombre e icono (un simbolo) de cada generador en el menu desplegable
   // panel: titulo del panel cuando no es el nombre del item (los items solos
   // en su seccion no repiten el nombre de la seccion)
@@ -24813,6 +25143,7 @@
     matrices: { nombre: "Operaciones con matrices", icono: "[ ]" },
     igualdadMatrices: { nombre: "Igualdad con incógnitas", panel: "Igualdad de matrices con incógnitas", icono: "xy" },
     ecMatriciales: { nombre: "Ecuaciones matriciales", icono: "AX" },
+    sistemas: { nombre: "Gauss-Jordan", panel: "Sistemas de ecuaciones: Gauss-Jordan", icono: "{" },
     // no es un generador: abre el panel de hojas.js
     hojas: { nombre: "Hojas A4", icono: "A4", externo: true },
     // no es un generador: abre un archivo .json de solucion (solucionario.js)
@@ -24829,6 +25160,7 @@
   };
   var MENU_LINEAL = [
     { grupo: "Matrices", seccion: true, items: ["matrices", "igualdadMatrices", "ecMatriciales"] },
+    { grupo: "Sistemas de ecuaciones", seccion: true, items: ["sistemas"] },
     MENU_OTROS,
   ];
   function materiaActual() {

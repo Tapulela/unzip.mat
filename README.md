@@ -155,7 +155,7 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   (Unidad 7)» (Formas y operaciones, Raíces n-ésimas). Al elegir uno se abre el panel
   con ese generador. Arriba del menú, un botón muestra la materia («Matemática discreta») y
   ofrece cambiar a la otra («Álgebra lineal»); cada materia tiene sus secciones (en
-  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Igualdad con incógnitas y Ecuaciones matriciales) y «Otros» está en las
+  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan) y «Otros» está en las
   dos. La materia elegida se recuerda (`localStorage`, `pizarra-materia`).
   **Operaciones con matrices**: cada fila es una matriz con su nombre (`1 0; 2 −1`: filas
   con «;», elementos con espacios; enteros, fracciones o decimales) o una operación con
@@ -194,7 +194,18 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   traspone antes). Si A no es cuadrada o no es invertible, se sigue con Gauss-Jordan: no
   hay solución (queda 0 = k) o hay infinitas (con parámetros t, s...). Opcional:
   verificación. «Practicar»: fácil (2×2 y B columna), media (2×2, X a un lado u otro) y
-  difícil (3×3, o A no invertible); cuando hay solución única, es entera. Uno de ellos genera una recta real con intervalos (fracciones, π, √, ∞, uniones). Se inserta como elementos nativos agrupados
+  difícil (3×3, o A no invertible); cuando hay solución única, es entera.
+  **Sistemas de ecuaciones (Gauss-Jordan)**: cada fila es un sistema, con las ecuaciones
+  separadas con «;» (`x + y − z = 7; 4x − y + 5z = 4`; las incógnitas, x, y, z, w... o x1, x2,
+  x3; hasta 6 × 6). Si hay incógnitas de los dos lados o desordenadas, primero se ordena. Se
+  escribe la matriz ampliada (A | B), se la reduce con la operación de filas de cada paso y se
+  vuelve al sistema; con infinitas soluciones se despeja y las incógnitas sin pivote pasan a
+  ser parámetros (t, s... o quedan como incógnitas libres), y si queda 0 = k no hay solución.
+  Opcional: intercambiar filas para tener un 1 de pivote, clasificar con los rangos y verificar
+  en cada ecuación. Ejemplos: los siete sistemas del ejercicio 10. «Practicar»: fácil (2×2),
+  media (3×3) y difícil (infinitas soluciones, sin solución o 4×3); los datos de la solución
+  son enteros.
+  Uno de los generadores de Matemática discreta genera una recta real con intervalos (fracciones, π, √, ∞, uniones). Se inserta como elementos nativos agrupados
   (flecha, marcas, rayado, corchetes/paréntesis y textos), así que se sincroniza
   con la sala y se puede editar. Las opciones quedan en `customData` del grupo:
   al seleccionar la recta con el panel abierto, se regenera en vivo. Con el panel
