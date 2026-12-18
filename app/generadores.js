@@ -6470,6 +6470,37 @@
     });
     return res;
   }
+  // Una cuenta más ancha que la hoja: sus partes, cortada antes de un «+», un «−» o un
+  // «=» que no esté adentro de un paréntesis (ni de |...|); con `corchetes`, sí
+  // adentro de [...]. Cada parte es { its, w }; una que no se puede cortar más puede
+  // seguir sin entrar.
+  function cortarCuentaF(its, ancho, tam, fuente, corchetes) {
+    var trozos = [[]], prof = 0, barra = false;
+    its.forEach(function (it) {
+      if (typeof it.t !== "string" || it.tachar) { trozos[trozos.length - 1].push(it); return; }
+      var desde = 0, t = it.t;
+      for (var k = 0; k < t.length; k++) {
+        var c = t[k];
+        if (c === "(" || c === "[" && !corchetes) prof++;
+        else if (c === ")" || c === "]" && !corchetes) prof--;
+        else if (c === "|") barra = !barra;
+        else if (!prof && !barra && /[+−=]/.test(c) && k && t[k - 1] === " " && (t[k + 1] === " " || k === t.length - 1)) {
+          var antes = t.slice(desde, k).replace(/\s+$/, "");
+          if (antes) trozos[trozos.length - 1].push(Object.assign({}, it, { t: antes }));
+          if (trozos[trozos.length - 1].length) trozos.push([]);
+          desde = k;
+        }
+      }
+      var resto = t.slice(desde);
+      if (resto) trozos[trozos.length - 1].push(desde ? Object.assign({}, it, { t: resto }) : it);
+    });
+    var partes = [];
+    trozos.forEach(function (z) {
+      var u = partes[partes.length - 1], junta = u && u.its.concat([TF(" ")], z), w = u && medirItsF(junta, tam, fuente).w;
+      if (u && w <= ancho) { u.its = junta; u.w = w; } else partes.push({ its: z, w: medirItsF(z, tam, fuente).w });
+    });
+    return partes;
+  }
   // renglon de una bifurcacion: «x₁ = ...» con una flecha desde la llave
   // del renglon anterior marcado con `llave`
   function ramaF(etiqueta, der, nota) {
@@ -7352,14 +7383,56 @@
       if (!l.sumar || !i) return;
       grupos[l.grupo].w = Math.max(grupos[l.grupo].w, wIzqF(l) + tam * 1.4, wIzqF(lineas[i - 1]) + tam * 1.4);
     });
+    // las flechas y los corchetes de cada paso salen de los renglones enteros
+    var marcasL = new Map();
+    lineas.forEach(function (l, i) { marcasL.set(l, { fcom: factorComunF(l, lineas[i + 1]), dist: distributivaF(l, lineas[i + 1]) }); });
+    if (op.anchoHoja) lineas = entrarEnHoja(lineas);
+    // en una hoja A4, la cuenta que no entra sigue en otro renglón, desde el «=»; lo
+    // que no se puede cortar (una matriz, un vector, un renglón con flechas) va con la
+    // letra más chica, hasta un 60 %
+    function entrarEnHoja(lista) {
+      var res = [];
+      lista.forEach(function (l, i) {
+        var ant = lista[i - 1], sg = lista[i + 1], mk = marcasL.get(l);
+        var ancho = op.notasMax - (l.rel === null ? x : x + grupos[l.grupo].w + wIg) - (l.caja ? tam * 0.45 : 0);
+        var w = medirItsF(l.der, tam, fuente).w;
+        res.push(l);
+        if (w <= ancho + 1 || l.rama) return;
+        var achicar = function (q) {
+          // sin primer miembro, antes de bajar del 75 % se corre a la izquierda lo que
+          // haga falta, en el lugar libre debajo del primer miembro de arriba
+          var t = tam, libre = q.izq || q.rel === null ? 0 : grupos[q.grupo].w, w1;
+          while ((w1 = medirItsF(q.der, t, fuente).w) > ancho + 1 + (t <= tam * 0.75 ? libre : 0) && t > tam * 0.6) t--;
+          if (t < tam) q.tamDer = t;
+          if (libre && w1 > ancho + 1) q.corre = Math.min(libre, w1 - ancho);
+        };
+        var fijo = mk.fcom || mk.dist || l.arriba || l.marcar || l.reemplazos || l.sumar || l.caja || l.llave || l.destino || ant && ant.reemplazos || sg && sg.sumar;
+        var partes = fijo ? [] : cortarCuentaF(l.der, ancho, tam, fuente);
+        var peor = function (ps) { return Math.max.apply(null, ps.map(function (p) { return p.w; })); };
+        if (partes.length && peor(partes) > ancho + 1) {
+          var conC = cortarCuentaF(l.der, ancho, tam, fuente, true);
+          if (peor(conC) < peor(partes)) partes = conC;
+        }
+        if (partes.length < 2) { achicar(l); return; }
+        res.pop();
+        partes.forEach(function (p, j) {
+          var q = j ? LnF(null, l.rel === null ? null : "", p.its, null, l.color) : Object.assign({}, l, { der: p.its });
+          if (j) { q.grupo = l.grupo; q.sigue = true; }
+          achicar(q);
+          res.push(q);
+        });
+      });
+      return res;
+    }
     // donde empiezan y terminan los items de..a de la lista (sin los espacios de
     // adelante ni de atras), desde el principio de la lista
-    function tramoLista(lst, de, a) {
+    function tramoLista(lst, de, a, tamL) {
+      var tam1 = tamL || tam;
       var k0 = lst.indexOf(de), k1 = lst.indexOf(a);
-      var antes = medirItsF(lst.slice(0, k0), tam, fuente).w, primero = lst[k0], ultimo = lst[k1];
-      if (primero.t) antes += medir(primero.t.slice(0, primero.t.length - primero.t.replace(/^\s+/, "").length), tam, fuente);
-      var hasta = medirItsF(lst.slice(0, k1 + 1), tam, fuente).w;
-      if (ultimo.t) hasta -= medir(ultimo.t.slice(ultimo.t.replace(/\s+$/, "").length), tam, fuente);
+      var antes = medirItsF(lst.slice(0, k0), tam1, fuente).w, primero = lst[k0], ultimo = lst[k1];
+      if (primero.t) antes += medir(primero.t.slice(0, primero.t.length - primero.t.replace(/^\s+/, "").length), tam1, fuente);
+      var hasta = medirItsF(lst.slice(0, k1 + 1), tam1, fuente).w;
+      if (ultimo.t) hasta -= medir(ultimo.t.slice(ultimo.t.replace(/\s+$/, "").length), tam1, fuente);
       return [antes, hasta];
     }
     // la flecha de un «marcar» baja derecho desde el medio de lo marcado: si el
@@ -7385,7 +7458,7 @@
     if (!arriba && op.notas && op.notasMax) {
       var finX = [], xLl0 = x;
       lineas.forEach(function (l) {
-        var xRel0 = x + grupos[l.grupo].w, w0 = medirItsF(l.der, tam, fuente).w;
+        var xRel0 = x + grupos[l.grupo].w - (l.corre || 0), w0 = medirItsF(l.der, l.tamDer || tam, fuente).w;
         var xs0 = l.rama ? xLl0 + tam * 4 : l.rel === null ? x : xRel0 + wIg + (l.sepCaja ? tam * 0.4 : 0);
         var xIni0 = Array.isArray(l.izq) ? xRel0 - medirItsF(l.izq, tam, fuente).w - medir(" ", tam, fuente)
           : l.izq ? xRel0 - medir(l.izq + " ", tam, fuente) : xs0;
@@ -7422,15 +7495,16 @@
       }
     }
     var filas = [], yy = y, der = 0;
+    // (cada renglón puede ir con la letra más chica: l.tamDer, ver entrarEnHoja)
     // la llave de una bifurcacion empieza donde empieza lo escrito en su
     // renglon (no en el borde del bloque) y sus ramas cuelgan desde ahi: asi
     // queda igual con el desarrollo entero que partido entre hojas
     var xLlave = x;
     // distributiva: flechas curvas del factor a cada termino (arriba; si el
     // factor es una suma, las de su 2.º termino van abajo)
-    var fcom = lineas.map(function (l, i) { return factorComunF(l, lineas[i + 1]); });
+    var fcom = lineas.map(function (l) { return marcasL.has(l) ? marcasL.get(l).fcom : null; });
     var dist = lineas.map(function (l, i) {
-      var d = distributivaF(l, lineas[i + 1]);
+      var d = marcasL.has(l) ? marcasL.get(l).dist : null;
       if (d) {
         d.arriba = true;
         d.abajo = d.marcas.some(function (mk) { return !mk.enNum && mk.factor.length > 1; });
@@ -7451,8 +7525,8 @@
       if (fcom[i]) yy += tam * 0.65;
       // llaves por encima (`arriba`): lugar para la llave y su texto
       if (l.arriba) yy += tam * 0.55 + (l.arriba.some(function (s) { return s.texto; }) ? hN : tam * 0.1);
-      var xRel = x + grupos[l.grupo].w, xDer = xRel + wIg;
-      var m = medirItsF(l.der, tam, fuente), xs = l.rama ? xLlave + tam * 4 : l.rel === null ? x : xDer + (l.sepCaja ? tam * 0.4 : 0);
+      var xRel = x + grupos[l.grupo].w - (l.corre || 0), xDer = xRel + wIg;
+      var m = medirItsF(l.der, l.tamDer || tam, fuente), xs = l.rama ? xLlave + tam * 4 : l.rel === null ? x : xDer + (l.sepCaja ? tam * 0.4 : 0);
       var xIni = xs;
       if (Array.isArray(l.izq)) {
         var mi = medirItsF(l.izq, tam, fuente);
@@ -7526,12 +7600,12 @@
       if (l.caja) {
         // recuadro con esquinas redondeadas alrededor de lo escrito (sin las marcas)
         var sinMarcas = l.der.filter(function (it) { return !it.marca; });
-        var wc = medirItsF(sinMarcas, tam, fuente).w, pc = tam * 0.45;
+        var wc = medirItsF(sinMarcas, l.tamDer || tam, fuente).w, pc = tam * 0.45;
         var yA = f.mid - f.m.ar, yB = f.mid + f.m.ab;
         // las raices y los exponentes se dibujan aparte y pueden ocupar mas que
         // sus caracteres (√2 al final del renglon): el recuadro llega hasta lo
         // que de verdad queda dibujado
-        dibujarItsF(sinMarcas, f.xs, f.mid, col, tam, fuente, function (e) {
+        dibujarItsF(sinMarcas, f.xs, f.mid, col, l.tamDer || tam, fuente, function (e) {
           expandirRaices(e).forEach(function (q) {
             var x1 = q.points ? q.x + Math.max.apply(null, q.points.map(function (pt) { return pt[0]; })) : q.x + q.width;
             wc = Math.max(wc, x1 - f.xs);
@@ -7549,7 +7623,7 @@
         var xt = f.xL + tam * 0.9;
         agregar(trazo([[xt, f.mid], [f.xs - tam * 0.4, f.mid]], { type: "arrow", endArrowhead: "arrow", strokeColor: TINTA, strokeWidth: 1.5 }));
       }
-      dibujarItsF(l.der, f.xs, f.mid, col, tam, fuente, agregar);
+      dibujarItsF(l.der, f.xs, f.mid, col, l.tamDer || tam, fuente, agregar);
       if (l.sumar && i) {
         // suma en columna: el signo a la izquierda, entre las dos ecuaciones,
         // y la raya debajo de la segunda, de lado a lado de las dos y de la
@@ -7565,7 +7639,7 @@
       // posicion de los terminos de..a (sin los espacios de adelante ni de atras)
       function tramoX(de, a, enIzq) {
         var x0 = enIzq ? f.xRel - medirItsF(l.izq, tam, fuente).w - medir(" ", tam, fuente) : f.xs;
-        var t = tramoLista(enIzq ? l.izq : l.der, de, a);
+        var t = tramoLista(enIzq ? l.izq : l.der, de, a, enIzq ? 0 : l.tamDer);
         return [x0 + t[0], x0 + t[1]];
       }
       llavesL.forEach(function (L1) {
@@ -7633,7 +7707,7 @@
           if (!hDe || !hA) return;
           var xo = tramoX(rz.de, rz.a, rz.enIzq);
           var x0H = rz.hacia.enIzq ? fR.xRel - medirItsF(sgR.izq, tam, fuente).w - medir(" ", tam, fuente) : fR.xs;
-          var tH = tramoLista(lstH, hDe, hA), xh = [x0H + tH[0], x0H + tH[1]];
+          var tH = tramoLista(lstH, hDe, hA, rz.hacia.enIzq ? 0 : sgR.tamDer), xh = [x0H + tH[0], x0H + tH[1]];
           var yb = f.mid + f.m.ab + tam * 0.1, yu = fR.mid - fR.m.ar - tam * 0.1, pr = tam * 0.22;
           var une = { pizarraUne: tam * 0.6 };
           var e1 = trazo([[xo[0], yb - pr], [xo[0], yb], [xo[1], yb], [xo[1], yb - pr]], { strokeColor: rz.color, strokeWidth: 1.5 });

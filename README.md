@@ -749,8 +749,11 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   Los generadores de Álgebra lineal, insertados dentro de una hoja, se acomodan a su ancho
   (`anchoPara`, que `aplicar` les pasa como `op.anchoHoja`, sin guardarla): las notas que
   no entran al costado van arriba de su renglón, y las consignas y las frases largas
-  siguen en otro renglón. Una cuenta más ancha que la hoja no se corta (se marca en
-  rojo): con la escala al 80 % o el texto en S suele entrar.
+  siguen en otro renglón. Una cuenta más ancha que la hoja también sigue abajo, desde el
+  «=» y empezando con su signo (`cortarCuentaF`); lo que no se puede cortar (una matriz,
+  un vector, un renglón con flechas) va con la letra más chica, hasta un 60 %, y si hace
+  falta se corre a la izquierda, debajo del primer miembro. Con el texto en L o
+  XL algo puede no entrar igual: se marca en rojo.
   Cabecera y pie de página: «Crear cabecera y pie» agrega dos marcos especiales
   («Cabecera» y «Pie de página», con `customData.pizarraBanda`) del ancho del área útil
   del papel y del alto elegido (predeterminados 15 y 12 mm), arriba de la Hoja 1. Se
