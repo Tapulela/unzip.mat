@@ -25943,7 +25943,7 @@
         }
         H.esp(0.3);
         var poner = function (t, x, ext) { var f = figuraG(x, r.P, op, ext); f.titulo = t; figs.push(f); };
-        if (en !== "dibujo" || op.completo || op.complemento) poner(r.nombre, g, {});
+        if (en !== "dibujo" || op.completo || op.complemento) poner(r.nombre, g, { nombres: r.rotulos });
         if (op.completo) poner(Kn, K, { de: function (i) { return K.E[i].deG || !op.complemento ? null : { color: cG, trazos: true }; } });
         if (op.complemento) poner(r.nombre + "' (complemento)", C, { color: cG });
         H.banda(figs);
@@ -26137,7 +26137,9 @@
     if (!rs.length) return;
     var varios = rs.length > 1, practica = encabezadoPractica(tipo, op), enun = !!(practica || op.enunciado);
     rs.forEach(function (r) {
-      var nombres = r.g.conNombres || !!(spec.nombres && spec.nombres(op, r.g)) || !!op.nombresAristas;
+      // "auto": si los tienen escritos o si la resolución los usa (incidencia, caminos con paralelas)
+      var nombres = op.rotulosAristas === "si" || (op.rotulosAristas !== "no" && (r.g.conNombres || !!(spec.nombres && spec.nombres(op, r.g))));
+      r.rotulos = nombres;
       // ext: { P (otra ubicación), recorrido (se resalta, con el orden de las aristas), color }
       r.figura = function (ext) {
         ext = ext || {};
@@ -26281,7 +26283,7 @@
   function genG(tipo, def) {
     var defecto = { enunciado: true, filas: def.filas, dato: "conjuntos", tipoGrafo: "auto" };
     Object.keys(def.defecto).forEach(function (k) { defecto[k] = def.defecto[k]; });
-    [["notas", true], ["forma", "auto"], ["vertices", "puntos"], ["nombresAristas", false], ["tamGrafo", "medio"], ["tamTexto", "M"], ["fuente", "normal"],
+    [["notas", true], ["forma", "auto"], ["vertices", "puntos"], ["rotulosAristas", "auto"], ["tamGrafo", "medio"], ["tamTexto", "M"], ["fuente", "normal"],
       ["semilla", ""], ["dificultad", "media"], ["practica", false], ["soloEnunciado", false]].forEach(function (q) { defecto[q[0]] = q[1]; });
     return {
       titulo: def.titulo, dibujo: "dibujo", femenino: false, clave: "pizarra-generador-" + tipo, enunciadoDibujado: true, defecto: defecto,
@@ -26315,7 +26317,7 @@
         ui.seg("Texto", "tamTexto", Object.keys(TAMANOS).map(function (k) { return [k, k]; }));
         ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
         ui.seg("Aristas", "tipoGrafo", [["auto", "Según se escriben", "{A, B} sin sentido y (A, B) con sentido"], ["no", "No dirigido"], ["si", "Dirigido"]]);
-        ui.chk("Escribir el nombre de las aristas en el dibujo (e₁, e₂...)", "nombresAristas");
+        ui.seg("Nombres e₁, e₂", "rotulosAristas", [["auto", "Si hace falta", "Cuando se escribieron (e1: AB) o la resolución los usa"], ["si", "Siempre", "e₁, e₂..."], ["no", "Nunca"]]);
         ui.chk("Escribir las definiciones y las explicaciones", "notas");
       },
     };
