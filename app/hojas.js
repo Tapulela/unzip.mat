@@ -721,6 +721,17 @@
     return { dx: util.x0 - b.x0, dy: y - b.y0, frameId: f.id };
   }
 
+  // Ancho util para un dibujo de los generadores: si es nuevo (marcoId null), el de
+  // la hoja del centro de la vista; si no, lo que queda en su hoja desde x. 0 si no
+  // esta en una hoja.
+  function anchoPara(todos, st, marcoId, x) {
+    var z = st.zoom.value, cx = -st.scrollX + st.width / z / 2, cy = -st.scrollY + st.height / z / 2;
+    var f = hojasDe(todos).filter(function (h) { return marcoId === null ? adentro(h, cx, cy) : h.id === marcoId; })[0];
+    if (!f) return 0;
+    var util = areaUtil(f, bandasDe(todos)), w = util.x1 - (marcoId === null ? util.x0 : Math.max(x, util.x0));
+    return w > 0 ? w : 0;
+  }
+
   // «Repartir en hojas»: corta la seleccion en renglones (bloques cuya franja
   // vertical no se superpone con otra) y pasa a las hojas siguientes lo que no
   // entra en el area util. Lo que esta agrupado aparte (y los textos de sus
@@ -764,6 +775,17 @@
       if (ult && un.y0 < ult.y1 - 0.5) { ult.els = ult.els.concat(un.els); ult.y1 = Math.max(ult.y1, un.y1); }
       else bloques.push({ els: un.els.slice(), y0: un.y0, y1: un.y1 });
     });
+    // una nota escrita arriba de su renglon (solo textos mas chicos que el
+    // principal, pegados a lo que sigue) no queda sola al pie de la hoja
+    var letras = {}, principal = 0;
+    sel.forEach(function (e) { if (e.type === "text") letras[e.fontSize] = (letras[e.fontSize] || 0) + 1; });
+    for (var t in letras) if (!principal || letras[t] > letras[principal]) principal = +t;
+    for (var q = bloques.length - 2; q >= 0; q--) {
+      var nb = bloques[q], sg = bloques[q + 1];
+      if (sg.y0 - nb.y1 < principal * 0.6 && nb.els.every(function (e) { return e.type === "text" && e.fontSize < principal; })) {
+        bloques.splice(q, 2, { els: nb.els.concat(sg.els), y0: nb.y0, y1: sg.y1 });
+      }
+    }
 
     var total = cajaDeLista(sel);
     var inicio = hojas.filter(function (f) {
@@ -2212,7 +2234,7 @@
     window.__pizarraHojas = {
       abrir: function () { panel.alternar(true); },
       cerrar: function () { if (panel.abierto) panel.alternar(false); },
-      lugarPara: lugarPara,
+      lugarPara: lugarPara, anchoPara: anchoPara,
       // para solucionario.js: crear hojas con los margenes del panel y saber su area util
       marco: marco, areaUtil: areaUtil, hojasDe: hojasDe, bandasDe: bandasDe, nuevasBandas: nuevasBandas,
       bandasDeHoja: bandasDeHoja,

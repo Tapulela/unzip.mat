@@ -742,7 +742,13 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   al comienzo de su área útil. Usa las hojas siguientes si están vacías; si no, inserta
   hojas nuevas después y corre a la derecha, con su contenido y renumeradas, las que
   siguen. El grupo común a toda la selección (un dibujo de los generadores) se parte en
-  un grupo por hoja y deja de estar vinculado a su generador.
+  un grupo por hoja y deja de estar vinculado a su generador. Una nota escrita arriba
+  de su renglón no queda sola al pie de la hoja.
+  Los generadores de vectores, insertados dentro de una hoja, se acomodan a su ancho
+  (`anchoPara`, que `aplicar` les pasa como `op.anchoHoja`, sin guardarla): las notas que
+  no entran al costado van arriba de su renglón, y las consignas y las frases largas
+  siguen en otro renglón. Una cuenta más ancha que la hoja no se corta (se marca en
+  rojo): con la escala al 80 % o el texto en S suele entrar.
   Cabecera y pie de página: «Crear cabecera y pie» agrega dos marcos especiales
   («Cabecera» y «Pie de página», con `customData.pizarraBanda`) del ancho del área útil
   del papel y del alto elegido (predeterminados 15 y 12 mm), arriba de la Hoja 1. Se

@@ -6434,6 +6434,35 @@
   function RzF(x) { return { raiz: itF(x) }; }
   function LnF(izq, rel, der, nota, color) { return { izq: izq, rel: rel, der: itF(der), nota: nota, color: color }; }
   function libreF(l) { l.libre = true; return l; }
+  // las frases (renglones libres) más largas que `ancho` siguen en otro renglón:
+  // se cortan entre palabras, sin partir una fracción ni un paréntesis. Lo que
+  // sigue (`sigue`) es parte del mismo paso al animar.
+  function cortarLibresF(lineas, ancho, tam, fuente) {
+    var res = [];
+    lineas.forEach(function (l) {
+      if (!l.libre || l.rel !== null || l.izq || medirItsF(l.der, tam, fuente).w <= ancho) { res.push(l); return; }
+      var piezas = [], partes = [[]];
+      l.der.forEach(function (it) {
+        if (typeof it.t !== "string") { piezas.push(it); return; }
+        (it.t.match(/\s*\S+\s*?(?=\s|$)|\s+/g) || []).forEach(function (t) { piezas.push(Object.assign({}, it, { t: t })); });
+      });
+      piezas.forEach(function (p) {
+        var act = partes[partes.length - 1];
+        // (solo donde hay un espacio)
+        if (act.length && /^\s/.test(p.t || "") && medirItsF(act.concat([p]), tam, fuente).w > ancho) {
+          p.t = p.t.replace(/^\s+/, "");
+          partes.push(p.t ? [p] : []);
+        } else act.push(p);
+      });
+      partes.filter(function (p) { return p.length; }).forEach(function (p, i) {
+        if (!i) { res.push(Object.assign({}, l, { der: p })); return; }
+        var q = libreF(LnF(null, null, p));
+        q.sigue = true; q.color = l.color;
+        res.push(q);
+      });
+    });
+    return res;
+  }
   // renglon de una bifurcacion: «x₁ = ...» con una flecha desde la llave
   // del renglon anterior marcado con `llave`
   function ramaF(etiqueta, der, nota) {
@@ -7466,6 +7495,8 @@
       if (notaArr[i] && l.nota) {
         // arriba del renglon, desde el «=» (o desde donde empieza lo escrito)
         var xna = l.rel ? f.xRel : l.izq ? x : f.xs;
+        // si ahí se sale de la hoja, más a la izquierda
+        if (op.notasMax) xna = Math.max(x, Math.min(xna, op.notasMax - Math.max.apply(null, l.nota.map(function (t) { return anchoNotaF(t, tamN, fuente); }))));
         dibujarNotaF(l.nota, xna, yNota[i], tamN, fuente, agregar);
       }
       // llaves y flechas: los items marcados guardan donde se dibujan (aunque
@@ -7614,9 +7645,9 @@
       agregar = bolsa(i + 1, "notas");
       if (lineas[i + 1]) notas(lineas[i + 1].nota, f.mid, f.fin, i + 1);
     });
-    pasosB.forEach(function (b) {
+    pasosB.forEach(function (b, k) {
       if (!b.notas.length && !b.marcas.length && !b.resto.length) return;
-      nuevoPaso();
+      if (!lineas[k] || !lineas[k].sigue) nuevoPaso(); // (lo que sigue de una frase, en el mismo paso)
       b.notas.concat(b.marcas, b.resto).forEach(function (e) { agregarFuera(conPaso(e)); });
     });
     nuevoPaso(); // lo que se dibuje después del bloque empieza otro paso
@@ -22053,7 +22084,7 @@
   // Devuelve la y donde sigue el dibujo
   function bandaMatrices(P, op, lista, ox, y, agregar, colorNombre) {
     var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20, lh = tam * fuente.lh;
-    var anchoMax = tam * 52, banda = [], xb = 0;
+    var anchoMax = op.notasMax ? Math.min(tam * 52, op.notasMax - ox) : tam * 52, banda = [], xb = 0;
     var cerrar = function () {
       if (!banda.length) return;
       var ar = Math.max.apply(null, banda.map(function (b) { return b.m.ar; }));
@@ -22916,7 +22947,11 @@
   // adelante de cada pedido, que va en su renglón; sin él, «Calcular:» y los
   // pedidos seguidos. Con P.grafico(x, y, agregar) -> y, el dibujo va antes de las
   // cuentas, que P.sinCuentas(r) puede omitir (ver piezasGraficoV)
+  // En una hoja A4, op.anchoHoja (lo pone `aplicar`) es el ancho que hay: las notas
+  // que no entran al costado van arriba de su renglón y la consigna baja de renglón.
   function dibujarPedidosV(tipo, op, filas, P, verbo, ox, oy, agregar) {
+    var ancho = op.anchoHoja || 0;
+    if (ancho) op = Object.assign({}, op, { notasMax: ox + ancho });
     var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20, lh = tam * fuente.lh;
     var y = oy;
     var practica = encabezadoPractica(tipo, op), agregarRes = agregar, oculta = null;
@@ -22943,7 +22978,11 @@
         y = banda(l, y + lhE * 1.15, agregarEn, false) - lh * 0.5;
       });
       if (!primero) y += lh * 0.2;
-      if (!verbo) { agregarEn(texto(ox, y, P.titulo ? P.titulo(defs, ops) : "Calcular:", tamE, fuente, TINTA, "left")); y += lhE * 1.1; }
+      if (!verbo) { 
+        var consigna = P.titulo ? P.titulo(defs, ops) : "Calcular:";
+        (ancho ? envolverSuc(consigna, ancho, tamE, fuente) : [consigna]).forEach(function (t) { agregarEn(texto(ox, y, t, tamE, fuente, TINTA, "left")); y += lhE; });
+        y += lhE * 0.1;
+      }
       var renglon = [], xo = 0;
       var cerrar = function () {
         if (!renglon.length) return;
@@ -22955,7 +22994,7 @@
       ops.forEach(function (r) {
         var l = [TF((r.etiqueta && (op.numerar || practica) ? r.etiqueta + " " : "") + (verbo ? verbo(r) : ""))].concat(P.pedido(r));
         var m = medirItsF(l, tamE, fuente);
-        if (renglon.length && (verbo || xo + m.w > tam * 40)) cerrar();
+        if (renglon.length && (verbo || xo + m.w > (ancho ? Math.min(tam * 40, ancho - tam) : tam * 40))) cerrar();
         renglon.push({ its: l, m: m, x: xo });
         xo += m.w + tamE * 2.5;
       });
@@ -22973,12 +23012,25 @@
       var L = r.noOpera ? null : P.resolucion(r), ped = P.pedido(r), mp = medirItsF(ped, tam, fuente);
       var ar = L ? Math.max(medirItsF(L[0].der, tam, fuente).ar, L[0].izq ? medirItsF(L[0].izq, tam, fuente).ar : 0) : mp.ar;
       nuevoPaso();
-      if (conEtiqueta) agregar(texto(ox, y + ar - lh / 2, r.etiqueta, tam, fuente, TINTA, "left"));
-      if (L) { y = dibujarBloqueF(L, x, y, op, agregar) + lh * 0.9; return; }
+      if (L && ancho) L = cortarLibresF(L, op.notasMax - x, tam, fuente);
+      var etiqueta = conEtiqueta ? texto(ox, y + ar - lh / 2, r.etiqueta, tam, fuente, TINTA, "left") : null;
+      if (L) {
+        // la letra va en el mismo paso (para animar) que el primer renglón
+        y = dibujarBloqueF(L, x, y, op, function (e) {
+          if (etiqueta) { agregar(conPaso(etiqueta)); etiqueta = null; }
+          return agregar(e);
+        }) + lh * 0.9;
+        return;
+      }
+      if (etiqueta) agregar(etiqueta);
       // se entiende, pero no se puede hacer: se escribe por qué
       dibujarItsF(ped, x, y + ar, TINTA, tam, fuente, agregar);
       y += ar + mp.ab + lh * 0.1;
-      agregar(texto(x, y, r.noOpera + ".", TAM_NOTA[op.tamTexto] || 16, fuente, COLOR_MAL, "left"));
+      var tamN = TAM_NOTA[op.tamTexto] || 16, porque = r.noOpera + ".";
+      (ancho ? envolverSuc(porque, op.notasMax - x, tamN, fuente) : [porque]).forEach(function (t, i) {
+        if (i) y += tamN * fuente.lh;
+        agregar(texto(x, y, t, tamN, fuente, COLOR_MAL, "left"));
+      });
       y += lh * 1.8;
     });
     if (oculta && oculta.length) {
@@ -32033,8 +32085,12 @@
         return d;
       });
 
+      // en una hoja A4 (la que se está mirando o la del dibujo), el ancho que hay; no
+      // se guarda en las opciones. Por ahora lo usan los generadores de vectores
+      var ancho = window.__pizarraHojas && window.__pizarraHojas.anchoPara
+        ? window.__pizarraHojas.anchoPara(todos.filter(function (e) { return !e.isDeleted; }), st, recien ? null : marcoAncla || "", ox) : 0;
       var nuevos = [];
-      generarConEnunciado(tipo, op, ox, oy, function (e) {
+      generarConEnunciado(tipo, ancho ? Object.assign({}, op, { anchoHoja: ancho }) : op, ox, oy, function (e) {
         // pasos para animar (ver «Exportar animación»): el enunciado y, si el
         // generador los marca con nuevoPaso(), el paso de cada elemento
         var enunciado = e.__enunciado, paso = e.__paso;
