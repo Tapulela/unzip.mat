@@ -155,7 +155,7 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   (Unidad 7)» (Formas y operaciones, Raíces n-ésimas). Al elegir uno se abre el panel
   con ese generador. Arriba del menú, un botón muestra la materia («Matemática discreta») y
   ofrece cambiar a la otra («Álgebra lineal»); cada materia tiene sus secciones (en
-  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan) y «Otros» está en las
+  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan) y «Otros» está en las
   dos. La materia elegida se recuerda (`localStorage`, `pizarra-materia`).
   **Operaciones con matrices**: cada fila es una matriz con su nombre (`1 0; 2 −1`: filas
   con «;», elementos con espacios; enteros, fracciones o decimales) o una operación con
@@ -205,6 +205,14 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   tener números. Si con el dato no alcanza lo avisa y, si se podría cambiando un solo elemento, dice
   cuál (suele ser un error al copiar). «Practicar»: fácil (una propiedad por inciso), media (dos) y
   difícil (también columnas, traspuesta y determinantes nulos).
+  **Matrices invertibles con parámetro**: «encontrar los valores de λ para los cuales la matriz
+  es invertible». Cada fila es una matriz de 2×2 a 4×4 con un parámetro (`λ−1 −4; −2 λ+1`; sirve
+  λ, `lambda` u otra minúscula, y elementos como `2λ`, `λ²`, `λ/2`). Se calcula el determinante
+  como polinomio (producto de la diagonal si es triangular, por la línea con más ceros o, en 3×3,
+  con Sarrus), se resuelve |A| = 0 (despeje, factor común, resolvente o Ruffini) y se concluye
+  λ ∈ ℝ − {…}. Si queda un factor de grado 3 o más sin raíces racionales lo avisa y da los valores
+  aproximados. «Practicar»: fácil (2×2 y triangular), media (resolvente y 3×3 con una fila casi
+  nula) y difícil (3×3 con Ruffini).
   **Igualdad con incógnitas**: matrices con incógnitas en los elementos («calcular x, y, z en
   la siguiente suma»). Cada matriz va en su fila (`x−y −1 2; 1 y −x; 0 z 2`) y la ecuación en
   otra (`A + B = C`, `2A − B = C`, `A · B = C`, `A = Aᵗ`, `x · A + y · B = C`), o todo junto:

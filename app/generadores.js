@@ -23571,6 +23571,515 @@
     }
   }
 
+  // ============================================ MATRICES INVERTIBLES CON PARÁMETRO
+  // (Álgebra lineal) «Encontrar los valores de λ para los cuales la matriz es
+  // invertible»: cada fila es una matriz con un parámetro (λ−1 −4; −2 λ+1). Se
+  // calcula el determinante como polinomio, se resuelve |A| = 0 y esos valores se
+  // descartan. Los elementos son POLI: coeficientes { n, d } por grado ([−1, 1] es
+  // λ − 1; el 0 es []).
+  var MAX_PARAM_M = 4, MAX_GRADO_M = 8;
+  function ppLimpio(a) { a = a.slice(); while (a.length && frCero(a[a.length - 1])) a.pop(); return a; }
+  function ppSuma(a, b) { return ppLimpio(rangoM(Math.max(a.length, b.length)).map(function (i) { return frSuma(a[i] || fr(0), b[i] || fr(0)); })); }
+  function ppEsc(a, k) { return ppLimpio(a.map(function (x) { return frMul(x, k); })); }
+  function ppMul(a, b) {
+    var r = rangoM(Math.max(0, a.length + b.length - 1)).map(function () { return fr(0); });
+    a.forEach(function (x, i) { b.forEach(function (y, j) { r[i + j] = frSuma(r[i + j], frMul(x, y)); }); });
+    return ppLimpio(r);
+  }
+  function ppProd(l) { return l.reduce(ppMul, [fr(1)]); }
+  function ppValor(a, x) { return a.reduceRight(function (s, c) { return frSuma(frMul(s, x), c); }, fr(0)); }
+  function ppNum(a, x) { return a.reduceRight(function (s, c) { return s * x + c.n / c.d; }, 0); }
+  function ppUno(a) { return a.length === 1 && frUno(a[0]); }
+  // a = (x − r) · q, con los productos de la tabla de Ruffini (de mayor a menor grado)
+  function ppRuffini(a, r) {
+    var co = a.slice().reverse(), prod = [null], res = [co[0]];
+    for (var i = 1; i < co.length; i++) { prod.push(frMul(res[i - 1], r)); res.push(frSuma(co[i], prod[i])); }
+    return { co: co, prod: prod, res: res, q: ppLimpio(res.slice(0, -1).reverse()) };
+  }
+  // una raíz racional (la más chica en valor absoluto, primero las enteras), o null
+  function ppRaizRac(a) {
+    if (a.length < 2) return null;
+    if (frCero(a[0])) return fr(0);
+    var m = a.reduce(function (q, c) { return q * c.d / mcdM(q, c.d); }, 1), e = a.map(function (c) { return c.n * (m / c.d); });
+    var divs = function (n) { var l = []; n = Math.abs(n); for (var i = 1; i * i <= n && i < 2e4; i++) if (n % i === 0) { l.push(i); if (i * i !== n) l.push(n / i); } return l; };
+    var cand = [];
+    divs(e[0]).forEach(function (p) { divs(e[e.length - 1]).forEach(function (q) { if (mcdM(p, q) === 1) cand.push(fr(p, q), fr(-p, q)); }); });
+    cand.sort(function (x, y) { return x.d - y.d || Math.abs(x.n) - Math.abs(y.n) || y.n - x.n; });
+    return cand.filter(function (x) { return frCero(ppValor(a, x)); })[0] || null;
+  }
+  // raíces reales aproximadas (entre los puntos críticos, por bisección)
+  function ppRaicesAprox(a) {
+    if (a.length < 2) return [];
+    if (a.length === 2) return [-(a[0].n / a[0].d) / (a[1].n / a[1].d)];
+    var cr = ppRaicesAprox(ppLimpio(a.slice(1).map(function (c, i) { return frMul(c, fr(i + 1)); })));
+    var cota = 1 + Math.max.apply(null, a.map(function (c) { return Math.abs(c.n / c.d); })) / Math.abs(a[a.length - 1].n / a[a.length - 1].d);
+    var ps = [-cota].concat(cr, [cota]), r = [];
+    for (var i = 1; i < ps.length; i++) {
+      var x = ps[i - 1], y = ps[i], fx = ppNum(a, x), fy = ppNum(a, y);
+      if (fx * fy > 0) continue;
+      for (var k = 0; k < 100; k++) { var z = (x + y) / 2, fz = ppNum(a, z); if (fx * fz <= 0) y = z; else { x = z; fx = fz; } }
+      if (!r.some(function (q) { return Math.abs(q - x) < 1e-7; })) r.push(x);
+    }
+    return r;
+  }
+  function detPoliM(M) {
+    if (M.length === 1) return M[0][0];
+    return M[0].reduce(function (s, a, j) { return a.length ? ppSuma(s, ppEsc(ppMul(a, detPoliM(menorM(M, 0, j))), fr(j % 2 ? -1 : 1))) : s; }, []);
+  }
+
+  // elemento escrito: λ−1, 2λ, λ², (λ+1)(λ−2), λ/2, 3. `par`: { v } la letra
+  function leerPoliM(s, par) {
+    var i = 0, t = String(s).replace(/\s+/g, "").replace(/[−–]/g, "-"), m;
+    var mal = function () { fallaM("No entiendo el elemento «" + s + "»"); };
+    function expr() {
+      var a = term();
+      while (t[i] === "+" || t[i] === "-") { var k = fr(t[i++] === "-" ? -1 : 1); a = ppSuma(a, ppEsc(term(), k)); }
+      return a;
+    }
+    function term() {
+      if (t[i] === "-") { i++; return ppEsc(term(), fr(-1)); }
+      if (t[i] === "+") { i++; return term(); }
+      var a = pot();
+      for (;;) {
+        if (t[i] === "/") {
+          i++;
+          var b = pot();
+          if (b.length > 1) fallaM("El parámetro no puede estar en un denominador (" + s + ")");
+          if (!b.length) fallaM("No se puede dividir por 0 (" + s + ")");
+          a = ppEsc(a, frDiv(fr(1), b[0]));
+        } else if (t[i] && /[·*⋅]/.test(t[i])) { i++; a = ppMul(a, pot()); }
+        else if (t[i] && /[a-zα-ω(]/.test(t[i])) a = ppMul(a, pot());
+        else return a;
+      }
+    }
+    function pot() {
+      var a = atomo();
+      if ((m = /^(?:\^(\d+)|([⁰¹²³⁴⁵⁶⁷⁸⁹]+))/.exec(t.slice(i)))) {
+        i += m[0].length;
+        var n = +(m[1] || m[2].split("").map(function (c) { return "⁰¹²³⁴⁵⁶⁷⁸⁹".indexOf(c); }).join(""));
+        if (n > MAX_GRADO_M) fallaM("El exponente puede ser como máximo " + MAX_GRADO_M);
+        a = ppProd(rangoM(n).map(function () { return a; }));
+      }
+      return a;
+    }
+    function atomo() {
+      if ((m = /^\d+(?:[.,]\d+)?/.exec(t.slice(i)))) { i += m[0].length; return ppLimpio([frDeTextoM(m[0])]); }
+      if (t[i] && /[a-zα-ω]/.test(t[i])) {
+        var v = t[i++];
+        if (par.v && par.v !== v) fallaM("Tiene que haber un solo parámetro (están " + par.v + " y " + v + ")");
+        par.v = v;
+        return [fr(0), fr(1)];
+      }
+      if (t[i] === "(") { i++; var a = expr(); if (t[i++] !== ")") mal(); return a; }
+      mal();
+    }
+    var r = expr();
+    if (i < t.length) mal();
+    return r;
+  }
+  function leerMatrizPoliM(t, par) {
+    var s = String(t || "").replace(/lambda/gi, "λ").trim();
+    if (!s) fallaM("Escribí la matriz: los elementos separados con espacios y las filas con «;» (λ−1 −4; −2 λ+1)");
+    if (/^[(\[]/.test(s) && cierreM(s, 0) === s.length - 1) s = s.slice(1, -1);
+    s = s.replace(/\]\s*[,;]?\s*\[/g, ";").replace(/[\[\]]/g, " ");
+    var m = s.split(/[;\n|]/).filter(function (f) { return f.trim(); }).map(function (f) {
+      return partirFilaM(f).map(function (x) { return leerPoliM(x, par); });
+    });
+    if (!m.length) fallaM("La matriz está vacía");
+    m.forEach(function (f, i) {
+      if (f.length !== m[0].length) {
+        fallaM("Todas las filas tienen que tener la misma cantidad de elementos (la fila 1 tiene " + m[0].length +
+          " y la fila " + (i + 1) + " tiene " + f.length + ")");
+      }
+    });
+    return m;
+  }
+  function analizarParametro(op) {
+    var usados = op.filas.map(function (f) { return normNombreM(f.nombre || ""); }), vistos = {};
+    return op.filas.map(function (f) {
+      var r = { color: f.color, errores: [], nombre: normNombreM(f.nombre || ""), texto: String(f.texto || "").trim() };
+      for (var k = 0; !r.nombre && k < LETRAS_M.length; k++) {
+        if (LETRAS_M[k] !== "M" && usados.indexOf(LETRAS_M[k]) < 0) { r.nombre = LETRAS_M[k]; usados.push(r.nombre); }
+      }
+      try {
+        if (!/^[A-Z][₀-₉]*$/.test(r.nombre)) fallaM("El nombre tiene que ser una letra mayúscula (A, B, C...)");
+        if (vistos[r.nombre]) fallaM("Ya hay otra matriz llamada " + r.nombre);
+        vistos[r.nombre] = true;
+        var par = {}, m = leerMatrizPoliM(r.texto, par);
+        if (m.length !== m[0].length) fallaM("Solo las matrices cuadradas pueden ser invertibles (esta es de " + ordenM(m) + ")");
+        if (m.length < 2 || m.length > MAX_PARAM_M) fallaM("La matriz tiene que ser de 2×2 a " + MAX_PARAM_M + "×" + MAX_PARAM_M);
+        if (!par.v) fallaM("Falta el parámetro: escribí λ (u otra letra minúscula) en algún elemento");
+        r.det = detPoliM(m);
+        if (r.det.length > MAX_GRADO_M + 1) fallaM("El determinante queda de grado " + (r.det.length - 1) + ": puede ser como máximo " + MAX_GRADO_M);
+        r.mat = m; r.v = par.v; r.ok = true;
+      } catch (e) { if (e && e.errorM) r.errores.push(e.errorM); else throw e; }
+      return r;
+    });
+  }
+  function erroresParametro(t, op, i) {
+    var f = analizarParametro(op)[i];
+    return f ? f.errores : [];
+  }
+
+  // el desarrollo de una matriz: lista de renglones (LnF)
+  function desarrolloParametro(r, op, P) {
+    var L = [], v = r.v, cD = COLOR_PROD_M, pasoN = 0;
+    var color = function () { return COLORES_PASO_C[(++pasoN) % COLORES_PASO_C.length]; };
+    var nota = P.nota;
+    var its = function (p) { return itemsPoliDiv(p, v); };
+    var terminos = function (p) { return p.filter(function (c) { return !frCero(c); }).length; };
+    // un factor: entre paréntesis si es una suma o (si no va primero) un negativo
+    var factor = function (p, primero) {
+      return terminos(p) > 1 || !primero && p.length && p[p.length - 1].n < 0 ? [TF("(")].concat(its(p), [TF(")")]) : its(p);
+    };
+    var prod = function (l) {
+      return l.length === 1 ? its(l[0]) : [].concat.apply([], l.map(function (p, k) { return (k ? [TF(" · ")] : []).concat(factor(p, !k)); }));
+    };
+    var det = function (M, pintar, c) {
+      var it = MatrizF(M.map(function (f, i) { return f.map(function (p, j) { return pintar && pintar(i, j) ? pintarS(its(p), c) : its(p); }); }));
+      it.delim = "|";
+      return it;
+    };
+    function poner(izq, der, nt) { var l = LnF(izq, "=", der, nt); L.push(l); return l; }
+    function suelto(x, nt) { var l = libreF(LnF(null, null, x, nt)); L.push(l); return l; }
+    // suma de polinomios escritos uno detrás del otro, sin reducir
+    var seguidos = function (l) {
+      var o = [];
+      l.filter(function (p) { return p.length; }).forEach(function (p) {
+        if (o.length) o.push(TF(p[p.length - 1].n < 0 ? " − " : " + "));
+        o = o.concat(its(o.length && p[p.length - 1].n < 0 ? p.map(function (c, g) { return g === p.length - 1 ? frNeg(c) : c; }) : p));
+      });
+      return o.length ? o : [TF("0")];
+    };
+
+    // |M| como lista de factores (POLI); escribe los renglones
+    function determinante(M, nom) {
+      var pre = [];
+      poner([TF("|" + nom + "|")], [det(M)]).sub = true;
+      var plano = function (l) { return l.some(function (x) { return x.matriz; }) ? null : planoItsDistF(l); };
+      // (un renglón igual al anterior, porque no había nada que reducir, no se repite)
+      var paso = function (der, nt) {
+        var u = plano(L[L.length - 1].der);
+        if (u === null || u !== plano(der)) poner(null, der, nt);
+      };
+      // lo que falta calcular, con los factores que ya salieron adelante
+      var con = function (x, suelta) { return pre.length ? prod(pre.concat([[fr(1)]])).slice(0, -1).concat(suelta ? x : [TF("[")].concat(x, [TF("]")])) : x; };
+      var cero = function (nt) { paso([TF("0")], nt); return [[]]; };
+      for (;;) {
+        var n = M.length, R = rangoM(n);
+        var nulo = function (i, j) { return !M[i][j].length; };
+        for (var h = 0; h < n; h++) {
+          if (R.every(function (j) { return nulo(h, j); })) return cero(nota(["La fila " + (h + 1) + " es nula:", "el determinante es 0"], cD));
+          if (R.every(function (i) { return nulo(i, h); })) return cero(nota(["La columna " + (h + 1) + " es nula:", "el determinante es 0"], cD));
+        }
+        var inf = R.every(function (i) { return R.every(function (j) { return j <= i || nulo(i, j); }); });
+        var sup = R.every(function (i) { return R.every(function (j) { return j >= i || nulo(i, j); }); });
+        if (inf || sup) {
+          pre = pre.concat(R.map(function (i) { return M[i][i]; }));
+          paso(prod(pre), nota([inf && sup ? "Es diagonal: multiplicar los" : "Es triangular: multiplicar los", "elementos de la diagonal"], cD));
+          break;
+        }
+        if (n === 2) {
+          var ad = ppMul(M[0][0], M[1][1]), bc = ppMul(M[0][1], M[1][0]), q = ppSuma(ad, ppEsc(bc, fr(-1)));
+          paso(con(prod([M[0][0], M[1][1]]).concat([TF(" − ", cD)], factor(M[0][1]), [TF(" · ")], factor(M[1][0]))),
+            nota(["Producto de la diagonal principal", "menos el de la secundaria"], cD));
+          if (op.detallar && ad.length && bc.length) paso(con(its(ad).concat([TF(" − ")], factor(bc))), nota("Resolver los productos", TINTA));
+          pre.push(q);
+          if (!q.length) return cero(nota("Restar", TINTA));
+          paso(prod(pre), nota(ad.length && bc.length ? op.detallar ? "Restar" : "Resolver" : "Resolver los productos", TINTA));
+          break;
+        }
+        // la línea con más ceros (a igual cantidad, la primera fila)
+        var lin = null;
+        [false, true].forEach(function (col) {
+          R.forEach(function (k) {
+            var c = R.filter(function (h) { return !(col ? nulo(h, k) : nulo(k, h)); });
+            if (!lin || c.length < lin.c.length) lin = { col: col, k: k, c: c };
+          });
+        });
+        var els = lin.c.map(function (h) {
+          var i = lin.col ? h : lin.k, j = lin.col ? lin.k : h;
+          return { i: i, j: j, a: M[i][j], menos: (i + j) % 2 === 1, M: menorM(M, i, j) };
+        });
+        var cual = "la " + (lin.col ? "columna " : "fila ") + (lin.k + 1);
+        if (els.length > 1 && n === 3 && op.metodoDet === "sarrus") { pre.push(sarrus(M, paso, con)); if (!pre[pre.length - 1].length) return [[]]; paso(prod(pre), nota("Sumar los términos semejantes", TINTA)); break; }
+        if (els.length === 1) {
+          var e = els[0];
+          if (e.menos) pre.push([fr(-1)]);
+          pre.push(e.a);
+          M = e.M;
+          paso(con([det(M)], true), nota(["Desarrollar por " + cual + ": el único elemento", "no nulo por su cofactor" + (e.menos ? " (signo −)" : "")], cD));
+          continue;
+        }
+        var signos = function (f) {
+          return [].concat.apply([], els.map(function (e, k) {
+            return (k ? [TF(e.menos ? " − " : " + ", cD)] : e.menos ? [TF("−", cD)] : []).concat(factor(e.a, !k && !e.menos), [TF(" · ")], f(e, k));
+          }));
+        };
+        var aviso = ["Desarrollar por " + cual + ", con los signos", "de los cofactores" + (els.length < n ? " (los ceros no aportan)" : "")];
+        els.forEach(function (e) { e.d = detPoliM(e.M); });
+        if (n === 3) {
+          paso(con(signos(function (e) { return [det(e.M)]; })), nota(aviso, cD));
+          paso(con(signos(function (e) {
+            return [TF("(")].concat(prod([e.M[0][0], e.M[1][1]]), [TF(" − ")], factor(e.M[0][1]), [TF(" · ")], factor(e.M[1][0]), [TF(")")]);
+          })), nota("Determinantes de 2×2", TINTA));
+        } else {
+          var nomM = function (e) { return "M" + subindice("" + (e.i + 1) + (e.j + 1)); };
+          paso(con(signos(function (e) { return [TF("|" + nomM(e) + "|")]; })), nota(aviso, cD));
+          els.forEach(function (e) {
+            var F = determinante(e.M, nomM(e));
+            if (F.length > 1 && F.filter(function (p) { return p.length > 1; }).length) poner(null, its(e.d), nota("Resolver los productos", TINTA));
+          });
+          poner([TF("|" + nom + "|")], con(signos(function (e) { return [TF("|" + nomM(e) + "|")]; }))).sub = true;
+        }
+        paso(con(signos(function (e) { return e.d.length ? factor(e.d) : [TF("0")]; })), nota(n === 3 ? "Resolver cada paréntesis" : "Reemplazar los determinantes", TINTA));
+        var sumandos = els.map(function (e) { return ppEsc(ppMul(e.a, e.d), fr(e.menos ? -1 : 1)); });
+        var q3 = sumandos.reduce(ppSuma, []);
+        if (op.detallar && sumandos.filter(function (p) { return p.length; }).length > 1) paso(con(seguidos(sumandos)), nota("Resolver los productos", TINTA));
+        if (!q3.length) return cero(nota("Sumar los términos semejantes", TINTA));
+        pre.push(q3);
+        paso(prod(pre), nota("Sumar los términos semejantes", TINTA));
+        break;
+      }
+      // los factores 1 no se escriben
+      if (pre.length > 1 && pre.some(ppUno)) {
+        var sin = pre.filter(function (p) { return !ppUno(p); });
+        pre = sin.length ? sin : [[fr(1)]];
+      }
+      return pre;
+    }
+    // las dos primeras columnas repetidas y las seis diagonales
+    function sarrus(M, paso, con) {
+      var cM = COLOR_SUMA_M, cN = COLOR_ESCALAR_M, it = det(M.map(function (f) { return f.concat(f.slice(0, 2)); }));
+      it.barra = 3; it.abierta = true; it.diagonales = [];
+      var mas = [0, 1, 2].map(function (k) { it.diagonales.push({ de: [0, k], a: [2, k + 2], color: cM }); return [M[0][k], M[1][(k + 1) % 3], M[2][(k + 2) % 3]]; });
+      var men = [0, 1, 2].map(function (k) { it.diagonales.push({ de: [0, k + 2], a: [2, k], color: cN }); return [M[0][(k + 2) % 3], M[1][(k + 1) % 3], M[2][k]]; });
+      var conCeros = mas.concat(men).some(function (l) { return !ppProd(l).length; });
+      // (los productos con un 0 no se escriben)
+      var viven = function (l) { return l.filter(function (t) { return ppProd(t).length; }); };
+      mas = viven(mas); men = viven(men);
+      var junta = function (l, c) {
+        return l.length ? pintarS([].concat.apply([], l.map(function (t, k) {
+          return (k ? [TF(" + ")] : []).concat(factor(t[0], !k), [TF(" · ")], factor(t[1]), [TF(" · ")], factor(t[2]));
+        })), c) : [TF("0", c)];
+      };
+      paso(con([it]), nota(["Regla de Sarrus: repetir las", "dos primeras columnas"], cD));
+      paso(con(junta(mas, cM).concat(men.length ? [TF(" − (", cN)].concat(junta(men, cN), [TF(")", cN)]) : [])),
+        nota(["Sumar los productos de las diagonales que", "bajan a la derecha y restar los de las otras"].concat(conCeros ? ["(los que tienen un 0 no se escriben)"] : []), cD));
+      var tot = mas.map(ppProd).concat(men.map(function (t) { return ppEsc(ppProd(t), fr(-1)); })), s = tot.reduce(ppSuma, []);
+      if (op.detallar && tot.length) paso(con(seguidos(tot)), nota("Resolver los productos", TINTA));
+      if (!s.length) paso([TF("0")], nota("Sumar los términos semejantes", TINTA));
+      return s;
+    }
+
+    // ---------------------------------------------- la ecuación |A| = 0
+    var raices = [], aprox = false;
+    var valorR = function (R) { return R.aprox !== undefined ? R.aprox : R.r ? R.r.n / R.r.d : R.u.n / R.u.d + R.s * R.w.n / R.w.d * Math.sqrt(R.m); };
+    function raiz(R) { if (!raices.some(function (q) { return Math.abs(valorR(q) - valorR(R)) < 1e-9; })) raices.push(R); }
+    var itsR = function (R) { return R.aprox !== undefined ? [TF("≈ " + String(Math.round(R.aprox * 1e4) / 1e4).replace("-", "−").replace(".", ","))] : R.r ? itF(itemRac(R.r)) : [TF(textoRaizX(R))]; };
+    function igual0(x, nt) { var l = poner(x, [TF("0")], nt); l.sub = true; return l; }
+    // a·xᵍ + b = 0: se pasa b (explícito en los dos miembros) y se divide por a
+    function despejar(a, g, b) {
+      var mono = its(rangoM(g).map(function () { return fr(0); }).concat([a])), ab = colorearM(itF(itemRac(frAbs(b))), null), c = color(), neg = b.n < 0;
+      var op1 = function (sg, col) { return [TF(sg, col)].concat(colorearM(ab, col)); };
+      poner(mono.concat(tachS(op1(neg ? " − " : " + ")), tachS(op1(neg ? " + " : " − ", c))), [TF("0")].concat(op1(neg ? " + " : " − ", c)),
+        nota((neg ? "Sumar " : "Restar ") + frTexto(frAbs(b)) + " en ambos miembros", c));
+      var k = frNeg(b);
+      poner(mono, itF(itemRac(k)), nota("Simplificar", TINTA));
+      if (!frUno(a)) {
+        var x1 = [TF(g > 1 ? v + superindice(g) : v)], r = frDiv(k, a), c2 = color();
+        if (a.d === 1 && a.n !== -1) {
+          poner([FrDivF(tachS(itF(itemRac(a))).concat(x1), tachS(itF(itemRac(a))), c2)], [FrDivF(itF(itemRac(k)), colorearM(itF(itemRac(a)), c2), c2)],
+            nota("Dividir ambos miembros por " + frTexto(a), c2));
+        } else {
+          var i = frDiv(fr(1), a), f = colorearM(P.num(i, null, true), c2).concat([TF(" · ", c2)]);
+          poner(f.concat([TF("(")], mono, [TF(")")]), f.concat(P.num(k, null, true)), nota(notaItsF(["Multiplicar ambos miembros por ", itemRac(i)]), c2));
+        }
+        poner(x1, itF(itemRac(r)), nota("Resolver", TINTA));
+        k = r;
+      }
+      return k;
+    }
+    var NULO = ["Un producto es 0 cuando alguno", "de sus factores es 0"];
+    // resuelve p = 0; `escrita`: el renglón «p = 0» ya está
+    function resolver(p, escrita) {
+      var g = p.length - 1;
+      if (!escrita) igual0(its(p));
+      if (g === 1) {
+        raiz({ r: frCero(p[0]) ? fr(0) : despejar(p[1], 1, p[0]) });
+        if (frCero(p[0]) && !frUno(p[1])) poner([TF(v)], [TF("0")], nota("El número no es 0: es 0 la " + v, TINTA));
+        return;
+      }
+      // x como factor común
+      var m = 0;
+      while (frCero(p[m])) m++;
+      if (m) {
+        var vm = v + (m > 1 ? superindice(m) : ""), q = p.slice(m), c = color();
+        if (q.length === 1) {
+          if (g > 1 || !frUno(q[0])) poner([TF(v)], [TF("0")], nota("Una potencia es 0 solo si la base es 0", TINTA));
+          raiz({ r: fr(0) });
+          return;
+        }
+        poner([TF(vm, c), TF(" · (", c)].concat(its(q), [TF(")", c)]), [TF("0")], nota("Sacar factor común " + vm, c));
+        igual0([TF(vm)], nota(NULO, TINTA));
+        if (m > 1) poner([TF(v)], [TF("0")], nota("Una potencia es 0 solo si la base es 0", TINTA));
+        raiz({ r: fr(0) });
+        resolver(q);
+        return;
+      }
+      if (g === 2 && frCero(p[1])) {
+        var k = despejar(p[2], 2, p[0]);
+        if (k.n < 0) { suelto([TF("Un cuadrado no puede ser negativo: no hay valores reales.", COLOR_MAL)]); return; }
+        var rz = raizRacional(k), c3 = color();
+        poner([TF("|" + v + "|", c3)], [RzF(colorearM(itF(itemRac(k)), c3))], nota("Sacar raíz cuadrada en ambos miembros", c3));
+        var R = [1, -1].map(function (s) { return rz.m === 1 ? { r: frMul(rz.coef, fr(s)) } : { u: fr(0), w: rz.coef, m: rz.m, s: s }; });
+        poner([TF(v)], itsR(R[0]).concat([TF("   o   " + v + " = ")], itsR(R[1])), nota("Dos valores: uno positivo y uno negativo", TINTA));
+        R.forEach(raiz);
+        return;
+      }
+      if (g === 2) {
+        var ls = metodoFormula({ a: p[2], b: p[1], c: p[0], vari: v }, "p", TINTA), D = frRes(frMul(p[1], p[1]), frMul(fr(4), frMul(p[2], p[0])));
+        for (var h = 1; h < ls.length && !ls[h].corte; h++) if (!(D.n < 0 && h === ls.length - 1)) L.push(ls[h]);
+        if (D.n < 0) return;
+        var s = raizRacional(D), den = frMul(fr(2), p[2]), mb = frNeg(p[1]);
+        if (s.m === 1) { raiz({ r: frDiv(frSuma(mb, s.coef), den) }); raiz({ r: frDiv(frRes(mb, s.coef), den) }); }
+        else [1, -1].forEach(function (sg) { raiz({ u: frDiv(mb, den), w: frAbs(frDiv(s.coef, den)), m: s.m, s: sg }); });
+        return;
+      }
+      // grado 3 o más: raíces racionales con Ruffini hasta que quede de grado 2
+      var fs = [], resto = p;
+      while (resto.length > 3) {
+        var r0 = ppRaizRac(resto);
+        if (!r0) break;
+        var T = ppRuffini(resto, r0), cG = COLOR_GAUSS, nums = function (l) { return l.map(function (x) { return x ? itF(itemRac(x)) : []; }); };
+        var cuenta = [];
+        resto.slice().reverse().forEach(function (co, i) {
+          var gr = resto.length - 1 - i;
+          if (frCero(co)) return;
+          if (cuenta.length) cuenta.push(TF(co.n < 0 ? " − " : " + ")); else if (co.n < 0) cuenta.push(TF("−"));
+          var ab = frAbs(co), sinK = gr && frUno(ab);
+          if (!sinK) cuenta = cuenta.concat(itF(itemRac(ab)));
+          if (gr) cuenta = cuenta.concat(sinK ? [] : [TF(" · ")], r0.n < 0 || r0.d > 1 ? [TF("(", cG)].concat(colorearM(itF(itemRac(r0)), cG), [TF(")", cG)]) : colorearM(itF(itemRac(r0)), cG), gr > 1 ? [SupF(String(gr))] : []);
+        });
+        suelto([TF("Para "), TF(v + " = ")].concat(itF(itemRac(r0)), [TF(":  ")], cuenta, [TF(" = 0")], [MarcaF(true)]),
+          nota(["Probar los divisores del término independiente", "hasta encontrar una raíz"], cG));
+        var tabla = TablaF([[[]].concat(nums(T.co)), [colorearM(itF(itemRac(r0)), cG)].concat(nums(T.prod)), [[]].concat(nums(T.res))]);
+        tabla.ruffini = true;
+        suelto([tabla], nota("Regla de Ruffini con " + v + " = " + frTexto(r0), cG));
+        fs.push([frNeg(r0), fr(1)]);
+        resto = T.q;
+        igual0(prod(fs.concat([resto])), nota("Dividendo = divisor · cociente (el resto es 0)", cG));
+      }
+      if (!fs.length || resto.length > 3) {
+        fs.forEach(function (f, i) { partes(f, !i); });
+        if (fs.length) igual0(its(resto));
+        var ap = ppRaicesAprox(resto);
+        suelto([TF("No tiene raíces racionales: " + (ap.length ? "los valores que la anulan se dan aproximados." : "ningún valor real la anula."), COLOR_MAL)]);
+        if (ap.length) {
+          aprox = true;
+          ap.forEach(function (x) { raiz({ aprox: x }); });
+          suelto([].concat.apply([TF(v + " ")], ap.map(function (x, i) { return (i ? [TF("   o   " + v + " ")] : []).concat(itsR({ aprox: x })); })));
+        }
+        return;
+      }
+      fs.concat([resto]).forEach(function (f, i) { partes(f, !i); });
+    }
+    function partes(f, primera) { igual0(its(f), primera ? nota(NULO, TINTA) : null); resolver(f, true); }
+
+    // 1) la condición
+    suelto([TF(r.nombre + " es invertible  ↔  |" + r.nombre + "| ≠ 0")]);
+    // 2) el determinante
+    var F = determinante(r.mat, r.nombre), p = r.det;
+    var fin = function (x) {
+      var l = suelto(x);
+      l.sub = true;
+      l.caja = op.colorResultado ? r.color : TINTA;
+      if (op.colorResultado) l.der = pintarS(l.der, r.color);
+    };
+    if (!p.length) { fin([TF("|" + r.nombre + "| = 0 para todo " + v + ": " + r.nombre + " no es invertible para ningún valor de " + v)]); return L; }
+    if (p.length === 1) { fin([TF("|" + r.nombre + "| no depende de " + v + " y no es 0: " + r.nombre + " es invertible para todo " + v + " ∈ ℝ")]); return L; }
+    // 3) ¿cuándo es 0? (los factores que son números no se anulan)
+    var t0 = suelto([TF("Valores de " + v + " que anulan el determinante:", GUIA)]);
+    t0.sub = true;
+    var con = F.filter(function (f) { return f.length > 1; }), unicos = [];
+    con.forEach(function (f) { if (!unicos.some(function (u) { return !ppSuma(u, ppEsc(f, fr(-1))).length; })) unicos.push(f); });
+    igual0(prod(F));
+    if (F.length === 1) resolver(F[0], true);
+    else unicos.forEach(function (f, i) { partes(f, !i); });
+    // 4) la conclusión
+    raices.sort(function (a, b) { return valorR(a) - valorR(b); });
+    if (!raices.length) {
+      fin([TF("|" + r.nombre + "| no se anula: " + r.nombre + " es invertible para todo " + v + " ∈ ℝ")]);
+      return L;
+    }
+    fin([TF(r.nombre + " es invertible para " + v + " ∈ ℝ − {")].concat([].concat.apply([], raices.map(function (R, i) {
+      return (i ? [TF(aprox ? "; " : ", ")] : []).concat(itsR(R));
+    })), [TF("}")]));
+    return L;
+  }
+
+  function generarParametro(op, ox, oy, agregar) {
+    var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20, lh = tam * fuente.lh;
+    var y = oy, P = piezasM(op), agregar0 = agregar, oculta = null, filas = analizarParametro(op).filter(function (r) { return r.ok; });
+    if (!filas.length) return;
+    var dadas = filas.map(function (r) {
+      return { its: [TF(r.nombre + " = "), MatrizF(r.mat.map(function (f) { return f.map(function (p) { return itemsPoliDiv(p, r.v); }); }))] };
+    });
+    var practica = encabezadoPractica("invertibles", op);
+    if (practica || op.enunciado) {
+      var agregarEn = function (e) { e.__enunciado = true; return agregar0(e); };
+      var tamE = Math.max(20, tam), lhE = tamE * fuente.lh, letras = [];
+      filas.forEach(function (r) { if (letras.indexOf(r.v) < 0) letras.push(r.v); });
+      nuevoPaso();
+      if (practica) { agregarEn(texto(ox, y, practica, tamE, fuente, TINTA, "left")); y += lhE; }
+      agregarEn(texto(ox, y, "Encontrar los valores de " + (letras.length > 1 ? "los parámetros" : letras[0]) + " para los cuales " +
+        (filas.length > 1 ? "las matrices dadas son invertibles:" : "la matriz dada es invertible:"), tamE, fuente, TINTA, "left"));
+      y += lhE * 1.2;
+      y = bandaMatrices(P, op, dadas, ox, y, agregarEn) + lhE * 0.4;
+      if (practica && op.soloEnunciado) { oculta = []; agregar = function (e) { oculta.push(e); return e; }; }
+    } else if (op.matricesDadas) y = bandaMatrices(P, op, dadas, ox, y, agregar);
+    filas.forEach(function (r) { y = dibujarBloqueF(desarrolloParametro(r, op, P), ox, y, op, agregar) + lh * 1.6; });
+    if (oculta && oculta.length) {
+      var b = cajaDe(oculta);
+      agregar0(base("rectangle", { x: b.x0, y: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0, strokeColor: "transparent" }));
+    }
+  }
+
+  // fácil: una de 2×2 y una triangular de 3×3; media: una de 2×2 con un número que
+  // multiplica al parámetro o sin raíces exactas, y una de 3×3 con una línea casi
+  // nula; difícil: de 3×3 sin ceros que ayuden, con raíces enteras
+  function aleatorioParametro(azar, dificultad) {
+    var N = function (k) { return ppLimpio([fr(k)]); }, e = function (m) { return azar.entero(-m, m); };
+    var L = function (b, a) { return [fr(b), fr(a || 1)]; };
+    var nz = function (m) { return azar.elegir([-1, 1]) * azar.entero(1, m); };
+    function raicesRac(p) { var l = []; while (p.length > 1) { var r = ppRaizRac(p); if (!r) return null; l.push(r); p = ppRuffini(p, r).q; } return l; }
+    function buscar(hacer, sirve) { var m; for (var k = 0; k < 400; k++) { m = hacer(); if (sirve(raicesRac(detPoliM(m)), detPoliM(m))) return m; } return m; }
+    var dosEnteras = function (l) { return l && l.length === 2 && l.every(function (r) { return r.d === 1; }) && frTexto(l[0]) !== frTexto(l[1]); };
+    var tx = function (m) {
+      return m.map(function (f) { return f.map(function (p) { return itemsPoliDiv(p, "λ").map(function (x) { return x.t; }).join("").replace(/\s+/g, ""); }).join(" "); }).join("; ");
+    };
+    var ms;
+    if (dificultad === "facil") {
+      var d = [L(e(5)), L(e(5)), L(e(5))], sup = azar.real() < 0.5;
+      ms = [buscar(function () { return [[L(e(4)), N(nz(5))], [N(nz(5)), L(e(4))]]; }, dosEnteras),
+        rangoM(3).map(function (i) { return rangoM(3).map(function (j) { return i === j ? d[i] : (sup ? j > i : j < i) ? N(nz(8)) : []; }); })];
+    } else if (dificultad === "media") {
+      var f = azar.entero(0, 2);
+      ms = [buscar(function () { return [[L(e(4), azar.elegir([1, 2, 3])), N(nz(5))], [N(nz(5)), L(e(4))]]; }, function (l, p) { return p.length === 3 && !frCero(p[1]) && !frCero(p[0]); }),
+        buscar(function () {
+          return rangoM(3).map(function (i) { return rangoM(3).map(function (j) { return i === j ? L(e(4)) : i === f ? [] : N(nz(4)); }); });
+        }, function (l) { return l && l.every(function (r) { return r.d === 1; }); })];
+    } else {
+      ms = [buscar(function () {
+        return rangoM(3).map(function (i) { return rangoM(3).map(function (j) { return i === j ? L(e(3)) : N(nz(3)); }); });
+      }, function (l, p) { return l && !frCero(p[0]); }),
+        buscar(function () {
+          return rangoM(3).map(function (i) { return rangoM(3).map(function (j) { return i === j ? L(0) : N(i + j === 2 ? 1 : nz(3)); }); });
+        }, function (l) { return !!l; })];
+    }
+    return ms.map(function (m, i) { return { nombre: "AB"[i], texto: tx(m) }; });
+  }
+
   // ============================================ SISTEMAS DE ECUACIONES LINEALES
   // (Álgebra lineal) Cada fila es un sistema, con las ecuaciones separadas con
   // «;»: x + y − z = 7; 4x − y + 5z = 4. Se escribe la matriz ampliada, se la
@@ -25488,6 +25997,51 @@
       },
     },
 
+    invertibles: {
+      titulo: "Matrices invertibles con parámetro",
+      dibujo: "cálculo", femenino: false,
+      clave: "pizarra-generador-invertibles",
+      enunciadoDibujado: true,
+      defecto: {
+        enunciado: true,
+        filas: [
+          { nombre: "A", texto: "λ−1 −4; −2 λ+1", color: COLORES[0] },
+          { nombre: "B", texto: "λ+1 0 0; 4 λ 0; 2 8 λ+5", color: COLORES[2] },
+        ],
+        metodoDet: "cofactores", matricesDadas: true, detallar: true, notas: true, colorResultado: true,
+        tamTexto: "M", fuente: "normal",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
+      },
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioParametro,
+      agregarFila: "+ Matriz",
+      placeholder: "Ej: λ−1 −4; −2 λ+1",
+      nombreFila: { porDefecto: nombreMatriz, titulo: "Nombre de la matriz: A, B, C..." },
+      simbolos: [["λ", "λ", "El parámetro lambda (también la palabra lambda u otra letra: k, x, a)"], [";", "; ", "Nueva fila de la matriz"],
+        ["−", "−", "Menos"], ["+", "+", "Más"], ["λ²", "²", "Cuadrado (también ^2)"]],
+      ayuda: "Para encontrar los valores de un parámetro que hacen invertible a una matriz. Cada fila es una matriz cuadrada, de 2×2 a 4×4, " +
+        "escrita por filas: los elementos separados con espacios y las filas con punto y coma (λ−1 −4; −2 λ+1). El parámetro es λ u otra " +
+        "letra minúscula, la misma en toda la matriz; los elementos pueden ser 2λ, λ², λ/2 o (λ+1)(λ−2). Cuidado con los espacios: «λ−1» o " +
+        "«λ − 1» es un elemento, y «λ −1» son dos. Se calcula el determinante, se buscan los valores que lo anulan y se descartan. " +
+        "Seleccioná un cálculo ya insertado para editarlo.",
+      erroresFila: erroresParametro,
+      posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 250 }; },
+      generar: generarParametro,
+      opciones: function (ui, op) {
+        var tam = Object.keys(TAMANOS).map(function (k) { return [k, k]; });
+        ui.arriba(function () {
+          ui.chk("Escribir las matrices dadas", "matricesDadas");
+          ui.chk("Escribir las cuentas intermedias del determinante", "detallar");
+          ui.chk("Escribir qué se hace en cada paso", "notas");
+          ui.seg("Determinante de 3×3", "metodoDet", [["cofactores", "Cofactores", "Por la fila o la columna con más ceros"],
+            ["sarrus", "Sarrus", "Con las diagonales (si una fila o columna tiene un solo elemento no nulo, se desarrolla por ella)"]]);
+        });
+        ui.seg("Texto", "tamTexto", tam);
+        ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
+        ui.chk("Conclusión en el color de la fila", "colorResultado");
+      },
+    },
+
     igualdadMatrices: {
       titulo: "Igualdad de matrices con incógnitas",
       dibujo: "ecuación", femenino: true,
@@ -25990,6 +26544,18 @@
         ej("El dato no alcanza", "Un elemento no coincide", fp(B3 + " = 5", ["a b c; d−3a e−3b −f−3c; 2g 2h 2i"])),
       ];
     })(),
+    invertibles: (function () {
+      function fi(l) { return { filas: filasEj(l.map(function (t, i) { return { nombre: "ABCD"[i], texto: t, color: COLORES[[0, 2, 3, 4][i]] }; })) }; }
+      return [
+        ej("De 2×2 y triangular de 3×3", "Una ecuación de segundo grado y un producto", fi(["λ−1 −4; −2 λ+1", "λ+1 0 0; 4 λ 0; 2 8 λ+5"])),
+        ej("Con la fórmula resolvente", "Raíces enteras e irracionales", fi(["λ−2 3; 2 λ−1", "λ 1; 1 λ−1"])),
+        ej("Un factor sale de una fila", "Desarrollo por la fila con un solo elemento no nulo", fi(["λ−2 1 4; 0 λ+3 0; 1 5 λ−2"])),
+        ej("De 3×3 con Ruffini", "El determinante es de grado 3", fi(["λ 1 1; 1 λ 1; 1 1 λ"])),
+        ej("Siempre o nunca invertible", "El determinante no se anula, o es siempre 0", fi(["λ 1; −1 λ", "λ 2; 3λ 6"])),
+        ej("Otra letra como parámetro", "Con k y con fracciones", fi(["k 2; 3 k/2", "2k−1 5; 0 k+4"])),
+        ej("De 4×4", "Con varios ceros", fi(["λ 0 0 1; 2 λ−1 0 3; 0 0 λ+2 0; 4 0 5 λ"])),
+      ];
+    })(),
     igualdadMatrices: (function () {
       // mats: los textos de A, B, C...; ec: la ecuación
       function fi(mats, ec) {
@@ -26197,7 +26763,7 @@
   Object.keys(EJEMPLOS).forEach(function (k) { GEN[k].ejemplos = EJEMPLOS[k]; });
 
   // orden de las pestanas del panel (la primera es la que se abre por defecto)
-  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "igualdadMatrices", "ecMatriciales", "sistemas"];
+  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "invertibles", "igualdadMatrices", "ecMatriciales", "sistemas"];
   // nombre e icono (un simbolo) de cada generador en el menu desplegable
   // panel: titulo del panel cuando no es el nombre del item (los items solos
   // en su seccion no repiten el nombre de la seccion)
@@ -26234,6 +26800,7 @@
     cofactores: { nombre: "Menor complementario y cofactor", icono: "Mᵢⱼ" },
     determinantes: { nombre: "Determinantes", icono: "|A|" },
     propDeterminantes: { nombre: "Propiedades de los determinantes", icono: "|kA|" },
+    invertibles: { nombre: "Matrices invertibles con parámetro", icono: "λ" },
     igualdadMatrices: { nombre: "Igualdad con incógnitas", panel: "Igualdad de matrices con incógnitas", icono: "xy" },
     ecMatriciales: { nombre: "Ecuaciones matriciales", icono: "AX" },
     sistemas: { nombre: "Gauss-Jordan", panel: "Sistemas de ecuaciones: Gauss-Jordan", icono: "{" },
@@ -26252,7 +26819,7 @@
     lineal: { nombre: "Álgebra lineal", otra: "discreta" },
   };
   var MENU_LINEAL = [
-    { grupo: "Matrices", seccion: true, items: ["matrices", "cofactores", "determinantes", "propDeterminantes", "igualdadMatrices", "ecMatriciales"] },
+    { grupo: "Matrices", seccion: true, items: ["matrices", "cofactores", "determinantes", "propDeterminantes", "invertibles", "igualdadMatrices", "ecMatriciales"] },
     { grupo: "Sistemas de ecuaciones", seccion: true, items: ["sistemas"] },
     MENU_OTROS,
   ];
