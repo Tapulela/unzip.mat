@@ -254,6 +254,13 @@
   // que se junta aparte y se mueve antes de agregarlo); solo al insertar desde
   // el panel (marcandoPasos), así no queda la marca en otros usos
   function conPaso(e) { if (marcandoPasos) e.__paso = pasoActual; return e; }
+  // la letra de un inciso, que se agrega justo antes del desarrollo (dibujarBloqueF
+  // empieza otro paso): va en el mismo paso que el primer renglón
+  // una figura (un grafo, unos ejes) no se parte entre hojas: sus elementos llevan el
+  // mismo número (al insertar, customData.pizarra.junto; lo mira «Repartir en hojas»)
+  var figurasN = 0;
+  function marcarFigura(els) { figurasN++; els.forEach(function (e) { if (marcandoPasos) e.__junto = figurasN; }); }
+  function conPasoQueSigue(e) { if (marcandoPasos) e.__paso = pasoActual + 1; return e; }
 
   function base(tipo, p) {
     var ahora = Date.now();
@@ -6440,7 +6447,7 @@
   function cortarLibresF(lineas, ancho, tam, fuente) {
     var res = [];
     lineas.forEach(function (l) {
-      if (!l.libre || l.rel !== null || l.izq || medirItsF(l.der, tam, fuente).w <= ancho) { res.push(l); return; }
+      if (!l.libre || l.rel !== null || l.izq || l.caja || medirItsF(l.der, tam, fuente).w <= ancho) { res.push(l); return; }
       var piezas = [], partes = [[]];
       l.der.forEach(function (it) {
         if (typeof it.t !== "string") { piezas.push(it); return; }
@@ -7324,6 +7331,7 @@
     var agregar = bolsa(0, "resto");
     var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20;
     var lh = tam * fuente.lh, tamN = TAM_NOTA[op.tamTexto] || 16, hN = tamN * fuente.lh;
+    if (op.anchoHoja) lineas = cortarLibresF(lineas, op.notasMax - x, tam, fuente);
     // cada seccion (empieza con una linea `sub`) alinea sus "=" por su cuenta
     var grupos = [], g = -1;
     lineas.forEach(function (l, i) {
@@ -19472,6 +19480,15 @@
       return w + (p.sup ? medir(p.t, tamSupEn(tam), fuente) + tam * 0.06 : medir(p.t, tam, fuente));
     }, 0);
   }
+  // un texto del enunciado; en una hoja A4 (op.anchoHoja) sigue en otro renglón si no
+  // entra. Devuelve la y de su último renglón
+  function consignaHoja(agregar, op, x, y, str, tam, fuente, color) {
+    (op.anchoHoja ? envolverSuc(str, op.notasMax - x, tam, fuente) : [str]).forEach(function (t, i) {
+      if (i) y += tam * fuente.lh;
+      agregar(texto(x, y, t, tam, fuente, color || TINTA, "left"));
+    });
+    return y;
+  }
   // como envolverSuc, pero midiendo los exponentes chicos y sin cortar adentro de uno
   function envolverEn(str, ancho, tam, fuente) {
     str = str.replace(RE_EXP_EN_G, function (m) { return m.replace(/ /g, JUNTO_EN); });
@@ -19547,6 +19564,7 @@
     var fuente = FUENTES[op.fuente] || FUENTES.normal;
     var tam = Math.max(20, TAMANOS[op.tamTexto || op.tamExtremos || op.tamNumeros] || 20);
     var b = cajaDe(tmp), ancho = Math.max(tam * 30, Math.min(b.x1 - b.x0, tam * 46));
+    if (op.anchoHoja) ancho = Math.min(ancho, op.anchoHoja);
     var textos = [];
     var alto = dibujarEnunciado(parrafos, 0, 0, tam, fuente, ancho, function (e) { textos.push(e); return e; });
     var dy = b.y0 - alto - tam * fuente.lh * 0.8;
@@ -22135,13 +22153,13 @@
       nuevoPaso();
       if (practica) { agregarEn(texto(ox, y, practica, tamE, fuente, TINTA, "left")); y += lhE; }
       if (defs.length) {
-        agregarEn(texto(ox, y, (defs.length > 1 ? "Dadas las matrices:" : "Dada la matriz:"), tamE, fuente, TINTA, "left")); y += lhE * 1.2;
+        y = consignaHoja(agregarEn, op, ox, y, (defs.length > 1 ? "Dadas las matrices:" : "Dada la matriz:"), tamE, fuente); y += lhE * 1.2;
         y = bandaMatrices(P, op, defs, ox, y, agregarEn, false);
       }
       // con igualdades para verificar, cada inciso lleva su verbo y su renglón
       var conVerbo = opsVal.some(function (r) { return r.lados; });
-      if (!conVerbo) { agregarEn(texto(ox, y, consignaInversas(opsVal, op) || "Calcular:", tamE, fuente, TINTA, "left")); y += lhE; }
-      var xo = ox + tam, filaW = tam * 40;
+      if (!conVerbo) { y = consignaHoja(agregarEn, op, ox, y, consignaInversas(opsVal, op) || "Calcular:", tamE, fuente); y += lhE; }
+      var xo = ox + tam, filaW = op.anchoHoja ? Math.min(tam * 40, op.notasMax - ox) : tam * 40;
       opsVal.forEach(function (r) {
         var t = (r.etiqueta && (op.numerar || practica) ? r.etiqueta + " " : "") + (conVerbo ? (r.lados ? "Verificar que " : "Calcular ") : "") + (r.nombre ? r.nombre + " = " : "") + textoPedidoM(r);
         if (conVerbo && xo > ox + tam) { xo = ox + tam; y += lhE; }
@@ -22173,7 +22191,7 @@
           y = dibujarBloqueF(bl, xn, y, op, agregar) + lh * 0.9;
           return;
         }
-        agregar(texto(xn, y, r.noOpera + ".", TAM_NOTA[op.tamTexto] || 16, fuente, COLOR_MAL, "left"));
+        y = consignaHoja(agregar, op, xn, y, r.noOpera + ".", TAM_NOTA[op.tamTexto] || 16, fuente, COLOR_MAL);
         y += lh * 1.8;
         return;
       }
@@ -22183,7 +22201,7 @@
         // a la altura del medio del primer renglón (las matrices lo hacen alto)
         var ar = Math.max(medirItsF(L[0].der, tam, fuente).ar, (Array.isArray(L[0].izq) ? medirItsF(L[0].izq, tam, fuente).ar : 0));
         nuevoPaso();
-        agregar(texto(ox, y + ar - lh / 2, r.etiqueta, tam, fuente, TINTA, "left"));
+        agregar(conPasoQueSigue(texto(ox, y + ar - lh / 2, r.etiqueta, tam, fuente, TINTA, "left")));
         x = ox + sangria;
       }
       y = dibujarBloqueF(L, x, y, op, agregar) + lh * 0.9;
@@ -22951,7 +22969,6 @@
   // que no entran al costado van arriba de su renglón y la consigna baja de renglón.
   function dibujarPedidosV(tipo, op, filas, P, verbo, ox, oy, agregar) {
     var ancho = op.anchoHoja || 0;
-    if (ancho) op = Object.assign({}, op, { notasMax: ox + ancho });
     var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20, lh = tam * fuente.lh;
     var y = oy;
     var practica = encabezadoPractica(tipo, op), agregarRes = agregar, oculta = null;
@@ -22973,15 +22990,14 @@
         ["el escalar", "los escalares", function (r) { return r.v.esc; }]].forEach(function (g) {
         var l = defs.filter(g[2]);
         if (!l.length) return;
-        agregarEn(texto(ox, y, (primero ? (l.length > 1 ? "Dados " : "Dado ") : "y ") + g[l.length > 1 ? 1 : 0] + ":", tamE, fuente, TINTA, "left"));
+        y = consignaHoja(agregarEn, op, ox, y, (primero ? (l.length > 1 ? "Dados " : "Dado ") : "y ") + g[l.length > 1 ? 1 : 0] + ":", tamE, fuente);
         primero = false;
         y = banda(l, y + lhE * 1.15, agregarEn, false) - lh * 0.5;
       });
       if (!primero) y += lh * 0.2;
       if (!verbo) { 
         var consigna = P.titulo ? P.titulo(defs, ops) : "Calcular:";
-        (ancho ? envolverSuc(consigna, ancho, tamE, fuente) : [consigna]).forEach(function (t) { agregarEn(texto(ox, y, t, tamE, fuente, TINTA, "left")); y += lhE; });
-        y += lhE * 0.1;
+        y = consignaHoja(agregarEn, op, ox, y, consigna, tamE, fuente) + lhE * 1.1;
       }
       var renglon = [], xo = 0;
       var cerrar = function () {
@@ -23012,26 +23028,16 @@
       var L = r.noOpera ? null : P.resolucion(r), ped = P.pedido(r), mp = medirItsF(ped, tam, fuente);
       var ar = L ? Math.max(medirItsF(L[0].der, tam, fuente).ar, L[0].izq ? medirItsF(L[0].izq, tam, fuente).ar : 0) : mp.ar;
       nuevoPaso();
-      if (L && ancho) L = cortarLibresF(L, op.notasMax - x, tam, fuente);
-      var etiqueta = conEtiqueta ? texto(ox, y + ar - lh / 2, r.etiqueta, tam, fuente, TINTA, "left") : null;
-      if (L) {
-        // la letra va en el mismo paso (para animar) que el primer renglón
-        y = dibujarBloqueF(L, x, y, op, function (e) {
-          if (etiqueta) { agregar(conPaso(etiqueta)); etiqueta = null; }
-          return agregar(e);
-        }) + lh * 0.9;
-        return;
+      if (conEtiqueta) {
+        var letra = texto(ox, y + ar - lh / 2, r.etiqueta, tam, fuente, TINTA, "left");
+        agregar(L ? conPasoQueSigue(letra) : letra);
       }
-      if (etiqueta) agregar(etiqueta);
+      if (L) { y = dibujarBloqueF(L, x, y, op, agregar) + lh * 0.9; return; }
       // se entiende, pero no se puede hacer: se escribe por qué
       dibujarItsF(ped, x, y + ar, TINTA, tam, fuente, agregar);
       y += ar + mp.ab + lh * 0.1;
       var tamN = TAM_NOTA[op.tamTexto] || 16, porque = r.noOpera + ".";
-      (ancho ? envolverSuc(porque, op.notasMax - x, tamN, fuente) : [porque]).forEach(function (t, i) {
-        if (i) y += tamN * fuente.lh;
-        agregar(texto(x, y, t, tamN, fuente, COLOR_MAL, "left"));
-      });
-      y += lh * 1.8;
+      y = consignaHoja(agregar, op, x, y, porque, tamN, fuente, COLOR_MAL) + lh * 1.8;
     });
     if (oculta && oculta.length) {
       var b = cajaDe(oculta);
@@ -23769,6 +23775,7 @@
     etiquetas.filter(function (e) { return e.p; }).concat(etiquetas.filter(function (e) { return !e.p; })).forEach(acomodar);
 
     var b = cajaDe(out), dx = ox - b.x0, dy = oy - b.y0;
+    marcarFigura(out);
     out.forEach(function (e) { e.x += dx; e.y += dy; agregarFuera(e); });
     return { x0: ox, y0: oy, x1: b.x1 + dx, y1: b.y1 + dy };
   }
@@ -24794,8 +24801,8 @@
       var tamE = Math.max(20, tam), lhE = tamE * fuente.lh;
       nuevoPaso();
       if (practica) { agregarEn(texto(ox, y, practica, tamE, fuente, TINTA, "left")); y += lhE; }
-      agregarEn(texto(ox, y, (varias ? "Resolver las ecuaciones matriciales " : "Resolver la ecuación matricial ") +
-        listaM(ecs.map(function (r) { return (varias ? r.etiqueta + " " : "") + textoEcMat(r); })) + ", siendo:", tamE, fuente, TINTA, "left")); y += lhE * 1.2;
+      y = consignaHoja(agregarEn, op, ox, y, (varias ? "Resolver las ecuaciones matriciales " : "Resolver la ecuación matricial ") +
+        listaM(ecs.map(function (r) { return (varias ? r.etiqueta + " " : "") + textoEcMat(r); })) + ", siendo:", tamE, fuente); y += lhE * 1.2;
       y = bandaMatrices(P, op, defs, ox, y, agregarEn, false) + lhE * 0.6;
       if (practica && op.soloEnunciado) { oculta = []; agregar = function (e) { oculta.push(e); return e; }; }
     } else if (op.matricesDadas && defs.length) y = bandaMatrices(P, op, defs, ox, y, agregar, op.colorResultado);
@@ -24803,13 +24810,13 @@
       var x = ox;
       if (varias) {
         nuevoPaso();
-        agregar(texto(ox, y, r.etiqueta, tam, fuente, TINTA, "left"));
+        agregar(conPasoQueSigue(texto(ox, y, r.etiqueta, tam, fuente, TINTA, "left")));
         x = ox + Math.round(tam * 2);
       }
       if (r.noOpera) {
         nuevoPaso();
         agregar(texto(x, y, textoEcMat(r), tam, fuente, TINTA, "left")); y += lh * 1.1;
-        agregar(texto(x, y, r.noOpera + ".", TAM_NOTA[op.tamTexto] || 16, fuente, COLOR_MAL, "left")); y += lh * 1.8;
+        y = consignaHoja(agregar, op, x, y, r.noOpera + ".", TAM_NOTA[op.tamTexto] || 16, fuente, COLOR_MAL); y += lh * 1.8;
         return;
       }
       y = dibujarBloqueF(desarrolloEcMat(r, op, P), x, y, op, agregar) + lh * 0.9;
@@ -25462,11 +25469,11 @@
       if (practica) { agregarEn(texto(ox, y, practica, tamE, fuente, TINTA, "left")); y += lhE; }
       // con «Escribir antes las matrices con su nombre», la igualdad va con las letras
       if (dadas) {
-        agregarEn(texto(ox, y, defs.length > 1 ? "Dadas las matrices:" : "Dada la matriz:", tamE, fuente, TINTA, "left")); y += lhE * 1.2;
+        y = consignaHoja(agregarEn, op, ox, y, defs.length > 1 ? "Dadas las matrices:" : "Dada la matriz:", tamE, fuente); y += lhE * 1.2;
         y = bandaMatrices({ matriz: matrizLinM }, op, defs, ox, y, agregarEn, false);
       }
       var queV = varias ? "los valores de las incógnitas" : (ecs[0].vars.length > 1 ? "los valores de " : "el valor de ") + ecs[0].vars.join(", ");
-      agregarEn(texto(ox, y, "Calcular " + queV + (varias ? " en cada una de las siguientes igualdades:" : " en la siguiente igualdad:"), tamE, fuente, TINTA, "left")); y += lhE * 1.2;
+      y = consignaHoja(agregarEn, op, ox, y, "Calcular " + queV + (varias ? " en cada una de las siguientes igualdades:" : " en la siguiente igualdad:"), tamE, fuente); y += lhE * 1.2;
       ecs.forEach(function (r) {
         var enun = dadas && !r.escritas ? [TF(r.texto2.join(" = "))] : itsMiembroM(r.izq).concat([TF(" = ")], itsMiembroM(r.der));
         if (varias) enun = [TF(r.etiqueta + "  ")].concat(enun);
@@ -25482,7 +25489,7 @@
       if (varias) {
         nuevoPaso();
         var ar = Math.max(medirItsF(L[0].der, tam, fuente).ar, medirItsF(L[0].izq, tam, fuente).ar);
-        agregar(texto(ox, y + ar - lh / 2, r.etiqueta, tam, fuente, TINTA, "left"));
+        agregar(conPasoQueSigue(texto(ox, y + ar - lh / 2, r.etiqueta, tam, fuente, TINTA, "left")));
         x = ox + Math.round(tam * 2);
       }
       y = dibujarBloqueF(L, x, y, op, agregar) + lh * 1.2;
@@ -25673,11 +25680,11 @@
       var tamE = Math.max(20, tam), lhE = tamE * fuente.lh;
       nuevoPaso();
       if (practica) { agregarEn(texto(ox, y, practica, tamE, fuente, TINTA, "left")); y += lhE; }
-      agregarEn(texto(ox, y, defs.length > 1 ? "Dadas las matrices:" : "Dada la matriz:", tamE, fuente, TINTA, "left")); y += lhE * 1.2;
+      y = consignaHoja(agregarEn, op, ox, y, defs.length > 1 ? "Dadas las matrices:" : "Dada la matriz:", tamE, fuente); y += lhE * 1.2;
       y = bandaMatrices(P, op, defs, ox, y, agregarEn, false);
       var cons = consigna(peds, defs);
-      agregarEn(texto(ox, y, cons.pide, tamE, fuente, TINTA, "left")); y += lhE;
-      (cons.items || []).forEach(function (t, k) { agregarEn(texto(ox + tam, y, peds[k].etiqueta + " " + t, tamE, fuente, TINTA, "left")); y += lhE; });
+      y = consignaHoja(agregarEn, op, ox, y, cons.pide, tamE, fuente); y += lhE;
+      (cons.items || []).forEach(function (t, k) { y = consignaHoja(agregarEn, op, ox + tam, y, peds[k].etiqueta + " " + t, tamE, fuente); y += lhE; });
       y += lhE;
       if (practica && op.soloEnunciado) { oculta = []; agregar = function (e) { oculta.push(e); return e; }; }
     } else if (op.matricesDadas && defs.length) y = bandaMatrices(P, op, defs, ox, y, agregar, false);
@@ -25686,7 +25693,7 @@
       if (peds.length > 1) {
         var ar = Math.max(medirItsF(L[0].der, tam, fuente).ar, lh / 2);
         nuevoPaso();
-        agregar(texto(ox, y + ar - lh / 2, r.etiqueta, tam, fuente, TINTA, "left"));
+        agregar(conPasoQueSigue(texto(ox, y + ar - lh / 2, r.etiqueta, tam, fuente, TINTA, "left")));
         x = ox + Math.round(tam * 2);
       }
       y = dibujarBloqueF(L, x, y, op, agregar) + lh * 1.2;
@@ -26179,7 +26186,7 @@
       if (peds.length > 1) {
         var ar = Math.max(medirItsF(L[0].der, tam, fuente).ar, lh / 2);
         nuevoPaso();
-        agregar(texto(ox, y + ar - lh / 2, r.etiqueta, tam, fuente, TINTA, "left"));
+        agregar(conPasoQueSigue(texto(ox, y + ar - lh / 2, r.etiqueta, tam, fuente, TINTA, "left")));
         x = ox + Math.round(tam * 2);
       }
       y = dibujarBloqueF(L, x, y, op, agregar) + lh * 1.2;
@@ -26663,8 +26670,8 @@
       filas.forEach(function (r) { if (letras.indexOf(r.v) < 0) letras.push(r.v); });
       nuevoPaso();
       if (practica) { agregarEn(texto(ox, y, practica, tamE, fuente, TINTA, "left")); y += lhE; }
-      agregarEn(texto(ox, y, "Encontrar los valores de " + (letras.length > 1 ? "los parámetros" : letras[0]) + " para los cuales " +
-        (filas.length > 1 ? "las matrices dadas son invertibles:" : "la matriz dada es invertible:"), tamE, fuente, TINTA, "left"));
+      y = consignaHoja(agregarEn, op, ox, y, "Encontrar los valores de " + (letras.length > 1 ? "los parámetros" : letras[0]) + " para los cuales " +
+        (filas.length > 1 ? "las matrices dadas son invertibles:" : "la matriz dada es invertible:"), tamE, fuente);
       y += lhE * 1.2;
       y = bandaMatrices(P, op, dadas, ox, y, agregarEn) + lhE * 0.4;
       if (practica && op.soloEnunciado) { oculta = []; agregar = function (e) { oculta.push(e); return e; }; }
@@ -27483,7 +27490,7 @@
       var tamE = Math.max(20, tam), lhE = tamE * fuente.lh;
       nuevoPaso();
       if (practica) { agregarEn(texto(ox, y, practica, tamE, fuente, TINTA, "left")); y += lhE; }
-      agregarEn(texto(ox, y, "Resolver " + (varios ? "los siguientes sistemas" : "el siguiente sistema") + " de ecuaciones lineales " + metodo + ":", tamE, fuente, TINTA, "left")); y += lhE * 1.2;
+      y = consignaHoja(agregarEn, op, ox, y, "Resolver " + (varios ? "los siguientes sistemas" : "el siguiente sistema") + " de ecuaciones lineales " + metodo + ":", tamE, fuente); y += lhE * 1.2;
       sis.forEach(function (r) {
         var enun = (varios ? [TF(r.etiqueta + "  ")] : []).concat([r.ordenado ? sistemaM(r.M, r.vars) : sistemaEscritoM(r)]), m = medirItsF(enun, tam, fuente);
         dibujarItsF(enun, ox + tam, y + m.ar, TINTA, tam, fuente, agregarEn);
@@ -27496,7 +27503,7 @@
       var x = ox, L = desarrollo(r, op, P, !!conEnun && r.ordenado && !varios);
       if (varios) {
         nuevoPaso();
-        agregar(texto(ox, y + medirItsF(L[0].der, tam, fuente).ar - lh / 2, r.etiqueta, tam, fuente, TINTA, "left"));
+        agregar(conPasoQueSigue(texto(ox, y + medirItsF(L[0].der, tam, fuente).ar - lh / 2, r.etiqueta, tam, fuente, TINTA, "left")));
         x = ox + Math.round(tam * 2);
       }
       y = dibujarBloqueF(L, x, y, op, agregar) + lh * 1.2;
@@ -28208,7 +28215,8 @@
   // va escribiendo hacia abajo desde (ox, y); H.y es donde sigue
   function hojaG(op, ox, y, agregar) {
     var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20, lh = tam * fuente.lh;
-    var H = { y: y, tam: tam, lh: lh, ancho: tam * 40 };
+    var H = { y: y, tam: tam, lh: lh, ancho: op.anchoHoja ? Math.min(tam * 40, op.anchoHoja) : tam * 40 };
+    var anchoBanda = op.anchoHoja ? op.anchoHoja - tam * 0.5 : H.ancho * 1.45;
     // palabras: textos (se cortan en los espacios) u { t, color, tachar } (enteras)
     H.parr = function (palabras, color, dx) {
       var toks = [], x0 = ox + (dx || 0), lineas = [[]], w = 0, esp = medirExacto(" ", tam, fuente);
@@ -28251,6 +28259,18 @@
     H.bloque = function (L, dx) { if (L.length) H.y = dibujarBloqueF(L, ox + (dx || 0), H.y, op, agregar) + lh * 0.3; };
     // conclusión recuadrada
     H.fin = function (t, color) {
+      var p = tam * 0.45, entra = H.ancho - p * 2;
+      // en una hoja A4, si no entra, en varios renglones dentro del recuadro
+      if (op.anchoHoja && medirExacto(t, tam, fuente) > entra) {
+        var ls = envolverSuc(t, entra, tam, fuente), w = Math.max.apply(null, ls.map(function (s) { return medirExacto(s, tam, fuente); }));
+        nuevoPaso();
+        H.y += lh * 0.2 + p;
+        var marco = base("rectangle", { x: ox, y: H.y - p * 0.8, width: w + p * 2, height: ls.length * lh + p * 1.6, strokeColor: color || TINTA, strokeWidth: 1.5, roundness: { type: 3 } });
+        ls.forEach(function (s) { agregar(texto(ox + p, H.y, s, tam, fuente, color || TINTA, "left")); H.y += lh; });
+        agregar(marco);
+        H.y += p + lh * 0.7;
+        return;
+      }
       var l = libreF(LnF(null, null, [TF(t, color)]));
       l.caja = color || TINTA;
       H.y += lh * 0.2;
@@ -28266,7 +28286,9 @@
         var conT = fila.some(function (f) { return f.titulo; }), alto = Math.max.apply(null, fila.map(function (f) { return f.h; })), x = ox + tam * 0.5;
         fila.forEach(function (f) {
           nuevoPaso();
-          if (f.titulo) agregar(texto(x, H.y, f.titulo, tam, fuente, f.color || TINTA, "left"));
+          var tit = f.titulo ? texto(x, H.y, f.titulo, tam, fuente, f.color || TINTA, "left") : null;
+          marcarFigura(tit ? [tit].concat(f.els) : f.els);
+          if (tit) agregar(tit);
           var y0 = H.y + (conT ? lh * 1.3 : 0) + (f.arriba ? 0 : (alto - f.h) / 2);
           f.els.forEach(function (e) { e.x += x; e.y += y0; agregar(e); });
           x += ancho(f) + gap;
@@ -28275,7 +28297,7 @@
         fila = []; w = 0;
       };
       lista.forEach(function (f) {
-        if (fila.length && w + ancho(f) > H.ancho * 1.45) cerrar();
+        if (fila.length && w + ancho(f) > anchoBanda) cerrar();
         fila.push(f); w += ancho(f) + gap;
       });
       cerrar();
@@ -31993,6 +32015,7 @@
     { grupo: "Teoría de grafos", seccion: true, items: ["grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias"] },
     MENU_OTROS,
   ];
+  function esDeLineal(tipo) { return MENU_LINEAL.some(function (g) { return g !== MENU_OTROS && g.items.indexOf(tipo) >= 0; }); }
   function materiaActual() {
     var m = null;
     try { m = localStorage.getItem("pizarra-materia"); } catch (e) {}
@@ -32086,26 +32109,34 @@
       });
 
       // en una hoja A4 (la que se está mirando o la del dibujo), el ancho que hay; no
-      // se guarda en las opciones. Por ahora lo usan los generadores de vectores
-      var ancho = window.__pizarraHojas && window.__pizarraHojas.anchoPara
+      // se guarda en las opciones. Lo usan los generadores de Álgebra lineal
+      var ancho = esDeLineal(tipo) && window.__pizarraHojas && window.__pizarraHojas.anchoPara
         ? window.__pizarraHojas.anchoPara(todos.filter(function (e) { return !e.isDeleted; }), st, recien ? null : marcoAncla || "", ox) : 0;
       var nuevos = [];
-      generarConEnunciado(tipo, ancho ? Object.assign({}, op, { anchoHoja: ancho }) : op, ox, oy, function (e) {
+      var dibujar = function (w) { generarConEnunciado(tipo, w ? Object.assign({}, op, { anchoHoja: w, notasMax: ox + w }) : op, ox, oy, function (e) {
         // pasos para animar (ver «Exportar animación»): el enunciado y, si el
         // generador los marca con nuevoPaso(), el paso de cada elemento
-        var enunciado = e.__enunciado, paso = e.__paso;
-        delete e.__enunciado; delete e.__paso;
+        var enunciado = e.__enunciado, paso = e.__paso, junto = e.__junto;
+        delete e.__enunciado; delete e.__paso; delete e.__junto;
         // regla general: las raices cuadradas se dibujan (ver expandirRaices)
         expandirRaices(e).forEach(function (p) {
-          delete p.__enunciado; delete p.__paso;
+          delete p.__enunciado; delete p.__paso; delete p.__junto;
           p.groupIds = [gid];
           p.customData = { pizarra: { tipo: tipo, gid: gid } };
           if (enunciado) p.customData.pizarra.enunciado = true;
           else if (paso) p.customData.pizarra.paso = paso;
+          if (junto) p.customData.pizarra.junto = junto;
           nuevos.push(p);
         });
         return e;
-      });
+      }); };
+      dibujar(ancho);
+      // un recuadro que sobresale a la izquierda corre todo el dibujo nuevo al ponerlo
+      // en la hoja (lugarPara): si así no entra, se descuenta del ancho
+      if (ancho && recien && nuevos.length) {
+        var bn = cajaDe(nuevos), sobra = ox - bn.x0;
+        if (sobra > 1 && bn.x1 - bn.x0 > ancho) { nuevos = []; dibujar(ancho - sobra); }
+      }
       if (!nuevos.length) return;
       var datos = nuevos[0].customData.pizarra;
       datos.eje = true;

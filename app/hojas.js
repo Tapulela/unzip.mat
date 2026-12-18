@@ -761,7 +761,9 @@
     sel.forEach(function (e) {
       var r = e.containerId && enSel[e.containerId] ? porId[e.containerId] : e;
       var propios = r.groupIds.filter(function (g) { return comunes.indexOf(g) < 0; });
-      var k = propios.length ? "g" + propios[propios.length - 1] : "e" + r.id;
+      // (una figura de un generador: un grafo, unos ejes; ver marcarFigura)
+      var gen = r.customData && r.customData.pizarra;
+      var k = propios.length ? "g" + propios[propios.length - 1] : gen && gen.junto ? "f" + gen.gid + "|" + gen.junto : "e" + r.id;
       (unidades[k] = unidades[k] || []).push(e);
     });
     var lista = Object.keys(unidades).map(function (k) {

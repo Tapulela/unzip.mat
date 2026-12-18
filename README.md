@@ -743,8 +743,9 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   hojas nuevas después y corre a la derecha, con su contenido y renumeradas, las que
   siguen. El grupo común a toda la selección (un dibujo de los generadores) se parte en
   un grupo por hoja y deja de estar vinculado a su generador. Una nota escrita arriba
-  de su renglón no queda sola al pie de la hoja.
-  Los generadores de vectores, insertados dentro de una hoja, se acomodan a su ancho
+  de su renglón no queda sola al pie de la hoja, y los grafos y los gráficos de vectores
+  no se parten (`customData.pizarra.junto`, ver `marcarFigura`).
+  Los generadores de Álgebra lineal, insertados dentro de una hoja, se acomodan a su ancho
   (`anchoPara`, que `aplicar` les pasa como `op.anchoHoja`, sin guardarla): las notas que
   no entran al costado van arriba de su renglón, y las consignas y las frases largas
   siguen en otro renglón. Una cuenta más ancha que la hoja no se corta (se marca en
