@@ -267,6 +267,13 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   elige el método del determinante (cofactores, Sarrus o triangulación; los de 4×4 se triangulan) y
   la notación (|A|, |Aₓ| o Δ, Δₓ). Opcional: clasificar y verificar. «Practicar»: fácil
   (2×2) y media (3×3), con solución entera, y difícil (3×3 con fracciones en la solución o con |A| = 0).
+  **Gráfico de un sistema** (en Gauss-Jordan y en Cramer, `graficosSis`): debajo de la solución se
+  dibuja cada ecuación, una recta si hay 2 incógnitas o un plano si hay 3, y se marca la solución (un
+  punto, una recta, un plano o nada), con una frase que dice qué se ve. Usa los ejes, las perspectivas y la
+  cámara libre de «Puntos y vectores» (`dibujarGraficoV`); si hay varios sistemas en el espacio, cada uno
+  tiene su cámara (`opciones.vistas`). Los planos son translúcidos: se parten por donde se cortan y los
+  pedazos se dibujan de atrás para adelante (`dibujarSis`). Al exportar la animación, cada recta o plano
+  aparece en su paso. Los sistemas insertados antes de esta opción quedan sin gráfico al editarlos.
   **Operaciones con vectores**: cada fila es un dato o una operación. El nombre (en su casilla o en
   la misma fila) dice qué es: minúscula, un vector, por componentes (`u = (−1; 0; 3)`) o con los
   versores (`−2i + 9j`); mayúscula, un punto (`P(2; 1; 4)`); un número, un escalar (`k = −3`). Las

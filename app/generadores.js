@@ -130,6 +130,7 @@
     op.filas = filasDeEjercicio(ej, previas, gen);
     for (var k in ej.opciones || {}) op[k] = ej.opciones[k];
     if (op.vista) op.vista = null; // la vista movida con la mano era del ejercicio anterior
+    if (op.vistas) op.vistas = null;
   }
   // filas para el panel a partir del ejercicio: cada una conserva lo que no es del
   // ejercicio (color, nombre) de la fila que estaba en su lugar
@@ -23844,7 +23845,7 @@
   // quiera: op.vista = { giro, alto, zoom, centro, clave }, en grados; centro es el punto
   // que queda en el medio (null: el medio de lo dibujado). Es una proyección paralela:
   // las paralelas se siguen viendo paralelas. Se dibuja en un cuadrado fijo (un
-  // rectángulo invisible lo marca, ver marcoCamara) y lo que se sale se recorta, así al
+  // rectángulo invisible lo marca, ver marcosCamara) y lo que se sale se recorta, así al
   // mover la cámara no se corre lo que está debajo. La mueve `mano`.
   var CAMARA_V = { giro: 32, alto: 22, zoom: 1, centro: null }, ZOOM_CAM = [0.2, 20];
   function claveCamara(op) { return JSON.stringify((op.filas || []).map(function (f) { return [f.nombre, f.texto]; })); }
@@ -23867,7 +23868,11 @@
     return [[-s, Math.sin(a) * c], [c, Math.sin(a) * s], [0, -Math.cos(a)]];
   }
   // solo la figura, para la vista previa: devuelve las medidas de la cámara, o null
-  function figuraCamara(tipo, op, agregar) {
+  function figuraCamara(tipo, op, agregar, cual) {
+    if (esSistemaG(tipo)) {
+      var S = graficosSis(op, analizarSistemas(op, tipo === "cramer" ? MAX_CRAMER : 0)).filter(function (g) { return g.dim === 3; })[cual || 0];
+      return S ? dibujarGraficoV(opCamara(tipo, op, cual), S, piezasV(op), 0, 0, agregar).camara : null;
+    }
     if (tipo === "moduloVectores") {
       var G = op.grafico ? graficosModulo(analizarModulo(op), piezasModV(op)).filter(function (g) { return g.dim === 3; })[0] : null;
       return G ? dibujarGraficoV(opGraficoModulo(op), G, piezasV(op), 0, 0, agregar).camara : null;
@@ -23943,10 +23948,12 @@
     (filas.versores || []).forEach(function (v) { agVector(v.o, v.v, v.its, v.color, v.punteado ? { punteado: true } : { grueso: true }); });
 
     // --- límites de cada eje y escala
-    var todos = [O].concat(puntos.map(function (p) { return p.p; }), vectores.map(function (v) { return v.o; }), vectores.map(function (v) { return mas(v.o, v.v); }), [].concat.apply([], lineas));
+    var todos = [O].concat(puntos.map(function (p) { return p.p; }), vectores.map(function (v) { return v.o; }), vectores.map(function (v) { return mas(v.o, v.v); }), [].concat.apply([], lineas), filas.sis ? filas.sis.interes : []);
     var mn = O.map(function (_, i) { return Math.min.apply(null, todos.map(function (p) { return p[i]; })); });
     var mx = O.map(function (_, i) { return Math.max.apply(null, todos.map(function (p) { return p[i]; })); });
     var span = Math.max.apply(null, mx.map(function (x, i) { return x - mn[i]; }).concat([1]));
+    // (un sistema, ver graficosSis) la zona donde se dibujan las rectas o los planos: un cuadrado o un cubo
+    if (filas.sis) O.forEach(function (_, i) { var falta = span - (mx[i] - mn[i]); mn[i] -= falta / 2; mx[i] += falta / 2; });
     var lado = { chico: 300, medio: 420, grande: 560 }[op.tamGrafico] || 420;
     var libre = esp && op.perspectiva === "libre", cam = null, LC = 0;
     var enteros = todos.every(function (p) { return p.every(function (x) { return Math.abs(x - Math.round(x)) < 1e-9; }); });
@@ -23957,6 +23964,9 @@
       fin = mx.map(function (x) { return (Math.ceil(x * q / paso - 1e-9) + 1) * paso; });
     }
     extremos(1);
+    var SI = filas.sis ? ubicarSis(filas.sis, ini.slice(), fin.slice()) : null;
+    if (SI) SI.formas.forEach(function (f) { todos = todos.concat(f.pts); });
+    var nomEje = function (i) { return filas.ejes ? filas.ejes[i] : "xyz"[i]; };
     if (libre) {
       // la escala sin zoom: todo entra en el cuadrado, se mire desde donde se mire
       cam = camaraDe(op);
@@ -24037,7 +24047,7 @@
       if (largo < 0.06) return; // se lo mira de punta
       var u = [d[0] / largo, d[1] / largo], A = eje(i, ini[i]), B = eje(i, fin[i] + paso * 0.9), rc = recortar(H(A), H(B));
       seg(A, B, { type: "arrow", endArrowhead: "arrow", strokeWidth: 1.5 }, 2, true);
-      if (rc) rotulo(rc.b[0] + u[0] * 11, rc.b[1] + u[1] * 11 - lhN / 2, "xyz"[i], TINTA, "center");
+      if (rc) rotulo(rc.b[0] + u[0] * 11, rc.b[1] + u[1] * 11 - lhN / 2, nomEje(i), TINTA, "center");
       if (!op.numeros) return;
       var n = [-u[1], u[0]];
       if (Math.abs(u[0]) < 0.35 ? n[0] > 0 : n[1] < 0) n = [-n[0], -n[1]];
@@ -24061,9 +24071,9 @@
       var d = dir[i], largo = Math.hypot(d[0], d[1]), px = paso * s * largo, punta = fin[i] + (d[0] && d[1] ? 42 : 34) / (s * largo);
       seg(eje(i, ini[i]), eje(i, punta), { type: "arrow", endArrowhead: "arrow", strokeWidth: esp ? 1.5 : 2 }, 2);
       var pf = H(eje(i, punta));
-      if (d[0] > 0.9) rotulo(pf[0] + 5, pf[1] - lhN / 2, "xyz"[i], TINTA, "left");
-      else if (d[1] < -0.9) rotulo(pf[0] + 8, pf[1] - lhN * 0.5, "xyz"[i], TINTA, "left");
-      else rotulo(pf[0] + (d[0] < 0 ? -6 : 6), pf[1] - lhN * 0.3, "xyz"[i], TINTA, d[0] < 0 ? "right" : "left");
+      if (d[0] > 0.9) rotulo(pf[0] + 5, pf[1] - lhN / 2, nomEje(i), TINTA, "left");
+      else if (d[1] < -0.9) rotulo(pf[0] + 8, pf[1] - lhN * 0.5, nomEje(i), TINTA, "left");
+      else rotulo(pf[0] + (d[0] < 0 ? -6 : 6), pf[1] - lhN * 0.3, nomEje(i), TINTA, d[0] < 0 ? "right" : "left");
       if (!op.numeros) return;
       // la marca, perpendicular al eje (en el eje x del espacio, horizontal)
       var m = Math.abs(d[1]) < 0.3 ? [0, 4] : [4, 0], cada = px < tamN * 1.5 ? (px * 2 < tamN * 1.5 ? 5 : 2) : 1;
@@ -24103,6 +24113,10 @@
       conGuia[k] = true;
       guias(p, color);
     }
+    if (SI) dibujarSis(SI, {
+      H: H, dir: dir, seg: seg, agregar: agregar, marcar: marcar, seVe: seVe, recortar: recortar, etiquetas: etiquetas,
+      guias: guias, LC: LC, eje: eje, desde: ini, hasta: fin.map(function (x) { return x + (libre ? paso * 0.9 : 0); }),
+    });
     puntos.forEach(function (p) {
       nuevoPaso();
       guiasUnaVez(p.p, p.color);
@@ -24168,7 +24182,7 @@
 
     // cada etiqueta va en el lugar con menos cosas debajo, cerca de lo que nombra
     function acomodar(e) {
-      var m = medirItsF(e.its, tamN, fuente), w = m.w, h = m.ar + m.ab, mejor = null, cands = [];
+      var tamE = e.grande ? tam : tamN, m = medirItsF(e.its, tamE, fuente), w = m.w, h = m.ar + m.ab, mejor = null, cands = [];
       var poner = function (x, y, ang, sep, pena) { cands.push([x + Math.cos(ang) * (w / 2 + sep), y - Math.sin(ang) * (h / 2 + sep), pena]); };
       if (e.p) {
         for (var i = 0; i < 12; i++) [e.sep || 7, 16].forEach(function (sep, j) { poner(e.p[0], e.p[1], (e.ang === undefined ? Math.PI / 4 : e.ang) + (i % 2 ? -1 : 1) * Math.ceil(i / 2) * Math.PI / 6, sep, i * 0.3 + j * 3); });
@@ -24193,7 +24207,10 @@
         if (!mejor || pena < mejor.pena) mejor = { r: r, pena: pena, x: c[0] - w / 2, y: c[1] - h / 2 + m.ar };
       });
       cajas.push(mejor.r);
-      dibujarItsF(P.pintar(e.its.map(function (q) { return Object.assign({}, q); }), e.color), mejor.x, mejor.y, e.color, tamN, fuente, agregar);
+      var pasoAhora = pasoActual;
+      if (e.paso) pasoActual = e.paso; // aparece con lo que nombra
+      dibujarItsF(P.pintar(e.its.map(function (q) { return Object.assign({}, q); }), filas.sis ? null : e.color), mejor.x, mejor.y, e.color, tamE, fuente, agregar);
+      pasoActual = pasoAhora;
     }
     etiquetas.filter(function (e) { return e.p; }).concat(etiquetas.filter(function (e) { return !e.p; })).forEach(acomodar);
 
@@ -27897,6 +27914,355 @@
     return L;
   }
 
+  // ---------------------------------------------- gráfico de un sistema
+  // Con 2 incógnitas cada ecuación es una recta del plano; con 3, un plano del espacio.
+  // Lo dibuja dibujarGraficoV (ejes, perspectivas, cámara libre y etiquetas), que con
+  // filas.sis llama a ubicarSis (qué parte de cada recta o plano entra en la zona del
+  // gráfico) y a dibujarSis. Los planos son translúcidos: se parten por donde se cortan
+  // y los pedazos se dibujan de atrás para adelante.
+  function esSistemaG(tipo) { return tipo === "sistemas" || tipo === "cramer"; }
+  // cada sistema en el espacio tiene su cámara: op.vistas = { n.º de gráfico: vista }.
+  // Devuelve las opciones con la del gráfico `cual` en `vista`, como las espera camaraDe
+  function opCamara(tipo, op, cual) {
+    if (!esSistemaG(tipo)) return op;
+    var f = analizarSistemas(op, tipo === "cramer" ? MAX_CRAMER : 0), n = -1, i = 0;
+    for (; i < f.length; i++) if (f[i].ok && f[i].vars.length === 3 && ++n === (cual || 0)) break;
+    return Object.assign(opGraficoSis(op), { filas: op.filas.slice(i, i + 1), vista: op.vistas && op.vistas[cual || 0] || null });
+  }
+  // las opciones de dibujarGraficoV que acá son fijas
+  function opGraficoSis(op) {
+    return Object.assign({}, op, { coordenadas: true, componentes: false, fijos: false, guias: "camino", suma: "no", piso: false, vista: null });
+  }
+  function prodS(a, b) { return a.reduce(function (s, x, i) { return s + x * b[i]; }, 0); }
+  function cruzS(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+  function masS(a, b, t) { return a.map(function (x, i) { return x + b[i] * (t === undefined ? 1 : t); }); }
+  function normaS(a) { return Math.sqrt(prodS(a, a)); }
+
+  // Los gráficos de los sistemas con 2 o 3 incógnitas: listas de filas (vacías) como
+  // las de dibujarGraficoV, con `sis` = { ecs: las ecuaciones { n, d, nombre, color, its,
+  // igual: la primera que es el mismo plano, nula: 0 = k }, sol, color, interes }
+  function graficosSis(op, filas) {
+    if (!op.grafico) return [];
+    return filas.filter(function (r) { return r.ok && (r.vars.length === 2 || r.vars.length === 3); }).map(function (r) {
+      var n = r.vars.length, G = [], num = function (x) { return x.n / x.d; };
+      var color = op.colorResultado ? r.color : TINTA;
+      var paleta = COLORES.concat(["#c2255c", "#5c940d"]).filter(function (c) { return c !== color; }), claves = [];
+      var ecs = r.M.map(function (f, i) {
+        var guia = f.slice(0, n).filter(function (x) { return !frCero(x); })[0];
+        var k = guia ? f.map(function (x) { return frTexto(frDiv(x, guia)); }).join("|") : null, ig = k === null ? -1 : claves.indexOf(k);
+        claves.push(k);
+        var v = f.slice(0, n).map(num), l = normaS(v) || 1, c = paleta[i % paleta.length];
+        return {
+          n: v.map(function (x) { return x / l; }), d: num(f[n]) / l, color: c, nula: !guia, absurda: !guia && !frCero(f[n]), igual: ig < 0 ? i : ig,
+          nombre: (n === 2 ? "r" : "π") + subindice(String(i + 1)),
+          its: linItsM(r.vars.map(function (v, j) { return { v: v, k: f[j] }; }).filter(function (t) { return !frCero(t.k); }), c)
+            .concat([TF(" = ", c)], linItsM(linNumM(f[n]), c)),
+        };
+      });
+      // la solución: un punto, una recta { p, u }, un plano, todo o nada
+      var e = escalonarM(r.M, n, false, false), sol, libres = rangoM(n).filter(function (j) { return e.pivotes.indexOf(j) < 0; });
+      if (e.absurda !== undefined) sol = { que: "nada" };
+      else {
+        var p = rangoM(n).map(function (j) { var i = e.pivotes.indexOf(j); return i < 0 ? fr(0) : e.mat[i][n]; });
+        sol = { que: libres.length === n ? "todo" : ["punto", "recta", "plano"][libres.length] };
+        if (sol.que === "punto") {
+          sol.p = p.map(num);
+          sol.its = [TF("(", color)];
+          p.forEach(function (x, j) { sol.its = sol.its.concat(j ? [TF("; ", color)] : [], linItsM(linNumM(x), color)); });
+          sol.its.push(TF(")", color));
+        }
+        if (sol.que === "recta") {
+          var u = rangoM(n).map(function (j) { var i = e.pivotes.indexOf(j); return i < 0 ? 1 : -num(e.mat[i][libres[0]]); }), lu = normaS(u);
+          sol.u = u.map(function (x) { return x / lu; });
+          p = p.map(num);
+          sol.p = masS(p, sol.u, -prodS(p, sol.u)); // el punto más cercano al origen
+        }
+      }
+      G.dim = n; G.ejes = r.vars; G.r = r;
+      G.sis = { dim: n, ecs: ecs, sol: sol, color: color, cortes: op.cortes !== false, interes: interesSis(ecs, sol, n) };
+      return G;
+    });
+  }
+  // las distintas, sin las repetidas ni las de la forma 0 = k
+  function distintasSis(S) { return S.ecs.filter(function (e, i) { return !e.nula && e.igual === i; }); }
+  // dónde se cortan dos: en el plano un punto { p }; en el espacio una recta { p, u }; null si son paralelas
+  function corteSis(a, b) {
+    if (a.n.length === 2) {
+      var det = a.n[0] * b.n[1] - a.n[1] * b.n[0];
+      return Math.abs(det) < 1e-9 ? null : { p: [(a.d * b.n[1] - a.n[1] * b.d) / det, (a.n[0] * b.d - a.d * b.n[0]) / det] };
+    }
+    var u = cruzS(a.n, b.n), l = normaS(u);
+    if (l < 1e-9) return null;
+    var c = prodS(a.n, b.n), q = 1 - c * c;
+    return { p: masS(a.n.map(function (x) { return x * (a.d - b.d * c) / q; }), b.n, (b.d - a.d * c) / q), u: u.map(function (x) { return x / l; }) };
+  }
+  // los puntos que se tienen que ver: la solución, un punto de cada recta o plano y, si
+  // no quedan lejos, donde cortan a los ejes y entre sí
+  function interesSis(ecs, sol, dim) {
+    var E = distintasSis({ ecs: ecs }), pts = E.map(function (e) { return e.n.map(function (x) { return x * e.d; }); });
+    if (sol.p) pts.push(sol.p);
+    var maximo = function (p) { return Math.max.apply(null, p.map(Math.abs)); };
+    var R = Math.max.apply(null, [2].concat(pts.map(maximo))), extra = [];
+    E.forEach(function (e, i) {
+      e.n.forEach(function (x, j) {
+        if (Math.abs(x) < 1e-9) return;
+        var p = rangoM(dim).map(function () { return 0; });
+        p[j] = e.d / x;
+        if (maximo(p) <= 2 * R) extra.push(p);
+      });
+      E.slice(0, i).forEach(function (f) { var c = corteSis(e, f); if (c && maximo(c.p) <= 3 * R) extra.push(c.p); });
+    });
+    return pts.concat(extra);
+  }
+  // el tramo de la recta { p, u } dentro de la zona [ini, fin], o null
+  function tramoSis(q, ini, fin) {
+    var t0 = -Infinity, t1 = Infinity;
+    for (var i = 0; i < q.p.length; i++) {
+      if (Math.abs(q.u[i]) < 1e-9) { if (q.p[i] < ini[i] - 1e-9 || q.p[i] > fin[i] + 1e-9) return null; continue; }
+      var a = (ini[i] - q.p[i]) / q.u[i], b = (fin[i] - q.p[i]) / q.u[i];
+      t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b));
+    }
+    return t1 - t0 > 1e-9 ? [masS(q.p, q.u, t0), masS(q.p, q.u, t1)] : null;
+  }
+  // la parte de un polígono convexo donde n · p ≤ d (o ≥, con signo −1)
+  function cortarPolS(pol, n, d, signo) {
+    var res = [], f = function (p) { var v = (prodS(n, p) - d) * signo; return Math.abs(v) < 1e-9 ? 0 : v; };
+    pol.forEach(function (p, i) {
+      var q = pol[(i + 1) % pol.length], a = f(p), b = f(q);
+      if (a <= 0) res.push(p);
+      if (a * b < 0) res.push(masS(p, masS(q, p, -1), a / (a - b)));
+    });
+    return res;
+  }
+  function areaS(pol) {
+    for (var i = 1, s = [0, 0, 0]; i + 1 < pol.length; i++) s = masS(s, cruzS(masS(pol[i], pol[0], -1), masS(pol[i + 1], pol[0], -1)));
+    return normaS(s) / 2;
+  }
+  // S.formas: de cada recta o plano distinto, { ec, pts: los extremos o el polígono }
+  function ubicarSis(S, ini, fin) {
+    var medio = ini.map(function (x, i) { return (x + fin[i]) / 2; }), diag = normaS(masS(fin, ini, -1));
+    var formas = distintasSis(S).map(function (e) {
+      var p = masS(medio, e.n, e.d - prodS(e.n, medio)), pts;
+      if (S.dim === 2) pts = tramoSis({ p: p, u: [-e.n[1], e.n[0]] }, ini, fin) || [];
+      else {
+        var a = cruzS(e.n, Math.abs(e.n[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0]), la = normaS(a);
+        a = a.map(function (x) { return x / la; });
+        var b = cruzS(e.n, a);
+        pts = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(function (q) { return masS(masS(p, a, q[0] * diag), b, q[1] * diag); });
+        [0, 1, 2].forEach(function (i) {
+          var v = [0, 0, 0]; v[i] = 1;
+          pts = cortarPolS(cortarPolS(pts, v, fin[i], 1), v, ini[i], -1);
+        });
+        if (pts.length < 3 || areaS(pts) < diag * diag * 1e-9) pts = [];
+      }
+      return { ec: e, pts: pts };
+    }).filter(function (f) { return f.pts.length; });
+    return Object.assign({}, S, { ini: ini, fin: fin, diag: diag, formas: formas });
+  }
+  // el nombre, con los de las ecuaciones que son la misma recta o el mismo plano; si
+  // además es la solución, S = π₁ = π₂
+  function nombreSis(S, e) {
+    var i = S.ecs.indexOf(e), its = S.sol.que === (S.dim === 2 ? "recta" : "plano") ? [TF("S = ", S.color)] : [];
+    S.ecs.filter(function (x) { return !x.nula && x.igual === i; }).forEach(function (x, j) { if (j) its.push(TF(" = ", x.color)); its.push(TF(x.nombre, x.color)); });
+    return its;
+  }
+  // K: lo que hace falta de dibujarGraficoV. Cada recta o plano aparece en su paso, y
+  // al final la solución
+  function dibujarSis(S, K) {
+    var paso0 = pasoActual, sol = S.sol, H = K.H, ultimo = S.formas.length + 1;
+    function enPaso(i, f) { pasoActual = paso0 + i; f(); }
+    // la etiqueta de un segmento va cerca de una punta, lejos de los cortes
+    function etiquetaTramo(a, b, its, color) {
+      var rc = K.recortar(H(a), H(b));
+      if (rc) K.etiquetas.push({ a: [0, 1].map(function (j) { return rc.a[j] + (rc.b[j] - rc.a[j]) * 0.55; }), b: rc.b, its: its, color: color, grande: true, paso: pasoActual });
+    }
+    if (S.dim === 2) {
+      S.formas.forEach(function (f, i) {
+        enPaso(i + 1, function () {
+          var a = f.pts[0], b = f.pts[1], yo = S.ecs.indexOf(f.ec);
+          if (sol.que === "recta") K.agregar(trazo([H(a), H(b)], { strokeColor: S.color, strokeWidth: 10, opacity: 30 }));
+          // (las coincidentes, encima y de trazos: se ven los dos colores)
+          S.ecs.forEach(function (e) {
+            if (!e.nula && e.igual === yo) K.seg(a, b, { strokeColor: e.color, strokeWidth: 2.5, strokeStyle: e === f.ec ? "solid" : "dashed" }, e === f.ec ? 3 : 0);
+          });
+          etiquetaTramo(a, b, nombreSis(S, f.ec), f.ec.color);
+        });
+      });
+    } else planosSis();
+    enPaso(ultimo, function () {
+      if (sol.que === "recta" && S.dim === 3) {
+        var t = tramoSis(sol, S.ini, S.fin);
+        if (!t) return;
+        K.seg(t[0], t[1], { strokeColor: S.color, strokeWidth: 4 }, 4);
+        etiquetaTramo(t[0], t[1], [TF("S", S.color)], S.color);
+      }
+      if (sol.que === "punto") {
+        K.guias(sol.p, S.color);
+        var h = H(sol.p);
+        if (!K.seVe(h)) return;
+        K.agregar(base("ellipse", { x: h[0] - 5, y: h[1] - 5, width: 10, height: 10, strokeColor: S.color, backgroundColor: S.color }));
+        K.marcar([h[0] - 5, h[1]], [h[0] + 5, h[1]], 6);
+        K.etiquetas.push({ p: h, its: sol.its, color: S.color, sep: 9, grande: true, paso: pasoActual });
+      }
+    });
+
+    function planosSis() {
+      // hacia quién mira: la dirección que en la hoja se ve como un punto
+      var ojo = cruzS(K.dir.map(function (d) { return d[1]; }), K.dir.map(function (d) { return d[0]; })), lo = normaS(ojo);
+      ojo = ojo.map(function (x) { return x / lo; });
+      var eps = S.diag * 1e-6, F = S.formas;
+      function tapado(p) {
+        return F.some(function (f) {
+          var c = prodS(f.ec.n, ojo);
+          if (Math.abs(c) < 1e-6) return false;
+          var t = (f.ec.d - prodS(f.ec.n, p)) / c;
+          return t > eps * 10 && masS(p, ojo, t).every(function (x, i) { return x > S.ini[i] + eps && x < S.fin[i] - eps; });
+        });
+      }
+      // el segmento, partido en lo que se ve y lo que queda detrás de un plano
+      function partido(a, b, f) {
+        var N = 80, en = function (t) { return masS(a, masS(b, a, -1), t); }, desde = 0, antes = tapado(en(0.5 / N));
+        for (var i = 1; i < N; i++) {
+          var ahora = tapado(en((i + 0.5) / N)), x = (i - 0.5) / N, y = (i + 0.5) / N;
+          if (ahora === antes) continue;
+          for (var k = 0; k < 12; k++) { var m = (x + y) / 2; if (tapado(en(m)) === antes) x = m; else y = m; }
+          f(en(desde), en(y), antes);
+          desde = y; antes = ahora;
+        }
+        f(en(desde), b, antes);
+      }
+      // los pedazos de cada plano: ninguno cruza a otro plano
+      var pedazos = [];
+      F.forEach(function (f, i) {
+        var l = [f.pts];
+        F.forEach(function (g) {
+          if (g === f || !corteSis(f.ec, g.ec)) return;
+          l = [].concat.apply([], l.map(function (p) { return [cortarPolS(p, g.ec.n, g.ec.d, 1), cortarPolS(p, g.ec.n, g.ec.d, -1)]; }))
+            .filter(function (p) { return p.length > 2 && areaS(p) > S.diag * S.diag * 1e-9; });
+        });
+        l.forEach(function (p) {
+          pedazos.push({ i: i, pts: p, c: p.reduce(function (s, q) { return masS(s, q, 1 / p.length); }, [0, 0, 0]) });
+        });
+      });
+      // de atrás para adelante: primero lo que está del otro lado de un plano, después
+      // él, y al final lo que está del lado del que mira
+      function ordenar(l, j) {
+        if (l.length < 2 || j === F.length) return l;
+        var e = F[j].ec, s = prodS(e.n, ojo) < 0 ? -1 : 1, lado = function (p) { return (prodS(e.n, p.c) - e.d) * s; };
+        return ordenar(l.filter(function (p) { return p.i !== j && lado(p) < 0; }), j + 1).concat(l.filter(function (p) { return p.i === j; }),
+          ordenar(l.filter(function (p) { return p.i !== j && lado(p) >= 0; }), j + 1));
+      }
+      ordenar(pedazos, 0).forEach(function (p) {
+        var h = p.pts.map(H);
+        // con la cámara libre, lo que entra en el cuadrado
+        if (K.LC) [[1, 0], [0, 1]].forEach(function (v) { h = cortarPolS(cortarPolS(h, v, K.LC, 1), v, -K.LC, -1); });
+        if (h.length < 3 || areaS(h.map(function (q) { return [q[0], q[1], 0]; })) < 1) return;
+        enPaso(p.i + 1, function () {
+          K.agregar(trazo(h.concat([h[0]]), { strokeColor: "transparent", backgroundColor: F[p.i].ec.color, strokeWidth: 1, opacity: sol.que === "plano" ? 45 : 30 }));
+        });
+      });
+      // los bordes; lo que queda detrás de otro plano, más claro
+      F.forEach(function (f, i) {
+        enPaso(i + 1, function () {
+          f.pts.forEach(function (a, k) {
+            partido(a, f.pts[(k + 1) % f.pts.length], function (x, y, t) { K.seg(x, y, { strokeColor: f.ec.color, strokeWidth: 1.5, opacity: t ? 35 : 100 }, 1); });
+          });
+        });
+      });
+      // los ejes quedaron debajo de todo: se repasa lo que está adelante
+      if (F.length) enPaso(1, function () {
+        [0, 1, 2].forEach(function (i) {
+          partido(K.eje(i, K.desde[i]), K.eje(i, K.hasta[i]), function (x, y, t) { if (!t) K.seg(x, y, { strokeWidth: 1.5 }, 0); });
+        });
+      });
+      // dónde se cortan de a dos (lo de atrás, de trazos)
+      var hechas = sol.que === "recta" ? [sol] : [];
+      if (S.cortes) F.forEach(function (f, i) {
+        F.slice(0, i).forEach(function (g) {
+          var c = corteSis(f.ec, g.ec), t = c && tramoSis(c, S.ini, S.fin);
+          if (!t || hechas.some(function (q) { return Math.abs(prodS(q.u, c.u)) > 1 - 1e-9 && normaS(masS(q.p, c.p, -1)) < eps * 10; })) return;
+          hechas.push(c);
+          enPaso(i + 1, function () {
+            partido(t[0], t[1], function (x, y, o) { K.seg(x, y, { strokeColor: o ? GUIA : TINTA, strokeWidth: 1.5, strokeStyle: o ? "dashed" : "solid" }, 1); });
+          });
+        });
+      });
+      // el nombre de cada plano va en una esquina que se vea, lejos de los otros
+      var usados = [];
+      F.forEach(function (f, i) {
+        var c = f.pts.reduce(function (s, q) { return masS(s, q, 1 / f.pts.length); }, [0, 0, 0]), hc = H(c), mejor = null;
+        f.pts.forEach(function (a, k) {
+          [a, masS(a, masS(f.pts[(k + 1) % f.pts.length], a, -1), 0.5)].forEach(function (p) {
+            p = masS(p, masS(c, p, -1), 0.14); // un poco hacia adentro
+            var h = H(p);
+            if (!K.seVe(h)) return;
+            var v = Math.min(120, Math.hypot(h[0] - hc[0], h[1] - hc[1])) - (tapado(p) ? 80 : 0);
+            usados.forEach(function (u) { v -= Math.max(0, 90 - Math.hypot(h[0] - u[0], h[1] - u[1])); });
+            if (!mejor || v > mejor.v) mejor = { v: v, h: h };
+          });
+        });
+        if (!mejor) return;
+        usados.push(mejor.h);
+        K.etiquetas.push({ p: mejor.h, its: nombreSis(S, f.ec), color: f.ec.color, grande: true, paso: paso0 + i + 1 });
+      });
+    }
+  }
+  // las opciones del gráfico en los paneles de Gauss-Jordan y de Cramer
+  function opcionesGraficoSis(ui, op) {
+    ui.chk("Dibujar el gráfico (con 2 o 3 incógnitas)", "grafico", true);
+    if (!op.grafico) return;
+    ui.seg("Tamaño del gráfico", "tamGrafico", [["chico", "Chico"], ["medio", "Medio"], ["grande", "Grande"]]);
+    ui.seg("Espacio", "perspectiva", [["caballera", "Caballera", "El primer eje hacia adelante, en diagonal"], ["axonometrica", "Axonométrica", "Vista desde un costado, con los dos primeros ejes en diagonal"],
+      ["libre", "Cámara libre", "Se gira, se acerca y se aleja con la barra que aparece al seleccionar el dibujo"]], true);
+    if (op.perspectiva === "libre") {
+      ui.nota("Con el dibujo seleccionado aparece una barra al costado del gráfico del espacio: con la mano, arrastrar gira la cámara, " +
+        "la rueda acerca o aleja, y arrastrar con Mayús (o el botón derecho) desplaza. Si hay varios, cada gráfico tiene su cámara.");
+      ui.camaraMovida();
+    }
+    ui.chk("Dibujar las rectas donde se cortan los planos", "cortes");
+    ui.chk("Escribir la ecuación de cada recta o plano", "ecuacionesGrafico");
+    ui.chk("Escribir qué muestra el gráfico", "interpretar");
+    ui.chk("Cuadrícula (en el plano)", "cuadricula");
+    ui.chk("Numerar los ejes", "numeros");
+  }
+  // qué se ve en el gráfico
+  function interpretarSis(S) {
+    var D = distintasSis(S), g = D.length, total = S.ecs.filter(function (e) { return !e.nula; }).length, p2 = S.dim === 2, que = S.sol.que;
+    var malas = S.ecs.filter(function (e) { return e.absurda; }), los = p2 ? "Las rectas" : "Los planos";
+    if (malas.length) return "La ecuación " + malas[0].nombre + " no la cumple ningún punto: no hay solución.";
+    if (que === "todo") return "Todos los puntos del " + (p2 ? "plano" : "espacio") + " son solución.";
+    if (que === "nada") {
+      var par = 0, fin = "ningún punto está en " + (p2 ? "todas" : "todos") + " a la vez. No hay solución.";
+      D.forEach(function (a, i) { D.slice(0, i).forEach(function (b) { if (!corteSis(a, b)) par++; }); });
+      if (par === g * (g - 1) / 2) return los + (p2 ? " son paralelas" : " son paralelos") + " y no tienen ningún punto en común: no hay solución.";
+      if (par) return (p2 ? "Hay rectas paralelas: " : "Hay planos paralelos: ") + fin;
+      if (p2) return "Las rectas se cortan de a dos, pero " + fin;
+      var u = corteSis(D[0], D[1]).u, prisma = D.every(function (e) { return Math.abs(prodS(e.n, u)) < 1e-9; });
+      return (prisma ? "Los planos se cortan de a dos, en rectas paralelas: " : "Los planos se cortan de a dos, pero ") + fin;
+    }
+    if (que === "punto") {
+      return (g === S.dim ? (p2 ? "Las dos rectas" : "Los tres planos") : p2 ? "Todas las rectas" : "Todos los planos") + " se cortan en un único punto: es la solución.";
+    }
+    if (que === "recta" && !p2) return (g === 2 ? "Los dos planos se cortan en una recta" : "Todos los planos se cortan en una misma recta") + ": todos sus puntos son solución.";
+    return total === 1 ? "Todos los puntos " + (p2 ? "de la recta" : "del plano") + " son solución." : los + " son coincidentes: todos sus puntos son solución.";
+  }
+  // el gráfico con su referencia debajo. Devuelve la y donde termina
+  function graficoSis(tipo, op, G, cual, x, y, agregar) {
+    var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20, lh = tam * fuente.lh, S = G.sis;
+    nuevoPaso();
+    agregar(texto(x, y, "Representación gráfica:", tam, fuente, GUIA, "left"));
+    y += lh * 1.5;
+    y = dibujarGraficoV(G.dim === 3 ? opCamara(tipo, op, cual) : opGraficoSis(op), G, piezasV(op), x, y, agregar).y1 + lh * 0.8;
+    nuevoPaso();
+    if (op.ecuacionesGrafico !== false) S.ecs.forEach(function (e) {
+      var its = [TF(e.nombre + ": ", e.color)].concat(e.its), m = medirItsF(its, tam, fuente);
+      dibujarItsF(its, x, y + m.ar, e.color, tam, fuente, agregar);
+      y += m.ar + m.ab + lh * 0.2;
+    });
+    if (op.interpretar !== false) y = consignaHoja(agregar, op, x, y + lh * 0.3, interpretarSis(S), tam, fuente, S.sol.que === "nada" ? COLOR_MAL : TINTA) + lh;
+    return y;
+  }
+
   function generarSistemas(op, ox, oy, agregar) {
     dibujarSistemas("sistemas", analizarSistemas(op), desarrolloSistema, "por el algoritmo de Gauss-Jordan", op, ox, oy, agregar);
   }
@@ -27906,7 +28272,7 @@
   function dibujarSistemas(tipo, filas, desarrollo, metodo, op, ox, oy, agregar) {
     var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20, lh = tam * fuente.lh;
     var y = oy, P = piezasM(op), agregar0 = agregar, oculta = null;
-    var sis = filas.filter(function (r) { return r.ok; }), varios = sis.length > 1;
+    var sis = filas.filter(function (r) { return r.ok; }), varios = sis.length > 1, graficos = graficosSis(op, filas), enEspacio = 0;
     var practica = sis.length ? encabezadoPractica(tipo, op) : null;
     var conEnun = practica || op.enunciado && sis.length > 0;
     if (conEnun) {
@@ -27931,6 +28297,8 @@
         x = ox + Math.round(tam * 2);
       }
       y = dibujarBloqueF(L, x, y, op, agregar) + lh * 1.2;
+      var G = graficos.filter(function (g) { return g.r === r; })[0];
+      if (G) y = graficoSis(tipo, op, G, G.dim === 3 ? enEspacio++ : 0, x, y, agregar) + lh * 1.2;
     });
     if (oculta && oculta.length) {
       var b = cajaDe(oculta);
@@ -31369,6 +31737,8 @@
         enunciado: true,
         filas: [{ texto: "x + y + z = 6; 2x − y + z = 3; x + 2y − z = 2", color: COLORES[0] }],
         alfabetico: true, pivoteUno: true, clasificar: true, parametros: "letras", verificar: false, notas: true, colorResultado: true,
+        grafico: true, tamGrafico: "medio", perspectiva: "caballera", cortes: true, ecuacionesGrafico: true, interpretar: true,
+        cuadricula: true, numeros: true,
         tamTexto: "M", fuente: "normal",
         semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
@@ -31382,7 +31752,7 @@
         "Las incógnitas son letras (x, y, z, w) o letras con subíndice (x1, x2, x3), y los coeficientes, enteros, fracciones " +
         "(1/2x) o decimales; hasta 6 ecuaciones y 6 incógnitas. Puede haber incógnitas de los dos lados: primero se ordena. " +
         "Se resuelve por Gauss-Jordan sobre la matriz ampliada (A | B), con la operación de filas de cada paso, y se indica si " +
-        "tiene solución única, infinitas o ninguna. Seleccioná un sistema ya insertado para editarlo.",
+        "tiene solución única, infinitas o ninguna. Con 2 incógnitas cada ecuación se dibuja como una recta y, con 3, como un plano, y se marca la solución. Seleccioná un sistema ya insertado para editarlo.",
       erroresFila: erroresSistema,
       posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 250 }; },
       generar: generarSistemas,
@@ -31396,6 +31766,7 @@
             ["incognitas", "Con las incógnitas libres", "y ∈ ℝ"]], true);
           ui.chk("Verificar la solución en cada ecuación", "verificar");
           ui.chk("Escribir qué se hace en cada paso", "notas");
+          opcionesGraficoSis(ui, op);
         });
         ui.seg("Texto", "tamTexto", tam);
         ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
@@ -31413,6 +31784,8 @@
         filas: [{ texto: "x + 2y − z = 2; 2x − y + z = 1; x + y + z = 6", color: COLORES[0] }],
         alfabetico: true, metodoDet: "cofactores", notacionCramer: "barras", detallar: true, seguirGauss: true,
         pivoteUno: true, parametros: "letras", clasificar: true, verificar: false, notas: true, colorResultado: true,
+        grafico: true, tamGrafico: "medio", perspectiva: "caballera", cortes: true, ecuacionesGrafico: true, interpretar: true,
+        cuadricula: true, numeros: true,
         tamTexto: "M", fuente: "normal",
         semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
@@ -31427,7 +31800,7 @@
         "(1/2x) o decimales; hasta 4 ecuaciones y 4 incógnitas. Puede haber incógnitas de los dos lados: primero se ordena. " +
         "Se calcula el determinante de la matriz de coeficientes: si no es 0, cada incógnita es el determinante con los términos " +
         "independientes en su columna, dividido por el de la matriz. Si es 0, o no hay tantas ecuaciones como incógnitas, la regla no " +
-        "se puede aplicar. Seleccioná un sistema ya insertado para editarlo.",
+        "se puede aplicar. Con 2 incógnitas cada ecuación se dibuja como una recta y, con 3, como un plano, y se marca la solución. Seleccioná un sistema ya insertado para editarlo.",
       erroresFila: erroresCramer,
       posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 250 }; },
       generar: generarCramer,
@@ -31444,6 +31817,7 @@
           ui.chk("Clasificar el sistema", "clasificar");
           ui.chk("Verificar la solución en cada ecuación", "verificar");
           ui.chk("Escribir qué se hace en cada paso", "notas");
+          opcionesGraficoSis(ui, op);
         });
         ui.seg("Texto", "tamTexto", tam);
         ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
@@ -32109,6 +32483,9 @@
     sistemas: (function () {
       var fs = function (t) { return { filas: filasEj([t]) }; };
       return [
+        ej("Tres planos que se cortan en un punto", "Con cámara libre, para girarlos", Object.assign(fs("x + y + z = 6; 2x − y + z = 3; x + 2y − z = 2"), { grafico: true, perspectiva: "libre" })),
+        ej("Dos planos que se cortan en una recta", "2 ecuaciones con 3 incógnitas, con cámara libre", Object.assign(fs("x + y + z = 3; x − y + 2z = 2"), { grafico: true, perspectiva: "libre" })),
+        ej("Rectas paralelas", "2 ecuaciones con 2 incógnitas, sin solución", Object.assign(fs("x + 2y = 4; 2x + 4y = −4"), { grafico: true })),
         ej("Sistema incompatible de 3×3", "Queda una fila 0 = k: no tiene solución", fs("x1 + x2 − x3 = 7; 4x1 − x2 + 5x3 = 4; 6x1 + x2 + 3x3 = 20")),
         ej("Cuatro ecuaciones con cuatro incógnitas", "Una fila se anula: infinitas soluciones", fs("x1 − 2x2 + x3 + x4 = 2; 3x1 + 2x3 − 2x4 = −8; 4x2 − x3 − x4 = 1; 5x1 + 3x3 − x4 = −3")),
         ej("Infinitas soluciones con un parámetro", "3 ecuaciones con 4 incógnitas; dos quedan con un valor fijo", fs("x + 2y − z + 3w = 3; 2x + 4y + 4z + 3w = 3; 3x + 6y − z + 5w = 1")),
@@ -33835,14 +34212,15 @@
         },
         // lo mismo, para la cámara libre de los vectores
         camaraMovida: function () {
-          if (!sirveCamara(op.vista)) return;
-          var v = camaraDe(op), n = document.createElement("div");
+          var cuales = (esSistemaG(self.tipo) ? Object.keys(op.vistas || {}).map(Number) : [0]).filter(function (k) { return vistaMovidaDe(self.tipo, op, k); });
+          if (!cuales.length) return;
+          var v = camaraDe(opCamara(self.tipo, op, cuales[0])), n = document.createElement("div");
           n.className = "nota vista-movida";
-          n.textContent = "Cámara movida: giro " + formatear(Math.round(v.giro)) + "°, altura " + formatear(Math.round(v.alto)) + "°, zoom " + Math.round(v.zoom * 100) + "%. ";
+          n.textContent = cuales.length > 1 ? "Cámara movida en " + cuales.length + " gráficos. " : "Cámara movida: giro " + formatear(Math.round(v.giro)) + "°, altura " + formatear(Math.round(v.alto)) + "°, zoom " + Math.round(v.zoom * 100) + "%. ";
           var b = document.createElement("button");
           b.className = "enlace";
           b.textContent = "Volver a la original";
-          b.onclick = function () { op.vista = null; self.cambio(); };
+          b.onclick = function () { op.vista = op.vistas = null; self.cambio(); };
           n.appendChild(b);
           destino.appendChild(n);
         },
@@ -34164,6 +34542,8 @@
         // un dibujo anterior a la casilla del enunciado no lo tiene: no se le agrega al editarlo
         var opA = datosDe(ancla).opciones;
         if (GEN[tipo].enunciadoDibujado && opA.enunciado === undefined) opA = Object.assign({}, opA, { enunciado: false });
+        // ni un sistema anterior al gráfico
+        if (esSistemaG(tipo) && opA.grafico === undefined) opA = Object.assign({}, opA, { grafico: false });
         panel.cargar(tipo, opA);
       }
       if (tipo !== panel.tipo) panel.mostrar(tipo);
@@ -34186,17 +34566,37 @@
     graficoVectores: "Mano: arrastrar gira la cámara, la rueda acerca o aleja y con Mayús se desplaza (Escape: salir)",
     moduloVectores: "Mano: arrastrar gira la cámara, la rueda acerca o aleja y con Mayús se desplaza (Escape: salir)",
   };
-  function conCamara(tipo) { return tipo === "graficoVectores" || tipo === "moduloVectores"; }
-  function camaraLibre(tipo, op) { return op.perspectiva === "libre" && (tipo !== "moduloVectores" || op.grafico); }
-  function vistaMovidaDe(tipo, op) { return conCamara(tipo) ? camaraLibre(tipo, op) && sirveCamara(op.vista) : !!vistaDe(op); }
+  TITULO_MANO.sistemas = TITULO_MANO.cramer = TITULO_MANO.graficoVectores;
+  function conCamara(tipo) { return tipo === "graficoVectores" || tipo === "moduloVectores" || esSistemaG(tipo); }
+  function camaraLibre(tipo, op) { return op.perspectiva === "libre" && (tipo === "graficoVectores" || !!op.grafico); }
+  // cual: el n.º de gráfico, en los que pueden tener varios (sin él, alguno)
+  function vistaMovidaDe(tipo, op, cual) {
+    if (!conCamara(tipo)) return !!vistaDe(op);
+    if (!camaraLibre(tipo, op)) return false;
+    if (!esSistemaG(tipo)) return sirveCamara(op.vista);
+    var vs = op.vistas || {};
+    return (cual === undefined ? Object.keys(vs) : [cual]).some(function (k) { return sirveCamara(vs[k]); });
+  }
   // pone en op la vista v (sin ella, la original)
   function ponerVista(tipo, op, v) {
+    if (esSistemaG(tipo)) {
+      var cual = v && v.cual || 0, vs = Object.assign({}, op.vistas);
+      delete vs[cual];
+      if (v && !v.base) {
+        vs[cual] = copiar(v);
+        delete vs[cual].cual;
+        vs[cual].clave = claveCamara(opCamara(tipo, op, cual));
+      }
+      op.vistas = Object.keys(vs).length ? vs : null;
+      return;
+    }
     op.vista = !v || v.base ? null : copiar(v);
+    if (op.vista) delete op.vista.cual;
     if (op.vista) op.vista.clave = conCamara(tipo) ? claveCamara(op) : claveVista(op);
   }
-  // el rectángulo invisible que marca el cuadrado de la cámara libre
-  function marcoCamara(els) {
-    return els.filter(function (e) { return e.type === "rectangle" && e.strokeColor === "transparent" && datosDe(e).junto; })[0] || null;
+  // los rectángulos invisibles que marcan los cuadrados de la cámara libre (uno por gráfico)
+  function marcosCamara(els) {
+    return els.filter(function (e) { return e.type === "rectangle" && e.strokeColor === "transparent" && datosDe(e).junto; });
   }
   var mano = {
     activa: null,      // gid del gráfico con la mano puesta
@@ -34205,14 +34605,16 @@
     esperando: null,   // ancla vieja: se confirmó y falta que llegue el redibujo
     punteros: {}, gesto: null, reloj: null, cuadro: 0, geo: null,
     barra: null, capa: null, lienzo: null,
+    cual: 0,           // si tiene varios gráficos con cámara, el último que se tocó
 
     iniciar: function () {
       var self = this, css = document.createElement("style");
       css.textContent =
         "#pz-mano-lienzo,.pz-mano-lienzo,#pz-mano-capa,#pz-mano-barra{position:fixed;left:0;top:0;display:none}" +
         "#pz-mano-lienzo,.pz-mano-lienzo{pointer-events:none;z-index:2}" +
-        "#pz-mano-capa{z-index:2;cursor:grab;touch-action:none;outline:2px solid #6965db;outline-offset:2px;border-radius:2px}" +
-        "#pz-mano-capa.agarrando{cursor:grabbing}" +
+        "#pz-mano-capa{z-index:2;width:0;height:0}" + // adentro, un rectángulo sobre cada gráfico
+        "#pz-mano-capa>div{position:absolute;left:0;top:0;cursor:grab;touch-action:none;outline:2px solid #6965db;outline-offset:2px;border-radius:2px}" +
+        "#pz-mano-capa.agarrando>div{cursor:grabbing}" +
         "#pz-mano-barra{z-index:3;gap:2px;padding:4px;border-radius:8px;background:#fff;color:#1b1b1f;" +
         "box-shadow:0 1px 5px rgba(0,0,0,.25);user-select:none}" +
         "#pz-mano-barra.oscuro{background:#232329;color:#e3e3e8}" +
@@ -34256,12 +34658,22 @@
       [this.capa, this.barra].forEach(function (el) {
         el.addEventListener("mousedown", function (e) { e.preventDefault(); });
       });
+      // pasa al gráfico que se tocó; false si el anterior todavía tiene un cambio sin aplicar
+      function tocar(e) {
+        var cual = [].indexOf.call(self.capa.children, e.target);
+        if (cual < 0 || Object.keys(self.punteros).length) return true;
+        self.cual = cual;
+        if (!self.previa || (self.previa.cual || 0) === cual) return true;
+        if (!self.esperando) self.terminar();
+        return false;
+      }
       this.capa.addEventListener("pointerdown", function (e) {
         var g = e.pointerType === "mouse" && e.button === 2 && self.elegido();
         if (e.pointerType === "mouse" && e.button !== 0 && !(g && g.camara)) return;
         e.preventDefault();
+        if (!tocar(e)) return;
         self.desplaza = e.shiftKey || e.button === 2;
-        try { self.capa.setPointerCapture(e.pointerId); } catch (err) {}
+        try { e.target.setPointerCapture(e.pointerId); } catch (err) {}
         self.punteros[e.pointerId] = { x: e.clientX, y: e.clientY };
         self.empezar();
       });
@@ -34282,6 +34694,7 @@
       this.capa.addEventListener("contextmenu", function (e) { e.preventDefault(); });
       this.capa.addEventListener("wheel", function (e) {
         e.preventDefault();
+        if (!tocar(e)) return;
         var d = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 300 : 1);
         // ctrlKey: el pellizco del panel táctil, que llega con pasos chicos
         d = Math.max(-120, Math.min(120, d)) * (e.ctrlKey && Math.abs(d) < 50 ? 0.01 : 0.0015);
@@ -34325,8 +34738,15 @@
       if (op.practica && op.soloEnunciado) return null; // el gráfico está oculto
       var g = { gid: gid, tipo: tipo, ancla: ancla, els: els, op: op, ox: ancla.x - o[0], oy: ancla.y - o[1] };
       if (conCamara(tipo)) {
-        g.camara = camaraLibre(tipo, op) ? marcoCamara(els) : null;
-        if (!g.camara) return null;
+        g.camaras = camaraLibre(tipo, op) ? marcosCamara(els) : [];
+        if (!g.camaras.length) return null;
+        // el último que se tocó o, si no se ve, el primero que se vea
+        var self = this, st = api().getAppState(), seVe = function (c) {
+          var r = self.zona({ camara: c });
+          return r.x + r.w > st.offsetLeft && r.x < st.offsetLeft + st.width && r.y + r.h > st.offsetTop && r.y < st.offsetTop + st.height;
+        };
+        g.cual = g.camaras[this.cual] && seVe(g.camaras[this.cual]) ? this.cual : Math.max(0, g.camaras.map(seVe).indexOf(true));
+        g.camara = g.camaras[g.cual];
       } else if (tipo !== "funcion") return null;
       else if (datosDe(ancla).anchoHoja) op.anchoHoja = datosDe(ancla).anchoHoja;
       return g;
@@ -34335,17 +34755,17 @@
 
     // medidas del gráfico tal como está dibujado (se recuerdan por ancla)
     medidas: function (g) {
-      if (!this.geo || this.geo.ancla !== g.ancla.id) {
+      if (!this.geo || this.geo.ancla !== g.ancla.id || this.geo.cual !== g.cual) {
         var nada = function (e) { return e; };
-        this.geo = { ancla: g.ancla.id, m: g.camara ? figuraCamara(g.tipo, g.op, nada) : generarFunciones(g.op, 0, 0, nada) };
+        this.geo = { ancla: g.ancla.id, cual: g.cual, m: g.camara ? figuraCamara(g.tipo, g.op, nada, g.cual) : generarFunciones(g.op, 0, 0, nada) };
       }
       return this.geo.m;
     },
     // vista de la que parte un gesto: la que se está mostrando o la del dibujo
     vistaActual: function (g) {
-      if (this.previa && !this.previa.base) return copiar(this.previa);
+      if (this.previa && !this.previa.base && (this.previa.cual || 0) === (g.cual || 0)) return copiar(this.previa);
       var m = this.medidas(g);
-      if (g.camara) return Object.assign(camaraDe(g.op), { centro: m.centro.slice() });
+      if (g.camara) return Object.assign(camaraDe(opCamara(g.tipo, g.op, g.cual)), { centro: m.centro.slice(), cual: g.cual });
       return { x: m.xmin, y: m.ymin, ancho: m.xmax - m.xmin, alto: m.ymax - m.ymin,
         prop: m.H / m.W, pasoX: m.pasoX, pasoY: m.pasoY };
     },
@@ -34452,9 +34872,10 @@
       }, 400);
     },
     volver: function () {
-      if (!this.elegido()) return;
+      var g = this.elegido();
+      if (!g) return;
       this.cancelar();
-      this.mostrar({ base: true });
+      this.mostrar({ base: true, cual: g.cual || 0 });
       this.confirmar();
     },
 
@@ -34530,7 +34951,7 @@
       this.bMano.setAttribute("aria-pressed", this.activa ? "true" : "false");
       this.bMano.title = TITULO_MANO[g.tipo];
       this.bMano.setAttribute("aria-label", TITULO_MANO[g.tipo]);
-      this.bVolver.style.display = vistaMovidaDe(g.tipo, g.op) ? "" : "none";
+      this.bVolver.style.display = vistaMovidaDe(g.tipo, g.op, g.cual) ? "" : "none";
       this.barra.classList.toggle("oscuro", st.theme === "dark");
       // la barra va debajo del dibujo; si no entra en la pantalla, encima de su borde
       var izq = st.offsetLeft, arr = st.offsetTop, der = izq + st.width, aba = arr + st.height;
@@ -34551,9 +34972,15 @@
       }
       this.capa.style.display = this.activa ? "block" : "none";
       if (this.activa) {
-        this.capa.style.transform = "translate(" + r.x + "px," + r.y + "px)";
-        this.capa.style.width = r.w + "px";
-        this.capa.style.height = r.h + "px";
+        var zonas = g.camaras ? g.camaras.map(function (c) { return self.zona({ camara: c }); }) : [r];
+        while (this.capa.children.length < zonas.length) this.capa.appendChild(document.createElement("div"));
+        while (this.capa.children.length > zonas.length) this.capa.removeChild(this.capa.lastChild);
+        zonas.forEach(function (q, i) {
+          var s = self.capa.children[i].style;
+          s.transform = "translate(" + q.x + "px," + q.y + "px)";
+          s.width = q.w + "px";
+          s.height = q.h + "px";
+        });
       }
       if (this.previa) this.dibujar();
     },
@@ -34572,7 +34999,7 @@
       ponerVista(g.tipo, op, vista);
       if (g.camara) {
         // solo cambia la figura; lo demás se pinta como está
-        var mc = g.camara, junto = datosDe(mc).junto, m = figuraCamara(g.tipo, op, juntar);
+        var cual = vista.cual || 0, mc = g.camaras[cual], junto = mc && datosDe(mc).junto, m = mc && figuraCamara(g.tipo, op, juntar, cual);
         if (!m) return;
         escalarHoja(lista, 0, 0, mc.width / m.lado);
         lista.forEach(function (e) { e.x += mc.x; e.y += mc.y; });
