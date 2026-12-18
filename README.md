@@ -218,8 +218,12 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   determinantes de mayor a menor orden hasta encontrar uno distinto de 0). En los menores, una
   línea nula o dos proporcionales (F₂ = 2F₁) alcanzan para ver que el determinante es 0; se puede
   desmarcar para calcularlos todos. Si habría que mostrar más de 12 menores nulos, se escalona.
+  Con un parámetro (`1 a 1; 2 2 2`, hasta 4×4; también `a−1`, `2a` o `a²`) se discute el rango según
+  sus valores: se escalona sin dividir por nada que dependa de él (o se calcula el determinante), se
+  buscan los valores que anulan los pivotes o el menor, se reemplaza cada uno y se concluye con una
+  llave (rg(A) = 3 si a ≠ 1; 1 si a = 1).
   «Practicar»: fácil (una de 3×3), media (una de 3×3 y una de 3×4) y difícil (una de 4×4 y una de
-  3×5 o 4×3).
+  3×3 con un parámetro).
   **Matrices invertibles con parámetro**: «encontrar los valores de λ para los cuales la matriz
   es invertible». Cada fila es una matriz de 2×2 a 4×4 con un parámetro (`λ−1 −4; −2 λ+1`; sirve
   λ, `lambda` u otra minúscula, y elementos como `2λ`, `λ²`, `λ/2`). Se calcula el determinante

@@ -23896,9 +23896,11 @@
     return f ? f.errores : [];
   }
 
-  // el desarrollo de una matriz: lista de renglones (LnF)
-  function desarrolloParametro(r, op, P) {
-    var L = [], v = r.v, cD = COLOR_PROD_M, pasoN = 0;
+  // piezas compartidas por «Matrices invertibles con parámetro» y «Rango de una
+  // matriz»: escriben en L el determinante de una matriz con el parámetro v y las
+  // ecuaciones p(v) = 0, y juntan en `raices` los valores que van saliendo
+  function piezasParametro(v, op, P, L) {
+    var cD = COLOR_PROD_M, pasoN = 0;
     var color = function () { return COLORES_PASO_C[(++pasoN) % COLORES_PASO_C.length]; };
     var nota = P.nota;
     var its = function (p) { return itemsPoliDiv(p, v); };
@@ -24160,11 +24162,25 @@
       fs.concat([resto]).forEach(function (f, i) { partes(f, !i); });
     }
     function partes(f, primera) { igual0(its(f), primera ? nota(NULO, TINTA) : null); resolver(f, true); }
+    // el producto de los factores F igualado a 0 (los que son números no se anulan)
+    function anular(F) {
+      var unicos = [];
+      F.forEach(function (f) { if (f.length > 1 && !unicos.some(function (u) { return !ppSuma(u, ppEsc(f, fr(-1))).length; })) unicos.push(f); });
+      igual0(prod(F));
+      if (F.length === 1) resolver(F[0], true);
+      else unicos.forEach(function (f, i) { partes(f, !i); });
+    }
+    return { its: its, factor: factor, suelto: suelto, determinante: determinante, anular: anular, raices: raices, valorR: valorR, itsR: itsR,
+      hayAprox: function () { return aprox; } };
+  }
 
+  // el desarrollo de una matriz: lista de renglones (LnF)
+  function desarrolloParametro(r, op, P) {
+    var L = [], v = r.v, Q = piezasParametro(v, op, P, L), suelto = Q.suelto, raices = Q.raices;
     // 1) la condición
     suelto([TF(r.nombre + " es invertible  ↔  |" + r.nombre + "| ≠ 0")]);
     // 2) el determinante
-    var F = determinante(r.mat, r.nombre), p = r.det;
+    var F = Q.determinante(r.mat, r.nombre), p = r.det;
     var fin = function (x) {
       var l = suelto(x);
       l.sub = true;
@@ -24176,19 +24192,15 @@
     // 3) ¿cuándo es 0? (los factores que son números no se anulan)
     var t0 = suelto([TF("Valores de " + v + " que anulan el determinante:", GUIA)]);
     t0.sub = true;
-    var con = F.filter(function (f) { return f.length > 1; }), unicos = [];
-    con.forEach(function (f) { if (!unicos.some(function (u) { return !ppSuma(u, ppEsc(f, fr(-1))).length; })) unicos.push(f); });
-    igual0(prod(F));
-    if (F.length === 1) resolver(F[0], true);
-    else unicos.forEach(function (f, i) { partes(f, !i); });
+    Q.anular(F);
     // 4) la conclusión
-    raices.sort(function (a, b) { return valorR(a) - valorR(b); });
+    raices.sort(function (a, b) { return Q.valorR(a) - Q.valorR(b); });
     if (!raices.length) {
       fin([TF("|" + r.nombre + "| no se anula: " + r.nombre + " es invertible para todo " + v + " ∈ ℝ")]);
       return L;
     }
     fin([TF(r.nombre + " es invertible para " + v + " ∈ ℝ − {")].concat([].concat.apply([], raices.map(function (R, i) {
-      return (i ? [TF(aprox ? "; " : ", ")] : []).concat(itsR(R));
+      return (i ? [TF(Q.hayAprox() ? "; " : ", ")] : []).concat(Q.itsR(R));
     })), [TF("}")]));
     return L;
   }
@@ -24260,8 +24272,10 @@
   // rango con el método elegido (op.metodoRango): «gauss» (se escalona y se
   // cuentan las filas no nulas), «reducida» (lo mismo hasta la escalonada
   // reducida) o «menores» (el orden del mayor menor distinto de 0, empezando por
-  // los de mayor orden).
+  // los de mayor orden). Con un parámetro (1 a 1; 2 2 2) se discute según sus
+  // valores: ver desarrolloRangoParam.
   var MAX_MENORES_RG = 12; // con más menores para mostrar, se escalona
+  var MAX_RANGO_PAR = 4;
   function analizarRango(op) {
     var usados = op.filas.map(function (f) { return normNombreM(f.nombre || ""); }), vistos = {}, letra = 0;
     return op.filas.map(function (f) {
@@ -24272,8 +24286,18 @@
       if (!/^[A-Z][₀-₉]*$/.test(r.nombre)) r.errores.push("El nombre tiene que ser una letra mayúscula (A, B, C...)");
       else if (vistos[r.nombre]) r.errores.push("Ya hay otra matriz llamada " + r.nombre);
       vistos[r.nombre] = true;
-      if (!lit) r.errores.push("Los elementos tienen que ser números (1 2 3; 2 4 6; 1 1 1)");
-      else if (lit.error) r.errores.push(lit.error);
+      if (lit && lit.error) r.errores.push(lit.error);
+      if (!lit) {
+        var par = {};
+        try {
+          lit = { m: leerMatrizPoliM(f.texto, par) };
+          if (Math.max(lit.m.length, lit.m[0].length) > MAX_RANGO_PAR) fallaM("Con un parámetro, la matriz puede ser como máximo de " + MAX_RANGO_PAR + "×" + MAX_RANGO_PAR);
+          r.e = eliminarPoliM(lit.m, op.pivoteUno, par.v);
+          if (r.e.pivotes.some(function (p) { return p.length > MAX_GRADO_M + 1; })) fallaM("Al escalonar quedan potencias de " + par.v + " demasiado grandes");
+          r.v = par.v;
+          r.its = [TF(r.nombre + " = "), matrizPoliM(lit.m, r.v)];
+        } catch (err) { if (err && err.errorM) r.errores.push(err.errorM); else throw err; }
+      }
       if (r.errores.length) return r;
       r.mat = r.A = lit.m; r.de = r.nombre; r.ok = true;
       r.etiqueta = "abcdefghijklmnopqrstuvwxyz".charAt(letra++ % 26) + ")";
@@ -24334,31 +24358,243 @@
     }));
   }
   // por qué un menor es 0 sin calcularlo (una línea nula o dos proporcionales),
-  // con los números de fila y columna de la matriz; "" si no se ve a simple vista
+  // con los números de fila y columna de la matriz; "" si no se ve a simple vista.
+  // Los elementos son números o, con parámetro, POLI.
   function porQueNuloRg(x) {
+    var pol = mapM(x.m, function (v) { return Array.isArray(v) ? v : ppLimpio([v]); });
     function buscar(m, nums, L) {
-      var N = function (i) { return L + subindice(String(nums[i] + 1)); };
-      for (var i = 0; i < m.length; i++) if (m[i].every(frCero)) return N(i) + " es nula";
+      var N = function (i) { return L + subindice(String(nums[i] + 1)); }, nulo = function (p) { return !p.length; };
+      for (var i = 0; i < m.length; i++) if (m[i].every(nulo)) return N(i) + " es nula";
       for (var a = 0; a < m.length; a++) for (var b = a + 1; b < m.length; b++) {
-        var p = rangoM(m.length).filter(function (j) { return !frCero(m[a][j]); })[0], k = frDiv(m[b][p], m[a][p]), de = a, es = b;
-        if (!m[b].every(function (v, j) { return frIgual(v, frMul(k, m[a][j])); })) continue;
+        var p = rangoM(m.length).filter(function (j) { return !nulo(m[a][j]); })[0], pa = m[a][p], pb = m[b][p], de = a, es = b;
+        if (pa.length !== pb.length) continue;
+        var k = frDiv(pb[pb.length - 1], pa[pa.length - 1]);
+        if (!m[b].every(function (v, j) { return !ppSuma(v, ppEsc(m[a][j], frNeg(k))).length; })) continue;
         if (k.d > 1 && Math.abs(k.n) === 1) { k = frDiv(fr(1), k); de = b; es = a; }
         return N(es) + " = " + (frUno(k) ? "" : frUno(frAbs(k)) ? "−" : frTexto(k) + (k.d > 1 ? " " : "")) + N(de);
       }
       return "";
     }
-    return buscar(x.m, x.fs, "F") || buscar(trasM(x.m), x.cs, "C");
+    return buscar(pol, x.fs, "F") || buscar(trasM(pol), x.cs, "C");
+  }
+  // «Filas 1 y 3, columnas 1 y 2»: de dónde sale un menor
+  function cualesRg(x) {
+    var t = function (l, uno) { return uno + (l.length > 1 ? "s " : " ") + listaM(l.map(function (i) { return String(i + 1); })); };
+    return t(x.fs, "Fila") + ", " + t(x.cs, "columna");
   }
 
+  // -------- con un parámetro
+  function matrizPoliM(m, v, filasC, color) {
+    return MatrizF(m.map(function (f, i) {
+      return f.map(function (p) { var l = itemsPoliDiv(p, v); return filasC && filasC.indexOf(i) >= 0 ? pintarS(l, color) : l; });
+    }));
+  }
+  // a = b · q + resto
+  function ppDivide(a, b) {
+    var q = [], u = b[b.length - 1];
+    while (a.length >= b.length) {
+      var t = rangoM(a.length - b.length).map(function () { return fr(0); }).concat([frDiv(a[a.length - 1], u)]);
+      q = ppSuma(q, t);
+      a = ppSuma(a, ppEsc(ppMul(t, b), fr(-1)));
+    }
+    return { q: q, resto: a };
+  }
+  // Escalona sin dividir nunca por algo con el parámetro: a cada fila se le resta
+  // un múltiplo (número o polinomio) de la que tiene el elemento de menor grado,
+  // hasta que los demás son 0. Así la escalonada vale para todos los valores y
+  // alcanza con mirar cuándo se anulan los pivotes.
+  function eliminarPoliM(A, buscarUno, v) {
+    var M = A.map(function (f) { return f.slice(); }), pasos = [], pivotes = [], h = 0;
+    var F = function (i) { return "F" + subindice(String(i + 1)); };
+    function anotar(notas, filas) { pasos.push({ mat: M.map(function (f) { return f.slice(); }), notas: notas, filas: filas }); }
+    for (var c = 0; c < M[0].length && h < M.length; c++) {
+      var vivas = function () { return rangoM(M.length).filter(function (i) { return i >= h && M[i][c].length; }); }, abajo = vivas();
+      if (!abajo.length) continue;
+      do {
+        var menor = Math.min.apply(null, abajo.map(function (i) { return M[i][c].length; }));
+        var cand = abajo.filter(function (i) { return M[i][c].length === menor; }), p = cand[0];
+        if (menor === 1 && buscarUno && abajo.some(function (i) { return M[i][c].some(function (x) { return frDiv(x, M[p][c][0]).d > 1; }); })) {
+          p = cand.filter(function (i) { return frUno(frAbs(M[i][c][0])); })[0];
+          if (p === undefined) p = cand[0];
+        }
+        if (p !== h) {
+          var t = M[h]; M[h] = M[p]; M[p] = t;
+          anotar([F(h) + " ↔ " + F(p)], [h, p]);
+        }
+        var notas = [], filas = [];
+        for (var r = h + 1; r < M.length; r++) {
+          if (!M[r][c].length) continue;
+          var k = ppDivide(M[r][c], M[h][c]).q, neg = k[k.length - 1].n < 0, ab = ppEsc(k, fr(neg ? -1 : 1));
+          M[r] = M[r].map(function (x, j) { return ppSuma(x, ppEsc(ppMul(k, M[h][j]), fr(-1))); });
+          filas.push(r);
+          var its = ppUno(ab) ? [] : itemsPoliDiv(ab, v);
+          if (ab.filter(function (x) { return !frCero(x); }).length > 1) its = [TF("(")].concat(its, [TF(")")]);
+          notas.push(notaItsF([F(r) + " → " + F(r) + (neg ? " + " : " − ")].concat(its, [(ab.length === 1 && ab[0].d > 1 ? " " : "") + F(h)])));
+        }
+        if (filas.length) anotar(notas, filas);
+        abajo = vivas();
+      } while (abajo.length > 1);
+      pivotes.push(M[h][c]);
+      h++;
+    }
+    return { pasos: pasos, mat: M, pivotes: pivotes, rango: h };
+  }
+  // rango con decimales (para los valores irracionales del parámetro)
+  function rangoAproxM(M) {
+    M = M.map(function (f) { return f.slice(); });
+    var h = 0;
+    for (var c = 0; c < M[0].length && h < M.length; c++) {
+      var p = h;
+      for (var i = h; i < M.length; i++) if (Math.abs(M[i][c]) > Math.abs(M[p][c])) p = i;
+      if (Math.abs(M[p][c]) < 1e-7) continue;
+      var t = M[h]; M[h] = M[p]; M[p] = t;
+      for (var r = h + 1; r < M.length; r++) { var k = M[r][c] / M[h][c]; M[r] = M[r].map(function (x, j) { return x - k * M[h][j]; }); }
+      h++;
+    }
+    return h;
+  }
+
+  // El rango según los valores del parámetro: 1) el rango «general» (los pivotes
+  // de la escalonada o un menor distinto de 0), 2) los valores que anulan esos
+  // pivotes o ese menor, 3) cada uno de ellos, reemplazado, es una matriz de
+  // números, y 4) la conclusión con una llave.
+  function desarrolloRangoParam(r, op, P) {
+    var L = [], v = r.v, A = r.A, n = Math.min(A.length, A[0].length), e = r.e, rango = e.rango, Q = piezasParametro(v, op, P, L);
+    var color = op.colorResultado ? r.color : TINTA, rg = "rg(" + r.de + ")", cuenta = { n: 0 }, porMenores = op.metodoRango === "menores";
+    function aviso(t, c) { var l = Q.suelto(Array.isArray(t) ? t : [TF(t, c || TINTA)]); l.sub = true; return l; }
+    var una = LnF([TF(r.de)], "=", [matrizPoliM(A, v)]);
+    L.push(una);
+    function final(its) { var l = aviso(op.colorResultado ? pintarS(its, r.color) : its); l.caja = color; return L; }
+    if (!rango) { aviso("Es la matriz nula: no tiene filas distintas de 0."); return final([TF(rg + " = 0")]); }
+    var altos = porMenores ? rangoM(n - rango).map(function (i) { return menoresPoli(n - i); }) : [];
+    var total = altos.reduce(function (s, l) { return s + l.length; }, 0);
+    if (total > MAX_MENORES_RG) {
+      porMenores = false;
+      aviso("(Habría que calcular " + total + " menores nulos: conviene escalonar.)", GUIA);
+      var otra = LnF([TF(r.de)], "=", [matrizPoliM(A, v)]);
+      otra.sub = true;
+      L.push(otra);
+    }
+    var general = porMenores ? generalMenores() : generalGauss(), raices = Q.raices;
+    if (!raices.length) return final([TF(rg + " = " + rango + " para todo " + v + " ∈ ℝ")]);
+    // 3) caso por caso
+    raices.sort(function (a, b) { return Q.valorR(a) - Q.valorR(b); });
+    // «a = 1», «a ≠ 1» («a ≈ 1,32» si es aproximada)
+    var eq = function (R, no) { return R.aprox !== undefined ? [TF(v + " ")].concat(no ? [TF("no ")] : [], Q.itsR(R)) : [TF(v + (no ? " ≠ " : " = "))].concat(Q.itsR(R)); };
+    var lista = function (l, sep, f) { return [].concat.apply([], l.map(function (R, i) { return (i ? [TF(sep)] : []).concat(f(R)); })); };
+    aviso([TF("Si ", GUIA)].concat(pintarS(lista(raices, " y ", function (R) { return eq(R, true); }), GUIA), [TF(":", GUIA)]));
+    aviso(general + rg + " = " + rango + ".");
+    raices.forEach(function (R) {
+      aviso([TF("Si ", GUIA)].concat(pintarS(eq(R), GUIA), [TF(":", GUIA)]));
+      if (!R.r) {
+        R.rango = rangoAproxM(mapM(A, function (p) { return ppNum(p, Q.valorR(R)); }));
+        aviso("Al reemplazar y escalonar " + (R.rango === 1 ? "queda 1 fila no nula: " : "quedan " + R.rango + " filas no nulas: ") + rg + " = " + R.rango + ".");
+        return;
+      }
+      var M = mapM(porMenores ? A : e.mat, function (p) { return ppValor(p, R.r); });
+      R.rango = eliminarGaussM(M).rango;
+      var primera = LnF([TF(r.de)], porMenores ? "=" : "~", [P.matriz(M)],
+        P.nota("Reemplazar " + v + " = " + frTexto(R.r) + (porMenores || !e.pasos.length ? "" : " en la escalonada"), TINTA));
+      primera.sub = true;
+      desarrolloRango({ A: M, de: r.de, color: r.color, caso: { linea: primera, cuenta: cuenta } },
+        Object.assign({}, op, { metodoRango: porMenores ? "menores" : "gauss" }), P).forEach(function (l) { L.push(l); });
+    });
+    // 4) la conclusión (los valores en los que el rango no baja no se separan)
+    var bajan = raices.filter(function (R) { return R.rango < rango; });
+    if (!bajan.length) return final([TF(rg + " = " + rango + " para todo " + v + " ∈ ℝ")]);
+    var filas = [[[TF(rango + "  si ")].concat(lista(bajan, " y ", function (R) { return eq(R, true); }))]];
+    rangoM(rango).reverse().forEach(function (k) {
+      var l = bajan.filter(function (R) { return R.rango === k; });
+      if (l.length) filas.push([[TF(k + "  si ")].concat(lista(l, " o ", function (R) { return eq(R); }))]);
+    });
+    if (op.colorResultado) filas = filas.map(function (f) { return [pintarS(f[0], r.color)]; });
+    var fin = aviso([TF(rg + " = ", color), llaveSisM(filas, ["i"])]);
+    fin.caja = color;
+    return L;
+
+    function menoresPoli(k) {
+      return [].concat.apply([], combosM(A.length, k).map(function (fs) {
+        return combosM(A[0].length, k).map(function (cs) {
+          var m = fs.map(function (i) { return cs.map(function (j) { return A[i][j]; }); });
+          return { fs: fs, cs: cs, m: m, det: detPoliM(m) };
+        });
+      }));
+    }
+    // se escalona y se buscan los valores que anulan algún pivote
+    function generalGauss() {
+      e.pasos.forEach(function (p, k) {
+        var c = COLORES_PASO_C[k % COLORES_PASO_C.length];
+        L.push(LnF(null, "~", [matrizPoliM(p.mat, v, p.filas, c)], P.nota(p.notas, c)));
+      });
+      var con = [];
+      e.pivotes.forEach(function (p) {
+        p = ppEsc(p, fr(1));
+        // (a − 1 y 2 − 2a se anulan en los mismos valores: va uno solo)
+        if (p.length > 1 && !con.some(function (q) { return q.length === p.length && !ppSuma(ppEsc(q, frDiv(p[p.length - 1], q[q.length - 1])), ppEsc(p, fr(-1))).length; })) con.push(p);
+      });
+      var cuantos = rango > 1 ? "los " + rango + " pivotes son distintos de 0" : "el pivote es distinto de 0";
+      if (!con.length) { aviso((rango > 1 ? "Los " + rango + " pivotes son números" : "El pivote es un número") + " distinto" + (rango > 1 ? "s" : "") + " de 0: no dependen de ".replace("dependen", rango > 1 ? "dependen" : "depende") + v + "."); return ""; }
+      aviso("Valores de " + v + " que anulan algún pivote:", GUIA);
+      con.forEach(function (p) { Q.anular([p]); });
+      if (!Q.raices.length) aviso("Ningún valor real anula los pivotes.");
+      return cuantos.charAt(0).toUpperCase() + cuantos.slice(1) + ": ";
+    }
+    // los menores que son 0 para todo valor y, del orden que sigue, uno que no
+    // (el de menor grado: si es un número, el rango no depende del parámetro)
+    function generalMenores() {
+      altos.forEach(function (l, i) {
+        var k = n - i, noms = l.map(function (x) { return escribir(x).nom; });
+        aviso((l.length === 1 ? noms[0] + " = 0" : "Todos los menores de orden " + k + " son 0") + " para todo " + v + ": " + rg + " < " + k + ".");
+      });
+      var x = menoresPoli(rango).filter(function (y) { return y.det.length; }).sort(function (a, b) { return a.det.length - b.det.length; })[0], w = escribir(x);
+      if (x.det.length === 1) { aviso(w.nom + " no depende de " + v + " y no es 0: hay un menor de orden " + rango + " distinto de 0."); return ""; }
+      aviso("Valores de " + v + " que anulan " + (w.nom[0] === "|" ? "el determinante:" : "ese menor:"), GUIA);
+      Q.anular(w.F);
+      if (!Q.raices.length) aviso("Ningún valor real lo anula.");
+      return w.nom + " ≠ 0, de orden " + rango + ": ";
+    }
+    // escribe un menor: { nom, F (sus factores) }
+    function escribir(x) {
+      var k = x.m.length, entera = k === A.length && k === A[0].length, nom = entera ? "|" + r.de + "|" : "M" + subindice(String(++cuenta.n));
+      var nt = entera ? null : P.nota(cualesRg(x), TINTA), por = op.propiedades && k > 1 && !x.det.length && porQueNuloRg(x), i = L.length, F = [x.det], l;
+      if (k === 1 || por) {
+        var it = matrizPoliM(x.m, v);
+        it.delim = "|";
+        l = LnF([TF(nom)], "=", k === 1 ? Q.its(x.det) : [it]);
+        l.sub = true;
+        L.push(l);
+        if (por) L.push(LnF(null, "=", [TF("0")], P.nota(por + ": el determinante es 0", COLOR_ESCALAR_M)));
+      } else {
+        F = Q.determinante(x.m, entera ? r.de : nom);
+        L.slice(i).forEach(function (y) { if (y.izq && y.izq.length === 1 && y.izq[0].t === "|" + nom + "|") y.izq = [TF(nom)]; });
+      }
+      if (nt) L[i].nota = nt;
+      return { nom: nom, F: F };
+    }
+  }
+
+  // r.caso: es un valor del parámetro ({ linea: el primer renglón, cuenta: de los
+  // menores ya nombrados }) y el resultado va sin recuadro
   function desarrolloRango(r, op, P) {
+    if (r.v) return desarrolloRangoParam(r, op, P);
     var A = r.A, n = Math.min(A.length, A[0].length), L = [], color = op.colorResultado ? r.color : TINTA, rg = "rg(" + r.de + ")";
     var rango = eliminarGaussM(A).rango;
     function poner(izq, der, nt, sub) { var l = LnF(izq, "=", der, nt); l.sub = !!sub; L.push(l); return l; }
     function aviso(t, c) { var l = libreF(LnF(null, null, [TF(t, c || TINTA)])); l.sub = true; L.push(l); return l; }
-    function resultado() { aviso(rg + " = " + rango, color).caja = color; return L; }
-    poner([TF(r.de)], [P.matriz(A)]);
+    function resultado() {
+      if (r.caso) aviso(rg + " = " + rango + ".");
+      else aviso(rg + " = " + rango, color).caja = color;
+      return L;
+    }
+    if (r.caso) L.push(r.caso.linea); else poner([TF(r.de)], [P.matriz(A)]);
     if (!rango) { aviso("Es la matriz nula: no tiene filas distintas de 0."); return resultado(); }
     if (op.metodoRango === "menores") {
+      // rango 1: se ve en las filas, sin escribir cada menor de orden 2
+      if (rango === 1 && n > 1 && op.propiedades) {
+        aviso("Todas las filas son múltiplos de la fila " + (A.map(function (f) { return f.every(frCero); }).indexOf(false) + 1) +
+          ": los menores de orden 2" + (n > 2 ? " o más" : "") + " son 0.");
+        return porMenores([]);
+      }
       // los menores nulos de cada orden (de mayor a menor) y el primero que no lo es
       var ordenes = rangoM(n - rango).map(function (i) { return menoresDeOrden(A, n - i); });
       var total = ordenes.reduce(function (s, l) { return s + l.length; }, 0);
@@ -24374,21 +24610,17 @@
       p.filas.forEach(function (i) { it.matriz[i] = p.mat[i].map(function (v) { return P.num(v, c); }); });
       L.push(LnF(null, "~", [it], P.nota(p.notas, c)));
     });
-    aviso((e.pasos.length ? "La matriz escalonada" + (reducida ? " reducida" : "") : "Ya está escalonada:") + " tiene " +
+    aviso((e.pasos.length || r.caso ? "La matriz escalonada" + (reducida ? " reducida" : "") : "Ya está escalonada:") + " tiene " +
       rango + (rango > 1 ? " filas no nulas." : " fila no nula."));
     return resultado();
 
     function porMenores(ordenes) {
-      var cuenta = 0, Pd = piezasM(Object.assign({}, op, { maxCofactores: 3 }));
+      var cuenta = r.caso ? r.caso.cuenta : { n: 0 }, Pd = piezasM(Object.assign({}, op, { maxCofactores: 3 }));
       var entera = function (x) { return x.m.length === A.length && x.m.length === A[0].length; };
-      var cuales = function (x) {
-        var t = function (l, uno) { return uno + (l.length > 1 ? "s " : " ") + listaM(l.map(function (i) { return String(i + 1); })); };
-        return [t(x.fs, "Fila"), t(x.cs, "columna")].join(", ");
-      };
       // escribe un menor y devuelve su nombre (|A| si es el de toda la matriz)
       function escribir(x) {
-        var nom = entera(x) ? "|" + r.de + "|" : "M" + subindice(String(++cuenta));
-        var nt = entera(x) ? null : cuales(x), por = op.propiedades && frCero(x.det) && porQueNuloRg(x);
+        var nom = entera(x) ? "|" + r.de + "|" : "M" + subindice(String(++cuenta.n));
+        var nt = entera(x) ? null : cualesRg(x), por = op.propiedades && frCero(x.det) && porQueNuloRg(x);
         if (x.m.length === 1) { poner([TF(nom)], P.num(x.m[0][0]), P.nota(nt, TINTA), true); return nom; }
         var l = Pd.lineasDet(x.m, r.de);
         l[0].izq = [TF(nom)]; l[0].sub = true;
@@ -24409,16 +24641,21 @@
   }
 
   function generarRango(op, ox, oy, agregar) {
-    var met = { gauss: "por eliminación de Gauss", reducida: "por Gauss-Jordan", menores: "con determinantes de menores" }[op.metodoRango];
-    generarPedidosM("rango", analizarRango(op), desarrolloRango, function (peds) {
-      return peds.length === 1 ? { pide: "Calcular su rango " + met + "." }
-        : { pide: "Calcular " + met + ":", items: peds.map(function (r) { return "El rango de " + r.de; }) };
+    var filas = analizarRango(op), letras = [];
+    filas.forEach(function (r) { if (r.ok && r.v && letras.indexOf(r.v) < 0) letras.push(r.v); });
+    // (con un parámetro no se llega a la reducida: habría que dividir por algo que puede ser 0)
+    if (letras.length && op.metodoRango === "reducida") op = Object.assign({}, op, { metodoRango: "gauss" });
+    var segun = letras.length ? " según los valores de " + (letras.length > 1 ? "los parámetros " : "") + listaM(letras) + "," : "";
+    var met = segun + " " + { gauss: "por eliminación de Gauss", reducida: "por Gauss-Jordan", menores: "con determinantes de menores" }[op.metodoRango];
+    generarPedidosM("rango", filas, desarrolloRango, function (peds) {
+      return peds.length === 1 ? { pide: "Calcular su rango" + met + "." }
+        : { pide: "Calcular" + met + ":", items: peds.map(function (r) { return "El rango de " + r.de; }) };
     }, op, ox, oy, agregar);
   }
 
   // Filas al azar y las demás, combinación de ellas: el rango se elige de antemano.
   // fácil: una de 3×3; media: una de 3×3 y una de 3×4; difícil: una de 4×4 y una
-  // de 3×5 o 4×3. Al escalonar no aparecen fracciones (salvo en la difícil).
+  // de 3×3 con un parámetro (el rango cambia en uno o dos valores enteros). Al escalonar no aparecen fracciones (salvo en la difícil).
   function aleatorioRango(azar, dificultad) {
     function una(m, n, rango) {
       for (;;) {
@@ -24434,9 +24671,21 @@
         return A.map(function (f) { return f.map(frTexto).join(" "); }).join("; ");
       }
     }
+    function conParametro() {
+      for (;;) {
+        var t = rangoM(3).map(function () { return rangoM(3).map(function () { return frTexto(fr(azar.entero(-2, 3))); }); });
+        for (var q = azar.entero(2, 3); q > 0; q--) t[azar.entero(0, 2)][azar.entero(0, 2)] = "a";
+        var texto = t.map(function (f) { return f.join(" "); }).join("; ");
+        var par = {}, m = leerMatrizPoliM(texto, par), e = eliminarPoliM(m, true, "a"), p = ppProd(e.pivotes), rs = [];
+        if (p.length < 2 || e.pasos.some(function (x) { return x.mat.some(function (f) { return f.some(function (u) { return u.length > 3 || u.some(function (c) { return c.d > 1 || Math.abs(c.n) > 12; }); }); }); })) continue;
+        for (var x; p.length > 1 && (x = ppRaizRac(p)); p = ppRuffini(p, x).q) rs.push(x);
+        if (p.length > 1 || rs.some(function (y) { return y.d > 1; })) continue;
+        if (rs.every(function (y) { return eliminarGaussM(mapM(m, function (u) { return ppValor(u, y); })).rango < e.rango; })) return texto;
+      }
+    }
     var l = dificultad === "facil" ? [una(3, 3, azar.elegir([2, 2, 3]))]
       : dificultad === "media" ? [una(3, 3, azar.elegir([2, 3])), una(3, 4, azar.elegir([2, 2, 3]))]
-        : [una(4, 4, azar.elegir([2, 3, 3])), azar.real() < 0.5 ? una(3, 5, 2) : una(4, 3, 2)];
+        : [una(4, 4, azar.elegir([2, 3, 3])), conParametro()];
     return l.map(function (t, i) { return { nombre: "AB"[i], texto: t }; });
   }
 
@@ -26439,13 +26688,14 @@
       contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
       aleatorio: aleatorioRango,
       agregarFila: "+ Matriz",
-      placeholder: "Ej: 1 2 3; 2 4 6; 1 1 1",
+      placeholder: "Ej: 1 2 3; 2 4 6; 1 1 1   o   1 a 1; 2 2 2",
       nombreFila: { porDefecto: nombreMatriz, titulo: "Nombre de la matriz: A, B, C..." },
-      simbolos: [[";", "; ", "Nueva fila de la matriz"], ["−", "−", "Menos"]],
+      simbolos: [[";", "; ", "Nueva fila de la matriz"], ["−", "−", "Menos"], ["a", "a", "Parámetro (puede ser otra letra minúscula)"], ["λ", "λ", "El parámetro lambda"]],
       ayuda: "Cada fila es una matriz de cualquier orden, hasta 6×6: los elementos separados con espacios y las filas con punto y coma " +
         "(1 2 3; 2 4 6; 1 1 1); enteros, fracciones (1/2) o decimales. El rango se calcula escalonando la matriz y contando las filas " +
         "no nulas (Gauss, o Gauss-Jordan hasta la escalonada reducida), o con los determinantes de los menores: es el orden del mayor " +
-        "menor distinto de 0. Si hay que calcular demasiados menores, se escalona. Seleccioná un cálculo ya insertado para editarlo.",
+        "menor distinto de 0. Si hay que calcular demasiados menores, se escalona. Con un parámetro (1 a 1; 2 2 2; una letra minúscula, hasta 4×4; también a−1, 2a o a²) se discute el rango " +
+        "según sus valores: se buscan los que anulan los pivotes o el determinante y se estudia cada uno. Seleccioná un cálculo ya insertado para editarlo.",
       erroresFila: erroresRango,
       posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 250 }; },
       generar: generarRango,
@@ -26453,7 +26703,7 @@
         var tam = Object.keys(TAMANOS).map(function (k) { return [k, k]; });
         ui.arriba(function () {
           ui.seg("Método", "metodoRango", [["gauss", "Gauss", "Escalonar y contar las filas no nulas"],
-            ["reducida", "Gauss-Jordan", "Hasta la escalonada reducida por filas"],
+            ["reducida", "Gauss-Jordan", "Hasta la escalonada reducida por filas (con un parámetro, solo se escalona)"],
             ["menores", "Menores", "El orden del mayor determinante distinto de 0"]], true);
           if (op.metodoRango === "menores") {
             ui.seg("Determinante de 3×3", "metodoDet", [["cofactores", "Cofactores", "Por la primera fila (los de 4×4 o más se triangulan)"],
@@ -27103,11 +27353,15 @@
     })(),
     rango: (function () {
       var frg = function (mats, met) { return Object.assign({ filas: filasEj(mats.map(function (m, i) { return { nombre: "ABC"[i], texto: m, color: COLORES[0] }; })) }, { metodoRango: met || "gauss" }); };
+      var conPar = ["1 1 1; 1 a 1; 1 1 a", "1 2 3; 2 4 6; 1 a 3", "1 a 1; 2 2 2"];
       var tres = ["1 2 3; 2 4 6; 1 1 1", "1 2 0; 0 1 3; 2 5 3", "1 2 3 4; 2 4 6 8; 1 1 1 1"];
       return [
         ej("Tres matrices por Gauss", "Dos de 3×3 y una de 3×4", frg(tres)),
         ej("Tres matrices por Gauss-Jordan", "Hasta la escalonada reducida", frg(tres, "reducida")),
         ej("Tres matrices con menores", "Determinantes de orden 3 y de orden 2", frg(tres, "menores")),
+        ej("Según un parámetro, por Gauss", "El rango cambia con el valor de a", frg(conPar)),
+        ej("Según un parámetro, con menores", "Valores de a que anulan el determinante", frg(conPar, "menores")),
+        ej("Parámetro con dos valores críticos", "El rango es 3, 2 o 1", frg(["a 1 1; 1 a 1; 1 1 a"])),
         ej("Rango máximo", "De 3×3 con determinante distinto de 0", frg(["1 2 −1; 2 1 3; 1 −1 2"], "menores")),
         ej("Rango 1", "Todas las filas son proporcionales", frg(["1 −2 3; 2 −4 6; −1 2 −3"])),
         ej("Matriz de 4×4", "Dos filas dependen de las otras", frg(["1 2 0 1; 2 1 3 0; 3 3 3 1; 1 −1 3 −1"])),
