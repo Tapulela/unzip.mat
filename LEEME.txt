@@ -501,7 +501,7 @@ DIAGRAMAS DE VENN (prototipo)
   planteo (x + y + z + 5 = 18) y la resolucion (|R| = 23 ⇒ y = 23 − 3 −
   9 − 5 = 6). Los datos y las variables van a la derecha o debajo; la
   resolucion, siempre debajo.
-- "Ejemplo": 38 fichas verdes, rojas y azules (TP 2, ejercicio 16.1).
+- "Ejemplo": 38 fichas verdes, rojas y azules.
 
 RELACIONES BINARIAS (prototipo)
 - En el menu del boton, en "Teoria de conjuntos", elegi "Relaciones binarias".

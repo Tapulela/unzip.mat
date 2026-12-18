@@ -22705,7 +22705,7 @@
     var letra = 0;
     return op.filas.map(function (f) {
       var r = { color: f.color, errores: [], texto: String(f.texto || "").trim() };
-      try { leerSistema(r); } catch (e) {
+      try { leerSistema(r, op.alfabetico !== false); } catch (e) {
         if (e && e.errorM) r.errores.push(e.errorM); else throw e;
       }
       if (r.ok) r.etiqueta = "abcdefghijklmnopqrstuvwxyz".charAt(letra++ % 26) + ")";
@@ -22714,7 +22714,7 @@
   }
   // completa r con { vars, M (la ampliada), escritas (los textos de las ecuaciones),
   // ordenado: ya está escrito con las incógnitas en orden de un lado y el número del otro }
-  function leerSistema(r) {
+  function leerSistema(r, alfabetico) {
     var ecs = r.texto.replace(/^\{|\}$/g, "").toLowerCase().split(/[;\n]/).map(function (e) { return e.trim(); }).filter(function (e) { return e; });
     if (!ecs.length) fallaM("Escribí las ecuaciones separadas con «;» (x + y = 3; x − y = 1)");
     var leidas = ecs.map(function (e, i) {
@@ -22724,8 +22724,8 @@
         if (x && x.errorM) fallaM("Ecuación " + (i + 1) + ": " + x.errorM.replace("el elemento", "la expresión")); else throw x;
       }
     });
-    // las incógnitas: x, y, z primero, después las demás como van apareciendo;
-    // las que llevan subíndice, por su número
+    // las incógnitas: en orden alfabético o, sin esa opción, x, y, z primero y
+    // después las demás como van apareciendo; las que llevan subíndice, por su número
     var vars = [];
     leidas.forEach(function (l, i) {
       // (del texto, así también cuenta una que se cancela o va con coeficiente 0)
@@ -22736,6 +22736,7 @@
     var clave = function (v) {
       var sub = v.slice(1).split("").map(function (c) { return "₀₁₂₃₄₅₆₇₈₉".indexOf(c); }).join("");
       var xyz = "xyz".indexOf(v[0]);
+      if (alfabetico) return [v.charCodeAt(0), sub ? +sub : -1, 0];
       return [xyz < 0 ? 3 + (sub ? v.charCodeAt(0) : 0) : xyz, sub ? +sub : -1, aparece.indexOf(v)];
     };
     vars.sort(function (a, b) {
@@ -22792,7 +22793,7 @@
       else if (caso === "sobra") R = reducida(3, 3).concat([rangoM(4).map(function () { return fr(0); })]);
       else R = reducida(2, 3).concat([[fr(0), fr(0), fr(0), fr(caso === "sin" ? azar.elegir([-2, -1, 1, 2]) : 0)]]);
       var M = prodM(inversible(R.length, caso === "sobra" ? 2 : 3, dificultad === "facil" ? 3 : 2), R);
-      var vars = ["x", "y", "z", "w"].slice(0, n);
+      var vars = n === 4 ? ["w", "x", "y", "z"] : ["x", "y", "z"].slice(0, n);
       if (M.some(function (f) { return f.slice(0, n).filter(function (x) { return !frCero(x); }).length < 2; })) continue;
       if (!trasM(M).slice(0, n).every(function (c) { return !c.every(frCero); })) continue;
       if (M.some(function (f) { return f.some(function (x) { return Math.abs(x.n) > 15; }); })) continue;
@@ -22836,8 +22837,6 @@
     function solucion(its) { aviso([TF("S = ", color)].concat(its)).caja = color; }
     if (!sinSistema) {
       if (!r.ordenado) suelto(llaveSisM(r.escritas.map(function (e) { return e.split("=").reduce(function (a, b) { return [[TF(a.trim())], [TF(" = ")], [TF(b.trim())]]; }); }), ["d", "c", "i"]));
-    }
-    if (!sinSistema || !r.ordenado) {
       suelto(sistemaM(r.M, vars), r.ordenado ? null : P.nota(["Ordenar: las incógnitas de un lado", "y los números del otro"], TINTA));
     }
     // 1) la matriz ampliada y Gauss-Jordan
@@ -24506,7 +24505,7 @@
       clave: "pizarra-generador-sistemas",
       defecto: {
         filas: [{ texto: "x + y + z = 6; 2x − y + z = 3; x + 2y − z = 2", color: COLORES[0] }],
-        pivoteUno: true, clasificar: true, parametros: "letras", verificar: false, notas: true, colorResultado: true,
+        alfabetico: true, pivoteUno: true, clasificar: true, parametros: "letras", verificar: false, notas: true, colorResultado: true,
         tamTexto: "M", fuente: "normal",
         semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
@@ -24527,6 +24526,7 @@
       opciones: function (ui, op) {
         var tam = Object.keys(TAMANOS).map(function (k) { return [k, k]; });
         ui.arriba(function () {
+          ui.chk("Ordenar las incógnitas alfabéticamente", "alfabetico");
           ui.chk("Intercambiar filas para tener un 1 de pivote", "pivoteUno");
           ui.chk("Clasificar el sistema con los rangos", "clasificar");
           ui.seg("Infinitas soluciones", "parametros", [["letras", "Con parámetros t, s", "y = t, con t ∈ ℝ"],
@@ -24858,7 +24858,7 @@
           .concat(ops.map(function (o) { return { nombre: "", texto: o }; })));
       }
       return [
-        ej("Práctico 2, ejercicio 1", "Seis matrices de 2×2: A − B, A − 2C, C · (A + B)...", { filas: fm(
+        ej("Operaciones combinadas", "Seis matrices de 2×2: A − B, A − 2C, C · (A + B)...", { filas: fm(
           [["A", "1 0; 2 −1"], ["B", "3 4; −1 2"], ["C", "0 1; 5 −2"], ["D", "1 −1; 2 0"], ["E", "0 3; 1 4"], ["F", "2 1; −1 5"]],
           ["A − B", "A − 2C", "C · (A + B)", "D + E", "2D − F", "(D + E) · F"]) }),
         ej("Suma y producto por un escalar", "Matrices de 2×3: A + B, 2A − 3B", { filas: fm(
@@ -24887,9 +24887,9 @@
           (ecs || ["A · X = B"]).map(function (e) { return { nombre: "", texto: e }; }))) };
       }
       return [
-        ej("Ejercicio 5 a)", "A de 2×2 y B columna", fe("3 2; 2 −1", "1; 0")),
-        ej("Ejercicio 5 b)", "A y B de 2×2", fe("4 1; −3 −1", "2 3; −1 2")),
-        ej("Ejercicio 5 c)", "A de 3×3 y B columna", fe("3 2 4; 2 −1 1; 1 2 3", "1; 0; 1")),
+        ej("Sistema de 2×2", "A de 2×2 y B columna", fe("3 2; 2 −1", "1; 0")),
+        ej("La incógnita es una matriz de 2×2", "A y B de 2×2", fe("4 1; −3 −1", "2 3; −1 2")),
+        ej("Sistema de 3×3", "A de 3×3 y B columna", fe("3 2 4; 2 −1 1; 1 2 3", "1; 0; 1")),
         ej("La incógnita a la izquierda", "X · A = B", fe("2 1; 5 3", "1 0; 4 −1", ["X · A = B"])),
         ej("El orden importa", "A · X = B y X · A = B dan distinto", fe("2 1; 5 3", "1 0; 4 −1", ["A · X = B", "X · A = B"])),
         ej("Sin solución", "|A| = 0 y queda una fila absurda", fe("1 2; 2 4", "1; 0")),
@@ -24905,7 +24905,7 @@
         return { filas: f };
       }
       return [
-        ej("Ejercicio 4", "Suma de 3×3 con x, y, z", fi(["x−y −1 2; 1 y −x; 0 z 2", "y 0 z; −z 2 3; −2 3 x", "−1 −1 3; 0 4 4; −2 4 1"], "A + B = C")),
+        ej("Suma de matrices", "Suma de 3×3 con x, y, z", fi(["x−y −1 2; 1 y −x; 0 z 2", "y 0 z; −z 2 3; −2 3 x", "−1 −1 3; 0 4 4; −2 4 1"], "A + B = C")),
         ej("Igualdad de dos matrices", "Escritas en la misma ecuación", fi([], "(x+1 4; 3 2y) = (5 4; 3 −6)")),
         ej("Con un escalar y una resta", "2A − B = C", fi(["x 1; 3 y", "1 y; x 2", "5 −1; 3 4"], "2A − B = C")),
         ej("Queda un sistema", "x + y = 5, x − y = 1", fi(["x+y 2; 0 x−y", "5 2; 0 1"], "A = B")),
@@ -24917,24 +24917,21 @@
       ];
     })(),
     sistemas: (function () {
-      var uno = ["x1 + x2 − x3 = 7; 4x1 − x2 + 5x3 = 4; 6x1 + x2 + 3x3 = 20",
-        "x1 − 2x2 + x3 + x4 = 2; 3x1 + 2x3 − 2x4 = −8; 4x2 − x3 − x4 = 1; 5x1 + 3x3 − x4 = −3",
-        "x + 2y − z + 3w = 3; 2x + 4y + 4z + 3w = 3; 3x + 6y − z + 5w = 1",
-        "x + y = 4; z + v = 1; v + u = 6; u + x = 2",
-        "x + 2y − z + 3w = 3; 2x + 4y + 4z + 3w = 9; 3x + 6y − z + 8w = 10",
-        "2x + 3y − 3z − 2w = 1; 3x − 2y + 2z + w = 5; 5x − 3y − z − 3w = 6",
-        "x + 2y + 2z = 2; 3x − 2y − z = 5; 2x − 5y + 3z = −4; x + 4y + 6z = 0"];
       var fs = function (t) { return { filas: filasEj([t]) }; };
-      return uno.map(function (t, i) {
-        var v = { filas: [{ texto: t, color: COLORES[0] }] }, r = analizarSistemas(v)[0];
-        return ej("Ejercicio 10 " + "abcdefg"[i] + ")", r.M.length + " ecuaciones con " + r.vars.length + " incógnitas", fs(t));
-      }).concat([
+      return [
+        ej("Sistema incompatible de 3×3", "Queda una fila 0 = k: no tiene solución", fs("x1 + x2 − x3 = 7; 4x1 − x2 + 5x3 = 4; 6x1 + x2 + 3x3 = 20")),
+        ej("Cuatro ecuaciones con cuatro incógnitas", "Una fila se anula: infinitas soluciones", fs("x1 − 2x2 + x3 + x4 = 2; 3x1 + 2x3 − 2x4 = −8; 4x2 − x3 − x4 = 1; 5x1 + 3x3 − x4 = −3")),
+        ej("Infinitas soluciones con un parámetro", "3 ecuaciones con 4 incógnitas; dos quedan con un valor fijo", fs("x + 2y − z + 3w = 3; 2x + 4y + 4z + 3w = 3; 3x + 6y − z + 5w = 1")),
+        ej("Cuatro ecuaciones con cinco incógnitas", "Infinitas soluciones con un parámetro", fs("x + y = 4; z + v = 1; v + u = 6; u + x = 2")),
+        ej("Infinitas soluciones con dos parámetros", "3 ecuaciones con 4 incógnitas: una fila se anula", fs("x + 2y − z + 3w = 3; 2x + 4y + 4z + 3w = 9; 3x + 6y − z + 8w = 10")),
+        ej("Solución con fracciones", "3 ecuaciones con 4 incógnitas: infinitas soluciones", fs("2x + 3y − 3z − 2w = 1; 3x − 2y + 2z + w = 5; 5x − 3y − z − 3w = 6")),
+        ej("Más ecuaciones que incógnitas", "4 ecuaciones con 3 incógnitas: solución única", fs("x + 2y + 2z = 2; 3x − 2y − z = 5; 2x − 5y + 3z = −4; x + 4y + 6z = 0")),
         ej("Solución única", "2 ecuaciones con 2 incógnitas", fs("x + 2y = 5; 3x − y = 1")),
-        ej("Infinitas soluciones", "Una ecuación es combinación de las otras", fs("x + y + z = 6; x − y + 2z = 5; 2x + 3z = 11")),
+        ej("Una ecuación que sobra", "Una ecuación es combinación de las otras: infinitas soluciones", fs("x + y + z = 6; x − y + 2z = 5; 2x + 3z = 11")),
         ej("Sin solución", "Queda 0 = k", fs("x + y + z = 1; x − y + 2z = 2; 2x + 3z = 5")),
         ej("Homogéneo", "Términos independientes nulos", fs("x + 2y − z = 0; 2x − y + 3z = 0; 3x + y + 2z = 0")),
         ej("Hay que ordenarlo", "Incógnitas de los dos lados", fs("2x = 3 − y; y + 4 = x + 1")),
-      ]);
+      ];
     })(),
     complejos: [
       ej("Expresiones con números complejos", "1/(1 + i), (2 + i)² e i⁷", { filas: [

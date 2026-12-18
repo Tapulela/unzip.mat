@@ -171,8 +171,8 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   operación por vez (paréntesis, productos, sumas y restas), con la cuenta de cada
   elemento antes del resultado (elemento a elemento, por el escalar o fila por columna) y
   la nota de cada paso en el color de lo aplicado; si los órdenes no lo permiten, la fila
-  lo avisa y en el dibujo se escribe por qué no se puede. Tiene ejemplos (el ejercicio 1
-  del Práctico 2, órdenes distintos, traspuesta y potencia, fracciones, una operación
+  lo avisa y en el dibujo se escribe por qué no se puede. Tiene ejemplos (operaciones
+  combinadas, órdenes distintos, traspuesta y potencia, fracciones, una operación
   imposible) y «Practicar»: fácil (sumas, restas y escalar con dos matrices de 2×2),
   media (tres de 2×2, producto y paréntesis) y difícil (2×3 y 3×2, producto en los dos
   sentidos, traspuesta y potencia). El enunciado de la práctica lo dibuja el generador,
@@ -201,8 +201,9 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   escribe la matriz ampliada (A | B), se la reduce con la operación de filas de cada paso y se
   vuelve al sistema; con infinitas soluciones se despeja y las incógnitas sin pivote pasan a
   ser parámetros (t, s... o quedan como incógnitas libres), y si queda 0 = k no hay solución.
-  Opcional: intercambiar filas para tener un 1 de pivote, clasificar con los rangos y verificar
-  en cada ecuación. Ejemplos: los siete sistemas del ejercicio 10. «Practicar»: fácil (2×2),
+  Las incógnitas se ordenan alfabéticamente (w, x, y, z); si se desmarca esa opción, van
+  primero x, y, z y después las demás como aparecen. Opcional: intercambiar filas para tener un 1 de pivote, clasificar con los rangos y verificar
+  en cada ecuación. Tiene ejemplos de cada caso. «Practicar»: fácil (2×2),
   media (3×3) y difícil (infinitas soluciones, sin solución o 4×3); los datos de la solución
   son enteros.
   Uno de los generadores de Matemática discreta genera una recta real con intervalos (fracciones, π, √, ∞, uniones). Se inserta como elementos nativos agrupados
