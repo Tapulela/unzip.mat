@@ -155,7 +155,7 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   (Unidad 7)» (Formas y operaciones, Raíces n-ésimas). Al elegir uno se abre el panel
   con ese generador. Arriba del menú, un botón muestra la materia («Matemática discreta») y
   ofrece cambiar a la otra («Álgebra lineal»); cada materia tiene sus secciones (en
-  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices y Ecuaciones matriciales) y «Otros» está en las
+  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Igualdad con incógnitas y Ecuaciones matriciales) y «Otros» está en las
   dos. La materia elegida se recuerda (`localStorage`, `pizarra-materia`).
   **Operaciones con matrices**: cada fila es una matriz con su nombre (`1 0; 2 −1`: filas
   con «;», elementos con espacios; enteros, fracciones o decimales) o una operación con
@@ -178,6 +178,15 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   sentidos, traspuesta y potencia). El enunciado de la práctica lo dibuja el generador,
   con las matrices escritas («Dadas las matrices: … Calcular: a) … b) …»). Las matrices se dibujan con el item `matriz` de los renglones (paréntesis
   trazados del alto de la matriz, columnas centradas).
+  **Igualdad con incógnitas**: matrices con incógnitas en los elementos («calcular x, y, z en
+  la siguiente suma»). Cada matriz va en su fila (`x−y −1 2; 1 y −x; 0 z 2`) y la ecuación en
+  otra (`A + B = C`, `2A − B = C`, `A · B = C`, `A = Aᵗ`, `x · A + y · B = C`), o todo junto:
+  `(x 1; 0 y) + (2 3; 1 1) = (4 4; 1 5)`. Las incógnitas van en minúscula y de primer grado.
+  Se opera en cada miembro, se igualan los elementos que ocupan el mismo lugar y se despeja
+  una incógnita por vez (primero las igualdades más simples), reemplazando lo que ya se sabe;
+  las igualdades que no se usaron se comprueban. Avisa si no hay solución o si hay
+  infinitas. Opcional: verificación en la ecuación. «Practicar»: fácil (2×2 con x, y), media
+  (3×3 con x, y, z) y difícil (escalar, producto o combinación lineal); la solución es entera.
   **Ecuaciones matriciales**: cada matriz va en su fila (A, B) y la ecuación en otra,
   `A · X = B` o `X · A = B`; la incógnita es la letra sin matriz. Dos métodos: con la
   inversa (A⁻¹ multiplicando del mismo lado en ambos miembros, con A⁻¹ · A tachado; la

@@ -6776,14 +6776,15 @@
       } else if (it.matriz) {
         // matriz: paréntesis dibujados del alto de la matriz y las columnas centradas
         var mz = medidasMatrizF(it, tam, fuente), topM = mid - mz.alto / 2;
-        trazoParenF(it.delim || "(", x, topM - 3, topM + mz.alto + 3, mz.pw, c, agregar);
+        // (delim "": sin paréntesis, una grilla)
+        if (it.delim !== "") trazoParenF(it.delim || "(", x, topM - 3, topM + mz.alto + 3, mz.pw, c, agregar);
         it.matriz.forEach(function (f, i) {
           f.forEach(function (celda, j) {
             var wc = medirItsF(celda, tam, fuente).w;
             dibujarItsF(celda, x + mz.xs[j] + (mz.cols[j] - wc) / 2, topM + mz.filas[i].y, c, tam, fuente, agregar);
           });
         });
-        trazoParenF(it.delim || ")", x + mz.w - mz.pw, topM - 3, topM + mz.alto + 3, mz.pw, c, agregar);
+        if (it.delim !== "") trazoParenF(it.delim || ")", x + mz.w - mz.pw, topM - 3, topM + mz.alto + 3, mz.pw, c, agregar);
         if (mz.xBarra !== null) agregar(trazo([[x + mz.xBarra, topM - 2], [x + mz.xBarra, topM + mz.alto + 2]], { strokeColor: c, strokeWidth: 1.5 }));
         if (it.exp) agregar(texto(x + mz.w + tam * 0.05, topM - 3 - tam * 0.35, it.exp, tamSupF(tam), fuente, it.colorExp || c, "left"));
       } else if (it.esp !== undefined) {
@@ -21303,7 +21304,7 @@
   // del alto de la matriz, con las columnas centradas
   function MatrizF(celdas) { return { matriz: celdas.map(function (f) { return f.map(itF); }) }; }
   function medidasMatrizF(it, tam, fuente) {
-    var lh = tam * fuente.lh, cols = [], filas = [], gap = tam * 1.1, pw = anchoParenF(tam) * 1.15, pad = tam * 0.25;
+    var lh = tam * fuente.lh, cols = [], filas = [], gap = tam * (it.gap || 1.1), pw = it.delim === "" ? 0 : anchoParenF(tam) * 1.15, pad = tam * 0.25;
     it.matriz.forEach(function (f, i) {
       var fila = { ar: lh / 2, ab: lh / 2 };
       f.forEach(function (celda, j) {
@@ -22011,6 +22012,665 @@
         return;
       }
       y = dibujarBloqueF(desarrolloEcMat(r, op, P), x, y, op, agregar) + lh * 0.9;
+    });
+    if (oculta && oculta.length) {
+      var b = cajaDe(oculta);
+      agregar0(base("rectangle", { x: b.x0, y: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0, strokeColor: "transparent" }));
+    }
+  }
+
+  // ============================================ IGUALDAD DE MATRICES
+  // (Álgebra lineal) Matrices con incógnitas en los elementos: «Calcular los
+  // valores de x, y, z en la siguiente suma». Las matrices van en sus filas
+  // (A = x−y −1 2; 1 y −x; 0 z 2) y la ecuación en otra (A + B = C), o todo
+  // junto en la ecuación: (x 1; 0 y) + (2 3; 1 1) = (4 4; 1 5).
+  // Se opera en cada miembro hasta que queda una matriz igual a otra, se igualan
+  // los elementos que ocupan el mismo lugar y se despeja una incógnita por vez;
+  // lo que ya se sabe se reemplaza en las igualdades que siguen.
+  // LIN: expresión de primer grado, una lista ordenada de términos { v, k }
+  // (v: la incógnita, o "" en el término independiente; k: { n, d } ≠ 0).
+  function linNumM(k) { return frCero(k) ? [] : [{ v: "", k: k }]; }
+  function linSumaM(a, b, resta) {
+    var r = a.map(function (t) { return { v: t.v, k: t.k }; });
+    b.forEach(function (t) {
+      var k = resta ? frNeg(t.k) : t.k, q = r.filter(function (x) { return x.v === t.v; })[0];
+      if (q) q.k = frSuma(q.k, k); else r.push({ v: t.v, k: k });
+    });
+    return r.filter(function (t) { return !frCero(t.k); });
+  }
+  function linEscM(a, k) { return frCero(k) ? [] : a.map(function (t) { return { v: t.v, k: frMul(t.k, k) }; }); }
+  function linEsNumM(a) { return a.every(function (t) { return !t.v; }); }
+  function linValorM(a) { return a.length ? a[0].k : fr(0); } // solo si linEsNumM
+  function linMulM(a, b) {
+    if (linEsNumM(a)) return linEscM(b, linValorM(a));
+    if (linEsNumM(b)) return linEscM(a, linValorM(b));
+    fallaM("Queda un producto de incógnitas (" + linTextoM(a) + ") · (" + linTextoM(b) + "): solo se resuelven ecuaciones de primer grado");
+  }
+  function linTextoM(a) {
+    return a.map(function (t, i) {
+      var ab = frAbs(t.k);
+      return (t.k.n < 0 ? "−" : i ? "+" : "") + (t.v && frUno(ab) ? "" : frTexto(ab)) + t.v;
+    }).join("") || "0";
+  }
+  function linVarsM(a) { return a.filter(function (t) { return t.v; }).map(function (t) { return t.v; }); }
+  function linIgualM(a, b) { return !linSumaM(a, b, true).length; }
+
+  // elemento escrito: 3, −x, x−y, 2x+1, x/2, 2(x−1)
+  function leerLinM(s) {
+    var i = 0, t = String(s).replace(/\s+/g, "").replace(/[−–]/g, "-"), m;
+    var mal = function () { fallaM("No entiendo el elemento «" + s + "»"); };
+    var grado = function () { fallaM("Solo se resuelven incógnitas de primer grado (" + s + ")"); };
+    function expr() {
+      var a = term();
+      while (t[i] === "+" || t[i] === "-") { var r = t[i++] === "-"; a = linSumaM(a, term(), r); }
+      return a;
+    }
+    function term() {
+      if (t[i] === "-") { i++; return linEscM(term(), fr(-1)); }
+      if (t[i] === "+") { i++; return term(); }
+      var a = atomo();
+      for (;;) {
+        if (t[i] === "/") {
+          i++;
+          var b = atomo();
+          if (!linEsNumM(b)) fallaM("No puede haber incógnitas en un denominador (" + s + ")");
+          if (!b.length) fallaM("No se puede dividir por 0 (" + s + ")");
+          a = linEscM(a, frDiv(fr(1), linValorM(b)));
+        } else if (t[i] && /[·*⋅]/.test(t[i])) { i++; a = linMulM(a, atomo()); }
+        else if (t[i] && /[a-z(]/.test(t[i])) a = linMulM(a, atomo());
+        else return a;
+      }
+    }
+    function atomo() {
+      var r = t.slice(i);
+      if ((m = /^\d+(?:[.,]\d+)?/.exec(r))) { i += m[0].length; return linNumM(frDeTextoM(m[0])); }
+      if ((m = /^([a-z])(_?\d+|[₀-₉]+)?/.exec(r))) { i += m[0].length; return [{ v: normNombreM(m[0]), k: fr(1) }]; }
+      if (t[i] === "(") { i++; var a = expr(); if (t[i++] !== ")") mal(); return a; }
+      mal();
+    }
+    var r = expr();
+    if (i < t.length) { if (/[²³⁴-⁹^]/.test(t[i])) grado(); mal(); }
+    return r;
+  }
+  // fila escrita -> elementos. Un signo con espacios a los dos lados es una
+  // cuenta (x - y); pegado a lo que sigue, empieza otro elemento (x -y)
+  function partirFilaM(f) {
+    var prof = 0, s = "";
+    f.trim().split("").forEach(function (c) {
+      if (c === "(") prof++; else if (c === ")") prof--;
+      if (!(prof && /\s/.test(c))) s += c;
+    });
+    s = s.replace(/\s+([+\-−–·*\/])\s+/g, "$1").replace(/(\S)([+\-−–·*\/])\s+/g, "$1$2").replace(/^([\-−–])\s+/, "$1");
+    return (/\s/.test(s) ? s.split(/\s*,\s+|\s+,\s*|\s+/) : s.split(",")).filter(function (p) { return p; });
+  }
+  // dónde cierra el paréntesis o corchete que abre en i (−1 si no cierra)
+  function cierreM(s, i) {
+    for (var p = 0, k = i; k < s.length; k++) {
+      if (s[k] === "(" || s[k] === "[") p++;
+      else if ((s[k] === ")" || s[k] === "]") && !--p) return k;
+    }
+    return -1;
+  }
+  function leerMatrizLinM(t) {
+    var s = String(t || "").trim();
+    if (!s) fallaM("Escribí la matriz: los elementos separados con espacios y las filas con «;» (x −1; 2 y)");
+    if (/^[(\[]/.test(s) && cierreM(s, 0) === s.length - 1) s = s.slice(1, -1);
+    s = s.replace(/\]\s*[,;]?\s*\[/g, ";").replace(/[\[\]]/g, " ");
+    var m = s.split(/[;\n|]/).filter(function (f) { return f.trim(); }).map(function (f) { return partirFilaM(f).map(leerLinM); });
+    if (!m.length) fallaM("La matriz está vacía");
+    m.forEach(function (f, i) {
+      if (f.length !== m[0].length) {
+        fallaM("Todas las filas tienen que tener la misma cantidad de elementos (la fila 1 tiene " + m[0].length +
+          " y la fila " + (i + 1) + " tiene " + f.length + ")");
+      }
+    });
+    if (m.length > MAX_ORDEN_M || m[0].length > MAX_ORDEN_M) fallaM("La matriz puede ser como máximo de " + MAX_ORDEN_M + "×" + MAX_ORDEN_M);
+    return m;
+  }
+
+  // un miembro de la ecuación -> árbol con los valores puestos. Las matrices
+  // escritas ahí mismo y las incógnitas sueltas (2x · A) se cambian por un
+  // nombre provisorio para que las lea parsearM
+  function leerMiembroM(t, defs, malas, r) {
+    var prov = {}, n = 0, s = "", i = 0, m;
+    var poner = function (x) { var k = "Z" + (9001 + n++); prov[normNombreM(k)] = x; s += " " + k + " "; };
+    while (i < t.length) {
+      var resto = t.slice(i);
+      if (t[i] === "(" || t[i] === "[") {
+        var c = cierreM(t, i);
+        if (c < 0) fallaM("Falta cerrar un paréntesis");
+        var den = t.slice(i + 1, c), plano = den.replace(/\([^()]*\)/g, "");
+        if (t[i] === "[" || /;/.test(plano) || !/[A-Z(\[]/.test(den) && partirFilaM(den).length > 1) {
+          poner({ mat: leerMatrizLinM(t.slice(i, c + 1)) });
+          r.escritas = true;
+          i = c + 1;
+          continue;
+        }
+      }
+      if ((m = /^\^\s*\(?\s*t/.exec(resto))) { s += m[0]; i += m[0].length; continue; }
+      if ((m = /^(?:\d+(?:[.,]\d+)?(?:\/\d+)?)?\s*[a-z](?:_?\d+|[₀-₉]+)?/.exec(resto))) {
+        poner({ esc: leerLinM(m[0]) }); i += m[0].length; continue;
+      }
+      // un número (o un nombre) entero de una vez, para no cortar «12x» por la mitad
+      if ((m = /^[A-Z](?:_?\d+|[₀-₉]+)?|^\d+(?:[.,]\d+)?(?:\/\d+)?/.exec(resto))) { s += m[0]; i += m[0].length; continue; }
+      s += t[i++];
+    }
+    function cambiar(x) {
+      if (x.k === "val") return { k: "val", v: { esc: linNumM(x.v.esc) }, nom: frTexto(x.v.esc) };
+      if (x.k === "nom") {
+        var p = prov[x.n];
+        if (p) return { k: "val", v: p, nom: p.esc ? linTextoM(p.esc) : undefined };
+        if (malas[x.n]) fallaM("Revisá la matriz " + x.n + ": tiene un error");
+        if (!defs[x.n]) fallaM("Falta la matriz " + x.n + ": agregala en otra fila (las incógnitas van en minúscula)");
+        return { k: "val", v: { mat: defs[x.n] }, nom: x.n };
+      }
+      if (x.k === "inv") fallaM("Acá no se puede usar la inversa (está en «Operaciones con matrices»)");
+      if (x.k === "pot") {
+        if (x.n < 1 || x.n > 4) fallaM("El exponente tiene que ser 1, 2, 3 o 4");
+        var a = cambiar(x.a), q = a;
+        for (var e = 1; e < x.n; e++) q = { k: "prod", a: q, b: a };
+        return q;
+      }
+      var c = { k: x.k, s: x.s };
+      if (x.a) c.a = cambiar(x.a);
+      if (x.b) c.b = cambiar(x.b);
+      return c;
+    }
+    return cambiar(parsearM(s));
+  }
+  function operarLinM(n, va, vb) {
+    var A = va.mat, B = vb && vb.mat, ta = deQueM(n.a), tb = n.b && deQueM(n.b);
+    if (n.k === "suma") {
+      var resta = n.s !== "+", verbo = resta ? "restar" : "sumar";
+      if (!A && !B) return { esc: linSumaM(va.esc, vb.esc, resta) };
+      if (!A || !B) fallaM("No se puede " + verbo + " un número y una matriz");
+      if (ordenM(A) !== ordenM(B)) {
+        fallaM("No se puede " + verbo + " " + ta + " y " + tb + ": son de " + ordenM(A) + " y de " + ordenM(B) + " (tienen que ser del mismo orden)");
+      }
+      return { mat: mapM(A, function (x, i, j) { return linSumaM(x, B[i][j], resta); }) };
+    }
+    if (n.k === "prod") {
+      if (!A && !B) return { esc: linMulM(va.esc, vb.esc) };
+      if (!A || !B) return { mat: mapM(A || B, function (x) { return linMulM(A ? vb.esc : va.esc, x); }) };
+      if (A[0].length !== B.length) {
+        fallaM("No se puede multiplicar " + ta + " por " + tb + ": son de " + ordenM(A) + " y de " + ordenM(B) +
+          " (las columnas de la primera tienen que ser tantas como las filas de la segunda)");
+      }
+      return { mat: A.map(function (fila) {
+        return B[0].map(function (x, j) {
+          return fila.reduce(function (s, y, h) { return linSumaM(s, linMulM(y, B[h][j])); }, []);
+        });
+      }) };
+    }
+    if (n.k === "neg") return A ? { mat: mapM(A, function (x) { return linEscM(x, fr(-1)); }) } : { esc: linEscM(va.esc, fr(-1)) };
+    if (!A) fallaM("Solo se trasponen matrices");
+    return { mat: trasM(A) };
+  }
+  function evaluarLinM(n) {
+    return n.k === "val" ? n.v : n.k === "par" ? evaluarLinM(n.a) : operarLinM(n, evaluarLinM(n.a), n.b && evaluarLinM(n.b));
+  }
+  // los valores (matrices y números) de un árbol, en orden
+  function hojasM(n) { return n.k === "val" ? [n] : hojasM(n.a).concat(n.b ? hojasM(n.b) : []); }
+
+  function analizarIgualdad(op) {
+    var defs = {}, malas = {}, letra = 0;
+    var usados = op.filas.map(function (f) { return normNombreM(f.nombre || ""); });
+    var intentar = function (r, f) { try { f(); } catch (e) { if (e && e.errorM) r.errores.push(e.errorM); else throw e; } };
+    var filas = op.filas.map(function (f) {
+      var t = String(f.texto || "").trim();
+      var r = { color: f.color, errores: [], nombre: normNombreM(f.nombre || ""), texto: t, tipo: /[=A-Z]/.test(t) ? "ec" : "def" };
+      if (r.tipo === "ec") return r;
+      for (var k = 0; !r.nombre && k < LETRAS_M.length; k++) {
+        if (usados.indexOf(LETRAS_M[k]) < 0) { r.nombre = LETRAS_M[k]; usados.push(r.nombre); }
+      }
+      if (!/^[A-Z](?:[₀-₉]+)?$/.test(r.nombre)) r.errores.push("El nombre tiene que ser una letra mayúscula (A, B, A₁...)");
+      else if (defs[r.nombre] || malas[r.nombre]) r.errores.push("Ya hay otra matriz llamada " + r.nombre);
+      else intentar(r, function () { malas[r.nombre] = true; r.mat = defs[r.nombre] = leerMatrizLinM(t); delete malas[r.nombre]; });
+      return r;
+    });
+    filas.forEach(function (r) {
+      if (r.tipo !== "ec") return;
+      intentar(r, function () {
+        if (r.nombre) fallaM("La ecuación va sin nombre (el nombre es para las matrices)");
+        var l = r.texto.split("=");
+        if (l.length !== 2 || !l[0].trim() || !l[1].trim()) fallaM("Escribí una igualdad entre matrices: A + B = C");
+        var izq = leerMiembroM(l[0], defs, malas, r), der = leerMiembroM(l[1], defs, malas, r), hojas = hojasM(izq).concat(hojasM(der));
+        r.texto2 = [textoNodoM(izq), textoNodoM(der)];
+        r.usa = hojas.filter(function (h) { return h.v.mat && h.nom; }).map(function (h) { return h.nom; });
+        var vi = evaluarLinM(izq), vd = evaluarLinM(der);
+        if (!vi.mat || !vd.mat) fallaM("Los dos miembros tienen que ser matrices");
+        if (ordenM(vi.mat) !== ordenM(vd.mat)) {
+          fallaM("Las matrices no pueden ser iguales: a la izquierda queda una de " + ordenM(vi.mat) + " y a la derecha una de " + ordenM(vd.mat));
+        }
+        r.eqs = [];
+        vi.mat.forEach(function (f, i) { f.forEach(function (x, j) { r.eqs.push({ i: i, j: j, izq: x, der: vd.mat[i][j] }); }); });
+        r.vars = [];
+        hojas.forEach(function (h) {
+          (h.v.mat ? [].concat.apply([], h.v.mat) : [h.v.esc]).forEach(function (x) {
+            linVarsM(x).forEach(function (v) { if (r.vars.indexOf(v) < 0) r.vars.push(v); });
+          });
+        });
+        r.vars.sort();
+        if (!r.vars.length) fallaM("No hay incógnitas: escribilas con minúsculas (x, y, z) en los elementos de las matrices");
+        r.izq = izq; r.der = der; r.ok = true;
+      });
+      if (r.ok) r.etiqueta = "abcdefghijklmnopqrstuvwxyz".charAt(letra++ % 26) + ")";
+    });
+    return filas;
+  }
+  function erroresIgualdad(t, op, i) {
+    var f = analizarIgualdad(op)[i];
+    return f ? f.errores : [];
+  }
+
+  // reemplaza una vez las incógnitas conocidas / hasta que no quede ninguna
+  function linReempM(a, val) {
+    return a.reduce(function (s, t) { return linSumaM(s, val[t.v] ? linEscM(val[t.v], t.k) : [t]); }, []);
+  }
+  function linReempTodoM(a, val) {
+    while (linVarsM(a).some(function (v) { return val[v]; })) a = linReempM(a, val);
+    return a;
+  }
+  // en qué orden se resuelve: { pasos: [{ eq, v, val (lo que ya se sabía) }],
+  // val: incógnita -> LIN, libres, absurda: la igualdad que no se cumple,
+  // sobran: las que no se usaron para despejar }. Siempre se elige la igualdad
+  // con menos incógnitas y, entre esas, la que se despeja en menos pasos.
+  function resolverIgualdad(r) {
+    var val = {}, pasos = [], vistas = {}, quedan = r.eqs.filter(function (e) {
+      var k = linTextoM(e.izq) + "=" + linTextoM(e.der);
+      if (vistas[k]) return false;
+      return (vistas[k] = true);
+    });
+    var copiaVal = function () { var c = {}; for (var v in val) c[v] = val[v]; return c; };
+    function fin(absurda) {
+      return { pasos: pasos, val: val, absurda: absurda,
+        libres: r.vars.filter(function (v) { return !val[v]; }),
+        sobran: quedan.filter(function (e) { return linVarsM(e.izq).concat(linVarsM(e.der)).length; }) };
+    }
+    for (;;) {
+      var mejor = null;
+      for (var q = 0; q < quedan.length; q++) {
+        var e = quedan[q], a = linReempTodoM(e.izq, val), b = linReempTodoM(e.der, val), dif = linSumaM(a, b, true), vs = linVarsM(dif);
+        if (!vs.length) { if (dif.length) return fin(e); continue; }
+        for (var h = 0; h < vs.length; h++) {
+          var v = vs[h], tiene = function (l) { return linVarsM(l).indexOf(v) >= 0; };
+          var l = tiene(a) ? a : b, o = tiene(a) ? b : a, k = dif.filter(function (t) { return t.v === v; })[0].k;
+          var costo = vs.length * 100 + (frUno(k) ? 0 : frUno(frAbs(k)) ? 2 : k.d > 1 ? 20 : 10) + (l.length - 1) * 3 +
+            (tiene(o) ? 3 : 0) + (tiene(a) ? 0 : 1) + (linIgualM(a, e.izq) && linIgualM(b, e.der) ? 0 : 1);
+          // el otro miembro menos lo que acompaña a v, dividido por el coeficiente
+          // (en el mismo orden en que queda escrito al despejar)
+          var sinV = function (x) { return x.filter(function (t) { return t.v !== v; }); };
+          if (!mejor || costo < mejor.costo) {
+            mejor = { costo: costo, e: e, v: v, val: linEscM(linSumaM(sinV(o), sinV(l), true), frDiv(fr(1), tiene(a) ? k : frNeg(k))) };
+          }
+        }
+      }
+      if (!mejor) return fin();
+      pasos.push({ eq: mejor.e, v: mejor.v, val: copiaVal() });
+      val[mejor.v] = mejor.val;
+      quedan.splice(quedan.indexOf(mejor.e), 1);
+    }
+  }
+
+  // Se eligen los valores de las incógnitas y se arma la ecuación con ellos (la
+  // solución es entera y única). fácil: suma o resta de 2×2 con x, y; media:
+  // suma de 3×3 con x, y, z, con elementos como x − y; difícil: de 2×2, con un
+  // escalar o un producto de matrices, o la combinación lineal x · A + y · B = C.
+  function aleatorioIgualdad(azar, dificultad) {
+    var num = function (max) { return linNumM(fr(azar.entero(-max, max))); };
+    var mat = function (n, max) { return rangoM(n).map(function () { return rangoM(n).map(function () { return num(max); }); }); };
+    var tx = function (m) { return m.map(function (f) { return f.map(linTextoM).join(" "); }).join("; "); };
+    var vars = dificultad === "media" ? ["x", "y", "z"] : ["x", "y"];
+    // pone en m cada expresión en un lugar al azar
+    function poner(m, exprs) {
+      exprs.forEach(function (e) { m[azar.entero(0, m.length - 1)][azar.entero(0, m.length - 1)] = leerLinM(e); });
+    }
+    for (;;) {
+      var sol = {}, A, B, ec;
+      vars.forEach(function (v) { sol[v] = num(5); });
+      if (dificultad === "facil") {
+        A = mat(2, 5); B = mat(2, 5);
+        poner(A, ["x", azar.elegir(["y", "−x"])]);
+        poner(B, [azar.elegir(["y", "y+1", "y−2"])]);
+        ec = azar.elegir(["A + B", "A + B", "A − B"]);
+      } else if (dificultad === "media") {
+        A = mat(3, 4); B = mat(3, 4);
+        poner(A, ["y", "−x", "z", azar.elegir(["x−y", "x+z", "y−z"])]);
+        poner(B, ["x", "y", "−z", azar.elegir(["z", "2x", "x+1"])]);
+        ec = "A + B";
+      } else {
+        A = mat(2, 4); B = mat(2, 4);
+        ec = azar.elegir(["2A − B", "3A + B", "A · B", "x · A + y · B"]);
+        if (!/x/.test(ec)) {
+          poner(A, ["x", "y"]);
+          if (ec !== "A · B") poner(B, [azar.elegir(["x+y", "x−y", "2y"]), "x"]);
+        }
+      }
+      // C: el resultado con los valores elegidos
+      var valor = evaluarLinM(leerMiembroM(ec, { A: A, B: B }, {}, {})).mat;
+      var f = [{ nombre: "A", texto: tx(A) }, { nombre: "B", texto: tx(B) },
+        { nombre: "C", texto: tx(mapM(valor, function (x) { return linReempM(x, sol); })) }, { nombre: "", texto: ec + " = C" }];
+      var r = analizarIgualdad({ filas: f })[3];
+      if (r.ok && r.vars.length === vars.length) {
+        var s = resolverIgualdad(r);
+        if (!s.absurda && !s.libres.length) return f;
+      }
+    }
+  }
+
+  // ------------------------------------------------ dibujo
+  // LIN como items; `c`: el color, `tach`: las incógnitas que se tachan
+  function colorearM(its, c) { return its.map(function (it) { return copiaColorM(it, c); }); }
+  function linItsM(a, c, tach) {
+    if (!a.length) return [TF("0", c)];
+    return [].concat.apply([], a.map(function (t, i) {
+      var l = [], ab = frAbs(t.k), sg = i ? (t.k.n < 0 ? " − " : " + ") : t.k.n < 0 ? "−" : "";
+      if (sg) l.push(TF(sg, c));
+      if (!t.v || !frUno(ab)) l = l.concat(colorearM(itF(itemRac(ab)), c));
+      if (t.v) l.push(TF(t.v, c));
+      return tach && tach[t.v] ? tachS(l) : l;
+    }));
+  }
+  // como factor (o, con `sumando`, después de un signo): entre paréntesis si hace falta
+  function linParM(a, c, sumando, tach) {
+    var neg = a.length && a[0].k.n < 0;
+    if (!(neg || !sumando && a.length > 1)) return linItsM(a, c, tach);
+    var p = [TF("(", c), TF(")", c)];
+    if (tach && a.length === 1 && tach[a[0].v]) p = tachS(p);
+    return [p[0]].concat(linItsM(a, c, tach), [p[1]]);
+  }
+  function matrizLinM(m) { return MatrizF(m.map(function (f) { return f.map(function (x) { return linItsM(x); }); })); }
+  function listaM(l) { return l.length < 2 ? l.join("") : l.slice(0, -1).join(", ") + (/^i/.test(l[l.length - 1]) ? " e " : " y ") + l[l.length - 1]; }
+
+  // un miembro como items; el nodo `obj` se dibuja como `objIts`
+  function itsMiembroM(n, obj, objIts) {
+    if (n === obj) return objIts;
+    var x = function (q) { return itsMiembroM(q, obj, objIts); };
+    var der = function (q) { return q.k === "val" && q.v.esc ? linParM(q.v.esc) : x(q); };
+    switch (n.k) {
+      case "val": return n.v.esc ? linItsM(n.v.esc) : [matrizLinM(n.v.mat)];
+      case "par": return n.a === obj ? x(n.a) : [TF("(")].concat(x(n.a), [TF(")")]);
+      case "suma": return x(n.a).concat([TF(" " + n.s + " ")], der(n.b));
+      case "prod": return (n.a.k === "val" && n.a.v.esc && n.a.v.esc.length > 1 ? linParM(n.a.v.esc) : x(n.a)).concat([TF(" · ")], der(n.b));
+      case "neg": return [TF("−")].concat(der(n.a));
+    }
+    var l = x(n.a), u = l[l.length - 1];
+    if (l.length === 1 && u.matriz && !u.exp) { var c = {}; for (var k in u) c[k] = u[k]; c.exp = "t"; return [c]; }
+    return l.concat([SupF("t")]);
+  }
+
+  // el desarrollo de una ecuación: lista de renglones (LnF)
+  function desarrolloIgualdad(r, op, conEcuacion) {
+    var L = [], sol = resolverIgualdad(r), color = op.colorResultado ? r.color : TINTA, cR = COLOR_PROD_M;
+    function nota(t, c) { return op.notas ? notaF(t, c) : null; }
+    function aviso(t, c) { var l = libreF(LnF(null, null, [TF(t, c || GUIA)])); l.sub = true; L.push(l); }
+    // (si queda escrito igual que el renglón anterior, no se repite)
+    function igual(a, b, nt) {
+      var l = LnF(linItsM(a), "=", linItsM(b), nt), u = L[L.length - 1];
+      if (u.rel && planoDistF(u) === planoDistF(l)) return;
+      L.push(l);
+    }
+
+    // 1) operar en cada miembro
+    var lados = [r.izq, r.der];
+    function siguiente(n) { return n.k === "val" ? null : siguiente(n.a) || (n.b && siguiente(n.b)) || n; }
+    function cambiar(n, obj, nuevo) {
+      if (n === obj) return nuevo;
+      if (n.k === "val") return n;
+      var c = { k: n.k, s: n.s, a: cambiar(n.a, obj, nuevo) };
+      if (n.b) c.b = cambiar(n.b, obj, nuevo);
+      return c.k === "par" && c.a.k === "val" && (c.a.v.mat || c.a.v.esc.length === 1 && c.a.v.esc[0].k.n > 0) ? c.a : c;
+    }
+    function renglon(obj, objIts, nt) { L.push(LnF(itsMiembroM(lados[0], obj, objIts), "=", itsMiembroM(lados[1], obj, objIts), nt)); }
+    // la cuenta de cada elemento para la operación n (nt: la nota del paso)
+    function cuenta(n, res) {
+      var va = n.a.v, vb = n.b && n.b.v, A = va.mat, B = vb && vb.mat, cE = COLOR_ESCALAR_M;
+      if (n.k === "tras") return { nt: nota(["Trasponer: las filas", "pasan a ser columnas"], COLOR_TRAS_M) };
+      if (!A && !B) return { nt: nota("Resolver", TINTA) };
+      if (n.k === "suma") {
+        var resta = n.s !== "+", semejantes = false;
+        var celdas = mapM(A, function (a, i, j) {
+          var b = B[i][j], tach = {}, sumando = !(resta && b.length > 1);
+          a.forEach(function (t) {
+            b.forEach(function (u) {
+              if (!t.v || t.v !== u.v) return;
+              semejantes = true;
+              // (con un paréntesis de varios términos no se tacha)
+              if (frCero(resta ? frRes(t.k, u.k) : frSuma(t.k, u.k)) && t.k.d === 1 && (b.length === 1 || sumando && b[0].k.n > 0)) tach[t.v] = true;
+            });
+          });
+          var signo = [TF(" " + n.s + " ", COLOR_SUMA_M)];
+          if (b.length && tach[b[0].v]) signo = tachS(signo);
+          return linItsM(a, null, tach).concat(signo, linParM(b, null, sumando, tach));
+        });
+        return { nt: nota((resta ? "Restar" : "Sumar") + " elemento a elemento", COLOR_SUMA_M), celdas: celdas,
+          fin: semejantes ? "Reducir los términos semejantes" : "Resolver" };
+      }
+      if (n.k === "neg") {
+        return { nt: nota("Cambiar el signo de cada elemento", cE), fin: "Resolver",
+          celdas: mapM(A, function (a) { return [TF("−", cE)].concat(linParM(a)); }) };
+      }
+      if (!A || !B) {
+        var k = A ? vb.esc : va.esc, punto = TF(" · ", cE);
+        var primero = function (a, c) { return a.length > 1 ? linParM(a, c) : linItsM(a, c); };
+        return { nt: nota(notaItsF(["Multiplicar cada elemento por ", linItsM(k)]), cE), fin: "Resolver",
+          celdas: mapM(A || B, function (a) {
+            return A ? primero(a).concat([punto], linParM(k, cE)) : primero(k, cE).concat([punto], linParM(a));
+          }) };
+      }
+      var porCelda = function (f) {
+        return A.map(function (fila) {
+          return B[0].map(function (q, j) {
+            return fila.reduce(function (c, a, h) { return c.concat(h ? [TF(" + ")] : [], f(a, B[h][j], h)); }, []);
+          });
+        });
+      };
+      return { nt: nota(["Multiplicar fila por columna", "(" + ordenM(A) + ") · (" + ordenM(B) + ") → " + ordenM(res.mat)], COLOR_PROD_M),
+        celdas: porCelda(function (a, b, h) {
+          return (h || a.length > 1 ? linParM(a) : linItsM(a)).concat([TF(" · ", COLOR_PROD_M)], linParM(b));
+        }),
+        medio: B.length > 1 ? porCelda(function (a, b, h) { return h ? linParM(linMulM(a, b), null, true) : linItsM(linMulM(a, b)); }) : null,
+        fin: B.length > 1 ? "Sumar" : "Resolver" };
+    }
+    if (conEcuacion) L.push(LnF([TF(r.texto2[0])], "=", [TF(r.texto2[1])]));
+    renglon(null, null, conEcuacion ? nota("Reemplazar las matrices", TINTA) : null);
+    [0, 1].forEach(function (lado) {
+      for (var n; (n = siguiente(lados[lado]));) {
+        if (n.k === "par") { lados[lado] = cambiar(lados[lado], n, n.a); continue; }
+        var res = operarLinM(n, n.a.v, n.b && n.b.v), c = cuenta(n, res), nt = c.nt;
+        if (c.celdas && op.detallar) {
+          renglon(n, [MatrizF(c.celdas)], nt);
+          if (c.medio) renglon(n, [MatrizF(c.medio)], nota("Resolver los productos", TINTA));
+          nt = nota(c.fin, TINTA);
+          // la cuenta ya quedó escrita como el resultado (2x − 1): no se repite
+          if (!c.medio && c.celdas.every(function (f, i) {
+            return f.every(function (x, j) { return planoItsDistF(x) === planoItsDistF(linItsM(res.mat[i][j])); });
+          })) { lados[lado] = cambiar(lados[lado], n, { k: "val", v: res }); continue; }
+        }
+        lados[lado] = cambiar(lados[lado], n, { k: "val", v: res });
+        renglon(null, null, nt);
+      }
+    });
+
+    // 2) igualar los elementos que ocupan el mismo lugar
+    aviso("Dos matrices son iguales si son iguales los elementos que ocupan el mismo lugar:");
+    var rej = [];
+    r.eqs.forEach(function (e) {
+      var c = linVarsM(e.izq.concat(e.der)).length ? null : linIgualM(e.izq, e.der) ? GUIA : COLOR_MAL;
+      if (!e.j) rej.push([]);
+      rej[e.i].push(linItsM(e.izq, c).concat([TF(" = ", c)], linItsM(e.der, c)));
+    });
+    rej = MatrizF(rej);
+    rej.delim = "";
+    rej.gap = 2.4;
+    L.push(libreF(LnF(null, null, [rej])));
+
+    // 3) despejar, una incógnita por vez
+    function abrir(e) {
+      var l = LnF([TF("Fila " + (e.i + 1) + ", columna " + (e.j + 1) + ":   ", GUIA)].concat(linItsM(e.izq)), "=", linItsM(e.der));
+      l.sub = true;
+      L.push(l);
+    }
+    function conValores(a, val) {
+      if (!a.length) return [TF("0")];
+      return [].concat.apply([], a.map(function (t, i) {
+        var x = val[t.v], ab = frAbs(t.k), neg = t.k.n < 0, sg = i ? (neg ? " − " : " + ") : neg ? "−" : "", l = sg ? [TF(sg)] : [];
+        if (!x) return l.concat(linItsM([{ v: t.v, k: ab }]));
+        if (!frUno(ab)) return l.concat(itF(itemRac(ab)), [TF(" · ")], linParM(x, cR));
+        return l.concat(sg ? linParM(x, cR, !neg) : linItsM(x, cR));
+      }));
+    }
+    // reemplaza lo conocido en los dos miembros, y resuelve
+    function reemplazar(a, b, val) {
+      for (;;) {
+        var usa = linVarsM(a.concat(b)).filter(function (v, i, t) { return val[v] && t.indexOf(v) === i; });
+        if (!usa.length) return [a, b];
+        L.push(LnF(conValores(a, val), "=", conValores(b, val), nota(usa.map(function (v) {
+          return notaItsF(["Reemplazar " + v + " = ", linItsM(val[v])]);
+        }), cR)));
+        // 2 · (5 − y): la distributiva, sin juntar todavía los términos semejantes
+        if (a.concat(b).some(function (t) { return val[t.v] && val[t.v].length > 1 && !frUno(frAbs(t.k)); })) {
+          var abierto = function (l) {
+            return [].concat.apply([], l.map(function (t) { return val[t.v] ? linEscM(val[t.v], t.k) : [t]; }));
+          };
+          igual(abierto(a), abierto(b), nota("Aplicar la distributiva", COLOR_ESCALAR_M));
+        }
+        a = linReempM(a, val); b = linReempM(b, val);
+        igual(a, b, nota("Resolver", TINTA));
+      }
+    }
+    function despejar(a, b, v) {
+      var de = function (l) { return l.filter(function (t) { return t.v === v; })[0]; };
+      if (!de(a)) {
+        var s = a; a = b; b = s;
+        igual(a, b, nota("Intercambiar los miembros", TINTA));
+      }
+      // sumar o restar en los dos miembros para sacar el término t de uno de ellos
+      function sacar(t, deIzq) {
+        var mas = [{ v: t.v, k: frNeg(t.k) }], c = COLOR_SUMA;
+        var lado = function (l, sale) {
+          if (!l.length) return linItsM(mas, c);
+          var its = linItsM([{ v: "", k: fr(1) }].concat(mas), c).slice(1), tach = {}; // « + 2»
+          if (!sale) return linItsM(l).concat(its);
+          tach[t.v] = true;
+          return linItsM(l, null, tach).concat(tachS(its));
+        };
+        L.push(LnF(lado(a, deIzq), "=", lado(b, !deIzq),
+          nota(notaItsF([t.k.n < 0 ? "Sumar " : "Restar ", linItsM([{ v: t.v, k: frAbs(t.k) }]), " en ambos miembros"]), c)));
+        a = linSumaM(a, mas); b = linSumaM(b, mas);
+        igual(a, b, nota("Resolver", TINTA));
+      }
+      if (de(b)) sacar(de(b), false);
+      for (var o; (o = a.filter(function (t) { return t.v !== v; })[0]);) sacar(o, true);
+      var k = a[0].k, cP = COLOR_PRODUCTO, inv = frDiv(fr(1), k);
+      if (frUno(k)) return b;
+      if (k.d === 1 && k.n !== -1) {
+        var dv = function () { return colorearM(itF(itemRac(k)), cP); };
+        L.push(LnF([FrDivF(tachS(itF(itemRac(k))).concat([TF(v)]), tachS(dv()), cP)], "=", [FrDivF(linItsM(b), dv(), cP)],
+          nota("Dividir ambos miembros por " + frTexto(k), cP)));
+      } else {
+        var por = function () { return linParM(linNumM(inv), cP).concat([TF(" · ", cP)]); };
+        L.push(LnF(por().concat(linParM(a)), "=", por().concat(linParM(b)), nota(notaItsF(["Multiplicar ambos miembros por ", itemRac(inv)]), cP)));
+      }
+      b = linEscM(b, inv);
+      igual([{ v: v, k: fr(1) }], b, nota("Resolver", TINTA));
+      return b;
+    }
+    sol.pasos.forEach(function (p) {
+      abrir(p.eq);
+      var q = reemplazar(p.eq.izq, p.eq.der, p.val);
+      despejar(q[0], q[1], p.v);
+    });
+    if (sol.absurda) {
+      var e = sol.absurda;
+      abrir(e);
+      reemplazar(e.izq, e.der, sol.val);
+      L[L.length - 1].der = L[L.length - 1].der.concat([MarcaF(false)]);
+      aviso("Eso es absurdo: no hay valores de " + listaM(r.vars) + " que cumplan la igualdad (no tiene solución).", COLOR_MAL);
+      return L;
+    }
+    // las que quedaron en función de otras, de la última a la primera
+    sol.pasos.slice().reverse().forEach(function (p) {
+      var x = sol.val[p.v], v1 = [{ v: p.v, k: fr(1) }], otros = {};
+      if (!linVarsM(x).some(function (v) { return sol.val[v]; })) return;
+      for (var v in sol.val) if (v !== p.v) otros[v] = sol.val[v];
+      L.push(LnF(linItsM(v1), "=", linItsM(x)));
+      L[L.length - 1].sub = true;
+      sol.val[p.v] = reemplazar(v1, x, otros)[1];
+    });
+    // 4) las igualdades que no hicieron falta también se tienen que cumplir
+    if (op.comprobar && sol.sobran.length) {
+      aviso("Las demás igualdades también se cumplen:");
+      sol.sobran.forEach(function (e) {
+        L.push(LnF(linItsM(e.izq).concat([TF(" = ")], linItsM(e.der), [{ flecha: 2.6 }], conValores(e.izq, sol.val)), "=",
+          conValores(e.der, sol.val).concat([MarcaF(true)])));
+      });
+    }
+    // 5) la solución
+    var sale = [];
+    r.vars.forEach(function (v) {
+      if (sol.val[v]) sale = sale.concat(sale.length ? [TF(",   ", color)] : [], [TF(v + " = ", color)], linItsM(sol.val[v], color));
+    });
+    if (sale.length) {
+      var lr = libreF(LnF(null, null, sale));
+      lr.sub = true; lr.caja = color;
+      L.push(lr);
+    }
+    if (sol.libres.length) {
+      aviso("con " + sol.libres.join(", ") + " ∈ ℝ: hay infinitas soluciones.", TINTA);
+      return L;
+    }
+    if (op.verificar) {
+      aviso("Verificación:");
+      var poner = function (n) {
+        if (n.k === "val") {
+          return { k: "val", v: n.v.mat ? { mat: mapM(n.v.mat, function (x) { return linReempM(x, sol.val); }) } : { esc: linReempM(n.v.esc, sol.val) } };
+        }
+        var c = { k: n.k, s: n.s, a: poner(n.a) };
+        if (n.b) c.b = poner(n.b);
+        return c;
+      };
+      lados = [poner(r.izq), poner(r.der)];
+      renglon(null, null);
+      if (lados[0].k !== "val" || lados[1].k !== "val") {
+        lados = lados.map(function (n) { return { k: "val", v: evaluarLinM(n) }; });
+        renglon(null, null, nota("Resolver", TINTA));
+      }
+      L[L.length - 1].der.push(MarcaF(true));
+    }
+    return L;
+  }
+
+  function generarIgualdad(op, ox, oy, agregar) {
+    var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20, lh = tam * fuente.lh;
+    var y = oy, filas = analizarIgualdad(op), agregar0 = agregar, oculta = null;
+    var ecs = filas.filter(function (r) { return r.tipo === "ec" && r.ok; }), varias = ecs.length > 1;
+    // solo las matrices que usan las ecuaciones (mientras no hay ninguna, todas)
+    var defs = filas.filter(function (r) {
+      return r.tipo === "def" && !r.errores.length && (!ecs.length || ecs.some(function (e) { return e.usa.indexOf(r.nombre) >= 0; }));
+    });
+    var practica = ecs.length ? encabezadoPractica("igualdadMatrices", op) : null;
+    var dadas = !practica && defs.length > 0 && (op.matricesDadas || !ecs.length);
+    if (practica) {
+      var agregarEn = function (e) { e.__enunciado = true; return agregar0(e); };
+      var tamE = Math.max(20, tam), lhE = tamE * fuente.lh;
+      nuevoPaso();
+      agregarEn(texto(ox, y, practica, tamE, fuente, TINTA, "left")); y += lhE;
+      agregarEn(texto(ox, y, "Calcular los valores de " + listaM(ecs[0].vars) + " en la siguiente igualdad:", tamE, fuente, TINTA, "left")); y += lhE * 1.2;
+      var enun = itsMiembroM(ecs[0].izq).concat([TF(" = ")], itsMiembroM(ecs[0].der)), m = medirItsF(enun, tam, fuente);
+      dibujarItsF(enun, ox, y + m.ar, TINTA, tam, fuente, agregarEn);
+      y += m.ar + m.ab + lhE * 1.4;
+      if (op.soloEnunciado) { oculta = []; agregar = function (e) { oculta.push(e); return e; }; }
+    } else if (dadas) y = bandaMatrices({ matriz: matrizLinM }, op, defs, ox, y, agregar, op.colorResultado);
+    ecs.forEach(function (r) {
+      var x = ox, L = desarrolloIgualdad(r, op, dadas && !r.escritas);
+      if (varias) {
+        nuevoPaso();
+        var ar = Math.max(medirItsF(L[0].der, tam, fuente).ar, medirItsF(L[0].izq, tam, fuente).ar);
+        agregar(texto(ox, y + ar - lh / 2, r.etiqueta, tam, fuente, TINTA, "left"));
+        x = ox + Math.round(tam * 2);
+      }
+      y = dibujarBloqueF(L, x, y, op, agregar) + lh * 1.2;
     });
     if (oculta && oculta.length) {
       var b = cajaDe(oculta);
@@ -23523,6 +24183,53 @@
       },
     },
 
+    igualdadMatrices: {
+      titulo: "Igualdad de matrices con incógnitas",
+      dibujo: "ecuación", femenino: true,
+      clave: "pizarra-generador-igualdad-matrices",
+      defecto: {
+        filas: [
+          { nombre: "A", texto: "x−y −1 2; 1 y −x; 0 z 2", color: COLORES[0] },
+          { nombre: "B", texto: "y 0 z; −z 2 3; −2 3 x", color: COLORES[1] },
+          { nombre: "C", texto: "−1 −1 3; 0 4 4; −2 4 1", color: COLORES[2] },
+          { nombre: "", texto: "A + B = C", color: COLORES[0] },
+        ],
+        matricesDadas: false, comprobar: true, verificar: false, detallar: true, notas: true, colorResultado: true,
+        tamTexto: "M", fuente: "normal",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
+      },
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioIgualdad,
+      agregarFila: "+ Matriz o ecuación",
+      placeholder: "Ej: x−y 2; 1 −x   o   A + B = C",
+      nombreFila: { porDefecto: nombreMatriz, titulo: "Nombre de la matriz: A, B, C... En la ecuación se deja vacío" },
+      simbolos: [[";", "; ", "Nueva fila de la matriz"], ["·", " · ", "Producto (también . o *)"], ["−", "−", "Menos"],
+        ["( )", "()", "Paréntesis"], ["=", " = ", "Igual (en la ecuación)"], ["Aᵗ", "ᵗ", "Traspuesta (también A^t o A')"]],
+      ayuda: "Para calcular las incógnitas que están en los elementos de las matrices. Cada fila es una matriz o la ecuación. " +
+        "Una matriz se escribe por filas: los elementos separados con espacios y las filas con punto y coma (x−y −1 2; 1 y −x). " +
+        "Las incógnitas van en minúscula y tienen que quedar de primer grado: x, −y, 2x+1, x/2. Cuidado con los espacios: «x−y» o " +
+        "«x − y» es un elemento, y «x −y» son dos. La ecuación usa las matrices de las otras filas (A + B = C, 2A − B = C, " +
+        "A · B = C, A = Aᵗ, x · A + y · B = C) o las lleva escritas entre paréntesis: (x 1; 0 y) + (2 3; 1 1) = (4 4; 1 5). " +
+        "Se opera en cada miembro, se igualan los elementos que ocupan el mismo lugar y se despeja una incógnita por vez. " +
+        "También muestra si no hay solución o si hay infinitas. Seleccioná una ecuación ya insertada para editarla.",
+      erroresFila: erroresIgualdad,
+      posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 250 }; },
+      generar: generarIgualdad,
+      opciones: function (ui, op) {
+        var tam = Object.keys(TAMANOS).map(function (k) { return [k, k]; });
+        ui.arriba(function () {
+          ui.chk("Escribir antes las matrices con su nombre", "matricesDadas");
+          ui.chk("Escribir la cuenta de cada elemento antes del resultado", "detallar");
+          ui.chk("Comprobar las igualdades que no se usaron", "comprobar");
+          ui.chk("Verificar la solución en la ecuación", "verificar");
+          ui.chk("Escribir qué se hace en cada paso", "notas");
+        });
+        ui.seg("Texto", "tamTexto", tam);
+        ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
+        ui.chk("Resultado en el color de la ecuación", "colorResultado");
+      },
+    },
+
     simpLogica: genSimp("logica", {
       clave: "pizarra-generador-simp-logica",
       filas: [{ texto: "¬(p → q) ∨ (p ∧ q)", color: COLORES[0] }],
@@ -23880,6 +24587,25 @@
         ej("A no es cuadrada", "A de 2×3: se resuelve con Gauss-Jordan", fe("1 2 −1; 2 5 1", "3; 4")),
       ];
     })(),
+    igualdadMatrices: (function () {
+      // mats: los textos de A, B, C...; ec: la ecuación
+      function fi(mats, ec) {
+        var f = filasEj(mats.map(function (m, i) { return { nombre: "ABCDEF"[i], texto: m }; }).concat([{ nombre: "", texto: ec }]));
+        f[f.length - 1].color = COLORES[0]; // (el resultado en rojo parece un error)
+        return { filas: f };
+      }
+      return [
+        ej("Ejercicio 4", "Suma de 3×3 con x, y, z", fi(["x−y −1 2; 1 y −x; 0 z 2", "y 0 z; −z 2 3; −2 3 x", "−1 −1 3; 0 4 4; −2 4 1"], "A + B = C")),
+        ej("Igualdad de dos matrices", "Escritas en la misma ecuación", fi([], "(x+1 4; 3 2y) = (5 4; 3 −6)")),
+        ej("Con un escalar y una resta", "2A − B = C", fi(["x 1; 3 y", "1 y; x 2", "5 −1; 3 4"], "2A − B = C")),
+        ej("Queda un sistema", "x + y = 5, x − y = 1", fi(["x+y 2; 0 x−y", "5 2; 0 1"], "A = B")),
+        ej("Combinación lineal", "x · A + y · B = C", fi(["1 2; 0 1", "1 −1; 3 2", "5 1; 9 8"], "x · A + y · B = C")),
+        ej("Con un producto", "A · B = C", fi(["1 x; y 2", "2 1; −1 3", "−1 10; 4 9"], "A · B = C")),
+        ej("Matriz simétrica", "A = Aᵗ", fi(["1 x+2 4; 5 0 y; 2z −1 3"], "A = Aᵗ")),
+        ej("Sin solución", "Dos elementos piden valores distintos de x", fi(["x 1; 2 x", "3 1; 2 4"], "A = B")),
+        ej("Infinitas soluciones", "Las matrices que conmutan con A", fi(["1 1; 0 1", "x y; z w"], "A · B = B · A")),
+      ];
+    })(),
     complejos: [
       ej("Expresiones con números complejos", "1/(1 + i), (2 + i)² e i⁷", { filas: [
         { nombre: "z₁", texto: "1/(1 + i)", color: COLORES[0] }, { nombre: "z₂", texto: "(2 + i)^2", color: COLORES[1] },
@@ -24051,7 +24777,7 @@
   Object.keys(EJEMPLOS).forEach(function (k) { GEN[k].ejemplos = EJEMPLOS[k]; });
 
   // orden de las pestanas del panel (la primera es la que se abre por defecto)
-  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "ecMatriciales"];
+  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "igualdadMatrices", "ecMatriciales"];
   // nombre e icono (un simbolo) de cada generador en el menu desplegable
   // panel: titulo del panel cuando no es el nombre del item (los items solos
   // en su seccion no repiten el nombre de la seccion)
@@ -24085,6 +24811,7 @@
     razonamientos: { nombre: "Razonamiento deductivo", icono: "∴" },
     cuantificadores: { nombre: "Cuantificadores", panel: "Lógica: cuantificadores", icono: "∀" },
     matrices: { nombre: "Operaciones con matrices", icono: "[ ]" },
+    igualdadMatrices: { nombre: "Igualdad con incógnitas", panel: "Igualdad de matrices con incógnitas", icono: "xy" },
     ecMatriciales: { nombre: "Ecuaciones matriciales", icono: "AX" },
     // no es un generador: abre el panel de hojas.js
     hojas: { nombre: "Hojas A4", icono: "A4", externo: true },
@@ -24101,7 +24828,7 @@
     lineal: { nombre: "Álgebra lineal", otra: "discreta" },
   };
   var MENU_LINEAL = [
-    { grupo: "Matrices", seccion: true, items: ["matrices", "ecMatriciales"] },
+    { grupo: "Matrices", seccion: true, items: ["matrices", "igualdadMatrices", "ecMatriciales"] },
     MENU_OTROS,
   ];
   function materiaActual() {
@@ -25756,7 +26483,7 @@
       b.type = "button";
       b.className = "ToolIcon ToolIcon_type_toggle ToolIcon_size_medium pz-boton-generadores";
       b.setAttribute("data-testid", "toolbar-generadores");
-      b.title = "Generadores: lógica proposicional (tablas de verdad, razonamientos deductivos, cuantificadores), álgebra de Boole, conjuntos, diagramas de Venn, relaciones, recta real, gráficos de funciones, estructuras algebraicas, combinatoria (cálculos y expresiones), MCM y MCD, identidad de Bézout, expresiones con valor absoluto, factorización de polinomios, números complejos, simplificación paso a paso, plantillas y, en Álgebra lineal, operaciones con matrices y ecuaciones matriciales (el botón de arriba del menú cambia de materia)";
+      b.title = "Generadores: lógica proposicional (tablas de verdad, razonamientos deductivos, cuantificadores), álgebra de Boole, conjuntos, diagramas de Venn, relaciones, recta real, gráficos de funciones, estructuras algebraicas, combinatoria (cálculos y expresiones), MCM y MCD, identidad de Bézout, expresiones con valor absoluto, factorización de polinomios, números complejos, simplificación paso a paso, plantillas y, en Álgebra lineal, operaciones con matrices, igualdad de matrices con incógnitas y ecuaciones matriciales (el botón de arriba del menú cambia de materia)";
       b.setAttribute("aria-label", b.title);
       b.innerHTML = '<div class="ToolIcon__icon">' + ICONO + "</div>";
       b.setAttribute("aria-haspopup", "menu");
