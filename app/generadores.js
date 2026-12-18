@@ -1154,7 +1154,8 @@
   function generarFunciones(op, ox, oy, agregar) {
     var fuente = FUENTES[op.fuente] || FUENTES.normal;
     var tamN = TAMANOS[op.tamNumeros] || 16;
-    var W = ANCHOS[op.tamano] || 800, H = Math.round(W * 0.62);
+    // en una hoja A4, no más ancho que ella (con lugar para la flecha y el nombre del eje)
+    var W = Math.min(ANCHOS[op.tamano] || 800, op.anchoHoja ? Math.floor(op.anchoHoja - 50) : Infinity), H = Math.round(W * 0.62);
     var grosor = GROSORES[op.grosor] || 2.5;
 
     var funciones = [];
@@ -1323,7 +1324,7 @@
       funciones.forEach(function (fn) { anchoTxt = Math.max(anchoTxt, medir(textoReferencia(fn), ref.tam, fuente)); });
       ref.ancho = ref.relleno * 2 + ref.muestra + 8 + anchoTxt;
       ref.alto = ref.relleno * 2 + ref.altoFila * funciones.length - 4;
-      if (op.posReferencia === "arriba") {
+      if (op.posReferencia === "arriba" || op.anchoHoja) {
         ref.x = ox + W - ref.ancho;
         ref.y = oy - 30 - tamN * fuente.lh - ref.alto;
       } else {
@@ -2683,7 +2684,10 @@
           tipos.forEach(function (U) {
             var expr = U ? universalABoole(aUniversal(arbol, U)) : arbol;
             var c = colocar(function (ag) {
-              dibujarCircuito(arbol, vars, nombre + " = " + imprimirBoole(expr, fmt), color, tam, fuente, ag, fmt.neg, U,
+              // (en una hoja A4, una expresión larga no va a la salida: ya está escrita arriba)
+              var salida = nombre + " = " + imprimirBoole(expr, fmt);
+              if (op.anchoHoja && medir(salida, tam, fuente) > op.anchoHoja * 0.35) salida = nombre;
+              dibujarCircuito(arbol, vars, salida, color, tam, fuente, ag, fmt.neg, U,
                 op.compuertas === "justas" ? 0 : op.compuertas === "medianas" ? 0.5 : 1);
             }, ox, y, "Circuito lógico" + (U ? " solo con " + U.toUpperCase() : "") + cual);
             y += c.h + 40;
@@ -4214,7 +4218,7 @@
   function generarRelaciones(op, ox, oy, agregar) {
     var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20;
     var an = analizarRelaciones(op);
-    var esc = nuevoEscritor(ox, oy, ANCHOS_CONJ[op.ancho] || 900, tam, fuente, agregar);
+    var esc = nuevoEscritor(ox, oy, Math.min(ANCHOS_CONJ[op.ancho] || 900, op.anchoHoja || Infinity), tam, fuente, agregar);
     an.filas.forEach(function (f) {
       if (f.errores.length) return;
       var def = "";
@@ -4877,6 +4881,24 @@
     var der = 0;
     L.forEach(function (l) { der = Math.max(der, xRel - antes(l) + ancho(l)); });
     var xNota = der + tam * 1.5, x1 = der, hN = c.tamN * fuente.lh;
+    // en una hoja A4 donde no entra (`apretar`), cada nota va arriba de su renglón y
+    // no más ancha que las cuentas
+    if (c.op.apretar && notas && c.op.notas) {
+      var xi = Infinity, ya = y;
+      L.forEach(function (l) { xi = Math.min(xi, xRel - antes(l)); });
+      L.forEach(function (l, i) {
+        (l.nota || []).forEach(function (n) {
+          envolverSuc(n.t, Math.max(der - xi, tam * 8), c.tamN, fuente).forEach(function (t) {
+            c.agregar(texto(xi, ya, t, c.tamN, fuente, n.color, "left"));
+            x1 = Math.max(x1, xi + medir(t, c.tamN, fuente));
+            ya += hN;
+          });
+        });
+        dibujarLineaAbs(l, xRel, ya, tam, fuente, c.agregar);
+        ya += c.paso;
+      });
+      return { y: ya, x1: x1, finCab: xRel - antes(L[0]) + ancho(L[0]) };
+    }
     var nota = function (m, yl) {
       if (!notas || !c.op.notas || !m || !m.nota) return;
       m.nota.forEach(function (n, j) {
@@ -5123,8 +5145,17 @@
       cc.agregar(trazo([[xEtq + wEtq + tam * 0.5, ym], [xA - tam * 0.5, ym]], fl));
       var ra = dibujarHojaAbs(cs.ha, xA, xA - tam * 1.5, yk, cc, true);
       var xY = ra.x1 + tam * 1.5, xB = xY + medir("∧", tam, fuente) + tam * 1.5;
+      var nA = els.length;
       cc.agregar(texto(xY, yk, "∧", tam, fuente, TINTA, "left"));
       var rb = dibujarHojaAbs(cs.hb, xB, xB - tam * 1.5, yk, cc, true);
+      // en una hoja A4, si las dos columnas no entran ni achicando un poco, la segunda va
+      // debajo de la primera
+      if (c.op.apretar && rb.x1 - x > c.op.anchoHoja * 1.2) {
+        els.length = nA;
+        xB = xA;
+        cc.agregar(texto(xA - tam * 1.5 - medir("∧", tam, fuente), ra.y + lh * 0.5, "∧", tam, fuente, TINTA, "left"));
+        rb = dibujarHojaAbs(cs.hb, xB, xB - tam * 1.5, ra.y + lh * 0.5, cc, true);
+      }
       // interseccion de las dos columnas
       var yI = Math.max(ra.y, rb.y) + lh * 0.4;
       var tA = textoConjuntoAbs(cs.ha.tramos), tB = textoConjuntoAbs(cs.hb.tramos);
@@ -7398,6 +7429,9 @@
   // derecha del renglon anterior (la expresion actual), antes del paso.
   var NOTA_COL_N = 0;
   function dibujarBloqueF(lineas, x, y, op, agregarFuera) {
+    // en una hoja A4, lo que empieza muy a la derecha (al costado de un gráfico) baja
+    // después a su propio renglón (acomodarEnHoja): tiene todo el ancho
+    if (op.anchoHoja && op.notasMax - x < op.anchoHoja * 0.6) op = Object.assign({}, op, { notasMax: x + op.anchoHoja });
     // pasos para animar: cada renglón es un paso: primero su nota, después las
     // marcas sobre el renglón anterior que lo preparan (corchetes del factor común, flechas de la
     // distributiva, «marcar») y después el renglón. Lo dibujado se junta por
@@ -8398,7 +8432,7 @@
         its = its.concat(una ? rs : [TF("(", COLOR_RESTO_DIV)].concat(rs, [TF(")", COLOR_RESTO_DIV)]));
       }
       var todo = pintarDiv(itemsPoliDiv(E.P, v), TINTA).concat([TF(" = ")], its);
-      yy = dibujarBloqueF([LnF(null, null, todo)], x, yy + lh * 0.6, { fuente: op.fuente, tamTexto: op.tamTexto },
+      yy = dibujarBloqueF([LnF(null, null, todo)], x, yy + lh * 0.6, { fuente: op.fuente, tamTexto: op.tamTexto, anchoHoja: op.anchoHoja, notasMax: op.notasMax },
         enPaso(pasosDiv.length));
     }
     pasosDiv.forEach(function (p) {
@@ -11140,7 +11174,7 @@
       guia([[x + dx, y0], [x + dx, finTexto + 2]], color, 1);
     }
     // renglones con notas (los del desarrollo resuelto), con su linea
-    var opF = { fuente: op.fuente, tamTexto: op.tamTexto, notas: true };
+    var opF = { fuente: op.fuente, tamTexto: op.tamTexto, notas: true, anchoHoja: op.anchoHoja, notasMax: op.notasMax };
     function renglones(x, lineas) {
       var yf = dibujarBloqueF(lineas, x, y, opF, agregar);
       finTexto = yf - lh * 0.2;
@@ -14417,7 +14451,7 @@
         },
       } : undefined;
       dibujarPlanoComplejo(validas, H, op,
-        abajo ? ox : b.x1 + tam * 3, abajo ? b.y1 + tam * 2 : oy, tam, fuente, agregarFinal, extraP);
+        abajo ? ox : b.x1 + tam * (op.anchoHoja ? 8 : 3), abajo ? b.y1 + tam * 2 : oy, tam, fuente, agregarFinal, extraP);
     }
   }
 
@@ -14527,7 +14561,7 @@
         var b = cajaDe(hechos), abajo = op.posGrafico === "abajo";
         var antes = y;
         var dib = [];
-        dibujarPlanoComplejo(raices, H, op, abajo ? ox : b.x1 + tam * 3, abajo ? y + tam : y0, tam, fuente,
+        dibujarPlanoComplejo(raices, H, op, abajo ? ox : b.x1 + tam * (op.anchoHoja ? 8 : 3), abajo ? y + tam : y0, tam, fuente,
           function (e) { dib.push(e); return agregarFinal(e); }, {
             pts: [[r, 0], [-r, 0], [0, r], [0, -r]],
             dibujar: function (X, Y, s) {
@@ -23705,6 +23739,37 @@
   // El gráfico, con la esquina en (ox, oy). Devuelve su caja.
   // ORDEN: cuadrícula, ejes y numeración; guías; puntos; vectores; las etiquetas se
   // acomodan al final, cuando ya se sabe qué hay dibujado (ver acomodar).
+  // Con «Cámara libre» (op.perspectiva === "libre") el espacio se mira desde donde se
+  // quiera: op.vista = { giro, alto, zoom, centro, clave }, en grados; centro es el punto
+  // que queda en el medio (null: el medio de lo dibujado). Es una proyección paralela:
+  // las paralelas se siguen viendo paralelas. Se dibuja en un cuadrado fijo (un
+  // rectángulo invisible lo marca, ver marcoCamara) y lo que se sale se recorta, así al
+  // mover la cámara no se corre lo que está debajo. La mueve `mano`.
+  var CAMARA_V = { giro: 32, alto: 22, zoom: 1, centro: null }, ZOOM_CAM = [0.2, 20];
+  function claveCamara(op) { return JSON.stringify((op.filas || []).map(function (f) { return [f.nombre, f.texto]; })); }
+  function sirveCamara(v) {
+    var n = function (x) { return typeof x === "number" && isFinite(x); };
+    return !!v && n(v.giro) && n(v.alto) && n(v.zoom) && v.zoom >= ZOOM_CAM[0] && v.zoom <= ZOOM_CAM[1] &&
+      (!v.centro || v.centro.length === 3 && [0, 1, 2].every(function (i) { return n(v.centro[i]); }));
+  }
+  // si cambiaron los datos se conserva el giro, pero no el acercamiento
+  function camaraDe(op) {
+    var v = op.vista;
+    if (!sirveCamara(v)) return Object.assign({}, CAMARA_V);
+    var igual = v.clave === claveCamara(op);
+    return { giro: v.giro, alto: v.alto, zoom: igual ? v.zoom : 1, centro: igual ? v.centro || null : null };
+  }
+  // hacia dónde va en la hoja (x, y hacia abajo) cada eje; sus columnas son los
+  // vectores del espacio que apuntan a la derecha y hacia abajo
+  function ejesCamara(v) {
+    var g = v.giro * Math.PI / 180, a = v.alto * Math.PI / 180, c = Math.cos(g), s = Math.sin(g);
+    return [[-s, Math.sin(a) * c], [c, Math.sin(a) * s], [0, -Math.cos(a)]];
+  }
+  // solo la figura, para la vista previa: devuelve las medidas de la cámara, o null
+  function figuraCamara(op, agregar) {
+    var filas = analizarGraficoV(op);
+    return filas.dim === 3 ? dibujarGraficoV(op, filas, piezasV(op), 0, 0, agregar).camara : null;
+  }
   function dibujarGraficoV(op, filas, P, ox, oy, agregarFuera) {
     var dim = filas.dim, esp = dim === 3, fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20;
     var tamN = Math.max(12, Math.round(tam * 0.7)), lhN = tamN * fuente.lh;
@@ -23774,19 +23839,56 @@
     var mn = O.map(function (_, i) { return Math.min.apply(null, todos.map(function (p) { return p[i]; })); });
     var mx = O.map(function (_, i) { return Math.max.apply(null, todos.map(function (p) { return p[i]; })); });
     var span = Math.max.apply(null, mx.map(function (x, i) { return x - mn[i]; }).concat([1]));
+    var lado = { chico: 300, medio: 420, grande: 560 }[op.tamGrafico] || 420;
+    var libre = esp && op.perspectiva === "libre", cam = null, LC = 0;
     var enteros = todos.every(function (p) { return p.every(function (x) { return Math.abs(x - Math.round(x)) < 1e-9; }); });
     var paso = pasoLindo(span * 1.6, enteros || span >= 3);
-    var ini = mn.map(function (x) { return (Math.floor(x / paso + 1e-9) - 1) * paso; }), fin = mx.map(function (x) { return (Math.ceil(x / paso - 1e-9) + 1) * paso; });
+    var ini, fin;
+    function extremos(q) {
+      ini = mn.map(function (x) { return (Math.floor(x * q / paso + 1e-9) - 1) * paso; });
+      fin = mx.map(function (x) { return (Math.ceil(x * q / paso - 1e-9) + 1) * paso; });
+    }
+    extremos(1);
+    if (libre) {
+      // la escala sin zoom: todo entra en el cuadrado, se mire desde donde se mire
+      cam = camaraDe(op);
+      cam.lado = Math.round(lado * 1.1);
+      LC = cam.lado / 2 - 16;
+      cam.medio = ini.map(function (x, i) { return (x + fin[i]) / 2; });
+      var radio = 0;
+      O.forEach(function (_, i) { [ini[i], fin[i] + paso * 0.9].forEach(function (x) { var p = O.slice(); p[i] = x; todos.push(p); }); });
+      todos.forEach(function (p) { radio = Math.max(radio, Math.hypot(p[0] - cam.medio[0], p[1] - cam.medio[1], p[2] - cam.medio[2])); });
+      cam.escala = LC / radio;
+      if (!cam.centro) cam.centro = cam.medio;
+      // de cerca se numera más fino y de lejos los ejes son más largos
+      paso = pasoLindo(span * 1.6 / cam.zoom, enteros || span / cam.zoom >= 3);
+      extremos(Math.max(1, 1 / cam.zoom));
+    }
     // dirección de cada eje en la hoja: x hacia adelante, y a la derecha, z arriba.
     // (no isométrica: ahí (3; 3; 3) se proyecta sobre el origen)
-    var dir = !esp ? [[1, 0], [0, -1]] : op.perspectiva === "axonometrica" ? [[-0.6, 0.38], [0.9, 0.2], [0, -0.95]] : [[-0.42, 0.42], [1, 0], [0, -1]];
+    var dir = !esp ? [[1, 0], [0, -1]] : libre ? ejesCamara(cam) : op.perspectiva === "axonometrica" ? [[-0.6, 0.38], [0.9, 0.2], [0, -0.95]] : [[-0.42, 0.42], [1, 0], [0, -1]];
     var bruto = function (p) { return p.reduce(function (s, x, i) { return [s[0] + x * dir[i][0], s[1] + x * dir[i][1]]; }, [0, 0]); };
     var ext = [];
     O.forEach(function (_, i) { [ini[i], fin[i]].forEach(function (x) { var p = O.slice(); p[i] = x; ext.push(bruto(p)); }); });
     todos.forEach(function (p) { ext.push(bruto(p)); });
     var rango = function (j) { var l = ext.map(function (p) { return p[j]; }); return Math.max.apply(null, l) - Math.min.apply(null, l); };
-    var s = ({ chico: 300, medio: 420, grande: 560 }[op.tamGrafico] || 420) / Math.max(rango(0), rango(1));
-    var H = function (p) { var q = bruto(p); return [q[0] * s, q[1] * s]; };
+    var s = libre ? cam.escala * cam.zoom : lado / Math.max(rango(0), rango(1)), q0 = libre ? bruto(cam.centro) : [0, 0];
+    var H = function (p) { var q = bruto(p); return [(q[0] - q0[0]) * s, (q[1] - q0[1]) * s]; };
+    // con la cámara libre, lo que se sale del cuadrado no se dibuja
+    var seVe = function (h) { return !libre || Math.max(Math.abs(h[0]), Math.abs(h[1])) <= LC + 0.01; };
+    function recortar(a, b) {
+      if (!libre) return { a: a, b: b };
+      var t0 = 0, t1 = 1;
+      for (var j = 0; j < 2; j++) {
+        var d = b[j] - a[j];
+        if (Math.abs(d) < 1e-9) { if (Math.abs(a[j]) > LC) return null; continue; }
+        var u = (-LC - a[j]) / d, v = (LC - a[j]) / d;
+        t0 = Math.max(t0, Math.min(u, v)); t1 = Math.min(t1, Math.max(u, v));
+      }
+      if (t0 >= t1) return null;
+      var en = function (t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; };
+      return { a: t0 ? en(t0) : a, b: t1 < 1 ? en(t1) : b, corta: t1 < 1 };
+    }
     var eje = function (i, x) { var p = O.slice(); p[i] = x; return p; };
 
     // lo dibujado, para acomodar las etiquetas: cajas de textos y puntos de los trazos
@@ -23795,8 +23897,11 @@
       var n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 5));
       for (var i = 0; i <= n; i++) muestras.push([a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n, peso]);
     }
-    function seg(a, b, p, peso) {
-      a = H(a); b = H(b);
+    function seg(a, b, p, peso, esEje) {
+      var rc = recortar(H(a), H(b));
+      if (!rc) return;
+      a = rc.a; b = rc.b;
+      if (rc.corta && !esEje && p && p.endArrowhead) p = Object.assign({}, p, { endArrowhead: null });
       if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 0.5) return;
       if (peso) marcar(a, b, peso);
       agregar(p && p.type ? linea(a[0], a[1], [[0, 0], [b[0] - a[0], b[1] - a[1]]], p) : trazo([a, b], p));
@@ -23807,6 +23912,7 @@
     }
 
     nuevoPaso();
+    if (libre) agregar(base("rectangle", { x: -cam.lado / 2, y: -cam.lado / 2, width: cam.lado, height: cam.lado, strokeColor: "transparent" }));
     // cuadrícula (en el espacio, la del plano xy)
     if (esp ? op.piso : op.cuadricula) [[0, 1], [1, 0]].forEach(function (q) {
       for (var n = Math.round(ini[q[0]] / paso); n <= Math.round(fin[q[0]] / paso); n++) {
@@ -23816,8 +23922,34 @@
         seg(a, b, { strokeColor: GRIS, strokeWidth: 1 });
       }
     });
+    // un eje con la cámara libre: las marcas y los números van perpendiculares al eje,
+    // y no se escriben los números que se encimarían con otros
+    function ejeLibre(i) {
+      var d = dir[i], largo = Math.hypot(d[0], d[1]);
+      if (largo < 0.06) return; // se lo mira de punta
+      var u = [d[0] / largo, d[1] / largo], A = eje(i, ini[i]), B = eje(i, fin[i] + paso * 0.9), rc = recortar(H(A), H(B));
+      seg(A, B, { type: "arrow", endArrowhead: "arrow", strokeWidth: 1.5 }, 2, true);
+      if (rc) rotulo(rc.b[0] + u[0] * 11, rc.b[1] + u[1] * 11 - lhN / 2, "xyz"[i], TINTA, "center");
+      if (!op.numeros) return;
+      var n = [-u[1], u[0]];
+      if (Math.abs(u[0]) < 0.35 ? n[0] > 0 : n[1] < 0) n = [-n[0], -n[1]];
+      var px = paso * s * largo, lugar = tamN * (Math.abs(u[0]) > 0.7 ? 1.9 : 1.4);
+      var cada = [1, 2, 5, 10, 20, 50].filter(function (c) { return px * c >= lugar; })[0];
+      if (!cada) return;
+      for (var k = Math.round(ini[i] / paso); k <= Math.round(fin[i] / paso); k++) {
+        var q = H(eje(i, k * paso));
+        if (!k || !seVe(q)) continue;
+        agregar(trazo([[q[0] - n[0] * 4, q[1] - n[1] * 4], [q[0] + n[0] * 4, q[1] + n[1] * 4]], { strokeWidth: 1 }));
+        if (k % cada) continue;
+        var t = formatear(Number((k * paso).toFixed(6))), w = medir(t, tamN, fuente), sep = 6 + Math.abs(n[0]) * w / 2 + Math.abs(n[1]) * lhN / 2;
+        var x = q[0] + n[0] * sep, y = q[1] + n[1] * sep;
+        if (cajas.some(function (c) { return c[0] < x + w / 2 && c[2] > x - w / 2 && c[1] < y + lhN * 0.4 && c[3] > y - lhN * 0.4; })) continue;
+        rotulo(x, y - lhN / 2, t, TINTA, "center");
+      }
+    }
     // ejes, con su nombre y su numeración
     O.forEach(function (_, i) {
+      if (libre) { ejeLibre(i); return; }
       var d = dir[i], largo = Math.hypot(d[0], d[1]), px = paso * s * largo, punta = fin[i] + (d[0] && d[1] ? 42 : 34) / (s * largo);
       seg(eje(i, ini[i]), eje(i, punta), { type: "arrow", endArrowhead: "arrow", strokeWidth: esp ? 1.5 : 2 }, 2);
       var pf = H(eje(i, punta));
@@ -23867,6 +23999,7 @@
       nuevoPaso();
       guiasUnaVez(p.p, p.color);
       var h = H(p.p);
+      if (!seVe(h)) return;
       agregar(base("ellipse", { x: h[0] - 4, y: h[1] - 4, width: 8, height: 8, strokeColor: p.color, backgroundColor: p.color }));
       marcar([h[0] - 4, h[1]], [h[0] + 4, h[1]], 4);
       if (p.its) etiquetas.push({ p: h, its: p.its, color: p.color });
@@ -23877,13 +24010,15 @@
       nuevoPaso();
       var a = H(v.o), b = H(mas(v.o, v.v));
       if (!v.v.some(Boolean)) {
+        if (!seVe(a)) return;
         agregar(base("ellipse", { x: a[0] - 4, y: a[1] - 4, width: 8, height: 8, strokeColor: v.color, backgroundColor: v.color }));
         etiquetas.push({ p: a, its: v.its.concat([TF(" = "), TF(conFlechaV("0"))]), color: v.color });
         return;
       }
       if (op.guiasVectores && !v.punteado) guiasUnaVez(mas(v.o, v.v), v.color);
       seg(v.o, mas(v.o, v.v), { type: "arrow", endArrowhead: "arrow", strokeColor: v.color, strokeWidth: v.punteado ? 1.5 : 2.5, strokeStyle: v.punteado ? "dashed" : "solid" }, 3);
-      etiquetas.push({ a: a, b: b, its: v.its, color: v.color });
+      var rc = recortar(a, b);
+      if (rc) etiquetas.push({ a: rc.a, b: rc.b, its: v.its, color: v.color });
     });
 
     // cada etiqueta va en el lugar con menos cosas debajo, cerca de lo que nombra
@@ -23905,6 +24040,8 @@
         poner(e.b[0], e.b[1], ang, 6, 1.5);
       }
       cands.forEach(function (c) {
+        // con la cámara libre, sin salirse del cuadrado
+        if (libre) [w / 2 + 2, h / 2].forEach(function (m, j) { var t = Math.max(0, cam.lado / 2 - m); c[j] = Math.max(-t, Math.min(t, c[j])); });
         var r = [c[0] - w / 2 - 2, c[1] - h / 2, c[0] + w / 2 + 2, c[1] + h / 2], pena = c[2];
         cajas.forEach(function (q) { var dx = Math.min(r[2], q[2]) - Math.max(r[0], q[0]), dy = Math.min(r[3], q[3]) - Math.max(r[1], q[1]); if (dx > 0 && dy > 0) pena += 40 + dx * dy * 0.1; });
         muestras.forEach(function (q) { if (q[0] > r[0] && q[0] < r[2] && q[1] > r[1] && q[1] < r[3]) pena += q[2]; });
@@ -23915,10 +24052,10 @@
     }
     etiquetas.filter(function (e) { return e.p; }).concat(etiquetas.filter(function (e) { return !e.p; })).forEach(acomodar);
 
-    var b = cajaDe(out), dx = ox - b.x0, dy = oy - b.y0;
+    var b = libre ? { x0: -cam.lado / 2, y0: -cam.lado / 2, x1: cam.lado / 2, y1: cam.lado / 2 } : cajaDe(out), dx = ox - b.x0, dy = oy - b.y0;
     marcarFigura(out);
     out.forEach(function (e) { e.x += dx; e.y += dy; agregarFuera(e); });
-    return { x0: ox, y0: oy, x1: b.x1 + dx, y1: b.y1 + dy };
+    return { x0: ox, y0: oy, x1: b.x1 + dx, y1: b.y1 + dy, camara: cam };
   }
 
   function piezasGraficoV(op, filas) {
@@ -30633,6 +30770,7 @@
         "y sin nombre, una operación: PQ (de P a Q), 2u, −u, u + v (con el paralelogramo o la poligonal). «u desde P» dibuja el vector con " +
         "origen en P y calcula su extremo; «u hasta B», con extremo en B, y calcula su origen. Con dos componentes el gráfico es en el plano; " +
         "con tres, en el espacio. Para dar un ejercicio de leer coordenadas, desmarcá «Escribir las coordenadas de los puntos». " +
+        "Con «Cámara libre» el espacio se gira, se acerca y se aleja desde la pizarra. " +
         "Seleccioná un gráfico ya insertado para editarlo.",
       erroresFila: erroresGraficoV,
       posicion: function (op, cx, cy) { return { x: cx - 250, y: cy - 250 }; },
@@ -30648,7 +30786,13 @@
           ui.seg("Guías", "guias", [["caja", "Caja", "En el espacio, la caja punteada completa"], ["camino", "Camino", "En el espacio, solo el recorrido x, y, z"], ["no", "Sin guías"]]);
           ui.chk("Guías también en los vectores", "guiasVectores");
           ui.seg("Suma", "suma", [["paralelogramo", "Paralelogramo"], ["poligonal", "Poligonal"], ["no", "Solo el resultado"]]);
-          ui.seg("Espacio", "perspectiva", [["caballera", "Caballera", "El eje x hacia adelante, en diagonal"], ["axonometrica", "Axonométrica", "Vista desde un costado, con los ejes x e y en diagonal"]]);
+          ui.seg("Espacio", "perspectiva", [["caballera", "Caballera", "El eje x hacia adelante, en diagonal"], ["axonometrica", "Axonométrica", "Vista desde un costado, con los ejes x e y en diagonal"],
+            ["libre", "Cámara libre", "Se gira, se acerca y se aleja con la barra que aparece al seleccionar el gráfico"]], true);
+          if (op.perspectiva === "libre") {
+            ui.nota("Con el gráfico del espacio seleccionado aparece una barra: con la mano, arrastrar gira la cámara, la rueda acerca o aleja, " +
+              "y arrastrar con Mayús (o el botón derecho) desplaza.");
+            ui.camaraMovida();
+          }
         });
         ui.seg("Tamaño", "tamGrafico", [["chico", "Chico"], ["medio", "Medio"], ["grande", "Grande"]]);
         ui.chk("Cuadrícula (en el plano)", "cuadricula");
@@ -31665,6 +31809,7 @@
         ej("Producto por un escalar", "2u, −u y 1/2u", fg([["u", "(2; 1)"], ["", "2u desde (0; 2)"], ["", "−u desde (0; −1)"], ["", "1/2u desde (0; −3)"]], { componentes: true, coordenadas: false, cuentas: false, guias: "no" })),
         ej("Vectores del espacio", "Con fracciones y versores", fg([["u", "(5/3; −3; −1/2)"], ["v", "2i + 3j + 4k"]], { guiasVectores: true, componentes: true })),
         ej("Suma en el espacio", "El paralelogramo, en perspectiva axonométrica", fg([["u", "(3; 0; 1)"], ["v", "(0; 3; 2)"], ["", "u + v"]], { perspectiva: "axonometrica", guias: "no", piso: true })),
+        ej("Cámara libre", "Para girar y acercar con la mano", fg([["P", "(2; 1; 4)"], ["Q", "(3; 4; 4)"], ["u", "(3; 1; 2)"], ["", "PQ"]], { perspectiva: "libre", piso: true, cuentas: false })),
       ];
     })(),
     hallarVectores: (function () {
@@ -32161,7 +32306,6 @@
     { grupo: "Teoría de grafos", seccion: true, items: ["grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias"] },
     MENU_OTROS,
   ];
-  function esDeLineal(tipo) { return MENU_LINEAL.some(function (g) { return g !== MENU_OTROS && g.items.indexOf(tipo) >= 0; }); }
   function materiaActual() {
     var m = null;
     try { m = localStorage.getItem("pizarra-materia"); } catch (e) {}
@@ -32210,6 +32354,242 @@
     return b;
   }
 
+  // ------------------------------------------------ que entre en la hoja A4
+  // Generadores que ponen partes una al lado de la otra (las cuentas y el gráfico, la
+  // tabla y el mapa, los diagramas): lo que no entra a lo ancho va abajo.
+  var APILAR = ["funcion", "analisis", "boole", "venn", "relaciones", "complejos", "raicesC"];
+  // Generadores con las notas arriba de cada renglón si no entran (`op.apretar`).
+  var APRETAR = ["valorAbsoluto", "inecuaciones2", "racionales"];
+  var ESCALA_MIN_HOJA = 0.4;
+
+  // grupos de elementos separados por un renglón libre, de arriba abajo
+  function bandasHoja(els, sep) {
+    var l = els.map(function (e) { return { e: e, c: caja(e) }; }).sort(function (p, q) { return p.c.y0 - q.c.y0; }), res = [];
+    l.forEach(function (q) {
+      var u = res[res.length - 1];
+      if (!u || q.c.y0 > u.y1 + sep) res.push(u = { els: [], y0: q.c.y0, y1: q.c.y1, x0: q.c.x0, x1: q.c.x1 });
+      u.els.push(q.e);
+      u.y1 = Math.max(u.y1, q.c.y1); u.x0 = Math.min(u.x0, q.c.x0); u.x1 = Math.max(u.x1, q.c.x1);
+    });
+    return res;
+  }
+  // franjas verticales libres de al menos `min`: [[desde, hasta], ...]
+  function pasillosHoja(els, min) {
+    var l = els.map(caja).sort(function (p, q) { return p.x0 - q.x0; }), fin = l[0].x1, res = [];
+    l.forEach(function (c) { if (c.x0 - fin >= min) res.push([fin, c.x0]); fin = Math.max(fin, c.x1); });
+    return res;
+  }
+  // corre hacia abajo lo que está desde yc; lo que lo atraviesa (una llave, un marco) se alarga
+  function abrirLugarHoja(els, yc, d) {
+    els.forEach(function (e) {
+      var c = caja(e);
+      if (c.y0 >= yc - 1) { e.y += d; return; }
+      if (c.y1 <= yc + 1) return;
+      if (e.points) {
+        e.points = e.points.map(function (p) { return e.y + p[1] > yc ? [p[0], p[1] + d] : p; });
+        e.height = caja(e).y1 - caja(e).y0;
+      } else if (e.type === "rectangle") e.height += d;
+    });
+  }
+  function escalarHoja(els, x, y, k) {
+    els.forEach(function (e) {
+      e.x = x + (e.x - x) * k; e.y = y + (e.y - y) * k;
+      e.width *= k; e.height *= k;
+      if (e.points) e.points = e.points.map(function (p) { return [p[0] * k, p[1] * k]; });
+      if (e.fontSize) e.fontSize *= k;
+    });
+  }
+  // Corta un renglón escrito en uno o más textos seguidos (los colores, los exponentes)
+  // en renglones de hasta `lugar`: entre palabras o entre «)(», sin partir lo que está
+  // entre paréntesis (si entra) ni, en una frase, «b > 0». Devuelve los renglones, cada
+  // uno con sus pedazos { p, desde, hasta, x0, x1 }, o null si no se puede.
+  function renglonesHoja(piezas, lugar, anchoCola) {
+    var palabras = [], prof = 0, frase = /[a-záéíóúñ]{4}/.test(piezas.map(function (p) { return p.text; }).join(" "));
+    var ini = function (w) { return w[0].x0; }, fin = function (w) { return w[w.length - 1].x1; };
+    var str = function (w) { return w.map(function (q) { return q.p.text.slice(q.desde, q.hasta); }).join(""); };
+    piezas.forEach(function (p) {
+      var fu = fuenteDeId(p.fontFamily), re = /\)(?=\()|\S(?:(?!\)\()\S)*\)?(?=\(|\s|$)|\S+/g, m;
+      while ((m = re.exec(p.text))) {
+        var q = { p: p, desde: m.index, hasta: m.index + m[0].length, x0: p.x + medir(p.text.slice(0, m.index), p.fontSize, fu) };
+        q.x1 = q.x0 + medir(m[0], p.fontSize, fu);
+        var u = palabras[palabras.length - 1], pegada = u && q.x0 - fin(u) < p.fontSize * 0.12;
+        var corte = pegada && /\)$/.test(str(u)) && m[0][0] === "(" && !prof;
+        if (u && (pegada && !corte || prof > 0 && q.x1 - ini(u) <= lugar * 0.6)) u.push(q); else palabras.push([q]);
+        m[0].split("").forEach(function (c) { if (c === "(" || c === "[") prof++; else if (c === ")" || c === "]") prof = Math.max(0, prof - 1); });
+      }
+    });
+    if (frase) for (var k = 1; k < palabras.length - 1; k++) {
+      if (/^[<>=≤≥≠]$/.test(str(palabras[k])) && str(palabras[k - 1]).length <= 4 && str(palabras[k + 1]).length <= 4)
+        palabras.splice(--k, 3, palabras[k].concat(palabras[k + 1], palabras[k + 2]));
+    }
+    var res = [];
+    palabras.forEach(function (w, k) {
+      var u = res[res.length - 1], hasta = fin(w) + (k === palabras.length - 1 ? anchoCola : 0);
+      if (u && hasta - u[0].x0 <= lugar + 1) u.push.apply(u, w); else res.push(w.slice());
+    });
+    if (res.length < 2 || res.some(function (l, k) { return fin(l) + (k === res.length - 1 ? anchoCola : 0) - ini(l) > lugar + 1; })) return null;
+    return res;
+  }
+  // Lo que todavía es más ancho que la hoja (de ox a ox + ancho): las partes que están
+  // una al lado de la otra van una debajo de la otra, los textos largos siguen en otro
+  // renglón y lo demás (una tabla, un gráfico) se achica. Devuelve los elementos.
+  function acomodarEnHoja(els, tipo, op, ox, ancho) {
+    var lim = ox + ancho + 1, tam = TAMANOS[op.tamTexto] || 20, lh = tam * (FUENTES[op.fuente] || FUENTES.normal).lh;
+    var pasa = function (e) { return caja(e).x1 > lim; };
+    if (!els.some(pasa)) return els;
+    // renglones largos que empiezan antes de `hasta`: siguen abajo
+    function cortarTextos(hasta) {
+      var alLado = function (a, b) { // b sigue a a en el mismo renglón
+        var p = caja(a), q = caja(b), alto = Math.min(p.y1 - p.y0, q.y1 - q.y0);
+        return q.x0 > p.x0 && Math.abs(q.x0 - p.x1) < Math.max(a.fontSize, b.fontSize || 0) * 1.1 && Math.min(p.y1, q.y1) - Math.max(p.y0, q.y0) > alto * 0.4;
+      };
+      var textos = els.filter(function (e) { return e.type === "text" && !/\n/.test(e.text); });
+      textos.forEach(function (e) {
+        if (e.x > hasta || textos.some(function (q) { return q !== e && alLado(q, e); })) return;
+        var piezas = [e], sig, lugar = lim - 1 - e.x;
+        while ((sig = textos.filter(function (q) { return piezas.indexOf(q) < 0 && alLado(piezas[piezas.length - 1], q); })[0])) piezas.push(sig);
+        var c = cajaDe(piezas), ult = piezas[piezas.length - 1], fs = e.fontSize;
+        // la marca (✓ o ✗) del final va con la última palabra
+        var cola = els.filter(function (q) {
+          var d = caja(q);
+          return q.points && d.x0 > c.x1 - 2 && d.x0 < c.x1 + fs * 1.3 && d.x1 - d.x0 < fs * 1.5 && d.y0 > c.y0 - fs * 0.5 && d.y1 < c.y1 + fs * 0.5;
+        });
+        var anchoCola = cola.length ? cajaDe(cola).x1 - c.x1 : 0;
+        if (c.x1 + anchoCola <= lim) return;
+        // una segunda nota en el mismo renglón que empieza casi en el borde va debajo de
+        // la primera
+        var ant = textos.filter(function (q) {
+          var d = caja(q);
+          return piezas.indexOf(q) < 0 && q.fontSize === fs && Math.abs(q.y - e.y) < 2 && d.x1 < c.x0 && c.x0 - d.x1 < fs * 4;
+        })[0];
+        if (ant && lugar < Math.max(fs * 7, Math.min(c.x1 - c.x0, ancho * 0.3))) {
+          for (var sube = ant; sube; sube = textos.filter(function (q) { return q !== ant && alLado(q, ant); })[0]) ant = sube;
+          var lado = piezas.concat(cola), topeA = Infinity, altoF = c.y1 - c.y0;
+          els.forEach(function (q) {
+            var d = caja(q);
+            if (lado.indexOf(q) < 0 && d.y0 >= c.y1 - 2 && d.x1 > ant.x && d.x0 < lim) topeA = Math.min(topeA, d.y0);
+          });
+          if (c.y1 + altoF > topeA) abrirLugarHoja(els, c.y1, c.y1 + altoF - topeA);
+          var mueve = ant.x - c.x0;
+          lado.forEach(function (q) { q.x += mueve; q.y += altoF; });
+          c = cajaDe(piezas); lugar = lim - 1 - e.x;
+          if (c.x1 + anchoCola <= lim) return;
+        }
+        if (lugar < fs * 7) return;
+        // (con una raíz o algo tachado en el medio no se corta)
+        if (els.some(function (q) {
+          if (q.type === "text" || cola.indexOf(q) >= 0) return false;
+          var d = caja(q);
+          // (tampoco si lleva flechas o llaves encima)
+          if (q.points && q.points.length > 2 && d.x1 > c.x0 && d.x0 < c.x1 && d.y1 > c.y0 - fs * 0.5 && d.y1 < c.y1 && d.y1 - d.y0 < fs * 4) return true;
+          return d.x1 > c.x0 + 2 && d.x0 < c.x1 - 2 && d.y1 > c.y0 + 2 && d.y0 < c.y1 - 2 && d.y1 - d.y0 < (c.y1 - c.y0) * 2 && d.x1 - d.x0 < c.x1 - c.x0;
+        })) return;
+        var R = renglonesHoja(piezas, lugar, anchoCola);
+        if (!R) return;
+        var alto = Math.max.apply(null, piezas.map(function (q) { return q.height; })), falta = (R.length - 1) * alto, abajo = Infinity;
+        els.forEach(function (q) {
+          var d = caja(q);
+          if (piezas.indexOf(q) < 0 && cola.indexOf(q) < 0 && d.y0 >= c.y1 - 2 && d.x1 > c.x0 && d.x0 < lim) abajo = Math.min(abajo, d.y0);
+        });
+        var baja = c.y1 + falta + 2 - abajo;
+        if (baja > 0) abrirLugarHoja(els, c.y1, baja);
+        var usadas = [], nuevas = [], datos = piezas.map(function (p) { return { t: p.text, y: p.y }; });
+        R.forEach(function (l, k) {
+          var corre = e.x - l[0].x0, tramos = [];
+          if (k === R.length - 1) cola.forEach(function (q) { q.x += corre; q.y += k * alto; });
+          l.forEach(function (q) {
+            var u = tramos[tramos.length - 1];
+            if (u && u.p === q.p) u.hasta = q.hasta; else tramos.push({ p: q.p, desde: q.desde, hasta: q.hasta, x0: q.x0 });
+          });
+          tramos.forEach(function (q) { nuevas.push({ q: q, x: q.x0 + corre, k: k }); });
+        });
+        nuevas.forEach(function (n) {
+          var p = n.q.p, d = datos[piezas.indexOf(p)], t = d.t.slice(n.q.desde, n.q.hasta), fu = fuenteDeId(p.fontFamily), z = p;
+          if (usadas.indexOf(p) >= 0) {
+            z = Object.assign(texto(0, 0, t, p.fontSize, fu, p.strokeColor, "left"), { groupIds: (p.groupIds || []).slice() });
+            if (p.customData) z.customData = copiar(p.customData);
+            els.splice(els.indexOf(ult) + 1, 0, z); ult = z;
+          } else usadas.push(p);
+          z.text = z.originalText = t; z.textAlign = "left"; z.width = medir(t, p.fontSize, fu);
+          z.x = n.x; z.y = d.y + n.k * alto;
+        });
+      });
+    }
+    if (APILAR.indexOf(tipo) >= 0) {
+      // (el plano de los números complejos es uno solo para todas las filas)
+      var hueco0 = tipo === "complejos" ? Infinity : lh * 1.9;
+      cortarTextos(ox + ancho * 0.4);
+      for (var vuelta = 0; vuelta < 40; vuelta++) {
+        var B = bandasHoja(els, 0), hecho = false;
+        for (var i = 0; i < B.length && !hecho; i++) {
+          if (B[i].x1 <= lim) continue;
+          // el último pasillo que deja entrar lo de la izquierda
+          var pasillo = function (l) { return pasillosHoja(l, tam * 0.4).filter(function (p) { return p[0] <= lim; }).pop(); };
+          var a = i, b = i, l = B[i].els, p = pasillo(l);
+          if (!p) continue;
+          // los renglones de arriba y de abajo que respetan el mismo pasillo son de las
+          // mismas partes (hasta un espacio grande, que separa un ejercicio de otro)
+          var sumar = function (k, hueco) {
+            if (!B[k] || hueco > hueco0) return false;
+            var q = pasillo(l.concat(B[k].els));
+            if (!q || B[k].x1 <= lim && (q[0] >= p[1] || q[1] <= p[0])) return false;
+            l = l.concat(B[k].els); p = q;
+            return true;
+          };
+          while (b + 1 < B.length && sumar(b + 1, B[b + 1].y0 - B[b].y1)) b++;
+          while (a > 0 && sumar(a - 1, B[a].y0 - B[a - 1].y1)) a--;
+          var der = l.filter(function (e) { return caja(e).x0 >= p[1] - 0.5; }), izq = l.filter(function (e) { return der.indexOf(e) < 0; });
+          // (después de todos los renglones del ejercicio, aunque invadan el pasillo)
+          var z = b;
+          while (B[z + 1] && B[z + 1].x1 <= lim && B[z + 1].y0 - B[z].y1 <= hueco0) z++;
+          // (si lo que sigue tampoco entra, es otra parte: no se mezcla con ella)
+          if (B[z + 1] && B[z + 1].x1 > lim && B[z + 1].y0 - B[z].y1 <= hueco0) z = b;
+          var bi = z > b ? { x0: cajaDe(izq).x0, y1: B[z].y1 } : cajaDe(izq), bd = cajaDe(der), dy = bi.y1 + lh * 1.2 - bd.y0, dx = Math.min(bi.x0, ox + tam) - bd.x0;
+          if (dy <= 0) continue;
+          var baja = bd.y1 + dy - B[z].y1;
+          der.forEach(function (e) { e.x += dx; e.y += dy; });
+          B.slice(z + 1).forEach(function (q) { q.els.forEach(function (e) { e.y += baja; }); });
+          hecho = true;
+        }
+        if (!hecho) break;
+      }
+    }
+    cortarTextos(ox + ancho * (APRETAR.indexOf(tipo) >= 0 ? 0.4 : 1));
+    if (!els.some(pasa)) return els;
+    // lo que queda se achica: cada parte que no entra, junto con lo que hay entre dos que
+    // estén cerca. Las líneas verticales largas que agrupan renglones no son parte: se acortan
+    var guias = APRETAR.indexOf(tipo) >= 0 ? [] : els.filter(function (e) {
+      var c = caja(e);
+      return e.points && c.x1 - c.x0 < tam * 0.8 && c.y1 - c.y0 > lh * 3 && c.x0 < ox + ancho * 0.3 && !els.some(function (q) {
+        var d = q !== e && q.points ? caja(q) : null; // (no es el borde de una tabla)
+        return d && d.x1 - d.x0 > tam * 2 && d.y1 - d.y0 < 2 && d.x0 <= c.x1 + 2 && d.x1 >= c.x0 - 2 && d.y0 > c.y0 - 2 && d.y1 < c.y1 + 2;
+      });
+    });
+    var bs = bandasHoja(els.filter(function (e) { return guias.indexOf(e) < 0; }), lh * 0.3), grupos = [];
+    bs.forEach(function (q, k) {
+      if (q.x1 <= lim) return;
+      var u = grupos[grupos.length - 1];
+      if (u && (k - u[1] <= (guias.length ? 1 : 2) || APRETAR.indexOf(tipo) >= 0)) u[1] = k; else grupos.push([k, k]);
+    });
+    grupos.forEach(function (g) {
+      var parte = [];
+      bs.slice(g[0], g[1] + 1).forEach(function (q) { parte = parte.concat(q.els); });
+      // (con líneas que agrupan, cada parte queda en su sangría)
+      var cp = cajaDe(parte), px = guias.length ? cp.x0 : ox;
+      var k = Math.max(ESCALA_MIN_HOJA, (ox + ancho - px) / (cp.x1 - px)), menos = (cp.y1 - cp.y0) * (1 - k);
+      escalarHoja(parte, px, cp.y0, k);
+      bs.slice(g[1] + 1).forEach(function (q) { q.els.forEach(function (e) { e.y -= menos; }); });
+      var nueva = function (yy) { return yy <= cp.y0 ? yy : yy <= cp.y1 ? cp.y0 + (yy - cp.y0) * k : yy - menos; };
+      guias.forEach(function (e) {
+        var y0 = e.y;
+        e.y = nueva(y0);
+        e.points = e.points.map(function (p) { return [p[0], nueva(y0 + p[1]) - e.y]; });
+        e.height = caja(e).y1 - caja(e).y0;
+      });
+    });
+    return els;
+  }
+
   // Dibuja con el generador `tipo`. Si hay un dibujo vinculado (y no es `nueva`)
   // lo reemplaza en su lugar; si no, inserta uno nuevo en el centro de la vista.
   // El primer elemento del dibujo ("ancla") guarda las opciones y su distancia
@@ -32225,7 +32605,7 @@
       var todos = A.getSceneElementsIncludingDeleted();
       var gid = nueva ? null : vinculo, ox, oy, viejos = [];
       var st = A.getAppState(), z = st.zoom.value;
-      var recien = false, vista = {}, marcoAncla = null;
+      var recien = false, vista = {}, marcoAncla = null, anchoAncla = 0;
       if (gid) {
         viejos = elementosDe(gid, todos);
         var ancla = viejos.filter(function (e) { return datosDe(e).eje; })[0];
@@ -32233,6 +32613,7 @@
           // al redibujar sigue enganchado al mismo marco (hoja A4), si existe
           if (ancla.frameId && todos.some(function (e) { return e.id === ancla.frameId && !e.isDeleted; })) {
             marcoAncla = ancla.frameId;
+            anchoAncla = datosDe(ancla).anchoHoja || 0;
           }
           var o = datosDe(ancla).origen || [0, 0]; // las rectas viejas no lo guardaban
           ox = ancla.x - o[0]; oy = ancla.y - o[1];
@@ -32255,11 +32636,14 @@
       });
 
       // en una hoja A4 (la que se está mirando o la del dibujo), el ancho que hay; no
-      // se guarda en las opciones. Lo usan los generadores de Álgebra lineal
-      var ancho = esDeLineal(tipo) && window.__pizarraHojas && window.__pizarraHojas.anchoPara
+      // se guarda en las opciones
+      var ancho = window.__pizarraHojas && window.__pizarraHojas.anchoPara
         ? window.__pizarraHojas.anchoPara(todos.filter(function (e) { return !e.isDeleted; }), st, recien ? null : marcoAncla || "", ox) : 0;
+      // al redibujar un gráfico de funciones en su lugar, el mismo ancho que tenía
+      if (ancho && anchoAncla && Math.abs(anchoAncla - ancho) < 40) ancho = anchoAncla;
       var nuevos = [];
-      var dibujar = function (w) { generarConEnunciado(tipo, w ? Object.assign({}, op, { anchoHoja: w, notasMax: ox + w }) : op, ox, oy, function (e) {
+      var anchoUsado = 0;
+      var dibujar = function (w, apretar) { nuevos = []; anchoUsado = w; generarConEnunciado(tipo, w ? Object.assign({}, op, { anchoHoja: w, notasMax: ox + w }, apretar ? { apretar: true } : {}) : op, ox, oy, function (e) {
         // pasos para animar (ver «Exportar animación»): el enunciado y, si el
         // generador los marca con nuevoPaso(), el paso de cada elemento
         var enunciado = e.__enunciado, paso = e.__paso, junto = e.__junto, anuncia = e.__anuncia;
@@ -32276,18 +32660,25 @@
           nuevos.push(p);
         });
         return e;
-      }); };
+      });
+        if (!w || !nuevos.length) return;
+        if (!apretar && APRETAR.indexOf(tipo) >= 0 && cajaDe(nuevos).x1 > ox + w + 1) { dibujar(w, true); return; }
+        nuevos = acomodarEnHoja(nuevos, tipo, op, ox, w);
+      };
       dibujar(ancho);
       // un recuadro que sobresale a la izquierda corre todo el dibujo nuevo al ponerlo
       // en la hoja (lugarPara): si así no entra, se descuenta del ancho
       if (ancho && recien && nuevos.length) {
         var bn = cajaDe(nuevos), sobra = ox - bn.x0;
-        if (sobra > 1 && bn.x1 - bn.x0 > ancho) { nuevos = []; dibujar(ancho - sobra); }
+        if (sobra > 1 && bn.x1 - bn.x0 > ancho) dibujar(ancho - sobra);
       }
       if (!nuevos.length) return;
       var datos = nuevos[0].customData.pizarra;
       datos.eje = true;
       datos.opciones = copiar(op);
+      delete datos.opciones.anchoHoja;
+      // con qué ancho se dibujó el gráfico de funciones: lo usa la mano (ver `mano`)
+      if (anchoUsado && tipo === "funcion") datos.anchoHoja = anchoUsado;
       datos.origen = [nuevos[0].x - ox, nuevos[0].y - oy];
 
       if (marcoAncla) nuevos.forEach(function (e) { e.frameId = marcoAncla; });
@@ -33253,6 +33644,19 @@
           n.appendChild(b);
           destino.appendChild(n);
         },
+        // lo mismo, para la cámara libre de los vectores
+        camaraMovida: function () {
+          if (!sirveCamara(op.vista)) return;
+          var v = camaraDe(op), n = document.createElement("div");
+          n.className = "nota vista-movida";
+          n.textContent = "Cámara movida: giro " + formatear(Math.round(v.giro)) + "°, altura " + formatear(Math.round(v.alto)) + "°, zoom " + Math.round(v.zoom * 100) + "%. ";
+          var b = document.createElement("button");
+          b.className = "enlace";
+          b.textContent = "Volver a la original";
+          b.onclick = function () { op.vista = null; self.cambio(); };
+          n.appendChild(b);
+          destino.appendChild(n);
+        },
         // botones excluyentes; repintar: vuelve a armar las opciones al cambiar
         seg: function (txt, clave, opciones, repintar) {
           etiqueta(txt);
@@ -33473,7 +33877,7 @@
     cambio: function () {
       (this.validadores || []).forEach(function (v) { v(); });
       var movida = this.el.querySelector(".vista-movida");
-      if (movida) movida.style.display = vistaDe(this.op) ? "" : "none";
+      if (movida) movida.style.display = vistaMovidaDe(this.tipo, this.op) ? "" : "none";
       this.guardar();
       var self = this, tipo = this.tipo;
       clearTimeout(this.temporizador);
@@ -33586,6 +33990,22 @@
   // (op.vista, ver vistaDe): un gesto es un solo paso de Ctrl+Z y la sala no
   // recibe los dibujos intermedios. Las otras ventanas lo ven en vivo porque se
   // les manda solo la vista (ver `vivo`).
+  // Lo mismo con «Puntos y vectores» en el espacio y la cámara libre: ahí la mano gira la
+  // cámara, y con Mayús, el botón derecho o dos dedos desplaza (ver camaraDe).
+  var TITULO_MANO = {
+    funcion: "Mano: arrastrar desplaza el gráfico y la rueda hace zoom (Escape: salir)",
+    graficoVectores: "Mano: arrastrar gira la cámara, la rueda acerca o aleja y con Mayús se desplaza (Escape: salir)",
+  };
+  function vistaMovidaDe(tipo, op) { return tipo === "graficoVectores" ? op.perspectiva === "libre" && sirveCamara(op.vista) : !!vistaDe(op); }
+  // pone en op la vista v (sin ella, la original)
+  function ponerVista(tipo, op, v) {
+    op.vista = !v || v.base ? null : copiar(v);
+    if (op.vista) op.vista.clave = tipo === "graficoVectores" ? claveCamara(op) : claveVista(op);
+  }
+  // el rectángulo invisible que marca el cuadrado de la cámara libre
+  function marcoCamara(els) {
+    return els.filter(function (e) { return e.type === "rectangle" && e.strokeColor === "transparent" && datosDe(e).junto; })[0] || null;
+  }
   var mano = {
     activa: null,      // gid del gráfico con la mano puesta
     ultimo: null,      // gid del gráfico seleccionado
@@ -33628,7 +34048,7 @@
         self.barra.appendChild(b);
         return b;
       }
-      this.bMano = boton("mano", "Mano: arrastrar desplaza el gráfico y la rueda hace zoom (Escape: salir)",
+      this.bMano = boton("mano", TITULO_MANO.funcion,
         '<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12M11 5.5v-2a1.5 1.5 0 0 1 3 0V12M14 5.5a1.5 1.5 0 0 1 3 0V12"/>' +
         '<path d="M17 7.5a1.5 1.5 0 0 1 3 0V16a6 6 0 0 1-6 6h-2a7 7 0 0 1-5-3l-3.3-5.7a1.5 1.5 0 0 1 2.6-1.5L8 13"/>',
         function () { self.poner(!self.activa); });
@@ -33645,8 +34065,10 @@
         el.addEventListener("mousedown", function (e) { e.preventDefault(); });
       });
       this.capa.addEventListener("pointerdown", function (e) {
-        if (e.pointerType === "mouse" && e.button !== 0) return;
+        var g = e.pointerType === "mouse" && e.button === 2 && self.elegido();
+        if (e.pointerType === "mouse" && e.button !== 0 && !(g && g.camara)) return;
         e.preventDefault();
+        self.desplaza = e.shiftKey || e.button === 2;
         try { self.capa.setPointerCapture(e.pointerId); } catch (err) {}
         self.punteros[e.pointerId] = { x: e.clientX, y: e.clientY };
         self.empezar();
@@ -33665,6 +34087,7 @@
           else self.soltar();
         });
       });
+      this.capa.addEventListener("contextmenu", function (e) { e.preventDefault(); });
       this.capa.addEventListener("wheel", function (e) {
         e.preventDefault();
         var d = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 300 : 1);
@@ -33685,7 +34108,7 @@
       window.addEventListener("resize", function () { self.actualizar(); });
     },
 
-    // el gráfico de funciones seleccionado (él solo), o null
+    // el gráfico que se puede mover seleccionado (él solo), o null
     elegido: function () {
       var A = api(), st = A && A.getAppState();
       if (!st || st.viewModeEnabled || st.isResizing || st.isRotating || st.selectedElementsAreBeingDragged ||
@@ -33696,7 +34119,7 @@
       todos.forEach(function (e) { porId[e.id] = e; });
       for (var i = 0; i < ids.length; i++) {
         var d = datosDe(porId[ids[i]]);
-        if (!d || d.tipo !== "funcion" || (gid && d.gid !== gid)) return null;
+        if (!d || !TITULO_MANO[d.tipo] || (gid && d.gid !== gid)) return null;
         gid = d.gid;
       }
       return this.grafico(gid, todos);
@@ -33706,16 +34129,23 @@
       var els = elementosDe(gid, todos || api().getSceneElements());
       var ancla = els.filter(function (e) { return datosDe(e).eje; })[0];
       if (!ancla || !datosDe(ancla).opciones) return null;
-      var op = this.completar(datosDe(ancla).opciones), o = datosDe(ancla).origen || [0, 0];
+      var tipo = datosDe(ancla).tipo, op = this.completar(tipo, datosDe(ancla).opciones), o = datosDe(ancla).origen || [0, 0];
       if (op.practica && op.soloEnunciado) return null; // el gráfico está oculto
-      return { gid: gid, ancla: ancla, els: els, op: op, ox: ancla.x - o[0], oy: ancla.y - o[1] };
+      var g = { gid: gid, tipo: tipo, ancla: ancla, els: els, op: op, ox: ancla.x - o[0], oy: ancla.y - o[1] };
+      if (tipo === "graficoVectores") {
+        g.camara = op.perspectiva === "libre" ? marcoCamara(els) : null;
+        if (!g.camara) return null;
+      } else if (tipo !== "funcion") return null;
+      else if (datosDe(ancla).anchoHoja) op.anchoHoja = datosDe(ancla).anchoHoja;
+      return g;
     },
-    completar: function (op) { return Object.assign(copiar(GEN.funcion.defecto), copiar(op)); },
+    completar: function (tipo, op) { return Object.assign(copiar(GEN[tipo].defecto), copiar(op)); },
 
     // medidas del gráfico tal como está dibujado (se recuerdan por ancla)
     medidas: function (g) {
       if (!this.geo || this.geo.ancla !== g.ancla.id) {
-        this.geo = { ancla: g.ancla.id, m: generarFunciones(g.op, 0, 0, function (e) { return e; }) };
+        var nada = function (e) { return e; };
+        this.geo = { ancla: g.ancla.id, m: g.camara ? figuraCamara(g.op, nada) : generarFunciones(g.op, 0, 0, nada) };
       }
       return this.geo.m;
     },
@@ -33723,6 +34153,7 @@
     vistaActual: function (g) {
       if (this.previa && !this.previa.base) return copiar(this.previa);
       var m = this.medidas(g);
+      if (g.camara) return Object.assign(camaraDe(g.op), { centro: m.centro.slice() });
       return { x: m.xmin, y: m.ymin, ancho: m.xmax - m.xmin, alto: m.ymax - m.ymin,
         prop: m.H / m.W, pasoX: m.pasoX, pasoY: m.pasoY };
     },
@@ -33745,12 +34176,31 @@
 
     // zona del gráfico en la pantalla
     zona: function (g) {
-      var st = api().getAppState(), z = st.zoom.value, m = this.medidas(g);
+      var st = api().getAppState(), z = st.zoom.value, c = g.camara;
+      if (c) return { x: (c.x + st.scrollX) * z + st.offsetLeft, y: (c.y + st.scrollY) * z + st.offsetTop, w: c.width * z, h: c.height * z };
+      var m = this.medidas(g);
       return { x: (g.ox + st.scrollX) * z + st.offsetLeft, y: (g.oy + st.scrollY) * z + st.offsetTop, w: m.W * z, h: m.H * z };
     },
     // la vista v con los rangos multiplicados por s y lo que estaba en (x0, y0) de
     // la pantalla llevado a (x1, y1); null si se pasa de los límites del zoom
-    mover: function (v, g, x0, y0, x1, y1, s) {
+    // Con la cámara libre, `girar` la da vuelta alrededor de lo que está en el centro
+    moverCamara: function (v, g, x0, y0, x1, y1, s, girar) {
+      var r = this.zona(g), n = copiar(v), m = this.medidas(g);
+      if (girar) {
+        // un arrastre de todo el ancho es media vuelta
+        n.giro = Math.round((v.giro - (x1 - x0) / r.w * 180) * 10) / 10;
+        n.giro -= Math.round(n.giro / 360) * 360;
+        n.alto = Math.max(-90, Math.min(90, Math.round((v.alto + (y1 - y0) / r.w * 180) * 10) / 10));
+        return n;
+      }
+      n.zoom = Math.max(ZOOM_CAM[0], Math.min(ZOOM_CAM[1], v.zoom / s));
+      var d = ejesCamara(v), k = r.w / m.lado * m.escala, cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+      var a = (x0 - cx) / (k * v.zoom) - (x1 - cx) / (k * n.zoom), b = (y0 - cy) / (k * v.zoom) - (y1 - cy) / (k * n.zoom);
+      n.centro = v.centro.map(function (x, i) { return x + d[i][0] * a + d[i][1] * b; });
+      return n;
+    },
+    mover: function (v, g, x0, y0, x1, y1, s, girar) {
+      if (g.camara) return this.moverCamara(v, g, x0, y0, x1, y1, s, girar);
       var r = this.zona(g), n = copiar(v);
       n.ancho = v.ancho * s; n.alto = v.alto * s;
       if (s < 1 && Math.min(n.ancho, n.alto) < 1e-3) return null;
@@ -33776,14 +34226,15 @@
       if (!g) return;
       var f = document.activeElement;
       if (f && panel.el.contains(f)) f.blur(); // Ctrl+Z vuelve a ser de la pizarra
-      this.gesto = { v: this.vistaActual(g), c: this.centro(), g: g, movio: false };
+      this.gesto = { v: this.vistaActual(g), c: this.centro(), g: g, movio: false,
+        girar: !!g.camara && !this.desplaza && Object.keys(this.punteros).length < 2 };
       this.capa.classList.add("agarrando");
     },
     seguir: function () {
       var q = this.gesto, c = this.centro();
       if (!q.movio && Math.hypot(c.x - q.c.x, c.y - q.c.y) < 2 && Math.abs(c.d - q.c.d) < 2) return;
       q.movio = true;
-      var n = this.mover(q.v, q.g, q.c.x, q.c.y, c.x, c.y, c.d && q.c.d ? q.c.d / c.d : 1);
+      var n = this.mover(q.v, q.g, q.c.x, q.c.y, c.x, c.y, c.d && q.c.d ? q.c.d / c.d : 1, q.girar);
       if (n) this.mostrar(n);
     },
     soltar: function () {
@@ -33847,21 +34298,20 @@
       var self = this, v = this.previa, g = v && this.ultimo && this.grafico(this.ultimo);
       if (!g) { this.ocultar(); return; }
       // lo que se acaba de cambiar en el panel puede no estar dibujado todavía
-      var enPanel = panel.abierto && panel.tipo === "funcion" && vinculo === g.gid;
-      var op = enPanel ? this.completar(panel.op) : g.op;
-      op.vista = v.base ? null : copiar(v);
-      if (op.vista) op.vista.clave = claveVista(op);
+      var enPanel = panel.abierto && panel.tipo === g.tipo && vinculo === g.gid;
+      var op = enPanel ? this.completar(g.tipo, panel.op) : g.op;
+      ponerVista(g.tipo, op, v);
       clearTimeout(panel.temporizador);
       vinculo = g.gid;
       if (panel.abierto) {
-        panel.cargar("funcion", op);
-        if (panel.tipo !== "funcion") panel.mostrar("funcion");
+        panel.cargar(g.tipo, op);
+        if (panel.tipo !== g.tipo) panel.mostrar(g.tipo);
         panel.guardar();
       }
       vivo.enviar(); // la vista final, antes que el dibujo
       var viejo = this.esperando = g.ancla.id;
       setTimeout(function () { if (self.esperando === viejo) self.ocultar(); }, 2000);
-      aplicar("funcion", op, false);
+      aplicar(g.tipo, op, false);
     },
 
     // cambió la escena, la selección o la vista de la pizarra
@@ -33886,7 +34336,9 @@
       var st = api().getAppState(), z = st.zoom.value, r = this.zona(g), c = cajaDe(g.els);
       this.bMano.classList.toggle("activo", !!this.activa);
       this.bMano.setAttribute("aria-pressed", this.activa ? "true" : "false");
-      this.bVolver.style.display = vistaDe(g.op) ? "" : "none";
+      this.bMano.title = TITULO_MANO[g.tipo];
+      this.bMano.setAttribute("aria-label", TITULO_MANO[g.tipo]);
+      this.bVolver.style.display = vistaMovidaDe(g.tipo, g.op) ? "" : "none";
       this.barra.classList.toggle("oscuro", st.theme === "dark");
       // la barra va debajo del dibujo; si no entra en la pantalla, encima de su borde
       var izq = st.offsetLeft, arr = st.offsetTop, der = izq + st.width, aba = arr + st.height;
@@ -33897,6 +34349,12 @@
         var w = this.barra.offsetWidth, h = this.barra.offsetHeight;
         var bx = Math.max(izq + 8, Math.min(der - w - 8, r.x + r.w / 2 - w / 2));
         var by = Math.max(arr + 70, Math.min(aba - h - 64, y1 + 14));
+        // con la cámara libre, al costado del cuadrado: debajo pueden estar las cuentas
+        if (g.camara) {
+          if (panel.abierto) der = Math.max(izq + w + 16, Math.min(der, panel.el.getBoundingClientRect().left)); // sin quedar tapada
+          bx = Math.max(izq + 8, Math.min(der - w - 8, r.x + r.w + 12));
+          by = Math.max(arr + 70, Math.min(aba - h - 64, r.y));
+        }
         this.barra.style.transform = "translate(" + Math.round(bx) + "px," + Math.round(by) + "px)";
       }
       this.capa.style.display = this.activa ? "block" : "none";
@@ -33914,16 +34372,24 @@
       if (g) this.pintar(this.lienzo, g, this.previa);
     },
     pintar: function (L, g, vista) {
-      var st = api().getAppState(), z = st.zoom.value, op = g.op, lista = [];
-      op.vista = vista.base ? null : vista;
-      if (op.vista) op.vista.clave = claveVista(op);
-      generarConEnunciado("funcion", op, g.ox, g.oy, function (e) {
+      var st = api().getAppState(), z = st.zoom.value, op = g.op, lista = [], tapa = g.els;
+      var juntar = function (e) {
         expandirRaices(e).forEach(function (p) { lista.push(p); });
         return e;
-      });
+      };
+      ponerVista(g.tipo, op, vista);
+      if (g.camara) {
+        // solo cambia la figura; lo demás se pinta como está
+        var mc = g.camara, junto = datosDe(mc).junto, m = figuraCamara(op, juntar);
+        if (!m) return;
+        escalarHoja(lista, 0, 0, mc.width / m.lado);
+        lista.forEach(function (e) { e.x += mc.x; e.y += mc.y; });
+        tapa = g.els.filter(function (e) { return datosDe(e).junto === junto; });
+      } else generarConEnunciado("funcion", op, g.ox, g.oy, juntar);
       if (!lista.length) return;
       // tapa el dibujo viejo y el nuevo, sin pasarse de los bordes de la pizarra
-      var c = cajaDe(lista.concat(g.els)), pad = 4;
+      var c = cajaDe(lista.concat(tapa)), pad = 4;
+      if (g.camara) lista = g.els.filter(function (e) { return tapa.indexOf(e) < 0; }).concat(lista);
       var x0 = Math.max(0, Math.floor((c.x0 - pad + st.scrollX) * z)), y0 = Math.max(0, Math.floor((c.y0 - pad + st.scrollY) * z));
       var x1 = Math.min(st.width, Math.ceil((c.x1 + pad + st.scrollX) * z)), y1 = Math.min(st.height, Math.ceil((c.y1 + pad + st.scrollY) * z));
       var dpr = window.devicePixelRatio || 1;
@@ -33996,6 +34462,7 @@
     sirve: function (v) {
       if (!v) return false;
       if (v.base) return true;
+      if (v.giro !== undefined) return sirveCamara(v);
       return ["x", "y", "ancho", "alto", "prop", "pasoX", "pasoY"].every(function (k) { return typeof v[k] === "number" && isFinite(v[k]); }) &&
         v.ancho > 0 && v.alto > 0 && v.prop > 0 && v.pasoX > 0 && v.pasoY > 0 &&
         v.ancho / v.pasoX < 1000 && v.alto / v.pasoY < 1000;
@@ -34403,7 +34870,7 @@
     GEN: GEN, ENUNCIADOS: ENUNCIADOS, dibujarEnunciado: dibujarEnunciado, tamTitulo: tamTitulo,
     medir: medir, base: base, texto: texto, trazo: trazo, expandirRaices: expandirRaices,
     dibujarBloqueF: dibujarBloqueF, medirItsF: medirItsF, dibujarItsF: dibujarItsF, caja: caja, cajaDe: cajaDe,
-    nuevoId: nuevoId, copiar: copiar, corteDe: corteDe, unidoDe: unidoDe,
+    acomodarEnHoja: acomodarEnHoja, APRETAR: APRETAR, nuevoId: nuevoId, copiar: copiar, corteDe: corteDe, unidoDe: unidoDe,
   };
 
   // ----------------------------------------------------------------- inicio

@@ -304,7 +304,13 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   y cada fila sin nombre es una operación que se dibuja y se calcula: `PQ` (de P a Q), `2u`, `u + v`
   (con el paralelogramo o la poligonal), `u desde P` (calcula el extremo) y `u hasta B` (calcula el
   origen); con «representantes fijos» se agrega el que parte de O. El espacio se ve en perspectiva
-  caballera (x hacia adelante, y a la derecha, z arriba) o axonométrica. Las etiquetas se acomodan
+  caballera (x hacia adelante, y a la derecha, z arriba), axonométrica o con **cámara libre**: al
+  seleccionar el gráfico aparece la barra de la mano (la misma del gráfico de funciones, `mano`);
+  arrastrar gira la cámara, la rueda, los botones − y + o dos dedos acercan y alejan, y arrastrar con
+  Mayús o el botón derecho desplaza. Es una proyección paralela (las paralelas se ven paralelas),
+  dentro de un cuadrado fijo que marca un rectángulo invisible: lo que se sale se recorta y lo de
+  abajo no se corre. La cámara se guarda en `opciones.vista` (`giro`, `alto`, `zoom`, `centro`; ver
+  `camaraDe`) y se ve en vivo en la sala. Las etiquetas se acomodan
   solas donde tapan menos (`acomodar`). Sin las coordenadas escritas, sirve para leerlas del gráfico.
   **Teoría de grafos**: seis generadores con el mismo motor (`ESPEC_G` tiene lo que resuelve cada
   uno). El grafo (hasta 12 vértices, dirigido o no) se escribe con sus conjuntos (`V = {A, B, C}; E =
@@ -746,7 +752,7 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   sigue (una nota escrita arriba de su renglón, un título, un subtítulo (en gris, de color o subrayado) o un texto
   que termina en «:») no queda solo al pie de la hoja, y los grafos y los gráficos de vectores
   no se parten (`customData.pizarra.junto`, ver `marcarFigura`).
-  Los generadores de Álgebra lineal, insertados dentro de una hoja, se acomodan a su ancho
+  Los generadores, insertados dentro de una hoja, se acomodan a su ancho
   (`anchoPara`, que `aplicar` les pasa como `op.anchoHoja`, sin guardarla): las notas que
   no entran al costado van arriba de su renglón, y las consignas y las frases largas
   siguen en otro renglón. Una cuenta más ancha que la hoja también sigue abajo, desde el
@@ -754,7 +760,14 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   un vector, un renglón con flechas) va con la letra más chica (hasta 12 px con el texto
   en M o más grande) y, si hace falta, corrido a la izquierda, debajo del primer miembro.
   Si no entran los dos miembros de una ecuación, se achica todo el desarrollo
-  (`tamBloqueF`). Con el texto en XL algo puede no entrar igual: se marca en rojo.
+  (`tamBloqueF`). Con lo que todavía se pasa (`acomodarEnHoja`, sobre el dibujo ya hecho):
+  las partes que van una al lado de la otra (las cuentas y el gráfico, los diagramas de una
+  relación; `APILAR`) pasan abajo, los textos y las notas largas siguen en otro renglón, y
+  el resto (una tabla, una recta, un gráfico) se achica, a lo sumo al 40 % de su tamaño. En valor absoluto y
+  en las inecuaciones las notas van arriba de cada renglón (`op.apretar`). Una tabla de
+  verdad muy ancha puede no entrar igual: se marca en rojo.
+  El gráfico de funciones se dibuja directamente más angosto y guarda ese ancho en su ancla
+  (`datos.anchoHoja`), así la mano mueve y hace zoom sobre las mismas medidas.
   Cabecera y pie de página: «Crear cabecera y pie» agrega dos marcos especiales
   («Cabecera» y «Pie de página», con `customData.pizarraBanda`) del ancho del área útil
   del papel y del alto elegido (predeterminados 15 y 12 mm), arriba de la Hoja 1. Se
