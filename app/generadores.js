@@ -21661,35 +21661,40 @@
     var y = oy, filas = analizarMatrices(op), sangria = Math.round(tam * 2);
     var P = piezasM(op), bloqueInversa = P.bloqueInversa, desarrollo = P.desarrollo;
 
-    // práctica: el enunciado (con las matrices dibujadas) va arriba, marcado
+    // práctica o «Redactar el enunciado»: con las matrices dibujadas, va arriba, marcado
     // como enunciado; con «Ocultar la resolución» la resolución no se dibuja, pero
     // un rectángulo invisible le guarda el lugar
     var practica = encabezadoPractica("matrices", op), agregarRes = agregar, oculta = null;
     var defs = filas.filter(function (r) { return r.tipo === "def" && !r.errores.length; });
     var opsVal = filas.filter(function (r) { return r.tipo === "op" && !r.errores.length; });
-    if (practica) {
+    // (una operación que no se puede hacer también se pide: la respuesta es por qué)
+    if (!practica) opsVal = filas.filter(function (r) { return r.tipo === "op" && (!r.errores.length || r.noOpera && r.errores.length === 1); });
+    var conEnun = practica || op.enunciado && opsVal.length > 0;
+    if (conEnun) {
       var agregarEn = function (e) { e.__enunciado = true; return agregar(e); };
       var tamE = Math.max(20, tam), lhE = tamE * fuente.lh;
       nuevoPaso();
-      agregarEn(texto(ox, y, practica, tamE, fuente, TINTA, "left")); y += lhE;
-      agregarEn(texto(ox, y, (defs.length > 1 ? "Dadas las matrices:" : "Dada la matriz:"), tamE, fuente, TINTA, "left")); y += lhE * 1.2;
-      y = bandaMatrices(P, op, defs, ox, y, agregarEn, false);
+      if (practica) { agregarEn(texto(ox, y, practica, tamE, fuente, TINTA, "left")); y += lhE; }
+      if (defs.length) {
+        agregarEn(texto(ox, y, (defs.length > 1 ? "Dadas las matrices:" : "Dada la matriz:"), tamE, fuente, TINTA, "left")); y += lhE * 1.2;
+        y = bandaMatrices(P, op, defs, ox, y, agregarEn, false);
+      }
       agregarEn(texto(ox, y, "Calcular:", tamE, fuente, TINTA, "left")); y += lhE;
       var xo = ox + tam, filaW = tam * 40;
       opsVal.forEach(function (r) {
-        var t = (r.etiqueta ? r.etiqueta + " " : "") + (r.nombre ? r.nombre + " = " : "") + textoNodoM(r.arbol);
+        var t = (r.etiqueta && (op.numerar || practica) ? r.etiqueta + " " : "") + (r.nombre ? r.nombre + " = " : "") + textoNodoM(r.arbol);
         var w = medir(t, tamE, fuente);
         if (xo > ox + tam && xo + w > ox + filaW) { xo = ox + tam; y += lhE; }
         agregarEn(texto(xo, y, t, tamE, fuente, TINTA, "left"));
         xo += w + tamE * 2.5;
       });
       y += lhE * 2;
-      if (op.soloEnunciado) { oculta = []; agregarRes = function (e) { oculta.push(e); return e; }; }
+      if (practica && op.soloEnunciado) { oculta = []; agregarRes = function (e) { oculta.push(e); return e; }; }
     }
     var agregar0 = agregar;
     agregar = agregarRes;
 
-    if (op.matricesDadas && defs.length && !practica) y = bandaMatrices(P, op, defs, ox, y, agregar, op.colorResultado);
+    if (op.matricesDadas && defs.length && !conEnun) y = bandaMatrices(P, op, defs, ox, y, agregar, op.colorResultado);
     filas.forEach(function (r) {
       if (r.tipo !== "op") return;
       if (r.noOpera && r.errores.length === 1) {
@@ -22011,14 +22016,15 @@
       return r.tipo === "def" && !r.errores.length && (!ecs.length || ecs.some(function (e) { return e.a === r.nombre || e.b === r.nombre; }));
     });
     var practica = encabezadoPractica("ecMatriciales", op);
-    if (practica) {
+    if (practica || op.enunciado && ecs.length) {
       var agregarEn = function (e) { e.__enunciado = true; return agregar0(e); };
       var tamE = Math.max(20, tam), lhE = tamE * fuente.lh;
       nuevoPaso();
-      agregarEn(texto(ox, y, practica, tamE, fuente, TINTA, "left")); y += lhE;
-      agregarEn(texto(ox, y, "Resolver la ecuación matricial " + ecs.map(textoEcMat).join(" y ") + ", siendo:", tamE, fuente, TINTA, "left")); y += lhE * 1.2;
+      if (practica) { agregarEn(texto(ox, y, practica, tamE, fuente, TINTA, "left")); y += lhE; }
+      agregarEn(texto(ox, y, (varias ? "Resolver las ecuaciones matriciales " : "Resolver la ecuación matricial ") +
+        listaM(ecs.map(function (r) { return (varias ? r.etiqueta + " " : "") + textoEcMat(r); })) + ", siendo:", tamE, fuente, TINTA, "left")); y += lhE * 1.2;
       y = bandaMatrices(P, op, defs, ox, y, agregarEn, false) + lhE * 0.6;
-      if (op.soloEnunciado) { oculta = []; agregar = function (e) { oculta.push(e); return e; }; }
+      if (practica && op.soloEnunciado) { oculta = []; agregar = function (e) { oculta.push(e); return e; }; }
     } else if (op.matricesDadas && defs.length) y = bandaMatrices(P, op, defs, ox, y, agregar, op.colorResultado);
     ecs.forEach(function (r) {
       var x = ox;
@@ -22672,17 +22678,29 @@
       return r.tipo === "def" && !r.errores.length && (!ecs.length || ecs.some(function (e) { return e.usa.indexOf(r.nombre) >= 0; }));
     });
     var practica = ecs.length ? encabezadoPractica("igualdadMatrices", op) : null;
+    var conEnun = practica || op.enunciado && ecs.length > 0;
     var dadas = !practica && defs.length > 0 && (op.matricesDadas || !ecs.length);
-    if (practica) {
+    if (conEnun) {
       var agregarEn = function (e) { e.__enunciado = true; return agregar0(e); };
       var tamE = Math.max(20, tam), lhE = tamE * fuente.lh;
       nuevoPaso();
-      agregarEn(texto(ox, y, practica, tamE, fuente, TINTA, "left")); y += lhE;
-      agregarEn(texto(ox, y, "Calcular los valores de " + listaM(ecs[0].vars) + " en la siguiente igualdad:", tamE, fuente, TINTA, "left")); y += lhE * 1.2;
-      var enun = itsMiembroM(ecs[0].izq).concat([TF(" = ")], itsMiembroM(ecs[0].der)), m = medirItsF(enun, tam, fuente);
-      dibujarItsF(enun, ox, y + m.ar, TINTA, tam, fuente, agregarEn);
-      y += m.ar + m.ab + lhE * 1.4;
-      if (op.soloEnunciado) { oculta = []; agregar = function (e) { oculta.push(e); return e; }; }
+      if (practica) { agregarEn(texto(ox, y, practica, tamE, fuente, TINTA, "left")); y += lhE; }
+      // con «Escribir antes las matrices con su nombre», la igualdad va con las letras
+      if (dadas) {
+        agregarEn(texto(ox, y, defs.length > 1 ? "Dadas las matrices:" : "Dada la matriz:", tamE, fuente, TINTA, "left")); y += lhE * 1.2;
+        y = bandaMatrices({ matriz: matrizLinM }, op, defs, ox, y, agregarEn, false);
+      }
+      var queV = varias ? "los valores de las incógnitas" : (ecs[0].vars.length > 1 ? "los valores de " : "el valor de ") + ecs[0].vars.join(", ");
+      agregarEn(texto(ox, y, "Calcular " + queV + (varias ? " en cada una de las siguientes igualdades:" : " en la siguiente igualdad:"), tamE, fuente, TINTA, "left")); y += lhE * 1.2;
+      ecs.forEach(function (r) {
+        var enun = dadas && !r.escritas ? [TF(r.texto2.join(" = "))] : itsMiembroM(r.izq).concat([TF(" = ")], itsMiembroM(r.der));
+        if (varias) enun = [TF(r.etiqueta + "  ")].concat(enun);
+        var m = medirItsF(enun, tam, fuente);
+        dibujarItsF(enun, ox, y + m.ar, TINTA, tam, fuente, agregarEn);
+        y += m.ar + m.ab + lhE * 0.4;
+      });
+      y += lhE;
+      if (practica && op.soloEnunciado) { oculta = []; agregar = function (e) { oculta.push(e); return e; }; }
     } else if (dadas) y = bandaMatrices({ matriz: matrizLinM }, op, defs, ox, y, agregar, op.colorResultado);
     ecs.forEach(function (r) {
       var x = ox, L = desarrolloIgualdad(r, op, dadas && !r.escritas);
@@ -22861,17 +22879,19 @@
       return r.mat && (!peds.length || peds.some(function (p) { return p.de === r.nombre; }));
     });
     var practica = peds.length ? encabezadoPractica("cofactores", op) : null;
-    if (practica) {
+    // el enunciado, con la matriz dibujada: siempre al practicar y, si no, con su casilla
+    if (practica || op.enunciado && peds.length) {
       var agregarEn = function (e) { e.__enunciado = true; return agregar0(e); };
       var tamE = Math.max(20, tam), lhE = tamE * fuente.lh;
       nuevoPaso();
-      agregarEn(texto(ox, y, practica, tamE, fuente, TINTA, "left")); y += lhE;
-      agregarEn(texto(ox, y, "Dada la matriz:", tamE, fuente, TINTA, "left")); y += lhE * 1.2;
+      if (practica) { agregarEn(texto(ox, y, practica, tamE, fuente, TINTA, "left")); y += lhE; }
+      agregarEn(texto(ox, y, defs.length > 1 ? "Dadas las matrices:" : "Dada la matriz:", tamE, fuente, TINTA, "left")); y += lhE * 1.2;
       y = bandaMatrices(P, op, defs, ox, y, agregarEn, false);
-      agregarEn(texto(ox, y, "Determinar:", tamE, fuente, TINTA, "left")); y += lhE;
-      peds.forEach(function (r) { agregarEn(texto(ox + tam, y, r.etiqueta + " " + textoPedidoCof(r), tamE, fuente, TINTA, "left")); y += lhE; });
+      var uno = peds.length === 1 && textoPedidoCof(peds[0]);
+      agregarEn(texto(ox, y, uno ? "Determinar " + uno[0].toLowerCase() + uno.slice(1) + "." : "Determinar:", tamE, fuente, TINTA, "left")); y += lhE;
+      if (!uno) peds.forEach(function (r) { agregarEn(texto(ox + tam, y, r.etiqueta + " " + textoPedidoCof(r), tamE, fuente, TINTA, "left")); y += lhE; });
       y += lhE;
-      if (op.soloEnunciado) { oculta = []; agregar = function (e) { oculta.push(e); return e; }; }
+      if (practica && op.soloEnunciado) { oculta = []; agregar = function (e) { oculta.push(e); return e; }; }
     } else if (op.matricesDadas && defs.length) y = bandaMatrices(P, op, defs, ox, y, agregar, false);
     peds.forEach(function (r) {
       var x = ox, L = desarrolloCofactor(r, op, P);
@@ -23023,6 +23043,11 @@
     }), alin.concat(["c", "d"]));
   }
 
+  // el sistema como se escribió, sin ordenar
+  function sistemaEscritoM(r) {
+    return llaveSisM(r.escritas.map(function (e) { return e.split("=").reduce(function (a, b) { return [[TF(a.trim())], [TF(" = ")], [TF(b.trim())]]; }); }), ["d", "c", "i"]);
+  }
+
   // el desarrollo de un sistema: lista de renglones (LnF). `sinSistema`: ya está
   // escrito en el enunciado
   function desarrolloSistema(r, op, P, sinSistema) {
@@ -23031,7 +23056,7 @@
     function aviso(t, c) { var l = libreF(LnF(null, null, Array.isArray(t) ? t : [TF(t, c || GUIA)])); l.sub = true; L.push(l); return l; }
     function solucion(its) { aviso([TF("S = ", color)].concat(its)).caja = color; }
     if (!sinSistema) {
-      if (!r.ordenado) suelto(llaveSisM(r.escritas.map(function (e) { return e.split("=").reduce(function (a, b) { return [[TF(a.trim())], [TF(" = ")], [TF(b.trim())]]; }); }), ["d", "c", "i"]));
+      if (!r.ordenado) suelto(sistemaEscritoM(r));
       suelto(sistemaM(r.M, vars), r.ordenado ? null : P.nota(["Ordenar: las incógnitas de un lado", "y los números del otro"], TINTA));
     }
     // 1) la matriz ampliada y Gauss-Jordan
@@ -23116,19 +23141,23 @@
     var y = oy, P = piezasM(op), agregar0 = agregar, oculta = null;
     var sis = analizarSistemas(op).filter(function (r) { return r.ok; }), varios = sis.length > 1;
     var practica = sis.length ? encabezadoPractica("sistemas", op) : null;
-    if (practica) {
+    var conEnun = practica || op.enunciado && sis.length > 0;
+    if (conEnun) {
       var agregarEn = function (e) { e.__enunciado = true; return agregar0(e); };
       var tamE = Math.max(20, tam), lhE = tamE * fuente.lh;
       nuevoPaso();
-      agregarEn(texto(ox, y, practica, tamE, fuente, TINTA, "left")); y += lhE;
-      agregarEn(texto(ox, y, "Resolver el siguiente sistema de ecuaciones lineales por el algoritmo de Gauss-Jordan:", tamE, fuente, TINTA, "left")); y += lhE * 1.2;
-      var enun = [sistemaM(sis[0].M, sis[0].vars)], m = medirItsF(enun, tam, fuente);
-      dibujarItsF(enun, ox + tam, y + m.ar, TINTA, tam, fuente, agregarEn);
-      y += m.ar + m.ab + lhE * 1.4;
-      if (op.soloEnunciado) { oculta = []; agregar = function (e) { oculta.push(e); return e; }; }
+      if (practica) { agregarEn(texto(ox, y, practica, tamE, fuente, TINTA, "left")); y += lhE; }
+      agregarEn(texto(ox, y, "Resolver " + (varios ? "los siguientes sistemas" : "el siguiente sistema") + " de ecuaciones lineales por el algoritmo de Gauss-Jordan:", tamE, fuente, TINTA, "left")); y += lhE * 1.2;
+      sis.forEach(function (r) {
+        var enun = (varios ? [TF(r.etiqueta + "  ")] : []).concat([r.ordenado ? sistemaM(r.M, r.vars) : sistemaEscritoM(r)]), m = medirItsF(enun, tam, fuente);
+        dibujarItsF(enun, ox + tam, y + m.ar, TINTA, tam, fuente, agregarEn);
+        y += m.ar + m.ab + lhE * 0.4;
+      });
+      y += lhE;
+      if (practica && op.soloEnunciado) { oculta = []; agregar = function (e) { oculta.push(e); return e; }; }
     }
     sis.forEach(function (r) {
-      var x = ox, L = desarrolloSistema(r, op, P, !!practica);
+      var x = ox, L = desarrolloSistema(r, op, P, !!conEnun && r.ordenado && !varios);
       if (varios) {
         nuevoPaso();
         agregar(texto(ox, y + medirItsF(L[0].der, tam, fuente).ar - lh / 2, r.etiqueta, tam, fuente, TINTA, "left"));
@@ -24535,7 +24564,9 @@
       titulo: "Operaciones con matrices",
       dibujo: "cálculo", femenino: false,
       clave: "pizarra-generador-matrices",
+      enunciadoDibujado: true,
       defecto: {
+        enunciado: true,
         filas: [
           { nombre: "A", texto: "1 0; 2 −1", color: COLORES[0] },
           { nombre: "B", texto: "3 4; −1 2", color: COLORES[1] },
@@ -24598,7 +24629,9 @@
       titulo: "Ecuaciones matriciales",
       dibujo: "ecuación", femenino: true,
       clave: "pizarra-generador-ec-matriciales",
+      enunciadoDibujado: true,
       defecto: {
+        enunciado: true,
         filas: [
           { nombre: "A", texto: "3 2; 2 −1", color: COLORES[0] },
           { nombre: "B", texto: "1; 0", color: COLORES[1] },
@@ -24651,7 +24684,9 @@
       titulo: "Menor complementario y cofactor",
       dibujo: "cálculo", femenino: false,
       clave: "pizarra-generador-cofactores",
+      enunciadoDibujado: true,
       defecto: {
+        enunciado: true,
         filas: [
           { nombre: "A", texto: "1 2 3; 4 5 6; 7 8 9", color: COLORES[0] },
           { nombre: "", texto: "M31", color: COLORES[0] },
@@ -24697,7 +24732,9 @@
       titulo: "Igualdad de matrices con incógnitas",
       dibujo: "ecuación", femenino: true,
       clave: "pizarra-generador-igualdad-matrices",
+      enunciadoDibujado: true,
       defecto: {
+        enunciado: true,
         filas: [
           { nombre: "A", texto: "x−y −1 2; 1 y −x; 0 z 2", color: COLORES[0] },
           { nombre: "B", texto: "y 0 z; −z 2 3; −2 3 x", color: COLORES[1] },
@@ -24744,7 +24781,9 @@
       titulo: "Sistemas de ecuaciones lineales",
       dibujo: "sistema",
       clave: "pizarra-generador-sistemas",
+      enunciadoDibujado: true,
       defecto: {
+        enunciado: true,
         filas: [{ texto: "x + y + z = 6; 2x − y + z = 3; x + 2y − z = 2", color: COLORES[0] }],
         alfabetico: true, pivoteUno: true, clasificar: true, parametros: "letras", verificar: false, notas: true, colorResultado: true,
         tamTexto: "M", fuente: "normal",
@@ -26604,7 +26643,8 @@
         if (practica) ui.arriba(function () { self.pintarPractica(ui, arriba); });
       }
       // enunciado redactado (común a los generadores que lo tienen; al practicar va siempre)
-      if (ENUNCIADOS[this.tipo] && !practica && !this.gen().enunciadoPropio) ui.arriba(function () { ui.chk("Redactar el enunciado (datos y lo que se pide)", "enunciado"); });
+      // (enunciadoDibujado: los de matrices lo dibujan ellos, con las matrices y los sistemas)
+      if ((ENUNCIADOS[this.tipo] && !this.gen().enunciadoPropio || this.gen().enunciadoDibujado) && !practica) ui.arriba(function () { ui.chk("Redactar el enunciado (datos y lo que se pide)", "enunciado"); });
       this.gen().opciones(ui, op);
     },
 
@@ -26787,7 +26827,12 @@
     anclaVista = ancla ? ancla.id : null;
     if (gid) {
       clearTimeout(panel.temporizador);
-      if (ancla && datosDe(ancla).opciones) panel.cargar(tipo, datosDe(ancla).opciones);
+      if (ancla && datosDe(ancla).opciones) {
+        // un dibujo anterior a la casilla del enunciado no lo tiene: no se le agrega al editarlo
+        var opA = datosDe(ancla).opciones;
+        if (GEN[tipo].enunciadoDibujado && opA.enunciado === undefined) opA = Object.assign({}, opA, { enunciado: false });
+        panel.cargar(tipo, opA);
+      }
       if (tipo !== panel.tipo) panel.mostrar(tipo);
     }
     panel.modo();

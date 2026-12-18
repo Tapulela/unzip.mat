@@ -640,6 +640,8 @@
           var gen = g.GEN[b.generador];
           if (!gen) { errores.push(rb + ": no existe el generador «" + b.generador + "» (hay: " + Object.keys(g.GEN).join(", ") + ")"); return; }
           var op = g.copiar(gen.defecto);
+          // (la solución ya trae su enunciado: el del generador, solo si se lo pide)
+          if (gen.enunciadoDibujado) op.enunciado = false;
           for (var k in b.op || {}) op[k] = b.op[k];
           p = nuevaPieza();
           var gid = g.nuevoId(), tmp = [];

@@ -183,7 +183,8 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   `cofactor b13` o `M31 de B` si hay varias matrices. Se tachan la fila y la columna del
   elemento, se escribe la matriz que queda y, para el cofactor, la fórmula
   Aᵢⱼ = (−1)ⁱ⁺ʲ · |Mᵢⱼ| con el determinante desarrollado (hasta 4×4; el de 3×3, por la primera
-  fila). El cofactor se nombra con la letra de la matriz (A₁₃) o con C₁₃. «Practicar»: fácil (un
+  fila). El cofactor se nombra con la letra de la matriz (A₁₃) o con C₁₃. Con «Redactar el
+  enunciado» se escribe antes la consigna («Dada la matriz: … Determinar: a) …»). «Practicar»: fácil (un
   menor y un cofactor), media (dos y dos, de 3×3) y difícil (de 4×4).
   **Igualdad con incógnitas**: matrices con incógnitas en los elementos («calcular x, y, z en
   la siguiente suma»). Cada matriz va en su fila (`x−y −1 2; 1 y −x; 0 z 2`) y la ecuación en
@@ -509,6 +510,9 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   polinomio P(x) = 6x² − 7x − 3: a) con la fórmula cuadrática; b) completando
   el cuadrado…» o «Dado el razonamiento p → q, ¬q ∴ ¬p, determinar si es
   válido…». Cada redacción está en `ENUNCIADOS` (Sucesiones usa la suya, por fila).
+  Los de Álgebra lineal la dibujan ellos (`enunciadoDibujado`), con las matrices y los
+  sistemas: «Dadas las matrices: … Calcular: a) …», «Resolver el siguiente sistema…»; en ellos viene
+  activada (en una solución importada, no).
   Los exponentes compuestos (`5^(n-1)`, `x^-1`) se dibujan como un texto aparte, más
   chico y subido (`dibujarEnunciado` / `renglonEn`).
   Cada generador se define en el objeto `GEN` (contenido, opciones del panel y
