@@ -260,6 +260,13 @@
   // mismo número (al insertar, customData.pizarra.junto; lo mira «Repartir en hojas»)
   var figurasN = 0;
   function marcarFigura(els) { figurasN++; els.forEach(function (e) { if (marcandoPasos) e.__junto = figurasN; }); }
+  // lo que dibuja `f(agregar)`, como una figura
+  function comoFigura(agregar, f) {
+    var els = [], r = f(function (e) { els.push(e); return e; });
+    marcarFigura(els); // (antes de agregarlos: ahí se lee la marca)
+    els.forEach(function (e) { agregar(e); });
+    return r;
+  }
   function conPasoQueSigue(e) { if (marcandoPasos) e.__paso = pasoActual + 1; return e; }
 
   function base(tipo, p) {
@@ -2105,9 +2112,11 @@
         cuales.forEach(function (arbol) {
           // el de la expresion simplificada lo dice en el titulo
           var simp = arbol === e.minima && op.circuitoDe !== "original" ? " (simplificado)" : "";
-          var c = colocarConTitulo(function (ag) {
-            dibujarInterruptores(arbol, imprimirLogica(arbol, false), e.color, op.diseno, tam, fuente, ag);
-          }, ox, y, op.titulos && "Circuito de interruptores" + simp, tam, fuente, agregar);
+          var c = comoFigura(agregar, function (agF) {
+            return colocarConTitulo(function (ag) {
+              dibujarInterruptores(arbol, imprimirLogica(arbol, false), e.color, op.diseno, tam, fuente, ag);
+            }, ox, y, op.titulos && "Circuito de interruptores" + simp, tam, fuente, agF);
+          });
           y += c.h + 36;
         });
       });
@@ -2607,8 +2616,8 @@
       });
       return piezas;
     };
-    var colocar = function (dibujar, x, yTop, titulo) {
-      return colocarConTitulo(dibujar, x, yTop, op.titulos && titulo, tam, fuente, agregar);
+    var colocar = function (dibujar, x, yTop, titulo, ag) {
+      return colocarConTitulo(dibujar, x, yTop, op.titulos && titulo, tam, fuente, ag || agregar);
     };
 
     op.filas.forEach(function (f, i) {
@@ -2683,13 +2692,13 @@
             ? " (simplificado)" : cuales.length === 2 ? " (expresión escrita)" : "";
           tipos.forEach(function (U) {
             var expr = U ? universalABoole(aUniversal(arbol, U)) : arbol;
-            var c = colocar(function (ag) {
+            var c = comoFigura(agregar, function (agF) { return colocar(function (ag) {
               // (en una hoja A4, una expresión larga no va a la salida: ya está escrita arriba)
               var salida = nombre + " = " + imprimirBoole(expr, fmt);
               if (op.anchoHoja && medir(salida, tam, fuente) > op.anchoHoja * 0.35) salida = nombre;
               dibujarCircuito(arbol, vars, salida, color, tam, fuente, ag, fmt.neg, U,
                 op.compuertas === "justas" ? 0 : op.compuertas === "medianas" ? 0.5 : 1);
-            }, ox, y, "Circuito lógico" + (U ? " solo con " + U.toUpperCase() : "") + cual);
+            }, ox, y, "Circuito lógico" + (U ? " solo con " + U.toUpperCase() : "") + cual, agF); });
             y += c.h + 40;
           });
         });
@@ -32751,6 +32760,24 @@
     return els;
   }
 
+  // Un circuito (con su título) más alto que la hoja se achica entero hasta que entre, y
+  // lo de abajo sube. Los que entran no cambian; si habría que achicarlo a menos de
+  // ESCALA_MIN_CIRCUITO queda como está: no se leería.
+  var ESCALA_MIN_CIRCUITO = 0.6;
+  function achicarCircuitos(els, tipo, alto) {
+    if (!alto || tipo !== "boole" && tipo !== "tabla") return els;
+    var partes = {};
+    els.forEach(function (e) { var j = datosDe(e).junto; if (j) (partes[j] = partes[j] || []).push(e); });
+    Object.keys(partes).forEach(function (j) {
+      var parte = partes[j], c = cajaDe(parte), k = (alto - 1) / (c.y1 - c.y0);
+      if (k >= 1 || k < ESCALA_MIN_CIRCUITO) return;
+      var menos = (c.y1 - c.y0) * (1 - k);
+      els.forEach(function (e) { if (parte.indexOf(e) < 0 && caja(e).y0 >= c.y1 - 1) e.y -= menos; });
+      escalarHoja(parte, c.x0, c.y0, k);
+    });
+    return els;
+  }
+
   // Dibuja con el generador `tipo`. Si hay un dibujo vinculado (y no es `nueva`)
   // lo reemplaza en su lugar; si no, inserta uno nuevo en el centro de la vista.
   // El primer elemento del dibujo ("ancla") guarda las opciones y su distancia
@@ -32800,6 +32827,7 @@
       // se guarda en las opciones
       var ancho = window.__pizarraHojas && window.__pizarraHojas.anchoPara
         ? window.__pizarraHojas.anchoPara(todos.filter(function (e) { return !e.isDeleted; }), st, recien ? null : marcoAncla || "", ox) : 0;
+      var alto = ancho ? window.__pizarraHojas.altoPara(todos.filter(function (e) { return !e.isDeleted; }), st, recien ? null : marcoAncla || "") : 0;
       // al redibujar un gráfico de funciones en su lugar, el mismo ancho que tenía
       if (ancho && anchoAncla && Math.abs(anchoAncla - ancho) < 40) ancho = anchoAncla;
       var nuevos = [];
@@ -32824,7 +32852,7 @@
       });
         if (!w || !nuevos.length) return;
         if (!apretar && APRETAR.indexOf(tipo) >= 0 && cajaDe(nuevos).x1 > ox + w + 1) { dibujar(w, true); return; }
-        nuevos = acomodarEnHoja(nuevos, tipo, op, ox, w);
+        nuevos = achicarCircuitos(acomodarEnHoja(nuevos, tipo, op, ox, w), tipo, alto);
       };
       dibujar(ancho);
       // un recuadro que sobresale a la izquierda corre todo el dibujo nuevo al ponerlo
@@ -35034,7 +35062,7 @@
     GEN: GEN, ENUNCIADOS: ENUNCIADOS, dibujarEnunciado: dibujarEnunciado, tamTitulo: tamTitulo,
     medir: medir, base: base, texto: texto, trazo: trazo, expandirRaices: expandirRaices,
     dibujarBloqueF: dibujarBloqueF, medirItsF: medirItsF, dibujarItsF: dibujarItsF, caja: caja, cajaDe: cajaDe,
-    acomodarEnHoja: acomodarEnHoja, APRETAR: APRETAR, nuevoId: nuevoId, copiar: copiar, corteDe: corteDe, unidoDe: unidoDe,
+    generarConEnunciado: generarConEnunciado, acomodarEnHoja: acomodarEnHoja, achicarCircuitos: achicarCircuitos, APRETAR: APRETAR, nuevoId: nuevoId, copiar: copiar, corteDe: corteDe, unidoDe: unidoDe,
   };
 
   // ----------------------------------------------------------------- inicio

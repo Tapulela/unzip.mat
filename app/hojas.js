@@ -749,12 +749,23 @@
   // Ancho util para un dibujo de los generadores: si es nuevo (marcoId null), el de
   // la hoja del centro de la vista; si no, lo que queda en su hoja desde x. 0 si no
   // esta en una hoja.
-  function anchoPara(todos, st, marcoId, x) {
+  function hojaPara(todos, st, marcoId) {
     var z = st.zoom.value, cx = -st.scrollX + st.width / z / 2, cy = -st.scrollY + st.height / z / 2;
-    var f = hojasDe(todos).filter(function (h) { return marcoId === null ? adentro(h, cx, cy) : h.id === marcoId; })[0];
+    return hojasDe(todos).filter(function (h) { return marcoId === null ? adentro(h, cx, cy) : h.id === marcoId; })[0];
+  }
+  function anchoPara(todos, st, marcoId, x) {
+    var f = hojaPara(todos, st, marcoId);
     if (!f) return 0;
     var util = areaUtil(f, bandasDe(todos)), w = util.x1 - (marcoId === null ? util.x0 : Math.max(x, util.x0));
     return w > 0 ? w : 0;
+  }
+  // Alto util de esa hoja o de la siguiente, a la que puede pasar al repartir: el menor
+  // (la portada puede no tener cabecera ni pie). 0 si no esta en una hoja.
+  function altoPara(todos, st, marcoId) {
+    var f = hojaPara(todos, st, marcoId), bandas = bandasDe(todos);
+    if (!f) return 0;
+    var alto = function (h) { var u = areaUtil(h, bandas); return u.y1 - u.y0; };
+    return Math.max(0, Math.min(alto(f), alto(conDatos(f, { n: datosHoja(f).n + 1 }))));
   }
 
   // renglones: unidades { els, y0, y1 } (ordenadas por y0) cuya franja vertical se
@@ -2340,7 +2351,7 @@
     window.__pizarraHojas = {
       abrir: function () { panel.alternar(true); },
       cerrar: function () { if (panel.abierto) panel.alternar(false); },
-      lugarPara: lugarPara, anchoPara: anchoPara,
+      lugarPara: lugarPara, anchoPara: anchoPara, altoPara: altoPara,
       // para solucionario.js: crear hojas con los margenes del panel y saber su area util
       marco: marco, areaUtil: areaUtil, hojasDe: hojasDe, bandasDe: bandasDe, nuevasBandas: nuevasBandas,
       bandasDeHoja: bandasDeHoja,
