@@ -20988,7 +20988,9 @@
   // ------------------------------------------------ expresiones con matrices
   // nodos: { k: "val", v: { esc } | { mat } } (número o matriz ya reemplazada),
   // { k: "nom", n }, { k: "suma", s: "+"|"−", a, b }, { k: "prod", a, b, pegado },
-  // { k: "neg", a }, { k: "tras", a }, { k: "pot", a, n }, { k: "par", a }
+  // { k: "neg", a }, { k: "tras", a }, { k: "pot", a, n }, { k: "par", a },
+  // { k: "inv", a }, { k: "det", a }, { k: "adj", a, cof } (cof: Adj(A) es la
+  // matriz de cofactores, sin trasponer)
   function tokensM(t) {
     var s = String(t), i = 0, toks = [], m;
     while (i < s.length) {
@@ -21001,6 +21003,9 @@
       }
       if (c === "|") { toks.push({ t: "|" }); i++; continue; }
       if (/^[dD]et(?![a-z])/.test(r)) { toks.push({ t: "det" }); i += 3; continue; }
+      // d(A): otra forma de escribir el determinante
+      if (/^d\s*\(/.test(r)) { toks.push({ t: "det" }); i++; continue; }
+      if (/^[aA]dj(?![a-z])/.test(r)) { toks.push({ t: "adj" }); i += 3; continue; }
       if ((m = /^[A-Z](?:[₀-₉]+|_?\d+)?/.exec(r))) { toks.push({ t: "nom", v: normNombreM(m[0]) }); i += m[0].length; continue; }
       // inversa: A⁻¹, A^-1, A^(−1)
       if ((m = /^(?:⁻¹|\^\s*\(?\s*[-−–]\s*1\s*\)?)/.exec(r))) { toks.push({ t: "inv" }); i += m[0].length; continue; }
@@ -21032,7 +21037,7 @@
       var a = unario();
       for (;;) {
         if (ver() === "·") { i++; a = { k: "prod", a: a, b: unario() }; }
-        else if (ver() === "nom" || ver() === "(" || ver() === "det" || ver() === "|" && !barras) a = { k: "prod", a: a, b: unario(), pegado: true };
+        else if (ver() === "nom" || ver() === "(" || ver() === "det" || ver() === "adj" || ver() === "|" && !barras) a = { k: "prod", a: a, b: unario(), pegado: true };
         else if (ver() === "num" && a.k !== "val") fallaM("Escribí el número antes de la matriz: 2A (no A2)");
         else return a;
       }
@@ -21062,7 +21067,7 @@
         i++; barras--;
         return { k: "det", a: sinParM(d) };
       }
-      if (tk.t === "det") return { k: "det", a: sinParM(primario()) };
+      if (tk.t === "det" || tk.t === "adj") return { k: tk.t, a: sinParM(primario()) };
       if (tk.t === "(") {
         var antes = barras;
         barras = 0;
@@ -21087,6 +21092,7 @@
       case "prod": return textoNodoM(n.a) + (n.pegado && n.a.k === "val" && n.b.k === "nom" ? "" : " · ") + textoNodoM(n.b);
       case "neg": return "−" + textoNodoM(n.a);
       case "det": return "|" + textoNodoM(n.a) + "|";
+      case "adj": return "Adj(" + textoNodoM(n.a) + ")";
       case "tras": return textoNodoM(n.a) + "ᵗ";
       case "inv": return textoNodoM(n.a) + "⁻¹";
       case "pot": return textoNodoM(n.a) + subindice(String(n.n)).replace(/./g, function (c) { return "⁰¹²³⁴⁵⁶⁷⁸⁹".charAt("₀₁₂₃₄₅₆₇₈₉".indexOf(c)); });
@@ -21186,6 +21192,11 @@
     }, fr(0));
   }
 
+  // matriz de cofactores
+  function cofM(A) {
+    return mapM(A, function (x, i, j) { var d = detM(menorM(A, i, j)); return (i + j) % 2 ? frNeg(d) : d; });
+  }
+
   // valor de una operación entre valores ya calculados (o un aviso si no se puede)
   function operarM(n, va, vb) {
     var A = va && va.mat, B = vb && vb.mat, txa = n.a && deQueM(n.a), txb = n.b && deQueM(n.b);
@@ -21225,6 +21236,12 @@
       if (A.length !== A[0].length) fallaM("Solo las matrices cuadradas tienen determinante (" + txa + " es " + ordenM(A) + ")");
       return { esc: detM(A) };
     }
+    if (n.k === "adj") {
+      if (!A) fallaM("La adjunta es de una matriz, no de un número (" + textoNodoM(n) + ")");
+      if (A.length !== A[0].length) fallaM("Solo las matrices cuadradas tienen adjunta (" + txa + " es " + ordenM(A) + ")");
+      if (A.length < 2 || A.length > 3) fallaM("La adjunta se calcula para matrices de 2×2 y de 3×3 (" + txa + " es " + ordenM(A) + ")");
+      return { mat: n.cof ? cofM(A) : trasM(cofM(A)) };
+    }
     if (n.k === "tras") {
       if (!A) fallaM("Solo se trasponen matrices (" + textoNodoM(n) + ")");
       return { mat: trasM(A) };
@@ -21240,22 +21257,72 @@
     }
     return null;
   }
-  // reemplaza los nombres por sus matrices
-  function reemplazarNomM(n, defs) {
+  // la identidad: I (del orden de las matrices cuadradas que la acompañan en la
+  // fila) o I₂, I₃... Si hay una matriz llamada así en las filas, es esa.
+  function esIdentidadM(n, defs) { return n.k === "nom" && /^I[₁-₆]?$/.test(n.n) && !defs[n.n]; }
+  function ordenIdentidadM(arboles, defs) {
+    var ord = [];
+    var ver = function (n) {
+      var A = n.k === "nom" && defs[n.n];
+      if (A && A.length === A[0].length && ord.indexOf(A.length) < 0) ord.push(A.length);
+      if (n.a) ver(n.a);
+      if (n.b) ver(n.b);
+    };
+    arboles.forEach(ver);
+    return ord.length === 1 ? ord[0] : null;
+  }
+  // reemplaza los nombres por sus matrices (orden: el de la identidad I)
+  function reemplazarNomM(n, defs, orden) {
+    if (esIdentidadM(n, defs)) {
+      var o = n.n.length > 1 ? "₀₁₂₃₄₅₆".indexOf(n.n[1]) : orden;
+      if (!o) fallaM("No se sabe de qué orden es la identidad: escribí I₂, I₃... (I2, I3)");
+      return { k: "val", v: { mat: rangoM(o).map(function (i) { return rangoM(o).map(function (j) { return fr(i === j ? 1 : 0); }); }) }, nom: n.n };
+    }
     if (n.k === "nom") {
       if (!defs[n.n]) fallaM("No hay una matriz llamada " + n.n + " en las filas de arriba");
       return { k: "val", v: { mat: defs[n.n] }, nom: n.n };
     }
     var c = {};
     for (var k in n) c[k] = n[k];
-    if (n.a) c.a = reemplazarNomM(n.a, defs);
-    if (n.b) c.b = reemplazarNomM(n.b, defs);
+    if (n.a) c.a = reemplazarNomM(n.a, defs, orden);
+    if (n.b) c.b = reemplazarNomM(n.b, defs, orden);
     return c;
   }
   function evaluarM(n) {
     if (n.k === "val") return n.v;
     if (n.k === "par") return evaluarM(n.a);
     return operarM(n, n.a && evaluarM(n.a), n.b && evaluarM(n.b));
+  }
+
+  // Adj(A) con la notación elegida: la traspuesta de los cofactores, o los cofactores
+  function conNotacionM(n, cof) {
+    var c = Object.assign({}, n);
+    if (n.k === "adj") c.cof = cof;
+    if (n.a) c.a = conNotacionM(n.a, cof);
+    if (n.b) c.b = conNotacionM(n.b, cof);
+    return c;
+  }
+  function igualesM(u, v) {
+    if (!u.mat || !v.mat) return !u.mat && !v.mat && frCero(frRes(u.esc, v.esc));
+    return u.mat.length === v.mat.length && u.mat[0].length === v.mat[0].length &&
+      u.mat.every(function (f, i) { return f.every(function (x, j) { return frCero(frRes(x, v.mat[i][j])); }); });
+  }
+  // una igualdad para verificar: Adj(A) · A = A · Adj(A) = |A| · I. Completa r con
+  // lados: [{ arbol, conMatrices, valor }]
+  function leerIgualdadM(r, t, defs, op) {
+    if (r.nombre) fallaM("Una igualdad para verificar va sin nombre");
+    var partes = t.split("=");
+    if (partes.some(function (p) { return !p.trim(); })) fallaM("Falta un miembro de la igualdad");
+    var cof = op.notacionAdj === "cofactores";
+    r.lados = partes.map(function (p) { return { arbol: conNotacionM(parsearM(p), cof) }; });
+    var orden = ordenIdentidadM(r.lados.map(function (l) { return l.arbol; }), defs);
+    r.lados.forEach(function (l) { l.conMatrices = reemplazarNomM(l.arbol, defs, orden); });
+    r.conMatrices = true; // (se entendió: si falla al calcular, es que no se puede hacer)
+    r.lados.forEach(function (l) { l.valor = evaluarM(l.conMatrices); });
+  }
+  // texto de lo que pide la fila (una operación o una igualdad)
+  function textoPedidoM(r) {
+    return r.lados ? r.lados.map(function (l) { return textoNodoM(l.arbol); }).join(" = ") : textoNodoM(r.arbol);
   }
 
   function analizarMatrices(op) {
@@ -21279,16 +21346,19 @@
         r.tipo = "op";
         if (r.nombre && !/^[A-Z](?:[₀-₉]+)?$/.test(r.nombre)) r.errores.push("El nombre tiene que ser una letra mayúscula (M, X, A₁...)");
         try {
-          r.arbol = parsearM(t);
-          r.conMatrices = reemplazarNomM(r.arbol, defs);
-          r.valor = evaluarM(r.conMatrices);
-          if (r.valor.mat) r.mat = r.valor.mat;
+          if (t.indexOf("=") >= 0) leerIgualdadM(r, t, defs, op);
+          else {
+            r.arbol = conNotacionM(parsearM(t), op.notacionAdj === "cofactores");
+            r.conMatrices = reemplazarNomM(r.arbol, defs, ordenIdentidadM([r.arbol], defs));
+            r.valor = evaluarM(r.conMatrices);
+            if (r.valor.mat) r.mat = r.valor.mat;
+          }
         } catch (e) {
           if (e && e.errorM) r.errores.push(e.errorM); else throw e;
           // se entendió, pero los órdenes no permiten hacerla: se escribe por qué
           if (r.conMatrices) r.noOpera = e.errorM;
           // la inversa que no existe se muestra igual, hasta la fila de ceros
-          if (e.invFalla && sinParM(r.arbol).k === "inv") r.invFalla = e.invFalla;
+          if (e.invFalla && r.arbol && sinParM(r.arbol).k === "inv") r.invFalla = e.invFalla;
         }
         if (!r.nombre) r.etiqueta = "abcdefghijklmnopqrstuvwxyz".charAt(letra++ % 26) + ")";
       }
@@ -21427,6 +21497,9 @@
           var l = r(n.a);
           if (l.length === 1 && l[0].matriz && !l[0].exp) return [Object.assign({}, l[0], { delim: "|" })];
           return [TF("|")].concat(l, [TF("|")]);
+        case "adj":
+          var q = r(n.a);
+          return q.length === 1 && q[0].matriz && !q[0].exp ? [TF("Adj")].concat(q) : [TF("Adj(")].concat(q, [TF(")")]);
       }
       return [];
     }
@@ -21570,37 +21643,14 @@
         paso(num(det, color), nota("Resolver", TINTA));
       }
     }
-    // A⁻¹ = (1/|A|) · Adj(A): el determinante (por la primera fila), los
-    // cofactores Aᵢⱼ = (−1)ⁱ⁺ʲ · |Mᵢⱼ|, la adjunta (la traspuesta de los
-    // cofactores) y el producto por 1/|A|. Con la notación «cofactores», Adj(A)
-    // es la matriz de cofactores y la fórmula lleva Adj(A)ᵗ.
-    function bloqueAdjunta(A, lab, colorRes) {
-      var n = A.length, L = [], adjEsCof = op.notacionAdj === "cofactores";
-      var cD = COLOR_PROD_M, cC = COLOR_ESCALAR_M, cT = COLOR_TRAS_M, cF = COLOR_SUMA_M;
-      var tit = LnF(null, null, [TF("Inversa de " + lab + " con el determinante y la adjunta", GUIA)]);
-      tit.sub = true; tit.libre = true;
-      L.push(tit);
-      var inv = [TF(lab), SupF("−1")], barras = [TF("|" + lab + "|")];
-      var adjTx = "Adj(" + lab + ")", cofTx = "Cof(" + lab + ")";
-      // la fórmula en su renglón
-      L.push(LnF(inv, "=", [FrF("1", "|" + lab + "|"), TF(" · " + adjTx)].concat(adjEsCof ? [SupF("t")] : [])));
-      // 1) el determinante
-      var det = detM(A), prod = function (a, b, par) { return num(a, null, par).concat([TF(" · ")], num(b, null, true)); };
-      var lD = lineasDet(A, lab);
-      lD[0].nota = nota("Calcular el determinante", cD);
-      lD[0].sub = true;
-      lD.forEach(function (l) { L.push(l); });
-      if (frCero(det)) {
-        L.push(libreF(LnF(null, null, [TF("|" + lab + "| = 0: " + lab + " no es invertible (no tiene inversa).", COLOR_MAL)])));
-        return { L: L, inv: null };
-      }
-      // 2) los cofactores
+    // la matriz de cofactores (tx: su nombre): los menores con su signo, la cuenta
+    // de cada uno y el resultado
+    function lineasCof(A, tx, color) {
+      var n = A.length, L = [], cC = COLOR_ESCALAR_M;
+      var prod = function (a, b, par) { return num(a, null, par).concat([TF(" · ")], num(b, null, true)); };
       var signo = function (i, j) { return (i + j) % 2 ? "−" : "+"; };
-      var cof = A.map(function (f, i) {
-        return f.map(function (x, j) { var d = detM(menorM(A, i, j)); return (i + j) % 2 ? frNeg(d) : d; });
-      });
       var cofIt = function (f) { return MatrizF(A.map(function (fila, i) { return fila.map(function (x, j) { return f(i, j); }); })); };
-      var lC = LnF([TF(adjEsCof ? adjTx : cofTx)], "=", [cofIt(function (i, j) {
+      var lC = LnF([TF(tx)], "=", [cofIt(function (i, j) {
         var M = menorM(A, i, j);
         return [TF(signo(i, j), cC)].concat(n === 2 ? num(M[0][0], null, true) : [detIt(M)]);
       })], nota(["Cofactores: Aᵢⱼ = (−1)ⁱ⁺ʲ · |Mᵢⱼ|", "(sin la fila i ni la columna j)"], cC));
@@ -21612,7 +21662,46 @@
           return [TF(signo(i, j), cC), TF("(")].concat(prod(M[0][0], M[1][1]), [TF(" − ")], prod(M[0][1], M[1][0], true), [TF(")")]);
         })], nota("Determinantes de 2×2", TINTA)));
       }
-      L.push(LnF(null, "=", [matriz(cof)], nota("Resolver", TINTA)));
+      L.push(LnF(null, "=", [matriz(cofM(A), color)], nota("Resolver", TINTA)));
+      return L;
+    }
+    // Adj(A) sola: los cofactores y, si no son ya la adjunta, la traspuesta
+    function bloqueSoloAdj(A, lab, cofs, color) {
+      var tit = libreF(LnF(null, null, [TF("Adjunta de " + lab, GUIA)]));
+      tit.sub = true;
+      if (cofs) return [tit].concat(lineasCof(A, "Adj(" + lab + ")", color));
+      var l1 = LnF([TF("Adj(" + lab + ")")], "=", [TF("Cof(" + lab + ")"), SupF("t")]);
+      l1.sub = true;
+      return [tit].concat(lineasCof(A, "Cof(" + lab + ")"), [l1,
+        LnF(null, "=", [matriz(trasM(cofM(A)), color || COLOR_TRAS_M)], nota(["Trasponer: las filas", "pasan a ser columnas"], COLOR_TRAS_M))]);
+    }
+    // A⁻¹ = (1/|A|) · Adj(A): el determinante (por la primera fila), los
+    // cofactores Aᵢⱼ = (−1)ⁱ⁺ʲ · |Mᵢⱼ|, la adjunta (la traspuesta de los
+    // cofactores) y el producto por 1/|A|. Con la notación «cofactores», Adj(A)
+    // es la matriz de cofactores y la fórmula lleva Adj(A)ᵗ.
+    function bloqueAdjunta(A, lab, colorRes) {
+      var L = [], adjEsCof = op.notacionAdj === "cofactores";
+      var cD = COLOR_PROD_M, cT = COLOR_TRAS_M, cF = COLOR_SUMA_M;
+      var tit = LnF(null, null, [TF("Inversa de " + lab + " con el determinante y la adjunta", GUIA)]);
+      tit.sub = true; tit.libre = true;
+      L.push(tit);
+      var inv = [TF(lab), SupF("−1")];
+      var adjTx = "Adj(" + lab + ")", cofTx = "Cof(" + lab + ")";
+      // la fórmula en su renglón
+      L.push(LnF(inv, "=", [FrF("1", "|" + lab + "|"), TF(" · " + adjTx)].concat(adjEsCof ? [SupF("t")] : [])));
+      // 1) el determinante
+      var det = detM(A);
+      var lD = lineasDet(A, lab);
+      lD[0].nota = nota("Calcular el determinante", cD);
+      lD[0].sub = true;
+      lD.forEach(function (l) { L.push(l); });
+      if (frCero(det)) {
+        L.push(libreF(LnF(null, null, [TF("|" + lab + "| = 0: " + lab + " no es invertible (no tiene inversa).", COLOR_MAL)])));
+        return { L: L, inv: null };
+      }
+      // 2) los cofactores
+      var cof = cofM(A);
+      lineasCof(A, adjEsCof ? adjTx : cofTx).forEach(function (l) { L.push(l); });
       // 3) la adjunta (traspuesta)
       var adj = trasM(cof), adjCol = MatrizF(adj.map(function (f) { return f.map(function (v) { return num(v, cT); }); }));
       var lA = LnF(adjEsCof ? [TF(adjTx), SupF("t")] : [TF(adjTx)], "=", adjEsCof ? [adjCol] : [TF(cofTx), SupF("t"), TF(" = "), adjCol],
@@ -21661,14 +21750,51 @@
       return { L: L, inv: gj.inv };
     }
 
+    // las adjuntas ya calculadas en el dibujo (nombre de la matriz -> true): no se
+    // vuelven a desarrollar, se reemplazan por su matriz
+    var adjHechas = {};
+    function ponerAdjHechas(n, raiz) {
+      if (n.k === "adj" && !raiz && n.a.nom && adjHechas[n.a.nom]) return { k: "val", v: evaluarM(n) };
+      var c = Object.assign({}, n);
+      if (n.a) c.a = ponerAdjHechas(n.a);
+      if (n.b) c.b = ponerAdjHechas(n.b);
+      return c;
+    }
+    // una igualdad para verificar: se desarrolla cada miembro y se comparan
+    function verificacion(r) {
+      var L = [], dets = {};
+      var igualA = function (lados) { return lados.map(function (l) { return igualesM(lados[0].valor, l.valor); }); };
+      r.lados.forEach(function (l) {
+        // (un miembro que es una sola matriz o un número también se escribe)
+        var d = desarrollo({ arbol: l.arbol, conMatrices: l.conMatrices, color: r.color, dets: dets });
+        d[0].sub = true;
+        d.forEach(function (x) { L.push(x); });
+      });
+      var mal = igualA(r.lados).indexOf(false), tx = function (l) { return its(l.arbol); };
+      var cierre = [];
+      if (mal < 0) r.lados.forEach(function (l, i) { cierre = cierre.concat(i ? [TF(" = ")] : [TF("∴ ")], tx(l)); });
+      else cierre = [TF("∴ No se verifica: ")].concat(tx(r.lados[0]), [TF(" ≠ ")], tx(r.lados[mal]));
+      var fin = libreF(LnF(null, null, cierre.concat([TF(" "), MarcaF(mal < 0)])));
+      fin.sub = true;
+      L.push(fin);
+      // con Adj(A) = cofactores, las propiedades de la adjunta son con Adj(A)ᵗ
+      if (mal >= 0 && op.notacionAdj === "cofactores") {
+        var otra = r.lados.map(function (l) { return { valor: evaluarM(conNotacionM(l.conMatrices, false)) }; });
+        if (igualA(otra).indexOf(false) < 0) L.push(libreF(LnF(null, null, [TF("(Con Adj(A) = cofactores, se verifica escribiendo Adj(A)ᵗ.)", GUIA)])));
+      }
+      return L;
+    }
+
     // el desarrollo de una operación: lista de renglones (LnF)
     function desarrollo(r) {
-      var L = [], arbol = r.conMatrices, izq = its(r.arbol), dets = {};
+      var L = [], arbol = ponerAdjHechas(r.conMatrices, true), izq = its(r.arbol), dets = r.dets || {};
       if (r.nombre) izq = [TF(r.nombre + " = ")].concat(izq);
       // 1) se reemplazan las matrices (salvo si es solo la inversa de una matriz:
       // ahí empieza directamente Gauss-Jordan)
       var soloInv = arbol.k === "inv" && sinParM(arbol.a).k === "val" && !r.nombre;
-      if (!soloInv) L.push(LnF(izq, "=", its(arbol)));
+      // (lo mismo con la adjunta sola de una matriz con nombre)
+      var soloAdj = arbol.k === "adj" && arbol.a.nom && !r.nombre;
+      if (!soloInv && !soloAdj) L.push(LnF(izq, "=", its(arbol)));
       for (var vuelta = 0; vuelta < 60; vuelta++) {
         var n = siguiente(arbol);
         if (!n) break;
@@ -21695,6 +21821,20 @@
           var vuelve = LnF(izq, "=", its(arbol));
           vuelve.sub = true;
           L.push(vuelve);
+          continue;
+        }
+        if (n.k === "adj") {
+          var nomJ = sinParM(n.a).nom, labJ = nomJ || "M", raizJ = arbol === n;
+          var bj = bloqueSoloAdj(A, labJ, n.cof, raizJ && op.colorResultado ? r.color : null);
+          if (!nomJ) bj.splice(1, 0, LnF([TF("M")], "=", [matriz(A)]));
+          bj.forEach(function (l) { L.push(l); });
+          if (nomJ) adjHechas[nomJ] = true;
+          arbol = cambiar(arbol, n, nuevo);
+          if (raizJ) break;
+          arbol = ponerAdjHechas(arbol);
+          var sigueJ = LnF(izq, "=", its(arbol));
+          sigueJ.sub = true;
+          L.push(sigueJ);
           continue;
         }
         if (n.k === "det") {
@@ -21783,7 +21923,7 @@
       return L;
     }
 
-    var api = { num: num, matriz: matriz, nota: nota, ampliada: ampliada, bloqueInversa: bloqueInversa, desarrollo: desarrollo };
+    var api = { num: num, matriz: matriz, nota: nota, ampliada: ampliada, bloqueInversa: bloqueInversa, desarrollo: desarrollo, verificacion: verificacion };
     return api;
   }
   // las matrices dadas, una al lado de la otra (cortando el renglón si no entran).
@@ -21811,6 +21951,16 @@
     return y + lh * 0.4;
   }
 
+  // consigna cuando solo se piden inversas: nombra el método que se usa en todas
+  // (la adjunta es de 2×2 a 3×3: con otro orden se sigue con Gauss-Jordan)
+  function consignaInversas(ops, op) {
+    var adj = op.metodoInv === "adjunta", mats = ops.map(function (r) {
+      return r.arbol && sinParM(r.arbol).k === "inv" ? r.mat || r.invFalla : null;
+    });
+    if (!mats.length || !mats.every(function (A) { return A && (!adj || A.length === 2 || A.length === 3); })) return null;
+    return "Encontrar la inversa " + (adj ? "por la adjunta:" : "por Gauss-Jordan:");
+  }
+
   function generarMatrices(op, ox, oy, agregar) {
     var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20, lh = tam * fuente.lh;
     var y = oy, filas = analizarMatrices(op), sangria = Math.round(tam * 2);
@@ -21834,10 +21984,13 @@
         agregarEn(texto(ox, y, (defs.length > 1 ? "Dadas las matrices:" : "Dada la matriz:"), tamE, fuente, TINTA, "left")); y += lhE * 1.2;
         y = bandaMatrices(P, op, defs, ox, y, agregarEn, false);
       }
-      agregarEn(texto(ox, y, "Calcular:", tamE, fuente, TINTA, "left")); y += lhE;
+      // con igualdades para verificar, cada inciso lleva su verbo y su renglón
+      var conVerbo = opsVal.some(function (r) { return r.lados; });
+      if (!conVerbo) { agregarEn(texto(ox, y, consignaInversas(opsVal, op) || "Calcular:", tamE, fuente, TINTA, "left")); y += lhE; }
       var xo = ox + tam, filaW = tam * 40;
       opsVal.forEach(function (r) {
-        var t = (r.etiqueta && (op.numerar || practica) ? r.etiqueta + " " : "") + (r.nombre ? r.nombre + " = " : "") + textoNodoM(r.arbol);
+        var t = (r.etiqueta && (op.numerar || practica) ? r.etiqueta + " " : "") + (conVerbo ? (r.lados ? "Verificar que " : "Calcular ") : "") + (r.nombre ? r.nombre + " = " : "") + textoPedidoM(r);
+        if (conVerbo && xo > ox + tam) { xo = ox + tam; y += lhE; }
         var w = medir(t, tamE, fuente);
         if (xo > ox + tam && xo + w > ox + filaW) { xo = ox + tam; y += lhE; }
         agregarEn(texto(xo, y, t, tamE, fuente, TINTA, "left"));
@@ -21856,7 +22009,7 @@
         nuevoPaso();
         var xn = ox;
         if (r.etiqueta && op.numerar) { agregar(texto(ox, y, r.etiqueta, tam, fuente, TINTA, "left")); xn = ox + sangria; }
-        agregar(texto(xn, y, (r.nombre ? r.nombre + " = " : "") + textoNodoM(r.arbol), tam, fuente, TINTA, "left"));
+        agregar(texto(xn, y, (r.nombre ? r.nombre + " = " : "") + textoPedidoM(r), tam, fuente, TINTA, "left"));
         y += lh * 1.1;
         if (r.invFalla) {
           // la inversa que no existe: Gauss-Jordan hasta que falta el pivote
@@ -21871,7 +22024,7 @@
         return;
       }
       if (r.errores.length) return;
-      var x = ox, L = desarrollo(r);
+      var x = ox, L = r.lados ? P.verificacion(r) : desarrollo(r);
       if (r.etiqueta && op.numerar) {
         // a la altura del medio del primer renglón (las matrices lo hacen alto)
         var ar = Math.max(medirItsF(L[0].der, tam, fuente).ar, (Array.isArray(L[0].izq) ? medirItsF(L[0].izq, tam, fuente).ar : 0));
@@ -22348,6 +22501,7 @@
         return { k: "val", v: { mat: defs[x.n] }, nom: x.n };
       }
       if (x.k === "det") fallaM("Acá no se puede usar el determinante (está en «Operaciones con matrices»)");
+      if (x.k === "adj") fallaM("Acá no se puede usar la adjunta (está en «Operaciones con matrices»)");
       if (x.k === "inv") fallaM("Acá no se puede usar la inversa (está en «Operaciones con matrices»)");
       if (x.k === "pot") {
         if (x.n < 1 || x.n > 4) fallaM("El exponente tiene que ser 1, 2, 3 o 4");
@@ -25764,13 +25918,14 @@
       placeholder: "Ej: 1 0; 2 −1   o   C · (A + B)",
       nombreFila: { porDefecto: nombreMatriz, titulo: "Nombre de la matriz: A, B, C... En una operación, vacío para numerarla a), b)... o un nombre (M) para usarla abajo" },
       simbolos: [[";", "; ", "Nueva fila de la matriz"], ["·", " · ", "Producto (también . o *)"], ["−", " − ", "Resta"],
-        ["( )", "()", "Paréntesis"], ["Aᵗ", "ᵗ", "Traspuesta (también A^t o A')"], ["A⁻¹", "⁻¹", "Inversa, por Gauss-Jordan (también A^-1)"], ["A²", "²", "Potencia (también A^2)"],
-        ["|A|", "|", "Barra del determinante: |A| (también det(A))"]],
+        ["( )", "()", "Paréntesis"], ["Aᵗ", "ᵗ", "Traspuesta (también A^t o A')"], ["A⁻¹", "⁻¹", "Inversa (también A^-1); el método se elige arriba"], ["A²", "²", "Potencia (también A^2)"],
+        ["|A|", "|", "Barra del determinante: |A| (también det(A) o d(A))"],
+        ["Adj", "Adj(", "Adjunta: Adj(A)"], ["I", "I", "Matriz identidad (I, o I3 para indicar el orden)"], ["=", " = ", "Igualdad para verificar: A · B = B · A"]],
       ayuda: "Cada fila es una matriz o una operación con las matrices de arriba. Una matriz se escribe por filas: " +
         "los elementos separados con espacios (o con coma y espacio) y las filas con punto y coma: 1 0; 2 −1 " +
         "(también entre paréntesis o corchetes). Los elementos pueden ser enteros, fracciones (1/2) o decimales. " +
         "Operaciones: suma y resta (A − B), producto por un escalar (2C o 2 · C), producto de matrices (C · (A + B), " +
-        "C.(A+B) o CA), traspuesta (Aᵗ, A^t o A'), potencia (A², A^3) e inversa (A⁻¹ o A^-1, por Gauss-Jordan: (A | I) ~ … ~ (I | A⁻¹), con la operación de filas de cada paso; si no es invertible se muestra dónde falta el pivote), con paréntesis. El determinante es |A| o det(A), solo o en una operación (|A · B|, 2 · |A|, |A| · A⁻¹); el método se elige arriba: cofactores, Sarrus o triangulación. Una operación sin nombre se " +
+        "C.(A+B) o CA), traspuesta (Aᵗ, A^t o A'), potencia (A², A^3) e inversa (A⁻¹ o A^-1), con paréntesis. El método de la inversa se elige arriba: Gauss-Jordan, (A | I) ~ … ~ (I | A⁻¹), con la operación de filas de cada paso, o determinante y adjunta, A⁻¹ = (1/|A|) · Adj(A), para 2×2 y 3×3. La adjunta es Adj(A), para 2×2 y 3×3, y la identidad es I (o I2, I3... si hay que indicar el orden). Con «=» se verifica una igualdad, de dos o más miembros: Adj(A) · A = A · Adj(A) = |A| · I. El determinante es |A|, det(A) o d(A), solo o en una operación (|A · B|, 2 · |A|, |A| · A⁻¹); el método se elige arriba: cofactores, Sarrus o triangulación. Una operación sin nombre se " +
         "numera a), b), c)...; con nombre (M) se escribe M = ... y se puede usar en las filas de abajo. Se resuelve " +
         "una operación por vez: primero los paréntesis, después los productos y al final las sumas y restas, con " +
         "la cuenta de cada elemento antes del resultado. Si los órdenes no permiten la operación, se avisa en la fila. " +
@@ -25786,10 +25941,9 @@
           ui.chk("Escribir la cuenta de cada elemento antes del resultado", "detallar");
           ui.chk("Escribir qué se hace en cada paso", "notas");
           ui.seg("Inversa", "metodoInv", [["gauss", "Gauss-Jordan"], ["adjunta", "Determinante y adjunta", "A⁻¹ = (1/|A|) · Adj(A), hasta 3×3"]], true);
-          if (op.metodoInv === "adjunta") {
-            ui.seg("Adjunta", "notacionAdj", [["traspuesta", "Adj(A) = Cof(A)ᵗ", "La adjunta es la traspuesta de la matriz de cofactores: A⁻¹ = (1/|A|) · Adj(A)"],
-              ["cofactores", "Adj(A) = cofactores", "La adjunta es la matriz de cofactores: A⁻¹ = (1/|A|) · Adj(A)ᵗ"]]);
-          }
+          // (también para Adj(A) escrita en una fila)
+          ui.seg("Adjunta", "notacionAdj", [["traspuesta", "Adj(A) = Cof(A)ᵗ", "La adjunta es la traspuesta de la matriz de cofactores: A⁻¹ = (1/|A|) · Adj(A)"],
+            ["cofactores", "Adj(A) = cofactores", "La adjunta es la matriz de cofactores: A⁻¹ = (1/|A|) · Adj(A)ᵗ"]]);
           ui.seg("Determinante", "metodoDet", [["cofactores", "Cofactores", "Por la primera fila (hasta 4×4; las más grandes se triangulan)"],
             ["sarrus", "Sarrus", "Solo para 3×3 (las de 4×4 o más se triangulan)"],
             ["triangular", "Triangulación", "Con operaciones de filas: el producto de la diagonal. Para cualquier orden"]]);
@@ -26466,9 +26620,16 @@
         ej("Con fracciones", "Elementos racionales: 1/2 A + B", { filas: fm(
           [["A", "1/2 −1; 2/3 4"], ["B", "1 1/4; −1/3 0"]], ["1/2 A + B", "A · B"]) }),
         ej("Matriz inversa", "Gauss-Jordan con matrices de 2×2 y de 3×3", { filas: fm(
-          [["A", "2 1; 5 3"], ["B", "1 2 0; 0 1 1; 1 0 1"]], ["A⁻¹", "B⁻¹", "(2A)⁻¹"]) }),
+          [["A", "2 1; 5 3"], ["B", "1 2 0; 0 1 1; 1 0 1"]], ["A⁻¹", "B⁻¹", "(2A)⁻¹"]), metodoInv: "gauss" }),
+        // (los resultados, sin rojo: parece un error)
+        ej("Inversa por la adjunta", "A⁻¹ = (1/|A|) · Adj(A), con matrices de 2×2 y de 3×3", { filas: fm(
+          [["A", "−3 2; 1 0"], ["B", "1 −1; 4 −5"], ["C", "1 0 0; 1 1 2; 3 1 4"], ["D", "1 2 3; 2 3 4; 1 5 7"]], []).concat(
+          ["A⁻¹", "B⁻¹", "C⁻¹", "D⁻¹"].map(function (t, i) { return { nombre: "", texto: t, color: COLORES[[0, 2, 3, 4][i]] }; })), metodoInv: "adjunta" }),
+        ej("Propiedad de la adjunta", "Adj(A) y Adj(A) · A = A · Adj(A) = |A| · I", { filas: filasEj([
+          { nombre: "A", texto: "1 2 3; 2 3 4; 1 5 7" }, { nombre: "", texto: "Adj(A)", color: COLORES[2] },
+          { nombre: "", texto: "Adj(A) · A = A · Adj(A) = |A| · I", color: COLORES[3] }]), notacionAdj: "traspuesta" }),
         ej("Matriz no invertible", "A = (1 2; 2 4): queda una fila de ceros", { filas: fm(
-          [["A", "1 2; 2 4"], ["B", "0 1; 1 0"]], ["B⁻¹", "A⁻¹"]) }),
+          [["A", "1 2; 2 4"], ["B", "0 1; 1 0"]], ["B⁻¹", "A⁻¹"]), metodoInv: "gauss" }),
         ej("Determinantes", "|A|, |B| y |A · B| = |A| · |B|", { filas: fm(
           [["A", "2 1 −1; 0 3 2; 1 −2 4"], ["B", "1 0 2; −1 1 0; 3 1 1"]], ["|A|", "|B|", "|A · B|", "|A| · |B|"]) }),
         ej("Determinantes en una operación", "|A|², |2A| y |A| · A⁻¹", { filas: fm(

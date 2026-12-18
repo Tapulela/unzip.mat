@@ -167,15 +167,20 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   A⁻¹ = (1/|A|) · Adj(A), con el determinante desarrollado por la primera fila, los
   cofactores Aᵢⱼ = (−1)ⁱ⁺ʲ · |Mᵢⱼ| con los menores dibujados, la traspuesta y el producto
   por 1/|A|; si |A| = 0, no es invertible). Para la adjunta hay dos notaciones:
-  Adj(A) = Cof(A)ᵗ, o Adj(A) = cofactores y la fórmula con Adj(A)ᵗ. El determinante (`|A|` o
-  `det(A)`) va solo o en una operación (`|A · B|`, `2 · |A|`, `|A| · A⁻¹`), con el método que se
+  Adj(A) = Cof(A)ᵗ, o Adj(A) = cofactores y la fórmula con Adj(A)ᵗ. Si solo se piden inversas,
+  el enunciado nombra el método («Encontrar la inversa por la adjunta: a) A⁻¹ …»). La adjunta
+  va también como operación, `Adj(A)` (2×2 y 3×3), y la identidad es `I` (del orden de las matrices de
+  la fila) o `I2`, `I3`… Con «=» se verifica una igualdad de dos o más miembros
+  (`Adj(A) · A = A · Adj(A) = |A| · I`): se desarrolla cada uno y se concluye si se cumple; una
+  adjunta ya calculada arriba no se repite. El determinante (`|A|`, `det(A)` o
+  `d(A)`) va solo o en una operación (`|A · B|`, `2 · |A|`, `|A| · A⁻¹`), con el método que se
   elija: cofactores por la primera fila (hasta 4×4), Sarrus (3×3, con las diagonales dibujadas) o
   triangulación; donde el método no llega, se triangula. Vale también para la inversa por
   adjunta. Se resuelve una operación por vez (paréntesis, productos, sumas y restas), con la cuenta de cada
   elemento antes del resultado (elemento a elemento, por el escalar o fila por columna) y
   la nota de cada paso en el color de lo aplicado; si los órdenes no lo permiten, la fila
   lo avisa y en el dibujo se escribe por qué no se puede. Tiene ejemplos (operaciones
-  combinadas, órdenes distintos, traspuesta y potencia, fracciones, una operación
+  combinadas, órdenes distintos, traspuesta y potencia, fracciones, la inversa por cada método, la propiedad de la adjunta, una operación
   imposible) y «Practicar»: fácil (sumas, restas y escalar con dos matrices de 2×2),
   media (tres de 2×2, producto y paréntesis) y difícil (2×3 y 3×2, producto en los dos
   sentidos, traspuesta y potencia); los tres terminan con un determinante (2×2, 2×2 combinado
