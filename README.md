@@ -155,7 +155,7 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   (Unidad 7)» (Formas y operaciones, Raíces n-ésimas). Al elegir uno se abre el panel
   con ese generador. Arriba del menú, un botón muestra la materia («Matemática discreta») y
   ofrece cambiar a la otra («Álgebra lineal»); cada materia tiene sus secciones (en
-  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan) y «Otros» está en las
+  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer) y «Otros» está en las
   dos. La materia elegida se recuerda (`localStorage`, `pizarra-materia`).
   **Operaciones con matrices**: cada fila es una matriz con su nombre (`1 0; 2 −1`: filas
   con «;», elementos con espacios; enteros, fracciones o decimales) o una operación con
@@ -166,8 +166,10 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   elige en el panel («Inversa»): Gauss-Jordan o «Determinante y adjunta» (hasta 3×3:
   A⁻¹ = (1/|A|) · Adj(A), con el determinante desarrollado por la primera fila, los
   cofactores Aᵢⱼ = (−1)ⁱ⁺ʲ · |Mᵢⱼ| con los menores dibujados, la traspuesta y el producto
-  por 1/|A|; si |A| = 0, no es invertible). Para la adjunta hay dos notaciones:
-  Adj(A) = Cof(A)ᵗ, o Adj(A) = cofactores y la fórmula con Adj(A)ᵗ. Si solo se piden inversas,
+  por 1/|A|; si |A| = 0, no es invertible). El método para hallar la adjunta
+  se elige en «Adj(A) =»: Cof(A)ᵗ (los cofactores y después trasponer), Cof(Aᵗ) (trasponer y después los
+  cofactores; da la misma matriz) o Cof(A), para quien llama adjunta a la matriz de cofactores: la
+  fórmula lleva Adj(A)ᵗ. Si solo se piden inversas,
   el enunciado nombra el método («Encontrar la inversa por la adjunta: a) A⁻¹ …»). La adjunta
   va también como operación, `Adj(A)` (2×2 y 3×3), y la identidad es `I` (del orden de las matrices de
   la fila) o `I2`, `I3`… Con «=» se verifica una igualdad de dos o más miembros
@@ -210,6 +212,14 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   tener números. Si con el dato no alcanza lo avisa y, si se podría cambiando un solo elemento, dice
   cuál (suele ser un error al copiar). «Practicar»: fácil (una propiedad por inciso), media (dos) y
   difícil (también columnas, traspuesta y determinantes nulos).
+  **Rango de una matriz**: cada fila es una matriz de cualquier orden (hasta 6×6) y se calcula su
+  rango con el método elegido: Gauss (se escalona, con la operación de filas de cada paso, y se
+  cuentan las filas no nulas), Gauss-Jordan (hasta la escalonada reducida) o menores (los
+  determinantes de mayor a menor orden hasta encontrar uno distinto de 0). En los menores, una
+  línea nula o dos proporcionales (F₂ = 2F₁) alcanzan para ver que el determinante es 0; se puede
+  desmarcar para calcularlos todos. Si habría que mostrar más de 12 menores nulos, se escalona.
+  «Practicar»: fácil (una de 3×3), media (una de 3×3 y una de 3×4) y difícil (una de 4×4 y una de
+  3×5 o 4×3).
   **Matrices invertibles con parámetro**: «encontrar los valores de λ para los cuales la matriz
   es invertible». Cada fila es una matriz de 2×2 a 4×4 con un parámetro (`λ−1 −4; −2 λ+1`; sirve
   λ, `lambda` u otra minúscula, y elementos como `2λ`, `λ²`, `λ/2`). Se calcula el determinante
@@ -246,6 +256,13 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   en cada ecuación. Tiene ejemplos de cada caso. «Practicar»: fácil (2×2),
   media (3×3) y difícil (infinitas soluciones, sin solución o 4×3); los datos de la solución
   son enteros.
+  **Regla de Cramer**: los sistemas se escriben igual (hasta 4 × 4). Se arman A y B, se calcula
+  |A| y se dice si la regla permite obtener una solución única; si |A| ≠ 0, para cada incógnita
+  se calcula |Aₓ| (A con B en la columna de x, en color) y x = |Aₓ| / |A|. Si |A| = 0 o A no es
+  cuadrada, se avisa que no se puede aplicar y, si está marcado, se sigue con Gauss-Jordan. Se
+  elige el método del determinante (cofactores, Sarrus o triangulación; los de 4×4 se triangulan) y
+  la notación (|A|, |Aₓ| o Δ, Δₓ). Opcional: clasificar y verificar. «Practicar»: fácil
+  (2×2) y media (3×3), con solución entera, y difícil (3×3 con fracciones en la solución o con |A| = 0).
   Uno de los generadores de Matemática discreta genera una recta real con intervalos (fracciones, π, √, ∞, uniones). Se inserta como elementos nativos agrupados
   (flecha, marcas, rayado, corchetes/paréntesis y textos), así que se sincroniza
   con la sala y se puede editar. Las opciones quedan en `customData` del grupo:
