@@ -6793,8 +6793,14 @@
             dibujarItsF(celda, x + mz.xs[j] + (al === "d" ? sobra : al === "i" ? 0 : sobra / 2), topM + mz.filas[i].y, c, tam, fuente, agregar);
           });
         });
-        if (it.delim !== "" && it.delim !== "{") trazoParenF(it.delim || ")", x + mz.w - mz.pw, topM - 3, topM + mz.alto + 3, mz.pw, c, agregar);
+        if (it.delim !== "" && it.delim !== "{" && !it.abierta) trazoParenF(it.delim || ")", x + mz.w - mz.pw, topM - 3, topM + mz.alto + 3, mz.pw, c, agregar);
         if (mz.xBarra !== null) agregar(trazo([[x + mz.xBarra, topM - 2], [x + mz.xBarra, topM + mz.alto + 2]], { strokeColor: c, strokeWidth: 1.5 }));
+        // diagonales { de: [fila, columna], a, color }: las de la regla de Sarrus
+        (it.diagonales || []).forEach(function (dg) {
+          var pto = function (q) { return [x + mz.xs[q[1]] + mz.cols[q[1]] / 2, topM + mz.filas[q[0]].y]; };
+          var a = pto(dg.de), b = pto(dg.a), ex = (b[0] - a[0]) * 0.12, ey = (b[1] - a[1]) * 0.12;
+          agregar(trazo([[a[0] - ex, a[1] - ey], [b[0] + ex, b[1] + ey]], { strokeColor: dg.color, strokeWidth: 1.5 }));
+        });
         // tacharFC { i, j, color }: una raya sobre la fila i y otra sobre la columna j
         if (it.tacharFC) {
           var tfc = it.tacharFC, yFC = topM + mz.filas[tfc.i].y, xFC = x + mz.xs[tfc.j] + mz.cols[tfc.j] / 2, pFC = { strokeColor: tfc.color, strokeWidth: 2 };
@@ -20993,6 +20999,8 @@
         if (!v) fallaM("No entiendo el número «" + m[0] + "»");
         toks.push({ t: "num", v: v }); i += m[0].length; continue;
       }
+      if (c === "|") { toks.push({ t: "|" }); i++; continue; }
+      if (/^[dD]et(?![a-z])/.test(r)) { toks.push({ t: "det" }); i += 3; continue; }
       if ((m = /^[A-Z](?:[₀-₉]+|_?\d+)?/.exec(r))) { toks.push({ t: "nom", v: normNombreM(m[0]) }); i += m[0].length; continue; }
       // inversa: A⁻¹, A^-1, A^(−1)
       if ((m = /^(?:⁻¹|\^\s*\(?\s*[-−–]\s*1\s*\)?)/.exec(r))) { toks.push({ t: "inv" }); i += m[0].length; continue; }
@@ -21012,7 +21020,7 @@
     return toks;
   }
   function parsearM(t) {
-    var toks = tokensM(t), i = 0;
+    var toks = tokensM(t), i = 0, barras = 0; // barras: si hay un |A| sin cerrar
     if (!toks.length) fallaM("Escribí una matriz o una operación");
     function ver() { return toks[i] && toks[i].t; }
     function expr() {
@@ -21024,7 +21032,7 @@
       var a = unario();
       for (;;) {
         if (ver() === "·") { i++; a = { k: "prod", a: a, b: unario() }; }
-        else if (ver() === "nom" || ver() === "(") a = { k: "prod", a: a, b: unario(), pegado: true };
+        else if (ver() === "nom" || ver() === "(" || ver() === "det" || ver() === "|" && !barras) a = { k: "prod", a: a, b: unario(), pegado: true };
         else if (ver() === "num" && a.k !== "val") fallaM("Escribí el número antes de la matriz: 2A (no A2)");
         else return a;
       }
@@ -21045,10 +21053,22 @@
       i++;
       if (tk.t === "num") return { k: "val", v: { esc: tk.v } };
       if (tk.t === "nom") return { k: "nom", n: tk.v };
+      // determinante: |A| o det(A)
+      if (tk.t === "|") {
+        if (barras) fallaM("Falta algo dentro de las barras, o hay un determinante dentro de otro: escribilo con det( )");
+        barras++;
+        var d = expr();
+        if (ver() !== "|") fallaM("Falta cerrar la barra del determinante: |A|");
+        i++; barras--;
+        return { k: "det", a: sinParM(d) };
+      }
+      if (tk.t === "det") return { k: "det", a: sinParM(primario()) };
       if (tk.t === "(") {
+        var antes = barras;
+        barras = 0;
         var a = expr();
         if (ver() !== ")") fallaM("Falta cerrar un paréntesis");
-        i++;
+        i++; barras = antes;
         return { k: "par", a: a };
       }
       fallaM(tk.t === ")" ? "Sobra un paréntesis «)»" : "Falta una matriz antes de «" + tk.t + "»");
@@ -21066,6 +21086,7 @@
       case "suma": return textoNodoM(n.a) + " " + n.s + " " + textoNodoM(n.b);
       case "prod": return textoNodoM(n.a) + (n.pegado && n.a.k === "val" && n.b.k === "nom" ? "" : " · ") + textoNodoM(n.b);
       case "neg": return "−" + textoNodoM(n.a);
+      case "det": return "|" + textoNodoM(n.a) + "|";
       case "tras": return textoNodoM(n.a) + "ᵗ";
       case "inv": return textoNodoM(n.a) + "⁻¹";
       case "pot": return textoNodoM(n.a) + subindice(String(n.n)).replace(/./g, function (c) { return "⁰¹²³⁴⁵⁶⁷⁸⁹".charAt("₀₁₂₃₄₅₆₇₈₉".indexOf(c)); });
@@ -21199,6 +21220,11 @@
       if (!gj.inv) throw { errorM: txa + " no es invertible: al escalonar queda una fila de ceros (su determinante es 0)", invFalla: A };
       return { mat: gj.inv };
     }
+    if (n.k === "det") {
+      if (!A) fallaM("El determinante es de una matriz, no de un número (" + textoNodoM(n) + ")");
+      if (A.length !== A[0].length) fallaM("Solo las matrices cuadradas tienen determinante (" + txa + " es " + ordenM(A) + ")");
+      return { esc: detM(A) };
+    }
     if (n.k === "tras") {
       if (!A) fallaM("Solo se trasponen matrices (" + textoNodoM(n) + ")");
       return { mat: trasM(A) };
@@ -21283,6 +21309,8 @@
   // fácil: dos matrices de 2×2, suma, resta y producto por un escalar; media:
   // tres de 2×2, con producto de matrices y paréntesis; difícil: órdenes
   // distintos (2×3 y 3×2), producto en los dos sentidos, traspuesta y potencia.
+  // (los determinantes se sortean al final: así las semillas de antes conservan
+  // sus incisos y solo suman uno)
   function aleatorioMatrices(azar, dificultad) {
     function mat(f, c, max) {
       var t = [];
@@ -21299,24 +21327,29 @@
     if (dificultad === "facil") {
       var k = esc();
       return [m("A", mat(2, 2, 5)), m("B", mat(2, 2, 5)), o("A " + azar.elegir(["+", "−"]) + " B"),
-        o(azar.elegir([k + "A", k + "B"])), o(azar.elegir([k + "A − B", "A + " + k + "B", k + "B − A"]))];
+        o(azar.elegir([k + "A", k + "B"])), o(azar.elegir([k + "A − B", "A + " + k + "B", k + "B − A"])),
+        o(azar.elegir(["|A|", "|B|"]))];
     }
     if (dificultad === "media") {
       var k2 = esc();
       return [m("A", mat(2, 2, 4)), m("B", mat(2, 2, 4)), m("C", mat(2, 2, 4)),
         o(azar.elegir(["A − " + k2 + "C", k2 + "A + B", "B − " + k2 + "A"])),
         o(azar.elegir(["A · B", "B · C", "C · A"])),
-        o(azar.elegir(["C · (A + B)", "(A − B) · C", "A · (B − C)", "(B + C) · A"]))];
+        o(azar.elegir(["C · (A + B)", "(A − B) · C", "A · (B − C)", "(B + C) · A"])),
+        o(azar.elegir(["|A · B|", "|A + C|", "|B| · |C|", k2 + " · |A|"]))];
     }
     // C invertible y con inversa entera (determinante 1 o −1)
     var C, cs;
     do { cs = [0, 0, 0, 0].map(function () { return azar.entero(-3, 3); }); } while (Math.abs(cs[0] * cs[3] - cs[1] * cs[2]) !== 1);
     C = cs.map(function (v) { return v < 0 ? "−" + -v : String(v); });
     C = C[0] + " " + C[1] + "; " + C[2] + " " + C[3];
-    return [m("A", mat(2, 3, 3)), m("B", mat(3, 2, 3)), m("C", C), o("C⁻¹"),
+    var dif = [m("A", mat(2, 3, 3)), m("B", mat(3, 2, 3)), m("C", C), o("C⁻¹"),
       o("A · B"), o("B · A"),
       o(azar.elegir(["(A · B)ᵗ − " + esc() + "C", "A · B + Cᵗ", "C² − A · B", "Aᵗ · C"])),
       o(azar.elegir(["Bᵗ · Aᵗ", "C · A", "(Bᵗ + A) · B"]))];
+    // una de 3×3, para que el método del determinante cuente
+    dif.splice(3, 0, m("D", mat(3, 3, 3)));
+    return dif.concat([o(azar.elegir(["|D|", "|D| · |C|", "|Dᵗ|"]))]);
   }
 
   // ------------------------------------------------ dibujo: item «matriz»
@@ -21366,9 +21399,17 @@
       if (n === obj) return objIts;
       var r = function (x) { return its(x, obj, objIts, colorVal); };
       // factor a la derecha de un signo: un número negativo va entre paréntesis
-      var der = function (x) { return x.k === "val" && x.v.esc && x.v.esc.n < 0 && x !== obj ? num(x.v.esc, null, true) : r(x); };
+      var negativo = function (x) { return x.k === "val" && x.v.esc && x.v.esc.n < 0 && x !== obj; };
+      var der = function (x) {
+        if (x.k === "prod" && x !== obj && x.a !== obj) return der(x.a).concat([TF(" · ")], der(x.b));
+        return negativo(x) ? num(x.v.esc, null, true) : r(x);
+      };
+      // base de una potencia: un número negativo o una fracción, entre paréntesis
+      var base = function (x) {
+        return x.k === "val" && x.v.esc && x !== obj && (x.v.esc.n < 0 || x.v.esc.d > 1) ? [TF("(")].concat(num(x.v.esc), [TF(")")]) : r(x);
+      };
       switch (n.k) {
-        case "val": return n.v.esc ? num(n.v.esc) : [matriz(n.v.mat, colorVal)];
+        case "val": return n.v.esc ? num(n.v.esc, colorVal) : [matriz(n.v.mat, colorVal)];
         case "nom": return [TF(n.n)];
         // lo que se está resolviendo adentro de un paréntesis ya es una matriz
         // (de cuentas): el paréntesis sobra
@@ -21379,8 +21420,13 @@
           return r(n.a).concat(pegado ? [] : [TF(" · ")], der(n.b));
         case "neg": return [TF("−")].concat(der(n.a));
         case "tras": return conExp(r(n.a), "t");
-        case "pot": return conExp(r(n.a), String(n.n));
-        case "inv": return conExp(r(n.a), "−1");
+        case "pot": return conExp(base(n.a), String(n.n));
+        case "inv": return conExp(base(n.a), "−1");
+        case "det":
+          // de una matriz escrita, las barras van en lugar de sus paréntesis
+          var l = r(n.a);
+          if (l.length === 1 && l[0].matriz && !l[0].exp) return [Object.assign({}, l[0], { delim: "|" })];
+          return [TF("|")].concat(l, [TF("|")]);
       }
       return [];
     }
@@ -21424,6 +21470,106 @@
     }
     // determinante con barras
     function detIt(M, color) { var it = matriz(M, color); it.delim = "|"; return it; }
+    // |A| con el método elegido (op.metodoDet): renglones desde |A| = ... hasta el
+    // número. «cofactores» (por la primera fila, hasta 4×4), «sarrus» (3×3) o
+    // «triangular» (operaciones de filas). De 2×2, los dos primeros son el producto
+    // de las diagonales; donde el método no llega, se triangula y la nota lo dice.
+    function lineasDet(A, lab, color) {
+      var n = A.length, L = [LnF([TF("|" + lab + "|")], "=", [detIt(A)])], cD = COLOR_PROD_M, det = detM(A), met = op.metodoDet || "cofactores";
+      var prod = function (l) { return [].concat.apply([], l.map(function (v, k) { return (k ? [TF(" · ")] : []).concat(num(v, null, k > 0)); })); };
+      var mult = function (l) { return l.reduce(frMul); };
+      function paso(der, nt) { L.push(LnF(null, "=", der, nt)); }
+      if (n === 1) { paso(num(det, color), nota("El determinante de 1×1 es el elemento", cD)); return L; }
+      if (met === "triangular" || n > 3 && (met === "sarrus" || n > 4)) { triangular(); return L; }
+      if (n === 4) {
+        var d = desarrolloDeterminante({ de: lab, A: A, col: false, k: 0, color: color }, Object.assign({}, op,
+          { titulos: false, tachar: false, colorResultado: !!color, letraCof: lab === "M" ? "C" : "matriz" }), api);
+        d[0].sub = false;
+        return d;
+      }
+      if (n === 2) {
+        var p = [A[0][0], A[1][1]], q = [A[0][1], A[1][0]];
+        paso(prod(p).concat([TF(" − ", cD)], num(q[0], null, true), [TF(" · ")], num(q[1], null, true)),
+          nota(["Producto de la diagonal principal", "menos el de la secundaria"], cD));
+        if (op.detallar) paso(num(mult(p)).concat([TF(" − ")], num(mult(q), null, true)), nota("Resolver los productos", TINTA));
+      } else if (met === "sarrus") sarrus();
+      else {
+        var todos = function (f) {
+          return [].concat.apply([], A[0].map(function (a, j) {
+            return (j ? [TF(j % 2 ? " − " : " + ", cD)] : []).concat(num(a, null, j > 0), [TF(" · ")], f(menorM(A, 0, j)));
+          }));
+        };
+        paso(todos(function (M) { return [detIt(M)]; }), nota(["Desarrollar por la primera fila:", "a₁ⱼ · |M₁ⱼ| con signos + − +"], cD));
+        paso(todos(function (M) {
+          return [TF("(")].concat(prod([M[0][0], M[1][1]]), [TF(" − ")], num(M[0][1], null, true), [TF(" · ")], num(M[1][0], null, true), [TF(")")]);
+        }), nota("Determinantes de 2×2", TINTA));
+        if (op.detallar) paso(todos(function (M) { return num(detM(M), null, true); }), nota("Resolver", TINTA));
+      }
+      paso(num(det, color), nota("Resolver", TINTA));
+      return L;
+
+      // las dos primeras columnas repetidas a la derecha y las seis diagonales
+      function sarrus() {
+        var cM = COLOR_SUMA_M, cN = COLOR_ESCALAR_M, it = matriz(A.map(function (f) { return f.concat(f.slice(0, 2)); }));
+        it.delim = "|"; it.barra = 3; it.abierta = true; it.diagonales = [];
+        var mas = [0, 1, 2].map(function (k) { it.diagonales.push({ de: [0, k], a: [2, k + 2], color: cM }); return [A[0][k], A[1][(k + 1) % 3], A[2][(k + 2) % 3]]; });
+        var men = [0, 1, 2].map(function (k) { it.diagonales.push({ de: [0, k + 2], a: [2, k], color: cN }); return [A[0][(k + 2) % 3], A[1][(k + 1) % 3], A[2][k]]; });
+        var junta = function (l, c) {
+          return [].concat.apply([], l.map(function (t, k) { return (k ? [TF(" + ", c)] : []).concat(colorearM(Array.isArray(t) ? (k ? prodPar(t) : prod(t)) : num(t, null, k > 0), c)); }));
+        };
+        var prodPar = function (t) { return num(t[0], null, true).concat([TF(" · ")], prod([fr(1)].concat(t.slice(1))).slice(2)); };
+        paso([it], nota(["Regla de Sarrus: repetir las", "dos primeras columnas"], cD));
+        paso(junta(mas, cM).concat([TF(" − (", cN)], junta(men, cN), [TF(")", cN)]),
+          nota(["Sumar los productos de las diagonales que", "bajan a la derecha y restar los de las otras"], cD));
+        if (op.detallar) {
+          paso(junta(mas.map(mult)).concat([TF(" − (")], junta(men.map(mult)), [TF(")")]), nota("Resolver los productos", TINTA));
+          var suma = function (l) { return l.map(mult).reduce(frSuma); };
+          paso(num(suma(mas)).concat([TF(" − ")], num(suma(men), null, true)), nota("Sumar", TINTA));
+        }
+      }
+      // ceros debajo de la diagonal con Fᵢ → Fᵢ − k Fⱼ (no cambia el determinante);
+      // intercambiar dos filas le cambia el signo
+      function triangular() {
+        var M = A.map(function (f) { return f.slice(); }), neg = false, hechos = 0;
+        var F = function (i) { return "F" + subindice(String(i + 1)); };
+        var aviso = met === "triangular" ? [] : [met === "sarrus" ? "(Sarrus es solo para 3×3: se triangula)" : "(de " + ordenM(A) + " se triangula)"];
+        var escribir = function (filas, notas) {
+          var c = COLORES_PASO_C[hechos++ % COLORES_PASO_C.length], it = detIt(M);
+          filas.forEach(function (i) { it.matriz[i] = M[i].map(function (v) { return num(v, c); }); });
+          paso((neg ? [TF("−")] : []).concat([it]), nota(aviso.concat(notas), c));
+          aviso = [];
+        };
+        for (var c = 0; c < n - 1; c++) {
+          var p = -1, r;
+          for (r = c; r < n && p < 0; r++) if (!frCero(M[r][c])) p = r;
+          if (p < 0) {
+            paso(num(fr(0), color), nota(aviso.concat(["En la columna " + (c + 1) + " son todos 0 desde la", "diagonal para abajo: el determinante es 0"]), cD));
+            return;
+          }
+          // si van a aparecer fracciones, conviene una fila que tenga 1 o −1
+          if (p === c && M.some(function (f, i) { return i > c && frDiv(f[c], M[c][c]).d > 1; })) {
+            for (r = c + 1; r < n; r++) if (frUno(frAbs(M[r][c]))) { p = r; break; }
+          }
+          if (p !== c) {
+            var t = M[c]; M[c] = M[p]; M[p] = t;
+            neg = !neg;
+            escribir([c, p], [F(c) + " ↔ " + F(p), "(cambia el signo)"]);
+          }
+          var filas = [], notas = [];
+          for (r = c + 1; r < n; r++) {
+            if (frCero(M[r][c])) continue;
+            var k = frDiv(M[r][c], M[c][c]), ab = frAbs(k);
+            M[r] = M[r].map(function (x, j) { return frRes(x, frMul(k, M[c][j])); });
+            filas.push(r);
+            notas.push(notaItsF([F(r) + " → " + F(r) + (k.n > 0 ? " − " : " + ")].concat(frUno(ab) ? [F(c)] : [itemRac(ab), (ab.d === 1 ? "" : " ") + F(c)])));
+          }
+          if (filas.length) escribir(filas, notas);
+        }
+        var diag = prod(M.map(function (f, i) { return f[i]; }));
+        paso(neg ? [TF("−(")].concat(diag, [TF(")")]) : diag, nota(aviso.concat(["Es triangular: multiplicar los", "elementos de la diagonal"]), cD));
+        paso(num(det, color), nota("Resolver", TINTA));
+      }
+    }
     // A⁻¹ = (1/|A|) · Adj(A): el determinante (por la primera fila), los
     // cofactores Aᵢⱼ = (−1)ⁱ⁺ʲ · |Mᵢⱼ|, la adjunta (la traspuesta de los
     // cofactores) y el producto por 1/|A|. Con la notación «cofactores», Adj(A)
@@ -21440,27 +21586,10 @@
       L.push(LnF(inv, "=", [FrF("1", "|" + lab + "|"), TF(" · " + adjTx)].concat(adjEsCof ? [SupF("t")] : [])));
       // 1) el determinante
       var det = detM(A), prod = function (a, b, par) { return num(a, null, par).concat([TF(" · ")], num(b, null, true)); };
-      var lD = LnF(barras, "=", [detIt(A)], nota("Calcular el determinante", cD));
-      lD.sub = true;
-      L.push(lD);
-      if (n === 2) {
-        L.push(LnF(null, "=", prod(A[0][0], A[1][1]).concat([TF(" − ", cD)], prod(A[0][1], A[1][0], true)),
-          nota("Producto de la diagonal principal menos el de la secundaria", cD)));
-        if (op.detallar) L.push(LnF(null, "=", num(frMul(A[0][0], A[1][1])).concat([TF(" − ")], num(frMul(A[0][1], A[1][0]), null, true)),
-          nota("Resolver los productos", TINTA)));
-      } else {
-        var term = function (j, f) {
-          return (j ? [TF(j % 2 ? " − " : " + ", cD)] : []).concat(num(A[0][j], null, j > 0), [TF(" · ")], f(menorM(A, 0, j)));
-        };
-        var todos = function (f) { var r = []; for (var j = 0; j < n; j++) r = r.concat(term(j, f)); return r; };
-        L.push(LnF(null, "=", todos(function (M) { return [detIt(M)]; }),
-          nota(["Desarrollar por la primera fila:", "a₁ⱼ · |M₁ⱼ| con signos + − +"], cD)));
-        L.push(LnF(null, "=", todos(function (M) {
-          return [TF("(")].concat(prod(M[0][0], M[1][1]), [TF(" − ")], prod(M[0][1], M[1][0], true), [TF(")")]);
-        }), nota("Determinantes de 2×2", TINTA)));
-        if (op.detallar) L.push(LnF(null, "=", todos(function (M) { return num(detM(M), null, true); }), nota("Resolver", TINTA)));
-      }
-      L.push(LnF(null, "=", num(det), nota("Resolver", TINTA)));
+      var lD = lineasDet(A, lab);
+      lD[0].nota = nota("Calcular el determinante", cD);
+      lD[0].sub = true;
+      lD.forEach(function (l) { L.push(l); });
       if (frCero(det)) {
         L.push(libreF(LnF(null, null, [TF("|" + lab + "| = 0: " + lab + " no es invertible (no tiene inversa).", COLOR_MAL)])));
         return { L: L, inv: null };
@@ -21534,7 +21663,7 @@
 
     // el desarrollo de una operación: lista de renglones (LnF)
     function desarrollo(r) {
-      var L = [], arbol = r.conMatrices, izq = its(r.arbol);
+      var L = [], arbol = r.conMatrices, izq = its(r.arbol), dets = {};
       if (r.nombre) izq = [TF(r.nombre + " = ")].concat(izq);
       // 1) se reemplazan las matrices (salvo si es solo la inversa de una matriz:
       // ahí empieza directamente Gauss-Jordan)
@@ -21566,6 +21695,31 @@
           var vuelve = LnF(izq, "=", its(arbol));
           vuelve.sub = true;
           L.push(vuelve);
+          continue;
+        }
+        if (n.k === "det") {
+          var nomD = sinParM(n.a).nom, labD = nomD || "M", raiz = arbol === n;
+          if (nomD && dets[nomD]) { arbol = cambiar(arbol, n, nuevo); L.push(LnF(null, "=", its(arbol), nota("|" + nomD + "| = " + frTexto(v.esc) + " (ya calculado)", TINTA))); continue; }
+          var bd = lineasDet(A, labD, raiz && op.colorResultado ? r.color : null);
+          dets[labD] = true;
+          // (el desarrollo de 4×4 nombra los elementos: lo que no tiene nombre se llama M)
+          var nombrar = !nomD && bd.some(function (l) { return l.sub; });
+          if (raiz && !nombrar) {
+            // sigue en el mismo «=»: el renglón anterior ya es el determinante escrito
+            bd.slice(1).forEach(function (l) { L.push(l); });
+            arbol = nuevo;
+            break;
+          }
+          var titD = libreF(LnF(null, null, [TF("Determinante de " + labD, GUIA)]));
+          titD.sub = true;
+          L.push(titD);
+          if (!nomD) L.push(LnF([TF("M")], "=", [matriz(A)]));
+          bd.forEach(function (l) { L.push(l); });
+          if (raiz) { arbol = nuevo; break; }
+          arbol = cambiar(arbol, n, nuevo);
+          var sigueD = LnF(izq, "=", its(arbol));
+          sigueD.sub = true;
+          L.push(sigueD);
           continue;
         }
         var final = function (nt) { arbol = cambiar(arbol, n, nuevo); L.push(LnF(null, "=", its(arbol), nt)); };
@@ -21629,7 +21783,8 @@
       return L;
     }
 
-    return { num: num, matriz: matriz, nota: nota, ampliada: ampliada, bloqueInversa: bloqueInversa, desarrollo: desarrollo };
+    var api = { num: num, matriz: matriz, nota: nota, ampliada: ampliada, bloqueInversa: bloqueInversa, desarrollo: desarrollo };
+    return api;
   }
   // las matrices dadas, una al lado de la otra (cortando el renglón si no entran).
   // Devuelve la y donde sigue el dibujo
@@ -22192,6 +22347,7 @@
         if (!defs[x.n]) fallaM("Falta la matriz " + x.n + ": agregala en otra fila (las incógnitas van en minúscula)");
         return { k: "val", v: { mat: defs[x.n] }, nom: x.n };
       }
+      if (x.k === "det") fallaM("Acá no se puede usar el determinante (está en «Operaciones con matrices»)");
       if (x.k === "inv") fallaM("Acá no se puede usar la inversa (está en «Operaciones con matrices»)");
       if (x.k === "pot") {
         if (x.n < 1 || x.n > 4) fallaM("El exponente tiene que ser 1, 2, 3 o 4");
@@ -24702,7 +24858,7 @@
           { nombre: "", texto: "(D + E) · F", color: COLORES[0] },
         ],
         matricesDadas: true, numerar: true, detallar: true, notas: true, colorResultado: true,
-        metodoInv: "gauss", notacionAdj: "traspuesta",
+        metodoInv: "gauss", notacionAdj: "traspuesta", metodoDet: "cofactores",
         tamTexto: "M", fuente: "normal",
         semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
@@ -24712,12 +24868,13 @@
       placeholder: "Ej: 1 0; 2 −1   o   C · (A + B)",
       nombreFila: { porDefecto: nombreMatriz, titulo: "Nombre de la matriz: A, B, C... En una operación, vacío para numerarla a), b)... o un nombre (M) para usarla abajo" },
       simbolos: [[";", "; ", "Nueva fila de la matriz"], ["·", " · ", "Producto (también . o *)"], ["−", " − ", "Resta"],
-        ["( )", "()", "Paréntesis"], ["Aᵗ", "ᵗ", "Traspuesta (también A^t o A')"], ["A⁻¹", "⁻¹", "Inversa, por Gauss-Jordan (también A^-1)"], ["A²", "²", "Potencia (también A^2)"]],
+        ["( )", "()", "Paréntesis"], ["Aᵗ", "ᵗ", "Traspuesta (también A^t o A')"], ["A⁻¹", "⁻¹", "Inversa, por Gauss-Jordan (también A^-1)"], ["A²", "²", "Potencia (también A^2)"],
+        ["|A|", "|", "Barra del determinante: |A| (también det(A))"]],
       ayuda: "Cada fila es una matriz o una operación con las matrices de arriba. Una matriz se escribe por filas: " +
         "los elementos separados con espacios (o con coma y espacio) y las filas con punto y coma: 1 0; 2 −1 " +
         "(también entre paréntesis o corchetes). Los elementos pueden ser enteros, fracciones (1/2) o decimales. " +
         "Operaciones: suma y resta (A − B), producto por un escalar (2C o 2 · C), producto de matrices (C · (A + B), " +
-        "C.(A+B) o CA), traspuesta (Aᵗ, A^t o A'), potencia (A², A^3) e inversa (A⁻¹ o A^-1, por Gauss-Jordan: (A | I) ~ … ~ (I | A⁻¹), con la operación de filas de cada paso; si no es invertible se muestra dónde falta el pivote), con paréntesis. Una operación sin nombre se " +
+        "C.(A+B) o CA), traspuesta (Aᵗ, A^t o A'), potencia (A², A^3) e inversa (A⁻¹ o A^-1, por Gauss-Jordan: (A | I) ~ … ~ (I | A⁻¹), con la operación de filas de cada paso; si no es invertible se muestra dónde falta el pivote), con paréntesis. El determinante es |A| o det(A), solo o en una operación (|A · B|, 2 · |A|, |A| · A⁻¹); el método se elige arriba: cofactores, Sarrus o triangulación. Una operación sin nombre se " +
         "numera a), b), c)...; con nombre (M) se escribe M = ... y se puede usar en las filas de abajo. Se resuelve " +
         "una operación por vez: primero los paréntesis, después los productos y al final las sumas y restas, con " +
         "la cuenta de cada elemento antes del resultado. Si los órdenes no permiten la operación, se avisa en la fila. " +
@@ -24737,6 +24894,9 @@
             ui.seg("Adjunta", "notacionAdj", [["traspuesta", "Adj(A) = Cof(A)ᵗ", "La adjunta es la traspuesta de la matriz de cofactores: A⁻¹ = (1/|A|) · Adj(A)"],
               ["cofactores", "Adj(A) = cofactores", "La adjunta es la matriz de cofactores: A⁻¹ = (1/|A|) · Adj(A)ᵗ"]]);
           }
+          ui.seg("Determinante", "metodoDet", [["cofactores", "Cofactores", "Por la primera fila (hasta 4×4; las más grandes se triangulan)"],
+            ["sarrus", "Sarrus", "Solo para 3×3 (las de 4×4 o más se triangulan)"],
+            ["triangular", "Triangulación", "Con operaciones de filas: el producto de la diagonal. Para cualquier orden"]]);
         });
         ui.seg("Texto", "tamTexto", tam);
         ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
@@ -25321,6 +25481,10 @@
           [["A", "2 1; 5 3"], ["B", "1 2 0; 0 1 1; 1 0 1"]], ["A⁻¹", "B⁻¹", "(2A)⁻¹"]) }),
         ej("Matriz no invertible", "A = (1 2; 2 4): queda una fila de ceros", { filas: fm(
           [["A", "1 2; 2 4"], ["B", "0 1; 1 0"]], ["B⁻¹", "A⁻¹"]) }),
+        ej("Determinantes", "|A|, |B| y |A · B| = |A| · |B|", { filas: fm(
+          [["A", "2 1 −1; 0 3 2; 1 −2 4"], ["B", "1 0 2; −1 1 0; 3 1 1"]], ["|A|", "|B|", "|A · B|", "|A| · |B|"]) }),
+        ej("Determinantes en una operación", "|A|², |2A| y |A| · A⁻¹", { filas: fm(
+          [["A", "1 2; 3 4"]], ["|A|²", "|2A|", "|A| · A⁻¹"]) }),
         ej("Ecuación con la inversa", "X = A⁻¹ · B", { filas: fm(
           [["A", "1 2; 3 5"], ["B", "4 1; 2 0"]], ["A⁻¹ · B"]) }),
         ej("Operación que no se puede hacer", "A de 2×3 y B de 2×2: A · B no existe", { filas: fm(
