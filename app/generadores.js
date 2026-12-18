@@ -32539,6 +32539,15 @@
           while (b + 1 < B.length && sumar(b + 1, B[b + 1].y0 - B[b].y1)) b++;
           while (a > 0 && sumar(a - 1, B[a].y0 - B[a - 1].y1)) a--;
           var der = l.filter(function (e) { return caja(e).x0 >= p[1] - 0.5; }), izq = l.filter(function (e) { return der.indexOf(e) < 0; });
+          // (a la izquierda solo está la línea que acompaña a los renglones: no es una parte)
+          if (cajaDe(izq).x1 - cajaDe(izq).x0 < tam) continue;
+          // (si son varias, sin el espacio que dejaban los renglones de al lado)
+          var sube = 0, finD = null;
+          bandasHoja(der, 0).forEach(function (q) {
+            if (finD !== null && q.y0 - finD > lh * 3) sube += q.y0 - finD - lh * 1.5;
+            finD = q.y1;
+            if (sube) q.els.forEach(function (e) { e.y -= sube; });
+          });
           // (después de todos los renglones del ejercicio, aunque invadan el pasillo)
           var z = b;
           while (B[z + 1] && B[z + 1].x1 <= lim && B[z + 1].y0 - B[z].y1 <= hueco0) z++;

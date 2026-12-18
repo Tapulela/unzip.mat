@@ -757,6 +757,64 @@
     return w > 0 ? w : 0;
   }
 
+  // renglones: unidades { els, y0, y1 } (ordenadas por y0) cuya franja vertical se
+  // superpone van juntas
+  function renglonesDe(lista) {
+    var bloques = [];
+    lista.forEach(function (un) {
+      var ult = bloques[bloques.length - 1];
+      if (ult && un.y0 < ult.y1 - 0.5) { ult.els = ult.els.concat(un.els); ult.y1 = Math.max(ult.y1, un.y1); ult.unidades.push(un); }
+      else bloques.push({ els: un.els.slice(), y0: un.y0, y1: un.y1, unidades: [un] });
+    });
+    return bloques;
+  }
+  // La linea vertical que acompaña un desarrollo (la sangria de sus pasos) une todo lo
+  // que abarca. Si un bloque pasa de `alto` (media hoja: entero dejaria mucho blanco), se
+  // sacan esas lineas, de la mas larga a la mas corta; van a `guias` y se cortan en cada hoja. Las que
+  // tocan otra cosa (la raya de una tabla, un eje, un cable) no son guias.
+  function separarGuias(bloque, alto, guias) {
+    if (bloque.y1 - bloque.y0 <= alto) return [bloque];
+    var mejor = null;
+    bloque.unidades.forEach(function (un) {
+      var e = un.els[0];
+      if (un.els.length > 1 || e.type !== "line" || un.y1 - un.y0 < 60 || (mejor && un.y1 - un.y0 <= mejor.y1 - mejor.y0)) return;
+      var c = caja(e);
+      // (puede terminar doblada, como una llave: └)
+      if (c.x1 - c.x0 > 30 || c.x1 - c.x0 > (c.y1 - c.y0) / 4 || e.angle || !e.points) return;
+      var sentido = e.points[e.points.length - 1][1] - e.points[0][1];
+      if (e.points.some(function (p, i) { return i && (p[1] - e.points[i - 1][1]) * sentido < 0; })) return;
+      var toca = bloque.els.some(function (o) {
+        if (o === e) return false;
+        var d = caja(o);
+        return d.x0 <= c.x0 + 1 && d.x1 >= c.x1 - 1 && d.y1 > c.y0 + 1 && d.y0 < c.y1 - 1;
+      });
+      if (!toca) mejor = un;
+    });
+    if (!mejor) return [bloque];
+    guias.push(mejor);
+    var partes = [];
+    renglonesDe(bloque.unidades.filter(function (un) { return un !== mejor; })).forEach(function (b) {
+      partes = partes.concat(separarGuias(b, alto, guias));
+    });
+    return partes;
+  }
+
+  // los puntos (en la pizarra) del tramo de la linea `e` que va de y0 a y1
+  function recortarEnY(e, y0, y1) {
+    var res = [], ant = null;
+    e.points.forEach(function (p) {
+      var q = [e.x + p[0], e.y + p[1]];
+      if (ant && q[1] !== ant[1]) {
+        [y0, y1].sort(function (a, b) { return (a - b) * (q[1] - ant[1]); }).forEach(function (y) {
+          if ((y - ant[1]) * (y - q[1]) < 0) res.push([ant[0] + (q[0] - ant[0]) * (y - ant[1]) / (q[1] - ant[1]), y]);
+        });
+      }
+      if (q[1] >= y0 - 0.01 && q[1] <= y1 + 0.01) res.push(q);
+      ant = q;
+    });
+    return res;
+  }
+
   // «Repartir en hojas»: corta la seleccion en renglones (bloques cuya franja
   // vertical no se superpone con otra) y pasa a las hojas siguientes lo que no
   // entra en el area util. Lo que esta agrupado aparte (y los textos de sus
@@ -795,13 +853,7 @@
       var b = cajaDeLista(unidades[k]);
       return { els: unidades[k], y0: b.y0, y1: b.y1 };
     }).sort(function (a, b) { return a.y0 - b.y0; });
-    // renglones: unidades cuya franja vertical se superpone van juntas
-    var bloques = [];
-    lista.forEach(function (un) {
-      var ult = bloques[bloques.length - 1];
-      if (ult && un.y0 < ult.y1 - 0.5) { ult.els = ult.els.concat(un.els); ult.y1 = Math.max(ult.y1, un.y1); }
-      else bloques.push({ els: un.els.slice(), y0: un.y0, y1: un.y1 });
-    });
+    var bloques = renglonesDe(lista), guias = [];
     // lo que anuncia lo que sigue no queda solo al pie de la hoja: una nota escrita
     // arriba de su renglon, un titulo, un subtitulo en gris, de color o subrayado, o un
     // texto con «:» al final
@@ -809,11 +861,12 @@
     sel.forEach(function (e) { if (e.type === "text") letras[e.fontSize] = (letras[e.fontSize] || 0) + 1; });
     for (var t in letras) if (!principal || letras[t] > letras[principal]) principal = +t;
     var total = cajaDeLista(sel);
-    var inicio = hojas.filter(function (f) {
-      return adentro(f, (total.x0 + total.x1) / 2, (bloques[0].y0 + bloques[0].y1) / 2);
-    })[0];
+    var hojaEn = function (y) { return hojas.filter(function (f) { return adentro(f, (total.x0 + total.x1) / 2, y); })[0]; };
+    // (si el primer bloque es mas alto que la hoja, su centro puede caer afuera)
+    var inicio = hojaEn((bloques[0].y0 + bloques[0].y1) / 2) || hojaEn(bloques[0].y0 + 1);
     if (!inicio) { avisar("Lo seleccionado tiene que empezar dentro de una hoja.", true); return; }
     var bandas = bandasDe(todos), util0 = areaUtil(inicio, bandas);
+    bloques = bloques.reduce(function (l, b) { return l.concat(separarGuias(b, (util0.y1 - util0.y0) / 2, guias)); }, []);
     // (de abajo hacia arriba: un titulo con su subtitulo y el renglon que sigue)
     for (var q = bloques.length - 2; q >= 0; q--) {
       var nb = bloques[q], sg = bloques[q + 1];
@@ -869,11 +922,30 @@
 
     // cada pagina a su hoja, enganchada al marco; un grupo nuevo por pagina en
     // lugar de los comunes, y sin el vinculo al generador
+    var tramos = [];
     pags.forEach(function (pag, k) {
       var dest = k ? destinos[k - 1] : inicio, ud = areaUtil(dest, bandas);
       var mx = k ? ud.x0 - util0.x0 : 0, my = k ? desp[k] + ud.y0 - util0.y0 : 0;
       var grupos = {};
       comunes.forEach(function (g) { grupos[g] = k ? nuevoId() : g; });
+      // las guias cortadas: en cada hoja, el tramo que acompaña a sus renglones (en la
+      // primera es la linea original, acortada; en las demas, una copia)
+      guias.forEach(function (un) {
+        var suyos = pag.filter(function (bl) { return bl.y1 > un.y0 + 1 && bl.y0 < un.y1 - 1; });
+        if (!suyos.length) return;
+        var y0 = Math.max(un.y0, suyos[0].y0), y1 = Math.min(un.y1, suyos[suyos.length - 1].y1), e = un.els[0];
+        var ps = recortarEnY(e, y0, y1), xs = ps.map(function (p) { return p[0]; }), g = {
+          x: ps[0][0] + mx, y: ps[0][1] + my, height: y1 - y0,
+          width: Math.max.apply(null, xs) - Math.min.apply(null, xs), frameId: dest.id,
+          points: ps.map(function (p) { return [p[0] - ps[0][0], p[1] - ps[0][1]]; }), customData: null,
+          groupIds: e.groupIds.map(function (x) { return grupos[x] || x; }),
+        };
+        if (!cambios[e.id]) cambios[e.id] = modificado(e, g);
+        else {
+          g.id = nuevoId(); g.seed = rnd(); g.index = null;
+          tramos.push(modificado(e, g));
+        }
+      });
       pag.forEach(function (bl) {
         bl.els.forEach(function (e) {
           var cd = null;
@@ -889,7 +961,7 @@
       });
     });
 
-    var elementos = A.getSceneElementsIncludingDeleted().map(function (e) { return cambios[e.id] || e; }).concat(nuevas);
+    var elementos = A.getSceneElementsIncludingDeleted().map(function (e) { return cambios[e.id] || e; }).concat(tramos, nuevas);
     A.updateScene({
       elements: elementos,
       appState: { selectedElementIds: {}, selectedGroupIds: {}, editingGroupId: null },

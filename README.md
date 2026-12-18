@@ -752,6 +752,9 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   sigue (una nota escrita arriba de su renglón, un título, un subtítulo (en gris, de color o subrayado) o un texto
   que termina en «:») no queda solo al pie de la hoja, y los grafos y los gráficos de vectores
   no se parten (`customData.pizarra.junto`, ver `marcarFigura`).
+  La línea vertical o la llave que acompaña los pasos de un desarrollo (una homográfica, las
+  propiedades de una estructura) uniría todo lo que abarca: si pasa de media hoja no cuenta
+  para armar los renglones y se corta, con un tramo en cada hoja (`separarGuias`).
   Los generadores, insertados dentro de una hoja, se acomodan a su ancho
   (`anchoPara`, que `aplicar` les pasa como `op.anchoHoja`, sin guardarla): las notas que
   no entran al costado van arriba de su renglón, y las consignas y las frases largas
