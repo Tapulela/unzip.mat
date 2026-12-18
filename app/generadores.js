@@ -28218,7 +28218,9 @@
     var H = { y: y, tam: tam, lh: lh, ancho: op.anchoHoja ? Math.min(tam * 40, op.anchoHoja) : tam * 40 };
     var anchoBanda = op.anchoHoja ? op.anchoHoja - tam * 0.5 : H.ancho * 1.45;
     // palabras: textos (se cortan en los espacios) u { t, color, tachar } (enteras)
-    H.parr = function (palabras, color, dx) {
+    // anuncia: presenta lo que sigue (una cuenta, una matriz) y no se separa de eso al
+    // repartir en hojas (customData.pizarra.anuncia)
+    H.parr = function (palabras, color, dx, anuncia) {
       var toks = [], x0 = ox + (dx || 0), lineas = [[]], w = 0, esp = medirExacto(" ", tam, fuente);
       (Array.isArray(palabras) ? palabras : [palabras]).forEach(function (p) {
         if (typeof p === "string") p.split(" ").forEach(function (t) { if (t) toks.push({ t: t, color: color }); });
@@ -28237,7 +28239,9 @@
           var j = i + 1;
           while (!l[i].tachar && j < l.length && !l[j].tachar && l[j].color === l[i].color) j++;
           var s = l.slice(i, j).map(function (t) { return t.t; }).join(" "), ws = medirExacto(s, tam, fuente);
-          agregar(texto(x, H.y, s, tam, fuente, l[i].color || TINTA, "left"));
+          var te = texto(x, H.y, s, tam, fuente, l[i].color || TINTA, "left");
+          if (anuncia && marcandoPasos) te.__anuncia = true;
+          agregar(te);
           if (l[i].tachar) agregar(trazo([[x - 2, H.y + lh * 0.75], [x + ws - tam * 0.2, H.y + lh * 0.25]], { strokeColor: l[i].tachar, strokeWidth: 1.5 }));
           x += ws + esp;
           i = j;
@@ -28626,7 +28630,7 @@
         H.banda([cajaMatrizG(nA, A, g.v, g.v, op)]);
         H.nota("El elemento de la fila i y la columna j de " + nA + "ⁿ es la cantidad de caminos de longitud n del vértice i al vértice j (pueden repetir vértices y aristas).");
         for (h = 2; h <= k; h++) {
-          H.parr("Caminos de longitud " + h + ": " + potN(h) + " = " + potN(h - 1) + " · " + nA);
+          H.parr("Caminos de longitud " + h + ": " + potN(h) + " = " + potN(h - 1) + " · " + nA, null, 0, true);
           H.banda([cajaMatrizG(potN(h), Ps[h], g.v, g.v, op, r.color)]);
         }
         if (op.listar && usaNombresG(g) && !r.rotulos && paresPedidosG(op, g).length) listaEG(g, H);
@@ -28636,7 +28640,7 @@
           for (var q = 2; q <= k; q++) {
             var c = Ps[q][a][b], its = [], cF = COLOR_PROD_M, cC = COLOR_PROP;
             rangoM(n).forEach(function (z) { if (z) its.push(TF(" + ")); its.push(TF(String(Ps[q - 1][a][z]), cF), TF(" · "), TF(String(A[z][b]), cC)); });
-            H.parr(["Elemento de " + potN(q) + ":", { t: ("fila " + g.v[a] + " de " + potN(q - 1)).replace(/ /g, "\u00a0"), color: cF }, "por", { t: ("columna " + g.v[b] + " de " + nA).replace(/ /g, "\u00a0"), color: cC }]);
+            H.parr(["Elemento de " + potN(q) + ":", { t: ("fila " + g.v[a] + " de " + potN(q - 1)).replace(/ /g, "\u00a0"), color: cF }, "por", { t: ("columna " + g.v[b] + " de " + nA).replace(/ /g, "\u00a0"), color: cC }], null, 0, true);
             H.bloque([libreF(LnF(null, null, its.concat([TF(" = "), TF(String(c), r.color)])))], H.tam);
             if (!c) { H.parr("No hay caminos de longitud " + q + "."); continue; }
             var l = op.listar ? B.buscar(a, b, q, "todos", 40) : [];
@@ -32116,16 +32120,17 @@
       var dibujar = function (w) { generarConEnunciado(tipo, w ? Object.assign({}, op, { anchoHoja: w, notasMax: ox + w }) : op, ox, oy, function (e) {
         // pasos para animar (ver «Exportar animación»): el enunciado y, si el
         // generador los marca con nuevoPaso(), el paso de cada elemento
-        var enunciado = e.__enunciado, paso = e.__paso, junto = e.__junto;
-        delete e.__enunciado; delete e.__paso; delete e.__junto;
+        var enunciado = e.__enunciado, paso = e.__paso, junto = e.__junto, anuncia = e.__anuncia;
+        delete e.__enunciado; delete e.__paso; delete e.__junto; delete e.__anuncia;
         // regla general: las raices cuadradas se dibujan (ver expandirRaices)
         expandirRaices(e).forEach(function (p) {
-          delete p.__enunciado; delete p.__paso; delete p.__junto;
+          delete p.__enunciado; delete p.__paso; delete p.__junto; delete p.__anuncia;
           p.groupIds = [gid];
           p.customData = { pizarra: { tipo: tipo, gid: gid } };
           if (enunciado) p.customData.pizarra.enunciado = true;
           else if (paso) p.customData.pizarra.paso = paso;
           if (junto) p.customData.pizarra.junto = junto;
+          if (anuncia) p.customData.pizarra.anuncia = true;
           nuevos.push(p);
         });
         return e;

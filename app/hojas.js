@@ -728,6 +728,8 @@
   function anunciaLoQueSigue(els, sep, principal) {
     var textos = els.filter(function (e) { return e.type === "text"; });
     if (!textos.length) return false;
+    // lo que el generador marco asi (H.parr en generadores.js)
+    if (els.every(function (e) { return e.customData && e.customData.pizarra && e.customData.pizarra.anuncia; })) return true;
     var soloTexto = textos.length === els.length;
     // una nota, pegada a su renglon
     if (soloTexto && textos.every(function (e) { return e.fontSize < principal; })) return sep < principal * 0.6;
