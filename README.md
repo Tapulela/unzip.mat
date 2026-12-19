@@ -155,7 +155,7 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   (Unidad 7)» (Formas y operaciones, Raíces n-ésimas). Al elegir uno se abre el panel
   con ese generador. Arriba del menú, un botón muestra la materia («Matemática discreta») y
   ofrece cambiar a la otra («Álgebra lineal»); cada materia tiene sus secciones (en
-  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Vectores» → Operaciones con vectores, Módulo, versor y ángulos, Hallar un vector o una componente, y Puntos y vectores (gráfico); «Rectas y planos» → Ecuaciones de una recta, Posición relativa de dos rectas y Ecuación del plano; «Espacios vectoriales» → Subespacios vectoriales, Combinación lineal, Dependencia lineal, Subespacio generado y Base y dimensión; «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud) y «Otros» está en las
+  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Vectores» → Operaciones con vectores, Módulo, versor y ángulos, Hallar un vector o una componente, y Puntos y vectores (gráfico); «Rectas y planos» → Ecuaciones de una recta, Posición relativa de dos rectas y Ecuación del plano; «Espacios vectoriales» → ¿Es un espacio vectorial?, Propiedades, Subespacios vectoriales, Combinación lineal, Dependencia lineal, Subespacio generado y Base y dimensión; «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud) y «Otros» está en las
   dos. La materia elegida se recuerda (`localStorage`, `pizarra-materia`).
   **Operaciones con matrices**: cada fila es una matriz con su nombre (`1 0; 2 −1`: filas
   con «;», elementos con espacios; enteros, fracciones o decimales) o una operación con
@@ -360,7 +360,19 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   (`dibujarSis`) con la normal y su escuadra (si es muy larga, n/2, n/3...), los vectores, los cortes con los
   ejes y, para un punto que no pertenece, la perpendicular hasta el plano. Con la cámara libre, la primera
   vista se elige para que el plano no se vea de canto (`vistaPlano`).
-  **Espacios vectoriales**: cinco generadores con el mismo motor (`piezasEV`, `generarEV`). Los vectores se
+  **¿Es un espacio vectorial?**: cada fila es una cuaterna de conjuntos de números, `(ℝ, +, ℚ, ·)`, o un conjunto con
+  sus operaciones: `(x₁; x₂) + (y₁; y₂) = (x₁ + y₁ + 2; x₂ + y₂ − 3), α · (x₁; x₂) = (αx₁; αx₂)`, con el conjunto
+  adelante si hace falta (`ℝ⁺: x + y = x · y, α · x = x^α`). La operación que no se escribe es la usual; también van
+  solos `ℝ³`, `M₂ₓ₂`, `P₂`, `F(A; ℝ)` y `{a}`. En una cuaterna se mira si los escalares son un cuerpo, si el conjunto con la
+  suma es un grupo conmutativo y si el producto es cerrado. Con operaciones escritas se prueban los diez axiomas de la
+  teoría (`axiomasAX`): los dos miembros se desarrollan con letras y, si no son iguales, se da un ejemplo con números;
+  el neutro y el opuesto salen de un sistema (`resolverAX`). Con `axiomas: "fallan"` solo se desarrollan los que no se
+  cumplen, y con `signos: "circulos"` las operaciones se escriben ⊕ y ⊙. Lo que no se puede decidir se avisa en la fila.
+  **Propiedades de los espacios vectoriales**: demuestra diez propiedades (`PROPS_EV`: 0 · v = 0, (−1) · v = −v,
+  α · v = 0 ⇒ α = 0 ∨ v = 0...) en cadena, con el axioma o la propiedad que se usa en cada paso. Se escriben con cualquier
+  letra, con los botones numerados o con su número. Opcionalmente demuestra antes las propiedades que se usan
+  (`previas`) y escribe los axiomas al principio.
+  **Espacios vectoriales**: los otros cinco generadores de la sección tienen el mismo motor (`piezasEV`, `generarEV`). Los vectores se
   separan con comas y pueden ser de ℝ² a ℝ⁶ (`(1; 1; 2)`), matrices (`[1 3; 8 1]`) o polinomios
   (`1 − x + 2x²`), con nombre si se quiere (`u = (3; 1)`); todos los de una fila tienen que ser del mismo
   espacio. Las matrices y los polinomios se pasan a sus coordenadas (`coordsEV`) y el sistema se resuelve
