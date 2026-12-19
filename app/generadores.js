@@ -6508,6 +6508,12 @@
         else res.push(w);
         return res;
       }, []);
+      // (con l.vectores, tampoco se parte (1; 0): lo que está entre paréntesis va junto)
+      if (l.vectores) palabras = palabras.reduce(function (res, w) {
+        var u = res[res.length - 1], prof = u ? u.reduce(function (n, q) { return n + (String(q.t || "").match(/[(]/g) || []).length - (String(q.t || "").match(/[)]/g) || []).length; }, 0) : 0;
+        if (prof > 0 && ancPal(u.concat(w)) < ancho * 0.4) res[res.length - 1] = u.concat(w); else res.push(w);
+        return res;
+      }, []);
       palabras.forEach(function (w) {
         var act = partes[partes.length - 1];
         if (act.length && ancPal(act.concat(w)) > ancho && !soloEsp(w)) {
@@ -23145,7 +23151,7 @@
   // En una hoja A4, op.anchoHoja (lo pone `aplicar`) es el ancho que hay: las notas
   // que no entran al costado van arriba de su renglón y la consigna baja de renglón.
   function dibujarPedidosV(tipo, op, filas, P, verbo, ox, oy, agregar) {
-    var ancho = op.anchoHoja || 0;
+    var ancho = op.anchoHoja || 0, tope = ancho || P.anchoPedido || 0; // (tope: lo que puede medir un pedido antes de seguir abajo)
     var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20, lh = tam * fuente.lh;
     var y = oy;
     var practica = encabezadoPractica(tipo, op), agregarRes = agregar, oculta = null;
@@ -23187,11 +23193,11 @@
       ops.forEach(function (r) {
         var l = [TF((r.etiqueta && (op.numerar || practica) ? r.etiqueta + " " : "") + (verbo ? verbo(r) : ""))].concat(P.pedido(r));
         var m = medirItsF(l, tamE, fuente);
-        if (ancho && m.w > ancho - tam) {
+        if (tope && m.w > tope - tam) {
           // el pedido sigue en otro renglón, debajo de lo que va después de la letra
           cerrar();
           var sang = r.etiqueta && (op.numerar || practica) ? medir(r.etiqueta + " ", tamE, fuente) : 0;
-          cortarLibresF([libreF(LnF(null, null, l))], ancho - tam - sang, tamE, fuente).forEach(function (q, k) {
+          cortarLibresF([Object.assign(libreF(LnF(null, null, l)), { vectores: !!P.anchoPedido })], tope - tam - sang, tamE, fuente).forEach(function (q, k) {
             renglon.push({ its: q.der, m: medirItsF(q.der, tamE, fuente), x: k ? sang : 0 });
             cerrar();
           });
@@ -23889,7 +23895,7 @@
     var gf = GRAFICOS_FILA[tipo];
     if (gf) {
       var opR = opCamara(tipo, op, cual), f = op.grafico ? gf.leer(opR)[0] : null;
-      return f && !f.errores.length ? dibujarGraficoV(opR, gf.grafico(op, f), piezasV(op), 0, 0, agregar).camara : null;
+      return f && !f.errores.length ? dibujarGraficoV(opR, gf.grafico(op, f, opR.ladoAL), piezasV(op), 0, 0, agregar).camara : null;
     }
     var filas = analizarGraficoV(op);
     return filas.dim === 3 ? dibujarGraficoV(op, filas, piezasV(op), 0, 0, agregar).camara : null;
@@ -23899,7 +23905,7 @@
     var tamN = Math.max(12, Math.round(tam * 0.7)), lhN = tamN * fuente.lh;
     var out = [], agregar = function (e) { out.push(conPaso(e)); return e; };
     var num = function (v) { return v.map(nuValorV); }, mas = function (a, b) { return a.map(function (x, i) { return x + b[i]; }); };
-    var O = esp ? [0, 0, 0] : [0, 0], clave = function (o, v) { return o.concat(v).map(function (x) { return x.toFixed(4); }).join(); };
+    var O = esp ? [0, 0, 0] : dim === 1 ? [0] : [0, 0], clave = function (o, v) { return o.concat(v).map(function (x) { return x.toFixed(4); }).join(); };
     var puntos = [], vectores = [], lineas = [], hechos = {};
     function agVector(o, v, its, color, mas1) {
       var k = clave(o, v);
@@ -23971,7 +23977,7 @@
     var span = Math.max.apply(null, mx.map(function (x, i) { return x - mn[i]; }).concat([1]));
     // (un sistema, ver graficosSis) la zona donde se dibujan las rectas o los planos: un cuadrado o un cubo
     if (filas.sis || filas.rectas) O.forEach(function (_, i) { var falta = span - (mx[i] - mn[i]); mn[i] -= falta / 2; mx[i] += falta / 2; });
-    var lado = { chico: 300, medio: 420, grande: 560 }[op.tamGrafico] || 420;
+    var lado = op.ladoPx || { chico: 300, medio: 420, grande: 560 }[op.tamGrafico] || 420;
     var libre = esp && op.perspectiva === "libre", cam = null, LC = 0;
     var enteros = todos.every(function (p) { return p.every(function (x) { return Math.abs(x - Math.round(x)) < 1e-9; }); });
     var paso = pasoLindo(span * 1.6, enteros || span >= 3);
@@ -24054,7 +24060,7 @@
     nuevoPaso();
     if (libre) agregar(base("rectangle", { x: -cam.lado / 2, y: -cam.lado / 2, width: cam.lado, height: cam.lado, strokeColor: "transparent" }));
     // cuadrícula (en el espacio, la del plano xy)
-    if (esp ? op.piso : op.cuadricula) [[0, 1], [1, 0]].forEach(function (q) {
+    if (esp ? op.piso : op.cuadricula && dim > 1) [[0, 1], [1, 0]].forEach(function (q) {
       for (var n = Math.ceil(ini[q[0]] / paso - 1e-9); n <= Math.floor(fin[q[0]] / paso + 1e-9); n++) {
         if (!n) continue;
         var a = eje(q[0], n * paso), b = a.slice();
@@ -24140,7 +24146,7 @@
       guias: guias, LC: LC, eje: eje, desde: ini, hasta: fin.map(function (x) { return x + (libre ? paso * 0.9 : 0); }),
     });
     // (ver graficoSE) una región o una curva del plano
-    if (filas.fondo) { nuevoPaso(); filas.fondo(zona, { H: H, seg: seg, agregar: agregar, marcar: marcar, etiquetas: etiquetas }); }
+    if (filas.fondo) { nuevoPaso(); filas.fondo(zona, { H: H, seg: seg, agregar: agregar, marcar: marcar, etiquetas: etiquetas, lado: libre ? LC : 0 }); }
     tramos.forEach(function (q) {
       nuevoPaso();
       var a = q.t[0], b = q.t[1];
@@ -29804,11 +29810,19 @@
     baseDim: { leer: analizarBaseDim, grafico: graficoEV, op: opGraficoEV, vista: vistaEV },
     subEspacios: { leer: analizarSubEspacios, grafico: graficoSE, op: opGraficoEV, vista: vistaSE },
   };
+  // los de aplicaciones lineales tienen dos por fila, el dominio y el codominio (ver camarasAL)
+  ["apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL"].forEach(function (t) {
+    GRAFICOS_FILA[t] = { leer: function (op) { return analizarAL(t, op); }, grafico: graficoAL(t), op: opGraficoEV, vista: vistaAL, dobles: true };
+  });
   // cada sistema en el espacio tiene su cámara: op.vistas = { n.º de gráfico: vista }.
   // Devuelve las opciones con la del gráfico `cual` en `vista`, como las espera camaraDe
   function opCamara(tipo, op, cual) {
     if (!variasCamaras(tipo)) return op;
     var gf = GRAFICOS_FILA[tipo];
+    if (gf && gf.dobles) {
+      var q = camarasAL(tipo, op)[cual || 0];
+      return Object.assign(gf.op(op), { filas: q ? op.filas.slice(q.i, q.i + 1) : [], vista: op.vistas && op.vistas[cual || 0] || null, ladoAL: q && q.lado }, q ? { vistaInicial: gf.vista(q.r, q.lado) } : null);
+    }
     if (gf) {
       var l = gf.leer(op), m = -1, j = 0;
       for (; j < l.length; j++) if (!l[j].errores.length && l[j].dim === 3 && ++m === (cual || 0)) break;
@@ -30643,8 +30657,8 @@
   function decEV(k) { return k.n / k.d; }
 
   // Triangula M (coeficientes) con los términos independientes B (LIN en las
-  // coordenadas): solo hacen falta ceros debajo de cada pivote
-  function eliminarEV(M, B, buscarUno) {
+  // coordenadas): solo hacen falta ceros debajo de cada pivote (con `total`, Gauss-Jordan)
+  function eliminarEV(M, B, buscarUno, total) {
     M = M.map(function (f) { return f.slice(); }); B = B.slice();
     var pasos = [], h = 0, F = function (i) { return "F" + subindice(String(i + 1)); };
     var guardar = function (notas, filas) { pasos.push({ M: M.map(function (f) { return f.slice(); }), B: B.slice(), notas: notas, filas: filas }); };
@@ -30658,9 +30672,14 @@
         M[h] = M[p]; M[p] = t; B[h] = B[p]; B[p] = b;
         guardar([F(h) + " ↔ " + F(p)], [h, p]);
       }
+      if (total && !frUno(M[h][c])) {
+        var inv = frDiv(fr(1), M[h][c]);
+        M[h] = M[h].map(function (x) { return frMul(x, inv); }); B[h] = linEscM(B[h], inv);
+        guardar([inv.n === -1 && inv.d === 1 ? F(h) + " → −" + F(h) : notaItsF([F(h) + " → ", itemRac(inv), (inv.d === 1 ? "" : " ") + F(h)])], [h]);
+      }
       var notas = [], filas = [];
-      for (var i = h + 1; i < M.length; i++) {
-        if (frCero(M[i][c])) continue;
+      for (var i = total ? 0 : h + 1; i < M.length; i++) {
+        if (i === h || frCero(M[i][c])) continue;
         var k = frDiv(M[i][c], M[h][c]), ab = frAbs(k);
         M[i] = M[i].map(function (x, j) { return frRes(x, frMul(k, M[h][j])); });
         B[i] = linSumaM(B[i], linEscM(B[h], k), true);
@@ -30702,6 +30721,7 @@
     function pot(g) { return g ? "x" + (g > 1 ? superindice(String(g)) : "") : ""; }
     // una n-upla o una matriz con esas celdas (listas de items)
     function armar(r, celdas) {
+      if (r.que === "tupla" && celdas.length === 1) return celdas[0]; // (un número, en las aplicaciones lineales)
       if (r.que !== "mat") return [TF("(")].concat(unir(celdas, sep), [TF(")")]);
       var cols = r.m / r.filas;
       return [MatrizF(rangoM(r.filas).map(function (i) { return celdas.slice(i * cols, (i + 1) * cols); }))];
@@ -31197,6 +31217,7 @@
         desarrolloSistema({ vars: r.cs, M: r.conds.map(function (q) { return r.cs.map(function (n) { return coefEV(q.f, n); }).concat([fr(0)]); }), ordenado: true, color: r.color },
           Object.assign({}, op, { sinSol: true, verificar: false, parametros: "incognitas" }), P).forEach(function (l) { L.push(l); });
       }
+      if (r.alResolver && r.alResolver()) return L; // (ver piezasAL: el núcleo)
       if (!r.rango) {
         L.push(suelta([TF("El único vector de " + S + " es el nulo, y ningún conjunto que lo contenga es L.I.")]));
         L.push(caja(r, [TF("dim " + S + " = 0")]));
@@ -31222,7 +31243,7 @@
         dependencia(d, L);
         L.push(suelta([TF(d.rango === n ? "La única solución es la trivial: son L.I." : "Son L.D.: se quitan los de las incógnitas libres, que son combinaciones lineales de los otros.")]));
       }
-      L.push(caja(r, baseEscrita(r, S === "B" ? "C" : "B").concat([TF(" es una base de " + S)])));
+      L.push(caja(r, baseEscrita(r, r.nBase || (S === "B" ? "C" : "B")).concat([TF(" es una base de " + S)])));
       L.push(caja(r, [TF("dim " + S + " = " + r.rango)]));
       return L;
     }
@@ -31282,7 +31303,12 @@
       }
       return [TF("Hallar el subespacio generado por ")].concat(A, r.W.length ? [TF(" y determinar si ")].concat(con(r.W), [TF(uno ? " pertenece a él" : " pertenecen a él")]) : []);
     }
-    return { resolucion: function (r) { return res[tipo](r); }, pedido: pedido, dato: function () { return []; } };
+    // (h: lo que usan también las aplicaciones lineales, ver piezasAL)
+    return { resolucion: function (r) { return res[tipo](r); }, pedido: pedido, dato: function () { return []; }, h: {
+      suelta: suelta, seccion: seccion, unir: unir, lista: lista, nom: nom, cero: cero, caja: caja, escalares: escalares, combNombres: combNombres,
+      planteo: planteo, resolver: resolver, dependencia: dependencia, baseDeSub: baseDeSub, sistemaLin: sistemaLin, ampliadaLin: ampliadaLin,
+      nombresDe: nombresDe, renombrar: renombrar, conSuma: conSuma, conNumeros: conNumeros,
+    } };
   }
 
   // ---------------------------------------------- gráfico
@@ -31622,6 +31648,951 @@
         return [f(V, [moneda() ? fuera(V, 4) : comb(V, [n0(2), n0(2)])]), f(vectores(3, 3, azar.elegir([2, 3]), 3))];
       }
       return [f(vectores(2, me, 2, 3), null, esc), f(vectores(4, 3, 2, 3))];
+    };
+  }
+
+  // ============================================ APLICACIONES LINEALES
+  // (Álgebra lineal) Cinco generadores con la misma lectura y los mismos gráficos:
+  //   apLineal:     f(x₁; x₂) = (x₁ + 2x₂; −x₂; x₁ − x₂)              ¿es una aplicación lineal?
+  //   nucleoImagen: f(x₁; x₂; x₃) = (2x₁; x₂ + x₃) → N: (0; −1; 1)     N(f), I(f), bases y clases
+  //   teoremaAL:    f(1; 2) = 3, f(2; 2) = −1 → (3; 3)                la regla, a partir de imágenes
+  //   matrizAL:     f(x₁; x₂) = ..., A = {...}, B = {...} → (2; 2)     la matriz asociada
+  //   verAL:        T(x; y) = (x − y; x + 2y) → (0; 0), (1; 0), (1; 1)  qué le hace al plano
+  // Cada fila queda con r.n y r.m (f: ℝⁿ → ℝᵐ), r.vars, r.F (un POL por componente, ver
+  // leerExprEV) y, si es lineal, r.M: sus coeficientes, la matriz en las bases canónicas.
+  // Con n y m hasta 3 se dibujan el dominio y el codominio, uno al lado del otro.
+  //   dibujoAL:     f(x; y) = (x + y; y)   lo que se dibuja a mano, transformado (ver `espejo`)
+  var TIPOS_AL = ["apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL"];
+  function espacioAL(n) { return "ℝ" + (n > 1 ? superindice(String(n)) : ""); }
+  function nombresAL(letra, n) { return rangoM(n).map(function (i) { return letra + subindice(String(i + 1)); }); }
+  // corta s en las `sep` que no están entre paréntesis
+  function cortarAL(s, sep) {
+    var l = [], act = "", prof = 0;
+    s.split("").forEach(function (c) {
+      if (/[(\[{]/.test(c)) prof++;
+      if (/[)\]}]/.test(c)) prof--;
+      if (!prof && sep.test(c)) { l.push(act); act = ""; } else act += c;
+    });
+    return l.concat([act]).map(function (x) { return x.trim(); });
+  }
+  // los textos de las componentes de «(a; b)» o, sin paréntesis, uno solo
+  function componentesAL(t) {
+    t = t.trim();
+    if (!/^[(\[]/.test(t) || cierreM(t, 0) !== t.length - 1) return [t];
+    var d = t.slice(1, -1).trim(), l = cortarAL(d, /;/);
+    if (l.length === 1) l = cortarAL(d, /,/);
+    return l.length === 1 ? componentesAL(d) : l;
+  }
+  function leerVectorAL(t, n) {
+    var c = componentesAL(t).map(function (x) {
+      var v = frDeTextoM(x.replace(/\s+/g, ""));
+      if (!v) fallaM("No entiendo «" + x + "» en «" + t + "»: van números enteros, decimales o fracciones");
+      return v;
+    });
+    if (c.length > MAX_VEC_EV) fallaM("Como máximo, " + MAX_VEC_EV + " componentes");
+    if (n && c.length !== n) fallaM("«" + t + "» tiene que ser un vector de " + espacioAL(n));
+    return c;
+  }
+  // varios vectores separados con comas, con o sin llaves, como { n, c }
+  function leerVectoresAL(t, n, letra) {
+    var l = partirEV(t.trim().replace(/^\{([\s\S]*)\}$/, "$1").replace(/([)\]])\s+y\s+/g, "$1, ")).map(function (x) { return leerVectorAL(x, n); });
+    if (!l.length) fallaM("Faltan los vectores: (1; 2), (2; 1)");
+    if (l.length > 8) fallaM("Como máximo, 8 vectores");
+    return l.map(function (c, i) { return { n: letra + (l.length > 1 ? subindice(String(i + 1)) : ""), que: "tupla", c: c }; });
+  }
+  // (x₁; x₂; 0) + (−1; 0; 0), o una expresión sola si el codominio es ℝ: un POL por componente
+  function leerImagenAL(s) {
+    var T = [], act = "", prof = 0;
+    s.trim().split("").forEach(function (c) {
+      if (/[(\[]/.test(c)) prof++;
+      if (/[)\]]/.test(c)) prof--;
+      if (!prof && /[+\-−–]/.test(c) && act.trim()) { T.push(act); act = ""; }
+      act += c;
+    });
+    var ts = T.concat([act]).map(function (x) {
+      var m = /^\s*([+\-−–]?)\s*([^(\[]*?)\s*[·*]?\s*([(\[][\s\S]*)$/.exec(x), t = m && m[3].trim();
+      if (!t || cierreM(t, 0) !== t.length - 1) return null;
+      var c = componentesAL(t), k = polNumEV(fr(/[\-−–]/.test(m[1]) ? -1 : 1));
+      return c.length < 2 ? null : { k: m[2] ? polMulEV(k, leerExprEV(m[2])) : k, c: c.map(leerExprEV) };
+    });
+    if (ts.some(function (q) { return !q; })) return [leerExprEV(s)];
+    if (ts.some(function (q) { return q.c.length !== ts[0].c.length; })) fallaM("Los vectores que se suman tienen que tener la misma cantidad de componentes");
+    return ts[0].c.map(function (_, i) { return ts.reduce(function (p, q) { return polSumaEV(p, polMulEV(q.k, q.c[i])); }, []); });
+  }
+  // f: ℝ² → ℝ³ /  (lo que va antes de la regla, si está); devuelve el resto
+  function leerFirmaAL(r, t) {
+    var m = /^([A-Za-zφψ])\s*:\s*[ℝR]\s*\^?([\d¹²³⁴⁵⁶]*)\s*(?:→|->)\s*[ℝR]\s*\^?([\d¹²³⁴⁵⁶]*)\s*(?:[\/|,:;]|tal que)?\s*/.exec(t);
+    if (!m) return t;
+    var g = function (s) { return +s.replace(/[¹²³⁴⁵⁶]/g, function (c) { return "⁰¹²³⁴⁵⁶".indexOf(c); }) || 1; };
+    r.firma = [g(m[2]), g(m[3])];
+    return t.slice(m[0].length);
+  }
+  // f(...) = ...: { f, args: textos, der }
+  function leerIgualdadAL(t) {
+    var m = /^([A-Za-zφψ])\s*(?=[(\[])/.exec(t), i = m ? m[0].length : 0, j = m ? cierreM(t, i) : -1;
+    var der = j > 0 ? /^\s*=\s*([\s\S]+)$/.exec(t.slice(j + 1)) : null;
+    if (!der) fallaM("No entiendo «" + t + "»: la función va como f(x₁; x₂) = (x₁ + 2x₂; −x₂)");
+    return { f: m[1], args: componentesAL(t.slice(i, j + 1)), der: der[1].trim() };
+  }
+  function leerReglaAL(r, t) {
+    var q = leerIgualdadAL(t);
+    r.f = q.f;
+    r.vars = q.args.map(function (a) {
+      var p = leerExprEV(a);
+      if (!esLetraEV(p)) fallaM("Entre los paréntesis de " + q.f + " van letras: " + q.f + "(x₁; x₂) o " + q.f + "(x; y; z)");
+      return p[0].v;
+    });
+    r.vars.forEach(function (v, i) { if (r.vars.indexOf(v) < i) fallaM("La letra " + v + " está repetida"); });
+    if (r.vars.length > MAX_VEC_EV) fallaM("Como máximo, " + MAX_VEC_EV + " variables");
+    ponerReglaAL(r, leerImagenAL(q.der));
+    r.F.forEach(function (p) { polLetrasEV(p).forEach(function (n) { if (r.vars.indexOf(n) < 0) fallaM("La letra " + n + " no está entre los paréntesis de " + r.f + "(" + r.vars.join("; ") + ")"); }); });
+  }
+  function ponerReglaAL(r, F) {
+    r.F = F; r.n = r.vars.length; r.m = F.length;
+    if (r.m > MAX_VEC_EV) fallaM("Como máximo, " + MAX_VEC_EV + " componentes");
+    revisarFirmaAL(r);
+    r.lineal = F.every(esHomEV);
+    r.M = r.lineal ? F.map(function (p) { return r.vars.map(function (v) { return coefEV(p, v); }); }) : null;
+    // las letras de un vector del codominio
+    var l = r.vars[0].length > 1 && r.vars[0][0] !== "y" || r.m > 3;
+    r.ys = r.m === 1 ? [r.vars.indexOf("y") < 0 ? "y" : "b"] : l ? nombresAL("y", r.m) : ["a", "b", "c"].slice(0, r.m);
+  }
+  function revisarFirmaAL(r) {
+    if (r.firma && (r.firma[0] !== r.n || r.firma[1] !== r.m)) {
+      fallaM("Dice " + espacioAL(r.firma[0]) + " → " + espacioAL(r.firma[1]) + ", pero la función es de " + espacioAL(r.n) + " en " + espacioAL(r.m));
+    }
+  }
+  function imagenAL(r, c) {
+    var val = {};
+    r.vars.forEach(function (v, i) { val[v] = c[i]; });
+    return r.F.map(function (p) { return polValorEV(p, val); });
+  }
+  function nuloAL(n) { return rangoM(n).map(function () { return fr(0); }); }
+  function igualesAL(a, b) { return a.every(function (x, i) { return frCero(frRes(x, b[i])); }); }
+  function pivotesAL(V) { return escalonarM(V[0].c.map(function (_, i) { return V.map(function (v) { return v.c[i]; }).concat([fr(0)]); }), V.length, false, false).pivotes; }
+  // los coeficientes de c como combinación lineal de V (o null)
+  function coordenadasAL(V, c) {
+    if (!V.length) return c.every(frCero) ? [] : null;
+    var e = escalonarM(c.map(function (x, i) { return V.map(function (v) { return v.c[i]; }).concat([x]); }), V.length, false, false);
+    if (e.absurda !== undefined) return null;
+    return V.map(function (_, j) { var i = e.pivotes.indexOf(j); return i < 0 ? fr(0) : e.mat[i][V.length]; });
+  }
+  function combinarAL(ks, V, m) { return nuloAL(m).map(function (z, i) { return ks.reduce(function (s, k, j) { return frSuma(s, frMul(k, V[j].c[i])); }, z); }); }
+  function canonicaAL(n) { return rangoM(n).map(function (i) { return { n: "e" + subindice(String(i + 1)), que: "tupla", c: rangoM(n).map(function (j) { return fr(i === j ? 1 : 0); }) }; }); }
+
+  function analizarAL(tipo, op) {
+    var letra = 0;
+    return op.filas.map(function (f) {
+      var r = { color: f.color, errores: [], tipo: "op", dim: 0, f: "f" };
+      try {
+        leerFilaAL(tipo, r, String(f.texto || "").trim(), op);
+        r.etiqueta = "abcdefghijklmnopqrstuvwxyz".charAt(letra++ % 26) + ")";
+      } catch (e) {
+        if (!e || !e.errorM) throw e;
+        r.errores.push(e.errorM);
+      }
+      return r;
+    });
+  }
+  function leerFilaAL(tipo, r, t, op) {
+    if (tipo === "dibujoAL") {
+      leerFilaAL("verAL", r, t, op);
+      if (r.W.length) fallaM("Acá solo va la función, sin flecha: la figura se dibuja a mano");
+      if (r.n !== 2) fallaM("El dominio tiene que ser ℝ², para poder dibujar en él: f(x; y) = (x + y; y)");
+      if (r.m > 3) fallaM("El codominio puede ser ℝ, ℝ² o ℝ³");
+      return;
+    }
+    if (!t) fallaM(tipo === "teoremaAL" ? "Escribí las imágenes que se conocen: f(1; 2) = 3, f(2; 2) = −1" : "Escribí la función: f(x₁; x₂) = (x₁ + 2x₂; −x₂)");
+    var partes = leerFirmaAL(r, t).split(/→|⇒|->|=>/).map(function (x) { return x.trim(); }), def = partes[0], extra = partes.slice(1);
+    if (extra.some(function (x) { return !x; })) fallaM("Falta lo que va después de la flecha");
+    if (tipo !== "nucleoImagen" && extra.length > 1) fallaM("Una sola flecha");
+    var porImagenes = tipo === "teoremaAL" || tipo === "verAL" && !/[a-zα-ω]/.test((partirEV(def)[0] || "").slice(1));
+    if (porImagenes) leerImagenesAL(r, def, op);
+    else if (tipo === "matrizAL") leerBasesAL(r, def);
+    else leerReglaAL(r, def);
+    if (tipo === "apLineal") {
+      if (extra.length) fallaM("Acá solo va la función, sin flecha");
+      if (!r.lineal) contraejemploAL(r);
+      return;
+    }
+    if (!porImagenes && !r.lineal) fallaM("No es una aplicación lineal (se puede ver en «¿Es una aplicación lineal?»)");
+    if (tipo === "verAL" && !r.det && porImagenes) fallaM("Los vectores no son una base de " + espacioAL(r.n) + ": no alcanzan para hallar la regla");
+    if (tipo === "verAL" && r.mal !== undefined) fallaM("No existe una aplicación lineal que cumpla todas las condiciones");
+    if (tipo === "nucleoImagen") {
+      r.conjuntos = extra.map(function (x, i) {
+        var m = /^(N|I|[a-zφψ])\s*(?:\(\s*[A-Za-z]\s*\))?\s*:\s*([\s\S]+)$/.exec(x), letra = "ABCDEH"[i % 6];
+        if (!m) fallaM("Después de cada flecha va N:, I: o f: y los vectores: → N: (0; −1; 1)");
+        var V = /^([A-Z])\s*=\s*(?=\{)/.exec(m[2]), s = m[2];
+        if (V) { letra = V[1]; s = s.slice(V[0].length); }
+        return { que: /[NI]/.test(m[1]) ? m[1] : "f", nombre: letra, V: leerVectoresAL(s, m[1] === "I" ? r.m : r.n, letra.toLowerCase()) };
+      });
+    } else r.W = extra.length ? leerVectoresAL(extra[0], r.n, "w") : [];
+    if (r.lineal) nucleoAL(r);
+  }
+  // un subespacio dado por ecuaciones, como los de leerSubEV
+  function subAL(r, nombre, cs, conds, nBase) {
+    var s = { esSub: true, es: true, V: [], W: [], que: "tupla", m: cs.length, dim: cs.length, cs: cs, tipoS: "cond", nombre: nombre, nBase: nBase, color: r.color };
+    s.conds = conds.filter(function (p) { return p.length; }).map(function (p) { return condEV(p, "=", []); });
+    s.dado = { forma: cs.map(polLetraEV), conds: s.conds };
+    baseSubEV(s);
+    return s;
+  }
+  function nucleoAL(r) {
+    r.N = subAL(r, "N(" + r.f + ")", r.vars, r.F, "B₁");
+    var cond = condicionesEV(eliminarEV(r.M, r.ys.map(polLetraEV), false), r.ys);
+    r.I = subAL(r, "I(" + r.f + ")", r.ys, cond.map(function (c) { return c.simple.map(function (t) { return { v: t.v, k: t.k, m: armarExp(t.v) }; }); }), "B₂");
+  }
+  // dos vectores que muestran que no es lineal, o { que: "nulo" } si f(0) ≠ 0
+  function contraejemploAL(r) {
+    if (!imagenAL(r, nuloAL(r.n)).every(frCero)) { r.falla = { que: "nulo" }; return; }
+    var h = r.n < 4 ? 2 : 1, l = [[]];
+    rangoM(r.n).forEach(function () { l = [].concat.apply([], l.map(function (p) { return rangoM(2 * h + 1).map(function (i) { return p.concat([i - h]); }); })); });
+    var peso = function (p) { return p.reduce(function (s, x) { return s + Math.abs(x) + (x < 0 ? 0.6 : 0); }, 0); };
+    l = l.filter(function (p) { return p.some(Boolean); }).sort(function (a, b) { return peso(a) - peso(b); }).slice(0, 60);
+    var F = function (p) { return p.map(function (x) { return fr(x); }); }, suma = function (a, b) { return a.map(function (x, i) { return frSuma(x, b[i]); }); };
+    // (primero, dos que no sean múltiplos: en el gráfico se distinguen mejor)
+    for (var libres = 1; libres >= 0; libres--) for (var j = 0; j < l.length; j++) for (var i = 0; i <= j; i++) {
+      var u = F(l[i]), v = F(l[j]);
+      if (libres && pivotesAL([{ c: u }, { c: v }]).length < 2) continue;
+      if (!igualesAL(imagenAL(r, suma(u, v)), suma(imagenAL(r, u), imagenAL(r, v)))) { r.falla = { que: "suma", u: u, v: v }; return; }
+    }
+    fallaM("No encontré un contraejemplo con números enteros: no puedo decidir si es una aplicación lineal");
+  }
+  // f(1; 2) = 3, f(2; 2) = −1: los vectores r.V, sus imágenes r.Y y, si alcanzan, la regla
+  function leerImagenesAL(r, t, op) {
+    var l = partirEV(t).map(leerIgualdadAL), n = l[0].args.length, m = componentesAL(l[0].der).length;
+    r.f = l[0].f; r.porImagenes = true;
+    if (l.length > MAX_VEC_EV) fallaM("Como máximo, " + MAX_VEC_EV + " imágenes");
+    l.forEach(function (q) { if (q.f !== r.f) fallaM("Todas las imágenes tienen que ser de la misma función: hay " + r.f + " y " + q.f); });
+    r.V = l.map(function (q, i) { return { n: "v" + (l.length > 1 ? subindice(String(i + 1)) : ""), que: "tupla", c: leerVectorAL("(" + q.args.join("; ") + ")", n) }; });
+    r.Y = l.map(function (q) { return { c: leerVectorAL(q.der, m) }; });
+    r.n = n; r.m = m;
+    revisarFirmaAL(r);
+    var piv = pivotesAL(r.V);
+    r.det = piv.length === n;
+    r.VB = piv.map(function (j) { return r.V[j]; });
+    r.YB = piv.map(function (j) { return r.Y[j]; });
+    r.sobran = rangoM(l.length).filter(function (j) { return piv.indexOf(j) < 0; });
+    // las que sobran tienen que dar lo que sale de las otras
+    r.sobran.forEach(function (j) {
+      if (r.mal === undefined && !igualesAL(combinarAL(coordenadasAL(r.VB, r.V[j].c), r.YB, m), r.Y[j].c)) r.mal = j;
+    });
+    r.vars = op.coordenadasEV === "xyz" && n < 4 ? ["x", "y", "z"].slice(0, n) : n === 1 ? ["x"] : nombresAL("x", n);
+    if (!r.det) return;
+    var e = escalonarM(r.VB.map(function (v, i) { return v.c.concat(r.YB[i].c); }), n, false, false);
+    ponerReglaAL(r, rangoM(m).map(function (i) {
+      return rangoM(n).filter(function (j) { return !frCero(e.mat[j][n + i]); }).map(function (j) { return { v: r.vars[j], k: e.mat[j][n + i], m: armarExp(r.vars[j]) }; });
+    }));
+  }
+  function leerBasesAL(r, t) {
+    var bases = {}, l = partirEV(t).filter(function (p) {
+      var m = /^([AB])\s*=\s*(\{[\s\S]*\})$/.exec(p);
+      if (m) bases[m[1]] = m[2];
+      return !m;
+    });
+    if (l.length !== 1) fallaM("Van la función y las bases: f(x₁; x₂) = (x₁; x₁ + x₂), A = {(1; 0), (1; 1)}, B = {(2; 0), (0; 1)}");
+    leerReglaAL(r, l[0]);
+    [["A", r.n], ["B", r.m]].forEach(function (q) {
+      var can = canonicaAL(q[1]), V = bases[q[0]] ? leerVectoresAL(bases[q[0]], q[1], q[0].toLowerCase()) : can;
+      if (V.length !== q[1] || pivotesAL(V).length !== q[1]) fallaM(q[0] + " no es una base de " + espacioAL(q[1]));
+      r[q[0]] = { canonica: V.every(function (v, i) { return igualesAL(v.c, can[i].c); }),
+        V: V.map(function (v, i) { return { n: q[0].toLowerCase() + (V.length > 1 ? subindice(String(i + 1)) : ""), que: "tupla", c: v.c }; }) };
+    });
+  }
+  function erroresAL(tipo) {
+    return function (t, op, i) { var f = analizarAL(tipo, op)[i]; return f ? f.errores : []; };
+  }
+
+  // ---------------------------------------------- los renglones
+  function piezasAL(tipo, op) {
+    var E = piezasEV(tipo, op).h, P = piezasM(op), nota = P.nota, num = P.num, sep = op.separador === "coma" ? ", " : "; ", cE = COLOR_ESCALAR_M;
+    var suelta = E.suelta, seccion = E.seccion, unir = E.unir, lista = E.lista, nom = E.nom, caja = E.caja, R = { que: "tupla" };
+    function tup(celdas) { return celdas.length === 1 ? celdas[0] : [TF("(")].concat(unir(celdas, sep), [TF(")")]); }
+    function vec(c, color) { var l = tup(c.map(function (k) { return num(k); })); return color ? colorearM(l, color) : l; }
+    // como factor o sumando: un número negativo va entre paréntesis
+    function vecPar(c) { return c.length === 1 ? num(c[0], null, true) : vec(c); }
+    function cero(color) { var z = E.cero(R); return color ? TF(z.t, color) : z; }
+    function de(r, its) { return [TF(r.f + "(")].concat(its, [TF(")")]); }
+    function fDe(r, celdas) { return de(r, unir(celdas, sep)); }
+    function fVec(r, c) { return fDe(r, c.map(function (k) { return num(k); })); }
+    function fNom(r, v) { return de(r, [nom(R, v)]); }
+    function letras(l) { return l.map(function (v) { return [TF(v)]; }); }
+    function fGen(r) { return fDe(r, letras(r.vars)); }
+    function regla(r) { return tup(r.F.map(function (p) { return linItsM(p); })); }
+    function definicion(r) { return fGen(r).concat([TF(" = ")], regla(r)); }
+    function firma(r) { return TF(r.f + ": " + espacioAL(r.n) + " → " + espacioAL(r.m)); }
+    function presentada(r) { return suelta([firma(r), TF("   ")].concat(definicion(r))); }
+    function titulo(t) { return suelta([TF(t, GUIA)]); }
+    function mismos(a, b) { var s = function (l) { return JSON.stringify(l, function (k, v) { return k === "color" || v === null ? undefined : v; }); }; return s(a) === s(b); }
+    // agrega el renglón si no repite lo que ya está escrito arriba
+    function poner(L, its, nt) { if (!mismos(L[L.length - 1].der, its)) L.push(LnF(null, "=", its, nt)); }
+    // varios renglones: el primero abre una sección
+    function bloque(L, l) { l.forEach(function (x, i) { L.push(i ? x : seccion(x)); }); }
+    // f(1; 2) = (1 + 2 · 2; −2) = (5; −2), con algo más al final
+    function imagen(r, c, izq, cola, antes) {
+      var val = {};
+      r.vars.forEach(function (v, i) { val[v] = c[i]; });
+      var cuenta = tup(r.F.map(function (p) { return E.conNumeros(p, val); })), y = vec(imagenAL(r, c));
+      return LnF(izq || fVec(r, c), "=", (antes ? antes.concat([TF(" = ")]) : []).concat(mismos(cuenta, y) ? y : cuenta.concat([TF(" = ")], y), cola || []));
+    }
+    function columna(c) { return P.matriz(c.map(function (x) { return [x]; })); }
+    function conjunto(n, V) { return [TF(n + " = {")].concat(unir(V.map(function (v) { return vec(v.c); }), ", "), [TF("}")]); }
+    function dados(V) { return lista(V.map(function (v) { return [nom(R, v), TF(" = ")].concat(vec(v.c)); })); }
+    function datos(r) { return r.V.map(function (v, i) { return fVec(r, v.c).concat([TF(" = ")], vec(r.Y[i].c)); }); }
+    // lo que esperan las piezas de espacios vectoriales
+    function registro(r, V, m, n) { return conVectoresEV({ que: "tupla", m: m, dim: m, W: [], nombre: n, color: r.color }, V); }
+
+    // ---- ¿es lineal?
+    var vu = { n: "u" }, vv = { n: "v" }, SUMA = [nom(R, vu), TF(" + "), nom(R, vv)];
+    function esLineal(r, L) {
+      var N = E.nombresDe(r.vars), con = function (por) { return tup(r.F.map(function (p) { return linItsM(E.renombrar(p, por)); })); };
+      var gen = function (por) { return tup(letras(r.vars.map(function (v) { return por[v]; }))); };
+      function sean(t) { L.push(suelta([TF(t), nom(R, vu), TF(" = ")].concat(gen(N.u), [TF(" y "), nom(R, vv), TF(" = ")], gen(N.v), [TF(", vectores de " + espacioAL(r.n) + ".")]))); }
+      // pa y pb: lo que multiplica a u y a v; b: si está v
+      function probar(pa, pb, b) {
+        var ca = pa ? COLOR_PROD_M : COLOR_SUMA_M, cada = function (v) { return [TF(pa + N.u[v])].concat(b ? [TF(" + " + pb + N.v[v])] : []); };
+        var par = function (x) { return x.length > 1 ? [TF("(")].concat(x, [TF(")")]) : x; }, pA = pa ? [TF(pa + " · ", ca)] : [], pB = pb ? [TF(pb + " · ", ca)] : [];
+        var juntos = function (x, y, c) { var s = function (p) { return c ? p : colorearM(p, TINTA); }; return s(pA).concat(x, b ? [TF(" + ")].concat(s(pB), y) : []); };
+        L.push(seccion(LnF(de(r, juntos([nom(R, vu)], [nom(R, vv)])), "=", fDe(r, r.vars.map(cada)))));
+        poner(L, tup(r.F.map(function (p) { return p.length ? E.conSuma(p, cada, cE) : [TF("0")]; })), nota("Aplicar la regla de definición de " + r.f, cE));
+        if (op.detallar && b) poner(L, tup(r.F.map(function (p) {
+          return linItsM([].concat.apply([], p.map(function (t) { return [{ v: pa + N.u[t.v], k: t.k }, { v: pb + N.v[t.v], k: t.k }]; })));
+        })), nota("Quitar los paréntesis", COLOR_TRAS_M));
+        poner(L, tup(r.F.map(function (p) {
+          if (!p.length) return [TF("0")];
+          var fu = linItsM(E.renombrar(p, N.u)), fv = linItsM(E.renombrar(p, N.v));
+          return (pa ? [TF(pa, ca)] : []).concat(par(fu), b ? [TF(" + ")].concat(pb ? [TF(pb, ca)] : [], par(fv)) : []);
+        })), nota(!b ? "Sacar α en cada componente" : pa ? "Agrupar y sacar α y β" : "Agrupar lo de u y lo de v", ca));
+        if (r.m > 1) L.push(LnF(null, "=", juntos(con(N.u), con(N.v), true), nota(b ? "Separar en una suma de dos vectores" : "Sacar el escalar fuera del vector", ca)));
+        L.push(LnF(null, "=", juntos(fNom(r, vu), fNom(r, vv)).concat([MarcaF(true)]), nota(b ? "Son las imágenes de u y de v" : "Es la imagen de u", TINTA)));
+      }
+      if (op.metodoSub === "junto") { sean("Sean α, β ∈ ℝ, "); probar("α", "β", true); return; }
+      sean("1) La suma. Sean ");
+      probar("", "", true);
+      L.push(suelta([TF("2) El producto por un escalar. Sean α ∈ ℝ y "), nom(R, vu), TF(" el mismo vector de antes:")]));
+      probar("α", "", false);
+    }
+    function noEsLineal(r, L) {
+      var F = r.falla, f = r.f;
+      if (F.que === "nulo") {
+        L.push(suelta([TF("La imagen del vector nulo por una aplicación lineal siempre es el vector nulo. Pero:")]));
+        L.push(seccion(imagen(r, nuloAL(r.n), null, [TF(" ≠ ")].concat(vec(nuloAL(r.m)), [MarcaF(false)]))));
+        return;
+      }
+      var suma = function (a, b) { return a.map(function (x, i) { return frSuma(x, b[i]); }); }, w = suma(F.u, F.v), a = imagenAL(r, F.u), b = imagenAL(r, F.v);
+      L.push(suelta([TF("Tendría que ser ")].concat(de(r, SUMA), [TF(" = ")], fNom(r, vu), [TF(" + ")], fNom(r, vv), [TF(" para todos los vectores, pero no siempre pasa. Por ejemplo, con ")], dados([{ n: "u", c: F.u }, { n: "v", c: F.v }]), [TF(":")])));
+      bloque(L, [imagen(r, w, de(r, SUMA), null, fVec(r, w)), imagen(r, F.u, fNom(r, vu)), imagen(r, F.v, fNom(r, vv)),
+        LnF(fNom(r, vu).concat([TF(" + ")], fNom(r, vv)), "=", vecPar(a).concat([TF(" + ")], vecPar(b), [TF(" = ")], vec(suma(a, b))))]);
+      L.push(suelta(vec(imagenAL(r, w)).concat([TF(" ≠ ")], vec(suma(a, b)), [MarcaF(false)])));
+    }
+
+    // ---- núcleo e imagen
+    function nucleo(r, L) {
+      var N = r.N;
+      L.push(titulo("Núcleo: los vectores del dominio cuya imagen es el vector nulo"));
+      L.push(suelta([TF(N.nombre + " = {")].concat(tup(letras(r.vars)), [TF(" ∈ " + espacioAL(r.n) + " / ")], fGen(r), [TF(" = "), cero(), TF("}")])));
+      L.push(seccion(LnF(regla(r), "=", vec(nuloAL(r.m)))));
+      if (!N.conds.length) L.push(suelta([TF("Se cumple siempre: todos los vectores del dominio tienen imagen nula.")]));
+      // (lo escribe baseDeSub después de resolver el sistema; si devuelve true, no sigue con la base)
+      N.alResolver = function () {
+        L.push(caja(r, !N.rango ? [TF(N.nombre + " = {"), cero(), TF("}")] : N.rango === r.n ? [TF(N.nombre + " = " + espacioAL(r.n))]
+          : [TF(N.nombre + " = {")].concat(tup(N.val.map(function (p) { return linItsM(p); })), [TF(" / " + N.libres.join(", ") + " ∈ ℝ}")])));
+        return !op.bases;
+      };
+      E.baseDeSub(N, L, true);
+    }
+    function imagenEscrita(r, L) {
+      var I = r.I, S = I.nombre;
+      L.push(caja(r, !I.rango ? [TF(S + " = {"), cero(), TF("}")] : I.rango === r.m ? [TF(S + " = " + espacioAL(r.m))]
+        : [TF(S + " = {")].concat(tup(letras(r.ys)), [TF(" ∈ " + espacioAL(r.m) + " / ")], unir(I.conds.map(function (c) { return linItsM(c.izq).concat([TF(" = 0")]); }), ", "), [TF("}")])));
+    }
+    function imagenDeF(r, L) {
+      var I = r.I, y = tup(letras(r.ys)), B = r.ys.map(polLetraEV);
+      L.push(titulo("Imagen: los vectores del codominio que son imagen de alguno del dominio"));
+      if (op.metodoIm === "columnas") { imagenPorColumnas(r, L); return; }
+      L.push(suelta([TF(I.nombre + " = {")].concat(y, [TF(" ∈ " + espacioAL(r.m) + " / ∃ ")], tup(letras(r.vars)), [TF(" ∈ " + espacioAL(r.n) + " : ")], fGen(r), [TF(" = ")], y, [TF("}")])));
+      L.push(seccion(LnF(regla(r), "=", y)));
+      var e = eliminarEV(r.M, B, op.pivoteUno), cond = condicionesEV(e, r.ys);
+      if (r.m > 1) {
+        L.push(seccion(LnF(null, null, [E.sistemaLin({ A: r.M }, r.vars, B)], nota("Igualar las componentes", TINTA))));
+        eliminacion(L, r.M, B, e);
+      }
+      if (!cond.length) L.push(suelta([TF((r.m > 1 ? "No quedan filas de ceros: el sistema" : "La ecuación") + " tiene solución para cualquier valor de " + listaM(r.ys) + ".")]));
+      else {
+        L.push(suelta([TF("El sistema tiene solución solo si en " + (cond.length > 1 ? "las filas" : "la fila") + " de ceros el término independiente también es 0:")]));
+        cond.forEach(function (c) { L.push(suelta(linItsM(c.lin).concat([TF(" = 0")], linIgualM(c.lin, c.simple) ? [] : [{ flecha: 2.2 }].concat(linItsM(c.simple), [TF(" = 0")])))); });
+      }
+      imagenEscrita(r, L);
+      if (!op.bases) return;
+      if (I.rango === r.m) {
+        L.push(caja(r, conjunto("B₂", canonicaAL(r.m)).concat([TF(" es una base de " + I.nombre + (r.m > 1 ? " (la canónica de " + espacioAL(r.m) + ")" : ""))])));
+        L.push(caja(r, [TF("dim " + I.nombre + " = " + r.m)]));
+      } else E.baseDeSub(I, L, true);
+    }
+    function eliminacion(L, M, B, e) {
+      L.push(seccion(LnF([TF("(A | B)")], "=", [E.ampliadaLin(M, B)], nota("Escribir la matriz ampliada", TINTA))));
+      e.pasos.forEach(function (p, k) {
+        var c = COLORES_PASO_C[k % COLORES_PASO_C.length];
+        L.push(LnF(null, "~", [E.ampliadaLin(p.M, p.B, p.filas, c)], nota(p.notas, c)));
+      });
+    }
+    // como el subespacio que generan las imágenes de la base canónica
+    function imagenPorColumnas(r, L) {
+      var I = r.I, S = I.nombre, usa = r.vars.map(function (v, j) { return { v: v, c: r.M.map(function (f) { return f[j]; }) }; }).filter(function (q) { return !q.c.every(frCero); });
+      if (usa.length) {
+        L.push(seccion(LnF(fGen(r), "=", regla(r))));
+        if (usa.length > 1) poner(L, unir(usa.map(function (q) { return tup(r.F.map(function (p) { return linItsM(p.filter(function (t) { return t.v === q.v; })); })); }), " + "), nota("Separar lo que tiene cada letra", COLOR_SUMA_M));
+        L.push(LnF(null, "=", unir(usa.map(function (q) { return [TF(q.v, cE), TF(" · ")].concat(vecPar(q.c)); }), " + "), nota("Sacar cada letra como factor", cE)));
+        var V = usa.map(function (q, i) { return { n: "v" + (usa.length > 1 ? subindice(String(i + 1)) : ""), que: "tupla", c: q.c }; }), d = registro(r, V, r.m, S);
+        L.push(suelta([TF("Toda imagen es combinación lineal de ")].concat(dados(V), [TF(": " + S + " es el subespacio que " + (V.length > 1 ? "generan." : "genera."))])));
+        if (op.bases) {
+          independientes(r, L, d, true);
+          L.push(caja(r, conjunto("B₂", d.pivotes.map(function (j) { return V[j]; })).concat([TF(" es una base de " + S)])));
+        }
+      } else L.push(suelta([TF("Todos los vectores tienen imagen nula.")]));
+      if (op.bases) L.push(caja(r, [TF("dim " + S + " = " + I.rango)]));
+      imagenEscrita(r, L);
+    }
+    // si son L.I., por la razón más corta; si no, con la cuenta
+    function independientes(r, L, d, quitar, porDet) {
+      var V = d.V, li = d.rango === V.length, quien = lista(V.map(function (v) { return [nom(R, v)]; }));
+      if (V.length === 1) L.push(suelta(quien.concat([TF(li ? " no es el vector nulo: es L.I." : " es el vector nulo: es L.D.")])));
+      else if (V.length === 2 && !V.some(function (v) { return v.c.every(frCero); })) L.push(suelta(quien.concat([TF(li ? " no son múltiplos uno del otro: son L.I." : " son múltiplos uno del otro: son L.D." + (quitar ? " Alcanza con el primero." : ""))])));
+      else if (porDet) {
+        var det = MatrizF(V.map(function (v) { return v.c.map(function (k) { return num(k); }); }));
+        det.delim = "|";
+        L.push(suelta([TF("El determinante de los vectores, en filas, no es cero: son L.I.")]));
+        L.push(suelta([det, TF(" = ")].concat(num(detM(V.map(function (v) { return v.c; }))), [TF(" ≠ 0")])));
+      } else {
+        E.dependencia(d, L);
+        L.push(suelta([TF(li ? "La única solución es la trivial: son L.I." : "Además de la solución trivial, hay infinitas: son L.D." + (quitar ? " Se quitan los de las incógnitas libres, que son combinaciones lineales de los otros." : ""))]));
+      }
+    }
+    function clasificacion(r, L) {
+      var n = r.N.rango, i = r.I.rango, iny = !n, sob = i === r.m, f = r.f, endo = r.n === r.m, E0 = espacioAL(r.n);
+      L.push(titulo("Clasificación"));
+      L.push(seccion(LnF([TF("dim " + r.N.nombre + " + dim " + r.I.nombre)], "=", [TF(n + " + " + i + " = " + r.n + " = dim " + E0), MarcaF(true)])));
+      L.push(suelta([TF(r.N.nombre + (iny ? " = {" : " ≠ {")), cero(), TF("}"), { flecha: 2.2 }, TF(f + (iny ? " es inyectiva" : " no es inyectiva"))]));
+      L.push(suelta([TF(r.I.nombre + (sob ? " = " : " ≠ ") + espacioAL(r.m)), { flecha: 2.2 }, TF(f + (sob ? " es sobreyectiva" : " no es sobreyectiva"))]));
+      L.push(caja(r, [TF(f + " " + (iny && sob ? "es biyectiva: es un isomorfismo" + (endo ? " y, como va de " + E0 + " en " + E0 + ", un automorfismo" : "")
+        : (iny ? "es un monomorfismo (inyectiva, pero no sobreyectiva)" : sob ? "es un epimorfismo (sobreyectiva, pero no inyectiva)" : "no es inyectiva ni sobreyectiva") + (endo ? "; como va de " + E0 + " en " + E0 + ", es un endomorfismo" : "")))]));
+    }
+    function sonSubespacios(r, L) {
+      var f = r.f, N = r.N.nombre, I = r.I.nombre, u = nom(R, vu), v = nom(R, vv), y = nom(R, { n: "y" }), z = nom(R, { n: "z" }), a = TF("α · "), mas = TF(" + "), si = { flecha: 2.2 }, lin = nota(f + " es lineal", COLOR_PROD_M);
+      L.push(titulo(N + " es un subespacio de " + espacioAL(r.n)));
+      L.push(suelta([TF("1) "), cero(), TF(" ∈ " + N + ", porque " + f + "("), cero(), TF(") = "), cero(), MarcaF(true)]));
+      L.push(suelta([TF("2) Sean "), u, TF(" y "), v, TF(" de " + N + " y α ∈ ℝ: ")].concat(fNom(r, vu), [TF(" = "), cero(), TF(" y ")], fNom(r, vv), [TF(" = "), cero(), TF(". Como " + f + " es lineal:")])));
+      bloque(L, [LnF(de(r, SUMA), "=", fNom(r, vu).concat([mas], fNom(r, vv))),
+        LnF(null, "=", [cero(cE), mas, cero(cE), TF(" = "), cero(), si].concat(SUMA, [TF(" ∈ " + N), MarcaF(true)]), nota("u y v están en " + N, cE)),
+        LnF(de(r, [a, u]), "=", [a].concat(fNom(r, vu))),
+        LnF(null, "=", [a, cero(cE), TF(" = "), cero(), si, a, u, TF(" ∈ " + N), MarcaF(true)], nota("u está en " + N, cE))]);
+      L.push(titulo(I + " es un subespacio de " + espacioAL(r.m)));
+      L.push(suelta([TF("1) "), cero(), TF(" ∈ " + I + ", porque es la imagen del vector nulo "), MarcaF(true)]));
+      L.push(suelta([TF("2) Sean "), y, TF(" y "), z, TF(" de " + I + " y α ∈ ℝ. Son imágenes de algún vector: "), y, TF(" = ")].concat(fNom(r, vu), [TF(" y "), z, TF(" = ")], fNom(r, vv), [TF(".")])));
+      bloque(L, [LnF([y, mas, z], "=", fNom(r, vu).concat([mas], fNom(r, vv))),
+        LnF(null, "=", de(r, SUMA).concat([si, y, mas, z, TF(" ∈ " + I), MarcaF(true)]), lin),
+        LnF([a, y], "=", [a].concat(fNom(r, vu))),
+        LnF(null, "=", de(r, [a, u]).concat([si, a, y, TF(" ∈ " + I), MarcaF(true)]), lin)]);
+    }
+    // ¿el conjunto genera a N(f) o a I(f)?, ¿es base?; o, con f, ¿sus imágenes son base del codominio?
+    function analizarConjunto(r, L, q) {
+      var V = q.V, n = q.nombre, cod = q.que === "f", S = cod ? { nombre: espacioAL(r.m), rango: r.m, m: r.m } : r[q.que], dim = S.rango, bien = true, l = [];
+      var marca = function (ok, its) { bien = bien && ok; return (ok ? [] : [TF(" ≠ ")].concat(its)).concat([MarcaF(ok)]); };
+      L.push(suelta(colorearM([TF("¿")].concat(conjunto(n, V), [TF(cod ? ": sus imágenes son una base de " + S.nombre + "?" : " genera a " + S.nombre + "? ¿Es una base?")]), GUIA)));
+      if (cod) {
+        bloque(L, V.map(function (v) { return imagen(r, v.c); }));
+        V = V.map(function (v, i) { return { n: "w" + (V.length > 1 ? subindice(String(i + 1)) : ""), que: "tupla", c: imagenAL(r, v.c) }; });
+        L.push(suelta([TF("Las imágenes son ")].concat(dados(V), [TF(".")])));
+      } else if (q.que === "N") {
+        L.push(suelta([TF("Para estar en " + S.nombre + ", la imagen de cada vector tiene que ser el nulo:")]));
+        bloque(L, V.map(function (v) { return imagen(r, v.c, null, marca(imagenAL(r, v.c).every(frCero), vec(nuloAL(r.m)))); }));
+      } else if (S.conds.length) {
+        L.push(suelta([TF("Para estar en " + S.nombre + ", cada vector tiene que cumplir ")].concat(lista(S.conds.map(function (c) { return linItsM(c.izq).concat([TF(" = 0")]); })), [TF(":")])));
+        V.forEach(function (v) {
+          var val = {};
+          r.ys.forEach(function (y, i) { val[y] = v.c[i]; });
+          S.conds.forEach(function (c) {
+            var x = polValorEV(c.izq, val), its = E.conNumeros(c.izq, val);
+            l.push(LnF(vec(v.c).concat([TF(":   ")], linItsM(c.izq)), "=", (esLetraEV(c.izq) ? its : its.concat([TF(" = ")], num(x))).concat(marca(frCero(x), [TF("0")]))));
+          });
+        });
+        bloque(L, l);
+      } else L.push(suelta([TF(S.nombre + " es todo " + espacioAL(r.m) + ": los vectores de " + n + " están en " + S.nombre + ".")]));
+      if (!bien) { L.push(caja(r, [TF(n + " no genera a " + S.nombre + " ni es una base: no todos sus vectores están en " + S.nombre)], true)); return; }
+      var k = V.length, d = registro(r, V, S.m, n), gen = d.rango === dim, li = d.rango === k, hay = cod ? "son " : n + " tiene ", vs = k + (k > 1 ? " vectores" : " vector");
+      L.push(suelta([TF("dim " + S.nombre + " = " + dim + " y " + hay + vs + (k === dim ? ": es una base si " + (k > 1 ? "son" : "es") + " L.I." : k > dim ? ": son L.D., no puede ser una base." : ": no " + (k > 1 ? "alcanzan" : "alcanza") + " para generarlo."))]));
+      if (k === dim) independientes(r, L, d);
+      else if (k > dim && dim && !cod) {
+        if (dim === 1) L.push(suelta([TF(gen ? "Como la dimensión es 1, alcanza con un vector que no sea nulo para generarlo." : "Todos sus vectores son nulos.")]));
+        else { E.dependencia(d, L); L.push(suelta([TF("Tiene " + d.rango + (d.rango === 1 ? " vector" : " vectores") + " L.I." + (gen ? ", tantos como la dimensión." : ", menos que la dimensión."))])); }
+      }
+      if (!cod && !li) L.push(caja(r, [TF(n + (gen ? " genera a " : " no genera a ") + S.nombre)], !gen));
+      L.push(caja(r, [TF((cod ? "El conjunto de las imágenes" : n) + (gen && li ? " es" : " no es") + " una base de " + S.nombre)], !(gen && li)));
+    }
+
+    // ---- las coordenadas de c (izq) en los vectores de d, con su sistema
+    function coordenadas(r, L, d, izq, c) {
+      var es = E.escalares(d), D;
+      L.push(seccion(LnF(izq, "=", E.combNombres(d, es))));
+      D = E.planteo(d, vec(c), es);
+      D[0].sub = false;
+      D.forEach(function (l) { L.push(l); });
+      if (d.m > 1) E.resolver(d, L, c, es);
+      else L.push(LnF([TF(es[0])], "=", num(frDiv(c[0], d.V[0].c[0])), nota("Despejar " + es[0], cE)));
+    }
+    // c como combinación lineal de V, con los items que da `its` para cada uno
+    function combinacionDe(V, c, its) {
+      var l = [];
+      coordenadasAL(V, c).forEach(function (k, i) {
+        if (frCero(k)) return;
+        var ab = frAbs(k);
+        if (l.length || k.n < 0) l.push(TF(l.length ? (k.n < 0 ? " − " : " + ") : "−"));
+        l = l.concat(frUno(ab) ? [] : num(ab).concat([TF(" · ")]), its(V[i]));
+      });
+      return l.length ? l : [cero()];
+    }
+    // ---- las imágenes que no alcanzan: los vectores no generan el dominio
+    function sinBase(r, L) {
+      var f = r.f, E0 = espacioAL(r.n), k = r.VB.length, lin = nota(f + " tiene que ser lineal", COLOR_PROD_M);
+      var conV = function (v) { return combinacionDe(r.VB, v.c, function (q) { return [nom(R, q)]; }); }, conF = function (v) { return combinacionDe(r.VB, v.c, function (q) { return fNom(r, q); }); };
+      var valor = function (v) { return combinarAL(coordenadasAL(r.VB, v.c), r.YB, r.m); };
+      L.push(suelta([TF(r.V.length > 1 ? "Los vectores " : "El vector ")].concat(dados(r.V), [TF((r.V.length > 1 ? " no generan" : " no genera") + " a " + E0 + ", de dimensión " + r.n + ": hay " + (k === 1 ? "uno solo" : k) + " L.I.")])));
+      r.sobran.forEach(function (j) {
+        var v = r.V[j], ok = igualesAL(valor(v), r.Y[j].c);
+        bloque(L, [LnF([nom(R, v)], "=", conV(v)), LnF(fNom(r, v), "=", conF(v).concat([TF(" = ")], vec(valor(v)), ok ? [] : [TF(" ≠ ")].concat(vec(r.Y[j].c)), [MarcaF(ok)]), lin)]);
+      });
+      if (r.mal !== undefined) { L.push(caja(r, [TF("No existe una aplicación lineal que cumpla todas las condiciones")], true)); return; }
+      L.push(caja(r, [TF("Hay infinitas aplicaciones lineales que lo cumplen: los datos no alcanzan para hallar la regla")]));
+      r.W.forEach(function (w) {
+        if (!coordenadasAL(r.VB, w.c)) { L.push(suelta(vec(w.c).concat([TF(" no es combinación lineal de los datos: su imagen no queda determinada.")]))); return; }
+        bloque(L, [LnF(vec(w.c), "=", conV(w)), LnF(fVec(r, w.c), "=", conF(w), lin),
+          LnF(null, "=", combinacionDe(r.VB, w.c, function (q) { return vecPar(r.Y[r.V.indexOf(q)].c); }), nota("Reemplazar las imágenes", cE))]);
+        L.push(caja(r, fVec(r, w.c).concat([TF(" = ")], vec(valor(w)))));
+      });
+    }
+
+    var res = {
+      apLineal: function (r) {
+        var L = [presentada(r)];
+        if (r.lineal) esLineal(r, L); else noEsLineal(r, L);
+        L.push(caja(r, [TF(r.f + (r.lineal ? " es" : " no es") + " una aplicación lineal")], !r.lineal));
+        return L;
+      },
+
+      nucleoImagen: function (r) {
+        var L = [presentada(r)];
+        nucleo(r, L);
+        imagenDeF(r, L);
+        if (op.clases) clasificacion(r, L);
+        if (op.demostrar) sonSubespacios(r, L);
+        r.conjuntos.forEach(function (q) { analizarConjunto(r, L, q); });
+        return L;
+      },
+
+      // el teorema fundamental: f queda determinada por las imágenes de una base
+      teoremaAL: function (r) {
+        var f = r.f, k = r.VB.length, L = [suelta(unir(datos(r), ",   "))], E0 = espacioAL(r.n), varios = k > 1;
+        if (!r.det) { sinBase(r, L); return L; }
+        var d = registro(r, r.VB, r.n, "A"), es = E.escalares(d), x = tup(letras(r.vars)), B = r.vars.map(polLetraEV);
+        if (r.sobran.length) L.push(suelta([TF("Son " + r.V.length + " vectores de " + E0 + ", de dimensión " + r.n + ": son L.D. Se usan " + r.n + " que formen una base, y después se ve si " + f + " cumple lo demás.")]));
+        L.push(suelta([TF("A = {")].concat(unir(r.VB.map(function (v) { return [nom(R, v)]; }), ", "), [TF("},  con  ")], dados(r.VB))));
+        independientes(r, L, d, false, true); // (con el determinante: el sistema ya se resuelve abajo, con letras)
+        L.push(suelta([TF("A tiene " + (varios ? k + " vectores" : "un vector") + " L.I. y dim " + E0 + " = " + r.n + ": es una base de " + E0 + ".")]));
+        L.push(suelta([TF("Por el teorema fundamental, existe una única aplicación lineal con " + (varios ? "esas imágenes." : "esa imagen."))]));
+        L.push(titulo("Un vector cualquiera, como combinación lineal de los de A"));
+        L.push(seccion(LnF(x, "=", E.combNombres(d, es))));
+        E.planteo(d, null, es).forEach(function (l) { l.sub = false; L.push(l); });
+        var e = eliminarEV(d.A, B, op.pivoteUno, true);
+        if (r.n > 1) {
+          L.push(seccion(LnF(null, null, [E.sistemaLin(d, es, B)], nota("Igualar las componentes", TINTA))));
+          eliminacion(L, d.A, B, e);
+        }
+        var K = e.B.map(function (b) { return r.vars.map(function (v) { return b.filter(function (t) { return t.v === v; })[0]; }).filter(Boolean); });
+        bloque(L, es.map(function (a, i) { return LnF([TF(a)], "=", linItsM(K[i]), i || r.n < 2 ? null : nota("Volver al sistema", TINTA)); }));
+        L.push(titulo("Su imagen, usando que " + f + " es lineal"));
+        bloque(L, [LnF(fGen(r), "=", de(r, E.combNombres(d, es))),
+          LnF(null, "=", unir(r.VB.map(function (v, i) { return [TF(es[i] + " · ")].concat(fNom(r, v)); }), " + "), nota(f + " es lineal", COLOR_PROD_M)),
+          LnF(null, "=", unir(K.map(function (q, i) { return (q.length > 1 || q[0].k.n < 0 ? [TF("(", cE)].concat(linItsM(q, cE), [TF(")", cE)]) : linItsM(q, cE)).concat([TF(" · ")], vecPar(r.YB[i].c)); }), " + "), nota(["Reemplazar los escalares y las", "imágenes que se conocen"], cE))]);
+        if (op.detallar && varios && r.m > 1) poner(L, unir(K.map(function (q, i) { return tup(r.YB[i].c.map(function (y) { return linItsM(frCero(y) ? [] : linEscM(q, y)); })); }), " + "), nota("Multiplicar cada vector por su escalar", COLOR_TRAS_M));
+        poner(L, regla(r), nota(varios ? "Sumar y reducir" : "Multiplicar", COLOR_SUMA_M));
+        if (!r.sobran.length) L.push(caja(r, definicion(r)));
+        if (op.verificar) {
+          L.push(titulo("Verificación:"));
+          bloque(L, r.VB.map(function (v) { return imagen(r, v.c, null, [MarcaF(true)]); }));
+        }
+        if (r.sobran.length) {
+          L.push(titulo("¿Cumple " + (r.sobran.length > 1 ? "las demás condiciones?" : "la otra condición?")));
+          bloque(L, r.sobran.map(function (j) {
+            var ok = igualesAL(imagenAL(r, r.V[j].c), r.Y[j].c);
+            return imagen(r, r.V[j].c, null, (ok ? [] : [TF(" ≠ ")].concat(vec(r.Y[j].c))).concat([MarcaF(ok)]));
+          }));
+          if (r.mal !== undefined) { L.push(caja(r, [TF("No existe una aplicación lineal que cumpla todas las condiciones")], true)); return L; }
+          L.push(caja(r, [TF("Existe y es única: ")].concat(definicion(r))));
+        }
+        if (r.W.length) {
+          L.push(titulo(r.W.length > 1 ? "Las imágenes pedidas" : "La imagen pedida"));
+          bloque(L, r.W.map(function (w) { return imagen(r, w.c); }));
+          L.push(caja(r, unir(r.W.map(function (w) { return fVec(r, w.c).concat([TF(" = ")], vec(imagenAL(r, w.c))); }), ",   ")));
+        }
+        return L;
+      },
+
+      matrizAL: function (r) {
+        var A = r.A, B = r.B, L = [presentada(r)], Y = A.V.map(function (v) { return imagenAL(r, v.c); }), can = function (q) { return TF(q.canonica ? " (la canónica)" : ""); };
+        var d = registro(r, B.V, r.m, "B"), K = Y.map(function (y) { return coordenadasAL(B.V, y); }), M = rangoM(r.m).map(function (i) { return K.map(function (k) { return k[i]; }); });
+        var nomM = [TF("M"), { sub: [TF("AB")] }, TF("(" + r.f + ")")], en = function (its, b) { return [TF("[")].concat(its, [TF("]"), { sub: [TF(b)] }]); };
+        L.push(suelta(conjunto("A", A.V).concat([can(A), TF(",   ")], conjunto("B", B.V), [can(B)])));
+        L.push(titulo("Imágenes de los vectores de A"));
+        bloque(L, A.V.map(function (v) { return imagen(r, v.c, fNom(r, v), null, fVec(r, v.c)); }));
+        L.push(titulo("Coordenadas de cada imagen en la base B"));
+        if (B.canonica) L.push(suelta([TF("Como B es la base canónica, las coordenadas son las mismas componentes.")]));
+        else if (op.sistemasAL === "juntos" && r.m > 1) {
+          L.push(suelta([TF("Los sistemas tienen los mismos coeficientes (los vectores de B, en columnas) y se resuelven a la vez:")]));
+          var amp = d.A.map(function (f, i) { return f.concat(Y.map(function (y) { return y[i]; })); }), e = escalonarM(amp, r.m, false, op.pivoteUno);
+          L.push(seccion(LnF(null, null, [P.ampliada(amp, r.m)])));
+          e.pasos.forEach(function (p, i) { var c = COLORES_PASO_C[i % COLORES_PASO_C.length]; L.push(LnF(null, "~", [P.ampliada(p.mat, r.m, p.filas, c)], nota(p.notas, c))); });
+        } else A.V.forEach(function (v, i) { coordenadas(r, L, d, fNom(r, v), Y[i]); });
+        bloque(L, K.map(function (k, i) { return LnF(en(fNom(r, A.V[i]), "B"), "=", [columna(k)]); }));
+        L.push(suelta([TF(A.V.length > 1 ? "Esas coordenadas son las columnas de la matriz asociada:" : "Esas coordenadas son la columna de la matriz asociada:")]));
+        L.push(caja(r, nomM.concat([TF(" = "), P.matriz(M)])));
+        r.W.forEach(function (w) {
+          var k = coordenadasAL(A.V, w.c), y = coordenadasAL(B.V, imagenAL(r, w.c)), n = [nom(R, w)], fw = fNom(r, w);
+          L.push(suelta(colorearM([TF("Imagen de "), nom(R, w), TF(" = ")].concat(vec(w.c), [TF(", con la matriz")]), GUIA)));
+          if (!A.canonica) coordenadas(r, L, registro(r, A.V, r.n, "A"), n, w.c);
+          L.push(seccion(LnF(en(n, "A"), "=", [columna(k)])));
+          bloque(L, [LnF(en(fw, "B"), "=", nomM.concat([TF(" · ")], en(n, "A"))), LnF(null, "=", [P.matriz(M), TF(" · "), columna(k)], nota("Reemplazar", TINTA))]);
+          if (op.detallar) L.push(LnF(null, "=", [MatrizF(M.map(function (f) { return [unir(f.map(function (x, j) { return num(x, null, j > 0).concat([TF(" · ")], num(k[j], null, true)); }), " + ")]; }))], nota("Multiplicar cada fila por la columna", COLOR_PROD_M)));
+          L.push(LnF(null, "=", [columna(y)], nota("Resolver", TINTA)));
+          if (!B.canonica) {
+            L.push(suelta([TF("Son las coordenadas en la base B. El vector es:")]));
+            bloque(L, [LnF(fw, "=", unir(y.map(function (x, i) { return num(x, null, i > 0).concat([TF(" · ")], vecPar(B.V[i].c)); }), " + "))]);
+          }
+          L.push(caja(r, fVec(r, w.c).concat([TF(" = ")], vec(imagenAL(r, w.c)))));
+          if (op.verificar) { L.push(titulo("Verificación, con la regla de definición:")); L.push(seccion(imagen(r, w.c, null, [MarcaF(true)]))); }
+        });
+        return L;
+      },
+
+      dibujoAL: function (r) { return res.verAL(r); },
+
+      verAL: function (r) {
+        var L = [], f = r.f, pal = coloresAL(r), g = op.geometrica ? geometriaAL(r) : null;
+        if (r.porImagenes) {
+          L.push(suelta(unir(datos(r), ",   ")));
+          L.push(suelta([TF("La regla de definición es ")].concat(definicion(r), [TF(".")])));
+        } else L.push(presentada(r));
+        if (op.matrizVer) {
+          L.push(suelta([TF("Las imágenes de la base canónica son las columnas de su matriz:")]));
+          bloque(L, canonicaAL(r.n).map(function (v, i) { return LnF(colorearM(fNom(r, v), pal[i]), "=", vec(imagenAL(r, v.c), pal[i])); }));
+          L.push(seccion(LnF([TF("M(" + f + ")")], "=", [MatrizF(r.M.map(function (q) { return q.map(function (x, j) { return num(x, pal[j]); }); }))])));
+        }
+        if (r.W.length) {
+          L.push(suelta([TF(r.W.length > 2 ? "Imágenes de los vértices de la figura:" : "Imágenes de los puntos:")]));
+          bloque(L, r.W.map(function (w, i) { return imagen(r, w.c, [TF(nombrePuntoAL(i) + "′ = ")].concat(fVec(r, w.c))); }));
+        }
+        if (g) L.push(caja(r, g(num, vec)));
+        if (op.areas && r.n === r.m && r.n > 1 && r.n < 4) {
+          var D = detM(r.M), ab = frAbs(D), a2 = r.n === 2, las = a2 ? "Las áreas" : "Los volúmenes";
+          L.push(seccion(LnF([TF("|M(" + f + ")|")], "=", num(D))));
+          L.push(suelta(frCero(D) ? [TF("El determinante es 0: las figuras quedan aplastadas, sin " + (a2 ? "área." : "volumen."))]
+            : (frUno(ab) ? [TF(las + " no cambian")] : [TF(las + " se multiplican por ")].concat(num(ab))).concat([TF(D.n < 0 ? " y, como el determinante es negativo, la orientación se invierte (como en un espejo)." : ".")])));
+        }
+        return L;
+      },
+    };
+
+    function pedido(r) {
+      var W = r.W && r.W.length ? lista(r.W.map(function (w) { return vec(w.c); })) : null;
+      var def = r.porImagenes ? [firma(r), TF(" tal que ")].concat(lista(datos(r))) : [firma(r), TF(" / ")].concat(definicion(r)), its;
+      if (tipo === "apLineal") return [TF("Determinar si es una aplicación lineal ")].concat(def);
+      if (tipo === "nucleoImagen") {
+        its = [TF("Hallar el núcleo y la imagen de ")].concat(def, [TF((op.bases ? ", una base y la dimensión de cada uno" : "") + (op.clases ? ", y clasificarla" : "")) ]);
+        r.conjuntos.forEach(function (q) { its = its.concat([TF(". Determinar si " + (q.que === "f" ? "las imágenes de " : ""))], conjunto(q.nombre, q.V), [TF(q.que === "f" ? " son una base del codominio" : " genera a " + r[q.que].nombre + " y si es una base")]); });
+        return its;
+      }
+      if (tipo === "teoremaAL") return [TF(r.sobran.length || !r.det ? "Investigar si existe una aplicación lineal " : "Hallar la regla de definición de la aplicación lineal ")].concat(def, W ? [TF(", y la imagen de ")].concat(W) : []);
+      if (tipo === "matrizAL") return [TF("Hallar la matriz asociada a ")].concat(def, [TF(" respecto de las bases ")], conjunto("A", r.A.V), [TF(" y ")], conjunto("B", r.B.V), W ? [TF(", y con ella la imagen de ")].concat(W) : []);
+      if (tipo === "dibujoAL") return [TF("Dibujar una figura en el dominio y observar su imagen por ")].concat(def);
+      return [TF("Interpretar geométricamente la aplicación lineal ")].concat(def, W ? [TF(" y hallar la imagen " + (r.W.length > 2 ? "de la figura de vértices " : "de "))].concat(W) : []);
+    }
+    return { resolucion: function (r) { return res[tipo](r); }, pedido: pedido, dato: function () { return []; } };
+  }
+  function nombrePuntoAL(i) { return "PQRSTUVW"[i % 8]; }
+
+  // qué hace con el plano o el espacio: una función que lo escribe, con num y vec (o null)
+  function geometriaAL(r) {
+    var M = r.M, f = r.f, n = r.n, plano = n === 2, rg = r.I.rango, todo = plano ? "plano" : "espacio";
+    var dice = function (t) { return function () { return [TF(f + " " + t)]; }; };
+    if (n > 3 || r.m > 3) return null;
+    if (!rg) return dice("lleva todos los vectores al origen: es la aplicación nula");
+    if (n !== r.m || n < 2) {
+      var dom = ["", "la recta", "el plano", "el espacio"][n], im = rg === r.m ? ["", "toda la recta", "todo el plano", "todo el espacio"][rg] : ["", "una recta", "un plano"][rg] + " que pasa por el origen";
+      return dice("lleva " + dom + " a " + im + (r.N.rango ? ", y cada " + (r.N.rango === 1 ? "recta paralela" : "plano paralelo") + " a " + r.N.nombre + " a un solo punto" : ""));
+    }
+    var I = canonicaAL(n).map(function (v) { return v.c; }), k = M[0][0], cual = rangoM(n);
+    var iguales = function (A, B) { return A.every(function (q, i) { return igualesAL(q, B[i]); }); };
+    var porK = function (c) { return I.map(function (q) { return q.map(function (x) { return frMul(x, c); }); }); };
+    var M2 = M.map(function (q) { return cual.map(function (j) { return q.reduce(function (s, x, h) { return frSuma(s, frMul(x, M[h][j])); }, fr(0)); }); });
+    var simetrica = iguales(M, cual.map(function (j) { return M.map(function (q) { return q[j]; }); }));
+    if (iguales(M, I)) return dice("es la identidad: deja cada vector en su lugar");
+    if (iguales(M, porK(fr(-1)))) return dice("es la simetría respecto del origen" + (plano ? " (un giro de 180°)" : ""));
+    if (iguales(M, porK(k))) return function (num) {
+      return [TF(f + " es una homotecia con centro en el origen y razón ")].concat(num(k), [TF(": " + (Math.abs(decEV(k)) > 1 ? "agranda" : "achica") + " las figuras" + (k.n < 0 ? " y las da vuelta" : "") + " sin deformarlas")]);
+    };
+    // «al eje x», «a la recta y = 2x», «al plano x + y = 0»: conds, ecuaciones con las letras del dominio
+    var sub = function (conds) {
+      var S = subAL(r, "", r.vars, conds, ""), cero = r.vars.filter(function (v) { return S.V.every(function (b) { return frCero(b.c[r.vars.indexOf(v)]); }); }), usa = r.vars.filter(function (v) { return cero.indexOf(v) < 0; });
+      return function (vec) {
+        if (usa.length === S.rango) return [TF((S.rango === 1 ? "el eje " : "el plano ") + usa.join(""))];
+        if (plano) return [TF("la recta " + r.vars[1] + " = ")].concat(linItsM([{ v: r.vars[0], k: frDiv(S.V[0].c[1], S.V[0].c[0]) }]));
+        if (S.rango === 2) return [TF("el plano ")].concat(linItsM(S.conds[0].izq), [TF(" = 0")]);
+        return [TF("la recta que pasa por el origen con la dirección de ")].concat(vec(S.V[0].c));
+      };
+    };
+    if (rg < n) {
+      var sobre = sub(r.I.conds.map(function (c) { return c.izq.map(function (t) { var v = r.vars[r.ys.indexOf(t.v)]; return { v: v, k: t.k, m: armarExp(v) }; }); })), proy = iguales(M2, M);
+      return function (num, vec) {
+        return [TF(f + (proy ? " es la proyección " + (simetrica ? "ortogonal " : "") + "sobre " : " aplasta todo el " + todo + " sobre "))].concat(sobre(vec), proy && !simetrica ? [TF(", en la dirección de " + r.N.nombre)] : []);
+      };
+    }
+    if (iguales(M2, I)) {
+      var fijos = sub(r.F.map(function (p, i) { return polSumaEV(p, polLetraEV(r.vars[i]), true); }));
+      return function (num, vec) {
+        var q = fijos(vec);
+        return [TF(f + " es la simetría " + (simetrica ? "" : "oblicua ") + "respecto de" + (/^el /.test(q[0].t) ? "l " + q[0].t.slice(3) : " " + q[0].t))].concat(q.slice(1));
+      };
+    }
+    if (plano && igualesAL([M[0][0], M[0][1]], [M[1][1], frNeg(M[1][0])])) {
+      var a = decEV(M[0][0]), c = decEV(M[1][0]), g = Math.atan2(c, a) * 180 / Math.PI, q = a * a + c * c, entero = function (x) { return Math.abs(x - Math.round(x)) < 1e-9; };
+      return dice("es un giro de " + (entero(g) ? "" : "aproximadamente ") + aproxV(Math.abs(g)) + "° en sentido " + (g > 0 ? "antihorario" : "horario") +
+        (q === 1 ? "" : ", seguido de una homotecia de razón " + (entero(Math.sqrt(q)) ? Math.round(Math.sqrt(q)) : entero(q) ? "√" + Math.round(q) : aproxV(Math.sqrt(q)))));
+    }
+    if (plano && frUno(M[0][0]) && frUno(M[1][1]) && (frCero(M[0][1]) || frCero(M[1][0]))) return dice("es un deslizamiento en la dirección del eje " + r.vars[frCero(M[1][0]) ? 0 : 1] + ": los puntos de ese eje quedan fijos");
+    if (M.every(function (q, i) { return q.every(function (x, j) { return i === j || frCero(x); }); })) return function (num) {
+      return [TF(f + " estira o contrae en la dirección de cada eje: multiplica ")].concat([].concat.apply([], r.vars.map(function (v, i) { return [TF((i ? (i === n - 1 ? " y " : ", ") : "") + v + " por ")].concat(num(M[i][i])); })));
+    };
+    return dice("transforma " + (plano ? "los cuadrados de la cuadrícula en paralelogramos iguales" : "el cubo unitario en un paralelepípedo") + ", sin mover el origen");
+  }
+
+  // ---------------------------------------------- gráficos
+  // El dominio y el codominio, uno al lado del otro: lo que en uno es u, en el otro es
+  // f(u), con el mismo color. `lado`: "dom" o "cod"
+  var COLOR_NUCLEO = "#e8590c";
+  function coloresAL(r) { return ["#1971c2", "#2f9e44", "#9c36b5", "#0c8599", "#c2255c", "#5c940d"].filter(function (c) { return c !== r.color; }); }
+  function dibujableAL(r) { return !r.errores.length && !!r.F && r.n < 4 && r.m < 4 && r.mal === undefined; }
+  function graficoAL(tipo) {
+    return function (op, r, lado) {
+      var dom = lado !== "cod", d = dom ? r.n : r.m, O = rangoM(d).map(function () { return 0; }), G = [], pal = coloresAL(r), f = r.f;
+      var N = function (c) { return c.map(decEV); };
+      // a mitad de camino entre la identidad y f (ver op.avance)
+      var t = tipo === "verAL" && r.n === r.m ? Math.max(0, Math.min(100, +op.avance)) / 100 : 1;
+      var va = function (p, fin) {
+        if (dom) return p;
+        return r.F.map(function (q, i) {
+          var y = q.reduce(function (s, x) { return s + decEV(x.k) * r.vars.reduce(function (z, v, j) { return z * Math.pow(p[j], x.m[v] || 0); }, 1); }, 0);
+          return t < 1 && fin !== true ? (1 - t) * p[i] + t * y : y;
+        });
+      };
+      var escrito = function (n) { return dom ? n : f + "(" + n + ")"; };
+      G.dim = d; G.versores = []; G.arcos = []; G.lineas = []; G.marcas = []; G.rectas = []; G.interes = d < 3 ? [O.map(function () { return 2; }), O.map(function () { return -2; })] : [O];
+      G.ejes = dom || r.n === r.m ? r.vars : d === 1 ? r.ys : r.vars[0].length < 2 ? ["x", "y", "z"].slice(0, d) : nombresAL("x", d);
+      function flecha(v, n, color, mas) {
+        G.interes.push(v);
+        // (en la recta real las flechas se encimarían: van puntos)
+        if (d === 1 || normaS(v) < 1e-9) { G.marcas.push({ p: v, its: [TF(n, color)], color: color }); return; }
+        G.versores.push(Object.assign({ o: O, v: v, its: [TF(n, color)], color: color, comun: true }, mas || {}));
+      }
+      var vector = function (v, color) { flecha(va(N(v.c)), escrito(flechaPL(v.n)), color); };
+
+      // (ver `espejo`) una ventana fija, de −R a R: la del codominio, igual o con lugar para todo
+      var R = 0, dibujo = tipo === "dibujoAL";
+      if (dibujo) {
+        R = +op.alcance || 4;
+        if (!dom && (d === 3 || op.escalaCod === "todo")) R = Math.max(1, Math.ceil(R * Math.max.apply(null, r.F.map(function (_, i) { return Math.abs(va([1, 0])[i]) + Math.abs(va([0, 1])[i]); })) - 1e-9));
+        // (en el espacio, solo lo que ocupa la imagen de la ventana del dominio)
+        if (d === 3) G.interes = [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(function (p) { return va(p.map(function (x) { return x * (+op.alcance || 4); })); }).concat([O]);
+        else G.interes = [O.map(function () { return R; }), O.map(function () { return -R; })];
+      }
+
+      if (dibujo) {
+        if (op.canonica) canonicaAL(2).forEach(function (v, i) { if (va(N(v.c)).every(function (x) { return Math.abs(x) <= R; })) vector(v, pal[i]); });
+      } else if (tipo === "apLineal") {
+        var F = r.falla, ej = r.n === 1 ? [[1], [2]] : [[2, 1, 0], [-1, 1, 1]].map(function (c) { return c.slice(0, r.n); });
+        if (F && F.que === "nulo") flecha(va(nuloAL(r.n).map(decEV)), escrito(conFlechaV("0")), COLOR_MAL);
+        else if (op.sumaAL || F) {
+          var u = F ? N(F.u) : ej[0], v = F ? N(F.v) : ej[1], pu = va(u), pv = va(v), s = masS(pu, pv), w = va(masS(u, v)), U = flechaPL("u"), V = flechaPL("v"), igual = String(u) === String(v);
+          flecha(pu, igual && dom ? U + " = " + V : escrito(U), pal[0]);
+          if (!igual) flecha(pv, escrito(V), pal[1]);
+          flecha(w, escrito(U + " + " + V), r.color);
+          if (F && !dom) flecha(s, escrito(U) + " + " + escrito(V), r.color === COLORES[1] ? pal[2] : COLOR_MAL);
+          if (d > 1) G.lineas.push([pu, s], [pv, s]);
+        }
+      } else if (tipo === "teoremaAL") r.V.forEach(function (v, i) { vector(v, pal[i % pal.length]); });
+      else if (tipo === "matrizAL") {
+        if (!dom && !r.B.canonica) r.B.V.forEach(function (v) { flecha(N(v.c), flechaPL(v.n), GUIA, { punteado: true }); });
+        r.A.V.forEach(function (v, i) { vector(v, pal[i % pal.length]); });
+      } else if (op.canonica) canonicaAL(r.n).forEach(function (v, i) { vector(v, pal[i]); });
+      if (tipo === "teoremaAL" || tipo === "matrizAL") r.W.forEach(function (w) { vector(w, r.color); });
+
+      // N(f) en el dominio e I(f) en el codominio
+      if (r.N && (tipo === "nucleoImagen" || op.subespacios && t === 1)) {
+        var S = dom ? r.N : r.I, c = dom ? COLOR_NUCLEO : r.color;
+        if (tipo === "nucleoImagen") S.V.forEach(function (v) { G.interes.push(N(v.c)); });
+        if (S.rango < d) ponerAfinEV(G, { que: ["punto", "recta", "plano"][S.rango], p: O, us: S.V.map(function (v) { return N(v.c); }) }, [TF(S.nombre, c)], c, S.nombre);
+      }
+
+      // la figura: los puntos que se dieron, o el cuadrado (o el cubo) unitario
+      var fig = [], cubo = [];
+      if (tipo === "verAL") {
+        if (r.W.length) fig = r.W.map(function (w) { return N(w.c); });
+        else if (op.figura === "letra" && r.n === 2) fig = [[0, 0], [0, 3], [2, 3], [2, 2.4], [0.6, 2.4], [0.6, 1.8], [1.6, 1.8], [1.6, 1.2], [0.6, 1.2], [0.6, 0]];
+        else if (op.figura !== "ninguna" && r.n === 2) fig = [[0, 0], [1, 0], [1, 1], [0, 1]];
+        else if (op.figura !== "ninguna" && r.n === 3) rangoM(8).forEach(function (i) {
+          [1, 2, 4].forEach(function (b) { if (!(i & b)) cubo.push([i, i | b].map(function (q) { return [q & 1, q >> 1 & 1, q >> 2 & 1]; })); });
+        });
+        fig.forEach(function (p, i) {
+          G.interes.push(va(p));
+          if (r.W.length) G.marcas.push({ p: va(p), its: [TF(nombrePuntoAL(i) + (dom ? "" : "′"), r.color)], color: r.color });
+        });
+        cubo.forEach(function (s) { G.interes.push(va(s[0]), va(s[1])); });
+        // (que la escala no cambie al mover op.avance: entran el principio y el final)
+        if (!dom && r.n === r.m) fig.concat([].concat.apply([], cubo), op.canonica ? canonicaAL(r.n).map(function (v) { return N(v.c); }) : []).forEach(function (p) { G.interes.push(p, va(p, true)); });
+      }
+      // la cuadrícula del dominio y en qué se transforma
+      var malla = op.malla && r.n === 2 && d > 1;
+      if (malla && d === 3) [[2, 2], [2, -2], [-2, 2], [-2, -2]].forEach(function (p) { G.interes.push(va(p)); });
+      if (malla || fig.length || cubo.length || dibujo) G.fondo = function (zona, K) {
+        var dentro = function (p) { return p.every(function (x, j) { return x >= zona[0][j] - 1e-9 && x <= zona[1][j] + 1e-9; }); };
+        // las rectas x = i (eje 0) y las y = i (eje 1)
+        if (malla) [0, 1].forEach(function (eje) {
+          var punto = function (i, s) { return va(eje ? [s, i] : [i, s]); }, hechas = {}, i;
+          var raya = function (p, q, i) { K.seg(p, q, { strokeColor: r.color, strokeWidth: i ? 1 : 2, opacity: i ? 45 : 65 }, 0); };
+          var dir = masS(punto(0, 1), punto(0, 0), -1);
+          if (r.lineal && normaS(dir) < 1e-9) return;
+          if (!r.lineal) {
+            for (i = -2; i <= 2; i++) for (var h = -20; h < 20; h++) { var p = punto(i, h / 10), q = punto(i, (h + 1) / 10); if (dentro(p) && dentro(q)) raya(p, q, i); }
+          } else if (d === 3) for (i = -2; i <= 2; i++) raya(punto(i, -2), punto(i, 2), i);
+          else for (i = -30; i <= 30; i++) {
+            var s = tramoSis({ p: punto(i, 0), u: dir }, zona[0], zona[1]), cl = s && s.map(function (p) { return p.map(function (x) { return (x + 0).toFixed(3).replace("-0.000", "0.000"); }).join(); }).sort().join();
+            if (s && !hechas[cl]) { hechas[cl] = true; raya(s[0], s[1], i); }
+          }
+        });
+        var pts = fig.map(function (p) { return va(p); });
+        if (pts.length > 2 && d === 2) K.agregar(trazo(pts.concat([pts[0]]).map(K.H), { strokeColor: "transparent", backgroundColor: r.color, strokeWidth: 1, opacity: 30 }));
+        pts.forEach(function (p, i) { if (i || pts.length > 2) K.seg(pts[(i || pts.length) - 1], p, { strokeColor: r.color, strokeWidth: 2.5 }, 2); });
+        cubo.forEach(function (s) { K.seg(va(s[0]), va(s[1]), { strokeColor: r.color, strokeWidth: 2 }, 2); });
+        if (!dibujo) return;
+        // la ventana: un marco con los datos para pasar del dominio al codominio
+        var e0 = K.H(O), pE = [[1, 0], [0, 1]].map(function (p) { return K.H(va(p)); }), esq = [], c;
+        if (K.lado) esq = [[-K.lado, -K.lado], [K.lado, K.lado]];
+        else rangoM(1 << d).forEach(function (q) { esq.push(K.H(O.map(function (_, j) { return zona[q >> j & 1][j]; }))); });
+        c = [0, 1].map(function (j) { var l = esq.map(function (p) { return p[j]; }); return [Math.min.apply(null, l), Math.max.apply(null, l)]; });
+        if (d === 1) c[1] = [e0[1] - 30, e0[1] + 30];
+        var fr01 = function (p, desde) { return [(p[0] - desde[0]) / (c[0][1] - c[0][0]), (p[1] - desde[1]) / (c[1][1] - c[1][0])]; };
+        var marco = trazo([[c[0][0], c[1][0]], [c[0][1], c[1][0]], [c[0][1], c[1][1]], [c[0][0], c[1][1]], [c[0][0], c[1][0]]], { strokeColor: GUIA, strokeWidth: 1 });
+        marco.__espejo = { lado: dom ? "dom" : "cod", o: fr01(e0, [c[0][0], c[1][0]]), e1: fr01(pE[0], e0), e2: fr01(pE[1], e0) };
+        K.agregar(marco);
+      };
+      return G;
+    };
+  }
+  // (el plano N(f) o I(f), que no se vea de canto)
+  function vistaAL(r, lado) {
+    var S = r.N && (lado === "cod" ? r.I : r.N);
+    return S && S.rango === 2 ? vistaEV(S) : null;
+  }
+  // los gráficos en el espacio de todas las filas, en el orden en que se dibujan: { i: fila, r, lado }
+  function camarasAL(tipo, op) {
+    var l = [];
+    analizarAL(tipo, op).forEach(function (r, i) {
+      if (dibujableAL(r)) ["dom", "cod"].forEach(function (s) { if ((s === "dom" ? r.n : r.m) === 3) l.push({ i: i, r: r, lado: s }); });
+    });
+    return l;
+  }
+  function generarAL(tipo) {
+    return function (op, ox, oy, agregar) {
+      var filas = analizarAL(tipo, op), P = piezasAL(tipo, op), cams = op.grafico ? camarasAL(tipo, op).map(function (q) { return q.i + q.lado; }) : [];
+      if (op.grafico) P.despues = function (r, x, y, ag, y0, x1) {
+        if (!dibujableAL(r)) return y;
+        // al lado de las cuentas; en una hoja A4, debajo, y los dos a lo ancho de la hoja
+        var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20, lh = tam * fuente.lh, abajo = !!op.anchoHoja;
+        var sep = tam * 5, gx = abajo ? x : x1 + tam * 3, gy = abajo ? y : y0, px = { chico: 300, medio: 420, grande: 560 }[op.tamGrafico] || 420, fin = y;
+        var opDe = function (lado) { return (lado === "dom" ? r.n : r.m) === 3 ? opCamara(tipo, op, cams.indexOf(filas.indexOf(r) + lado)) : opGraficoEV(op); };
+        var dibujar = function (lado, gx, gy, ag) { return dibujarGraficoV(Object.assign(opDe(lado), { ladoPx: px }), graficoAL(tipo)(op, r, lado), piezasV(op), gx, gy, function (e) { if (e.__espejo) e.__espejo.i = filas.indexOf(r); return ag(e); }); };
+        // en la hoja, se achican hasta que los dos entren en el ancho
+        if (abajo) for (var k = 0, entra = (op.notasMax || x + op.anchoHoja) - x - sep; k < 4; k++) {
+          var mide = ["dom", "cod"].reduce(function (s, lado) { return s + dibujar(lado, 0, 0, function (e) { return e; }).x1; }, 0);
+          if (mide <= entra || px <= 140) break;
+          px = Math.max(140, Math.floor(px * entra / mide) - 2);
+        }
+        ["dom", "cod"].forEach(function (lado) {
+          var dom = lado === "dom", n = dom ? r.n : r.m, va = tipo === "verAL" && !dom && r.n === r.m && +op.avance < 100;
+          var gy1 = n === 1 ? gy + px / 2 - lh * 2 : gy; // (la recta real, a la altura de la flecha)
+          nuevoPaso();
+          ag(texto(gx, gy1, (dom ? "Dominio: " : "Codominio: ") + espacioAL(n) + (va ? " (" + Math.round(+op.avance) + " %)" : ""), tam, fuente, GUIA, "left"));
+          var b = dibujar(lado, gx, gy1 + lh * 1.4, ag);
+          fin = Math.max(fin, b.y1 + tam * 2);
+          if (!dom) return;
+          // la flecha de f, entre los dos
+          var my = gy + lh * 1.4 + px / 2, xf = b.x1 + sep * 0.2;
+          nuevoPaso();
+          comoFigura(ag, function (a) {
+            a(linea(xf, my, [[0, 0], [sep * 0.6, 0]], { type: "arrow", endArrowhead: "arrow", strokeColor: r.color, strokeWidth: 2.5 }));
+            a(texto(xf + sep * 0.3, my - lh * 1.15, r.f, tam, fuente, r.color, "center"));
+          });
+          gx = b.x1 + sep;
+        });
+        return fin;
+      };
+      P.anchoPedido = (TAMANOS[op.tamTexto] || 20) * 70;
+      dibujarPedidosV(tipo, op, filas, P, function () { return ""; }, ox, oy, agregar);
+    };
+  }
+
+  // ---------------------------------------------- ejercicios al azar
+  // fácil: de ℝ² en ℝ²; media: entre ℝ² y ℝ³; difícil: de ℝ³ en ℝ³, o con algo más
+  function aleatorioAL(tipo) {
+    return function (azar, dificultad) {
+      var i = 0, facil = dificultad === "facil", dificil = dificultad === "dificil", t = function (v) { return String(v).replace("-", "−"); }, n0 = function (m) { return azar.elegir([-1, 1]) * azar.entero(1, m); };
+      var tup = function (c) { return c.length === 1 ? t(c[0]) : "(" + c.map(t).join("; ") + ")"; }, fila = function (x) { return { texto: x, color: COLORES[[0, 2, 4, 5][i++ % 4]] }; };
+      var F = function (A) { return A.map(function (f) { return f.map(function (x) { return fr(x); }); }); }, rango = function (A) { return escalonarM(F(A).map(function (f) { return f.concat([fr(0)]); }), A[0].length, false, false).pivotes.length; };
+      // una matriz de m × n y rango rg, sin filas ni columnas nulas
+      var matriz = function (m, n, rg, max) {
+        for (;;) {
+          var A = rangoM(m).map(function () { return rangoM(n).map(function () { return azar.real() < 0.25 ? 0 : azar.entero(-max, max); }); });
+          if (m > 2 && rg === 2) A[2] = A[0].map(function (x, j) { return x + A[1][j]; });
+          if (m === 2 && rg === 1) A[1] = A[0].map(function (x) { return -2 * x; });
+          if (rango(A) === rg && A.every(function (f) { return f.some(Boolean); }) && rangoM(n).every(function (j) { return A.some(function (f) { return f[j]; }); })) return A;
+        }
+      };
+      var lin = function (f) { return f.map(function (k, j) { return k ? (k < 0 ? " − " : " + ") + (Math.abs(k) === 1 ? "" : Math.abs(k)) + "x" + subindice(String(j + 1)) : ""; }).join("").replace(/^ \+ /, "").replace(/^ − /, "−"); };
+      var regla = function (comps, n) { return "f(" + nombresAL("x", n).join("; ") + ") = (" + comps.join("; ") + ")"; }, de = function (A) { return regla(A.map(lin), A[0].length); };
+      var por = function (A, c) { return A.map(function (f) { return f.reduce(function (s, x, j) { return s + x * c[j]; }, 0); }); };
+      var base = function (n, max) { for (;;) { var B = rangoM(n).map(function () { return rangoM(n).map(function () { return azar.entero(-max, max); }); }), D = Math.abs(decEV(detM(F(B)))); if (D && D < 4) return B; } };
+      var moneda = azar.real() < 0.5, n = facil ? 2 : moneda ? 3 : 2, m = facil ? 2 : moneda ? 2 : 3;
+      if (tipo === "apLineal") {
+        if (dificil) n = m = 3;
+        var c = matriz(m, n, 2, 2).map(lin), q = azar.entero(0, m - 1), l2 = [fila(de(matriz(m, n, 2, 3)))];
+        c[q] = azar.elegir(["x₁ · x₂", "x₁²", c[q] + azar.elegir([" + ", " − "]) + azar.entero(1, 4)]);
+        return l2.concat([fila(regla(c, n))]);
+      }
+      if (tipo === "nucleoImagen") return [fila(de(facil ? matriz(2, 2, azar.elegir([1, 2]), 3) : dificil ? matriz(3, 3, azar.elegir([2, 2, 3]), 2) : matriz(m, n, 2, 2)))];
+      if (tipo === "teoremaAL") {
+        var M = matriz(dificil ? 2 : m, dificil ? 3 : n, 2, 2), B = base(M[0].length, dificil ? 1 : 2), dato = function (b, y) { return "f" + tup(b) + " = " + tup(y); }, l = B.map(function (b) { return dato(b, por(M, b)); });
+        if (dificil && moneda) {
+          // (una de más, que a veces no se cumple)
+          var b = B[0].map(function (x, j) { return x + B[1][j]; }), y = por(M, b);
+          if (azar.real() < 0.6) y[0] += n0(2);
+          return [fila(l.concat([dato(b, y)]).join(", "))];
+        }
+        return [fila(l.join(", ") + " → " + tup(B[0].map(function () { return n0(4); })))];
+      }
+      if (tipo === "matrizAL") {
+        var lst = function (B0) { return "{" + B0.map(tup).join(", ") + "}"; };
+        return [fila(de(matriz(m, n, 2, 2)) + ", A = " + lst(base(n, n > 2 ? 1 : 2)) + ", B = " + lst(facil ? [[n0(2), 0], [0, n0(3)]] : base(m, dificil ? 2 : 1)) + (facil ? "" : " → " + tup(rangoM(n).map(function () { return n0(3); }))))];
+      }
+      var T = facil ? azar.elegir([[[-1, 0], [0, 1]], [[1, 0], [0, -1]], [[0, 1], [1, 0]], [[0, -1], [1, 0]], [[-1, 0], [0, -1]], [[2, 0], [0, 2]], [[1, 2], [0, 1]]]) : matriz(2, 2, dificil ? azar.elegir([1, 2]) : 2, 2);
+      return [fila(de(T) + (facil ? "" : " → (0; 0), (" + azar.entero(1, 3) + "; 0), (" + azar.entero(1, 2) + "; " + azar.entero(1, 2) + "), (0; 1)"))];
     };
   }
 
@@ -34008,6 +34979,88 @@
     return g;
   }
 
+  // lo común a los generadores de aplicaciones lineales
+  function especAL(tipo, x) {
+    var dib = tipo === "dibujoAL", nu = tipo === "nucleoImagen", ver = tipo === "verAL" || dib, teo = tipo === "teoremaAL", mat = tipo === "matrizAL", ap = tipo === "apLineal";
+    return {
+      titulo: x.titulo, dibujo: "cálculo", femenino: false, clave: x.clave, enunciadoDibujado: true,
+      defecto: Object.assign({
+        enunciado: true, filas: [{ texto: x.fila, color: COLORES[0] }],
+        numerar: true, detallar: true, notas: true, pivoteUno: true, separador: "punto", escalares: "griegas",
+        grafico: true, tamGrafico: "medio", malla: ap || ver, subespacios: false, guiasEV: false,
+        perspectiva: "libre", cuadricula: true, piso: false, numeros: true, avance: 100,
+        colorResultado: true, tamTexto: "M", fuente: "normal",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
+      }, ap ? { metodoSub: "separado", sumaAL: true } : nu ? { bases: true, clases: true, demostrar: false, metodoIm: "sistema", clasificar: false, canonica: true }
+        : teo ? { verificar: true, coordenadasEV: "sub", clasificar: false } : mat ? { sistemasAL: "separados", verificar: true, clasificar: false }
+          : { coordenadasEV: "sub", figura: "cuadrado", canonica: true, matrizVer: true, geometrica: true, areas: true }, dib ? { tamGrafico: "grande", alcance: "4", escalaCod: "igual" } : {}),
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"].concat(nu ? ["demostrar"] : ver ? ["figura", "avance"] : []),
+      aleatorio: dib ? null : aleatorioAL(tipo), agregarFila: "+ Función", placeholder: "Ej: " + x.ejemplo,
+      simbolos: x.simbolos.concat([["x₁", "x₁", "Componente con subíndice (también x1)"]]),
+      ayuda: x.ayuda + " Con dominio y codominio de hasta 3 dimensiones se dibujan los dos, uno al lado del otro, con cada vector y su imagen del mismo color. Seleccioná un cálculo ya insertado para editarlo.",
+      erroresFila: erroresAL(tipo),
+      posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 250 }; },
+      generar: generarAL(tipo),
+      opciones: function (ui, op) {
+        if (dib) {
+          ui.nota("Con el gráfico insertado, dibujá dentro del marco del dominio con las herramientas de siempre (lápiz, líneas, flechas, rectángulos, elipses): la imagen aparece al mismo tiempo en el codominio, del mismo color. " +
+            "Si movés, cambiás o borrás un trazo, su imagen también cambia. Un texto corto, como A, se copia como A′. Lo que se sale del marco del codominio no se ve: para que entre, elegí «Que entre todo».");
+          ui.seg("Los ejes llegan hasta", "alcance", [["2", "3"], ["4", "5"], ["8", "10"], ["15", "20"]]);
+          ui.seg("Escala del codominio (en ℝ y ℝ²)", "escalaCod", [["igual", "Igual al dominio", "Los tamaños se pueden comparar; lo que se sale del marco no se ve"], ["todo", "Que entre todo", "Entra la imagen de todo el marco del dominio"]]);
+        } else if (ver && op.grafico) {
+          ui.desliz("Transformación", "avance", 0, 100, " %");
+          ui.nota("Arrastrando se ve cómo pasa cada vector a su imagen, de 0 % (todavía no se movió) a 100 %. Es para funciones de ℝ² en ℝ² o de ℝ³ en ℝ³.");
+        }
+        if (!dib) ui.chk("Dibujar el dominio y el codominio (hasta ℝ³)", "grafico", true);
+        if (op.grafico) {
+          if (ver && !dib) ui.seg("Figura", "figura", [["cuadrado", "Cuadrado o cubo", "El unitario, si no se escriben los puntos después de una flecha"], ["letra", "Letra F", "Muestra si la figura se da vuelta (en ℝ²)"], ["ninguna", "Ninguna"]]);
+          if (ap) ui.chk("La suma de dos vectores y su imagen", "sumaAL");
+          if (nu || ver) ui.chk("Los vectores de la base canónica y sus imágenes", "canonica");
+          ui.chk("La cuadrícula y en qué se transforma (desde ℝ²)", "malla");
+          if (!nu && !ap) ui.chk("El núcleo y la imagen", "subespacios");
+          ui.chk("Líneas de trazos hasta los ejes", "guiasEV");
+          ui.seg("Tamaño de cada gráfico", "tamGrafico", [["chico", "Chico"], ["medio", "Medio"], ["grande", "Grande"]]);
+          ui.seg("Espacio", "perspectiva", [["caballera", "Caballera", "El eje x hacia adelante, en diagonal"], ["axonometrica", "Axonométrica", "Vista desde un costado, con los ejes x e y en diagonal"],
+            ["libre", "Cámara libre", "Se gira, se acerca y se aleja con la barra que aparece al seleccionar el dibujo"]], true);
+          if (op.perspectiva === "libre") {
+            ui.nota("Con el dibujo seleccionado aparece una barra al costado del gráfico del espacio: con la mano, arrastrar gira la cámara, " +
+              "la rueda acerca o aleja, y arrastrar con Mayús (o el botón derecho) desplaza. Cada gráfico tiene su cámara.");
+            ui.camaraMovida();
+          }
+          ui.chk("Cuadrícula de fondo (en el plano)", "cuadricula");
+          ui.chk("Cuadrícula del plano xy (en el espacio)", "piso");
+          ui.chk("Numerar los ejes", "numeros");
+        }
+        if (ap) ui.seg("Demostración", "metodoSub", [["separado", "Suma y producto", "f(u + v) = f(u) + f(v) y f(α · u) = α · f(u)"], ["junto", "α · u + β · v", "La condición necesaria y suficiente: f(α · u + β · v) = α · f(u) + β · f(v)"]], true);
+        if (nu) {
+          ui.seg("Hallar la imagen", "metodoIm", [["sistema", "Con un sistema", "Qué condiciones cumple un vector del codominio para ser imagen de alguno"], ["columnas", "Con generadores", "El subespacio que generan las imágenes de la base canónica"]], true);
+          ui.chk("Una base y la dimensión de cada uno", "bases");
+          ui.chk("Clasificar (inyectiva, sobreyectiva...)", "clases");
+          ui.chk("Demostrar que N(f) e I(f) son subespacios", "demostrar");
+        }
+        if (mat) ui.seg("Coordenadas en la base B", "sistemasAL", [["separados", "Un sistema por vector"], ["juntos", "Todos a la vez", "Una sola matriz ampliada, con las imágenes a la derecha"]], true);
+        if (teo || mat) ui.chk("Verificar", "verificar");
+        if (ver) {
+          ui.chk("Escribir la matriz", "matrizVer");
+          ui.chk("Interpretación geométrica", "geometrica");
+          ui.chk("Qué pasa con las áreas o los volúmenes", "areas");
+        }
+        if (nu || teo || mat) {
+          ui.chk("Intercambiar filas para tener un 1 de pivote", "pivoteUno");
+          if (!teo) ui.chk("Clasificar los sistemas con los rangos", "clasificar");
+        }
+        if (teo || mat) ui.seg("Escalares", "escalares", [["griegas", "α₁, α₂"], ["letras", "a, b, c"]]);
+        if (teo || ver) ui.seg("Coordenadas", "coordenadasEV", [["sub", "x₁, x₂, x₃"], ["xyz", "x, y, z"]]);
+        ui.chk("Numerar las funciones (a), b), c)...)", "numerar");
+        if (!ver) { ui.chk("Escribir las cuentas intermedias", "detallar"); ui.chk("Escribir qué se hace en cada paso", "notas"); }
+        ui.seg("Componentes", "separador", [["punto", "(a; b; c)"], ["coma", "(a, b, c)"]]);
+        ui.seg("Texto", "tamTexto", Object.keys(TAMANOS).map(function (k) { return [k, k]; }));
+        ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
+        ui.chk("Resultado en el color de la fila", "colorResultado");
+      },
+    };
+  }
+
   function NOMBRE_CONJ_EV(i) { return "ABCDEFGHIJKLMNPQRSTUVWXYZ"[(i || 0) % 25]; }
   var GEN = {
     recta: {
@@ -36035,6 +37088,53 @@
       },
     }),
 
+    apLineal: especAL("apLineal", {
+      titulo: "¿Es una aplicación lineal?", clave: "pizarra-generador-aplicacion-lineal",
+      fila: "f(x₁; x₂) = (x₁ + 2x₂; −x₂; x₁ − x₂)", ejemplo: "f(x₁; x₂) = (x₁ + 2x₂; −x₂; x₁ − x₂)",
+      simbolos: [["ℝ² → ℝ²", "f(x₁; x₂) = (x₁ + x₂; x₁)", "Una función de ℝ² en ℝ², para cambiarla"], ["ℝ³ → ℝ²", "f(x₁; x₂; x₃) = (2x₁ + x₂ − x₃; x₁ + x₃)", "Una función de ℝ³ en ℝ², para cambiarla"], ["ℝ² → ℝ", "f(x₁; x₂) = x₁ · x₂", "Una función de ℝ² en ℝ, para cambiarla"], ["x²", "²", "Cuadrado (también x^2)"]],
+      ayuda: "Cada fila es una función: f(x₁; x₂) = (x₁ + 2x₂; −x₂; x₁ − x₂), o f(x; y) = x · y si el codominio es ℝ. Adelante puede ir f: ℝ² → ℝ³ /. " +
+        "Si es lineal, se demuestra con vectores cualesquiera; si no, se muestra que no lleva el vector nulo al nulo o se busca un contraejemplo.",
+    }),
+
+    nucleoImagen: especAL("nucleoImagen", {
+      titulo: "Núcleo, imagen y clasificación", clave: "pizarra-generador-nucleo-imagen",
+      fila: "f(x₁; x₂; x₃) = (2x₁; x₂ + x₃)", ejemplo: "f(x₁; x₂; x₃) = (2x₁; x₂ + x₃) → N: (0; −1; 1)",
+      simbolos: [["→ N:", " → N: ", "Un conjunto de vectores, para ver si genera al núcleo y si es una base"], ["→ I:", " → I: ", "Un conjunto de vectores, para ver si genera a la imagen y si es una base"], ["→ f:", " → f: ", "Un conjunto de vectores, para ver si sus imágenes son una base del codominio"]],
+      ayuda: "Cada fila es una aplicación lineal: f(x₁; x₂; x₃) = (2x₁; x₂ + x₃). Se hallan N(f) e I(f), una base y la dimensión de cada uno, y se la clasifica. " +
+        "Después de una flecha se puede dar un conjunto para ver si genera y si es base del núcleo, → N: (0; 3; −3), (0; −1; 1), o de la imagen, → I: (1; 2), (−2; 1); o con → f: si sus imágenes son una base del codominio. Pueden ir varias flechas.",
+    }),
+
+    teoremaAL: especAL("teoremaAL", {
+      titulo: "Hallar f a partir de imágenes", clave: "pizarra-generador-teorema-aplicaciones",
+      fila: "f(1; 1; 1) = (1; 2), f(1; 1; 0) = (1; 2), f(1; 0; 0) = (−1; 1)", ejemplo: "f(1; 2) = (−1; 0; 2), f(2; 1) = (0; 2; −1) → (3; 3)",
+      simbolos: [["f( ; ) =", "f(; ) = ", "La imagen de un vector"], ["→", " → ", "Después de la flecha, los vectores de los que se pide la imagen"]],
+      ayuda: "Cada fila tiene las imágenes que se conocen, separadas con comas: f(1; 2) = (−1; 0; 2), f(2; 1) = (0; 2; −1). Si los vectores forman una base, por el teorema fundamental queda determinada la regla de f. " +
+        "Si hay de más, se ve si existe una aplicación lineal que cumpla todo: f(1; 2) = 3, f(2; 2) = −1, f(2; 5) = 19/2. Después de una flecha van los vectores de los que se pide la imagen: → (3; 3), (0; −1).",
+    }),
+
+    matrizAL: especAL("matrizAL", {
+      titulo: "Matriz asociada a una aplicación lineal", clave: "pizarra-generador-matriz-asociada",
+      fila: "f(x₁; x₂; x₃) = (x₁ − 2x₃; x₂ + x₃), A = {(1; 1; 1), (2; 2; 0), (3; 0; 0)}, B = {(2; 0), (0; 2)} → (−2; 2; −2)", ejemplo: "f(x₁; x₂) = (x₁; x₁ + x₂), A = {(2; 0), (1; 2)}, B = {(1; 0), (0; 3)}",
+      simbolos: [["A =", ", A = {(; ), (; )}", "Base del dominio (si no está, la canónica)"], ["B =", ", B = {(; ), (; )}", "Base del codominio (si no está, la canónica)"], ["→", " → ", "Después de la flecha, un vector para hallar su imagen con la matriz"]],
+      ayuda: "Cada fila es una aplicación lineal con una base del dominio y otra del codominio: f(x₁; x₂) = (x₁; x₁ + x₂), A = {(2; 0), (1; 2)}, B = {(1; 0), (0; 3)}. La que no se escribe es la canónica; en ℝ, A = {2}. " +
+        "Las columnas de la matriz son las coordenadas en B de las imágenes de los vectores de A. Después de una flecha va un vector para hallar su imagen con la matriz: → (2; 2).",
+    }),
+
+    verAL: especAL("verAL", {
+      titulo: "Ver una aplicación lineal", clave: "pizarra-generador-ver-aplicacion-lineal",
+      fila: "T(1; 0) = (1; 1), T(0; 1) = (−1; 2) → (0; 0), (1; 0), (1; 1), (0; 1)", ejemplo: "f(x; y) = (−x; y)   o   T(1; 0) = (1; 1), T(0; 1) = (−1; 2)",
+      simbolos: [["Giro", "f(x; y) = (−y; x)", "Giro de 90°"], ["Simetría", "f(x; y) = (x; −y)", "Respecto del eje x"], ["Proyección", "f(x; y) = (x; 0)", "Sobre el eje x"], ["Homotecia", "f(x; y) = (2x; 2y)", "De razón 2"], ["Deslizamiento", "f(x; y) = (x + y; y)", "En la dirección del eje x"], ["→", " → ", "Después de la flecha, los vértices de una figura"]],
+      ayuda: "Cada fila es una aplicación lineal, por su regla, f(x; y) = (−x; y), o por las imágenes de una base, T(1; 0) = (1; 1), T(0; 1) = (−1; 2). Se ve en qué se transforman la cuadrícula y una figura, que puede ir después de una flecha: → (0; 0), (2; 0), (1; 2). " +
+        "Con «Transformación» se sigue el movimiento de a poco.",
+    }),
+
+    dibujoAL: especAL("dibujoAL", {
+      titulo: "Dibujar y transformar", clave: "pizarra-generador-dibujo-aplicacion-lineal",
+      fila: "f(x; y) = (x + y; y)", ejemplo: "f(x; y) = (−y; x)   o   T(1; 0) = (1; 1), T(0; 1) = (−1; 2)",
+      simbolos: [["Giro", "f(x; y) = (−y; x)", "Giro de 90°"], ["Simetría", "f(x; y) = (x; −y)", "Respecto del eje x"], ["Proyección", "f(x; y) = (x; 0)", "Sobre el eje x"], ["Homotecia", "f(x; y) = (2x; 2y)", "De razón 2"], ["Deslizamiento", "f(x; y) = (x + y; y)", "En la dirección del eje x"]],
+      ayuda: "Cada fila es una aplicación lineal de ℝ² en ℝ, ℝ² o ℝ³, por su regla, f(x; y) = (x + y; y), o por las imágenes de una base, T(1; 0) = (1; 1), T(0; 1) = (−1; 2). Lo que se dibuja a mano en el dominio aparece transformado en el codominio a medida que se lo dibuja.",
+    }),
+
     subEspacios: especEV("subEspacios", {
       titulo: "Subespacios vectoriales",
       clave: "pizarra-generador-subespacios",
@@ -36714,7 +37814,14 @@
         return l.filter(function (o, i) { return l.indexOf(o) === i; });
       };
     };
+    // ℝ³ → ℝ²
+    var entre = function (tipo) {
+      return function (op) {
+        return analizarAL(tipo, op).filter(function (r) { return !r.errores.length; }).map(function (r) { return espacioAL(r.n) + " → " + espacioAL(r.m); }).filter(function (x, i, l) { return l.indexOf(x) === i; });
+      };
+    };
     return {
+      apLineal: entre("apLineal"), nucleoImagen: entre("nucleoImagen"), teoremaAL: entre("teoremaAL"), matrizAL: entre("matrizAL"), verAL: entre("verAL"), dibujoAL: entre("dibujoAL"),
       vectores: vectores(analizarVectores), moduloVectores: vectores(analizarModulo), graficoVectores: vectores(analizarGraficoV),
       // (por su módulo y su dirección, sin ningún dato: es un vector del plano)
       hallarVectores: function (op) { var l = vectores(analizarHallar)(op); return l.length ? l : ["ℝ²"]; },
@@ -37243,6 +38350,62 @@
         ej("Desde los axiomas", "Con la lista de axiomas al principio", fp(["0 · v = 0", "(−1) · v = −v"], { conAxiomas: true })),
       ];
     })(),
+    apLineal: [
+      ej("Del plano al espacio", "Se cumplen las dos condiciones", { filas: filasEj(["f(x₁; x₂) = (x₁ + 2x₂; −x₂; x₁ − x₂)"]) }),
+      ej("Del espacio al espacio", "Tres componentes", { filas: filasEj(["f(x₁; x₂; x₃) = (x₁ + x₃; −x₂; 2x₁ + x₃)"]) }),
+      ej("Del espacio al plano", "Con la condición necesaria y suficiente", { filas: filasEj(["f(x₁; x₂; x₃) = (2x₁ + x₂ − x₃; x₁ + x₃)"]), metodoSub: "junto" }),
+      ej("Con valores reales", "El codominio es ℝ", { filas: filasEj(["f(x₁; x₂; x₃) = x₁ + x₂ − 2x₃"]) }),
+      ej("Con términos independientes", "El vector nulo no va al vector nulo", { filas: filasEj(["f(x₁; x₂; x₃) = (x₁ + 1; x₂ + 2; 0)", "f(x₁; x₂) = (x₁; x₂; 0) + (−1; 0; 0)"]) }),
+      ej("Con un producto de variables", "Se encuentra un contraejemplo", { filas: filasEj(["f(x₁; x₂) = x₁ + x₁ · x₂", "T(x₁; x₂; x₃) = (x₁ · x₂; x₃; x₁)"]) }),
+      ej("La cuadrícula se curva", "Una que es lineal y una que no, para comparar los gráficos", { filas: filasEj(["f(x; y) = (x + y; y)", "g(x; y) = (x; y + x²)"]) }),
+      ej("Simetría respecto del origen", "Cambia el signo de las dos componentes", { filas: filasEj(["f(x₁; x₂) = (−x₁; −x₂)"]) }),
+    ],
+    nucleoImagen: [
+      ej("Epimorfismo", "De ℝ³ en ℝ²: el núcleo es una recta", { filas: filasEj(["f(x₁; x₂; x₃) = (2x₁ + x₂ − x₃; x₁ + x₃)"]) }),
+      ej("Monomorfismo", "De ℝ² en ℝ³: la imagen es un plano", { filas: filasEj(["f(x₁; x₂) = (x₁ + 2x₂; −x₂; x₁ − x₂)"]) }),
+      ej("Isomorfismo", "El núcleo es solo el vector nulo", { filas: filasEj(["f(x₁; x₂; x₃) = (x₁ + x₃; −x₂; 2x₁ + x₃)"]) }),
+      ej("Con valores reales", "El núcleo es un plano", { filas: filasEj(["f(x₁; x₂; x₃) = x₁ + x₂ − 2x₃"]) }),
+      ej("Ni inyectiva ni sobreyectiva", "El núcleo es una recta y la imagen, un plano", { filas: filasEj(["f(x; y; z) = (z; x + y; −z)"]) }),
+      ej("¿Son bases del núcleo y de la imagen?", "Dos conjuntos para analizar, y la demostración de que son subespacios", { filas: filasEj(["f(x₁; x₂; x₃) = (2x₁; x₂ + x₃) → N: (0; 3; −3), (0; −1; 1) → I: (1; 2), (−2; 1)"]), demostrar: true }),
+      ej("¿Las imágenes son base del codominio?", "Con conjuntos para el núcleo, la imagen y el dominio", { filas: filasEj(["f(x₁; x₂; x₃) = (2x₁ − x₂; 0; 2x₁ − x₃) → N: (1; 2; 2), (2; 4; 4) → I: (−1; 0; 3), (2; 0; 5) → f: (1; 0; 0), (1; 2; 3), (0; 1; 1)"]) }),
+    ],
+    teoremaAL: [
+      ej("De ℝ³ en ℝ²", "Con las imágenes de una base", { filas: filasEj(["f(1; 1; 1) = (1; 2), f(1; 1; 0) = (1; 2), f(1; 0; 0) = (−1; 1)"]) }),
+      ej("¿Existe la aplicación?", "Tres condiciones en el plano: una puede no cumplirse", { filas: filasEj(["f(1; 2) = 3, f(2; 2) = −1, f(2; 5) = 19/2"]) }),
+      ej("Imágenes de otros vectores", "Se halla la regla y se reemplaza", { filas: filasEj(["f(1; 2) = (−1; 0; 2), f(2; 1) = (0; 2; −1) → (3; 3), (0; −1)"]) }),
+      ej("Con la base canónica", "Las imágenes dan directamente la regla", { filas: filasEj(["T(1; 0) = (1; 1), T(0; 1) = (−1; 2) → (2; 3)"]) }),
+      ej("No existe", "Las condiciones se contradicen", { filas: filasEj(["f(1; 1) = (2; 0), f(1; −1) = (0; 2), f(2; 0) = (1; 1)"]) }),
+      ej("No alcanzan los datos", "Hay infinitas, pero algunas imágenes se pueden calcular", { filas: filasEj(["f(1; 0; 1) = (1; 2), f(0; 1; 1) = (0; 1) → (2; 3; 5), (0; 0; 1)"]) }),
+    ],
+    matrizAL: [
+      ej("De ℝ³ en ℝ², y la imagen de un vector", "Con M · [w] se llega a f(w)", { filas: filasEj(["f(x₁; x₂; x₃) = (x₁ − 2x₃; x₂ + x₃), A = {(1; 1; 1), (2; 2; 0), (3; 0; 0)}, B = {(2; 0), (0; 2)} → (−2; 2; −2)"]) }),
+      ej("De ℝ² en ℝ³", "Con dos bases dadas", { filas: filasEj(["f(x₁; x₂) = (x₁ + x₂; x₁ − x₂; x₁ + 2x₂), A = {(2; 0), (1; 2)}, B = {(1; 0; 0), (0; 2; 0), (0; 0; 3)}"]) }),
+      ej("De ℝ en ℝ³", "La matriz tiene una sola columna", { filas: filasEj(["f(x₁) = (x₁; 2x₁; −x₁), A = {−2}, B = {(1; 0; 1), (0; −1; 0), (2; 0; 0)}"]) }),
+      ej("Con las bases canónicas", "Las columnas son las imágenes", { filas: filasEj(["f(x; y) = (2x + y; x − 3y) → (1; 2)"]) }),
+      ej("Todos los sistemas a la vez", "Una sola matriz ampliada", { filas: filasEj(["f(x; y) = (x + y; 2y), A = {(1; 1), (1; −1)}, B = {(1; 2), (1; 1)}"]), sistemasAL: "juntos" }),
+    ],
+    dibujoAL: [
+      ej("Deslizamiento", "Las figuras se inclinan", { filas: filasEj(["f(x; y) = (x + y; y)"]) }),
+      ej("Giro de 90°", "La imagen gira mientras se dibuja", { filas: filasEj(["f(x; y) = (−y; x)"]) }),
+      ej("Simetría", "Como en un espejo", { filas: filasEj(["f(x; y) = (−x; y)"]) }),
+      ej("Homotecia", "El doble de grande", { filas: filasEj(["f(x; y) = (2x; 2y)"]), escalaCod: "todo" }),
+      ej("Proyección", "Todo queda aplastado sobre una recta", { filas: filasEj(["f(x; y) = (x; 0)"]) }),
+      ej("Con las imágenes de una base", "La regla se halla sola", { filas: filasEj(["T(1; 0) = (1; 1), T(0; 1) = (−1; 2)"]), escalaCod: "todo" }),
+      ej("Del plano al espacio", "El dibujo queda en un plano de ℝ³", { filas: filasEj(["f(x; y) = (x; y; x + y)"]) }),
+      ej("Del plano a la recta", "La sombra de un dibujo", { filas: filasEj(["f(x; y) = x + y"]), escalaCod: "todo" }),
+    ],
+    verAL: [
+      ej("La imagen de un cuadrado", "Con las imágenes de la base canónica", { filas: filasEj(["T(1; 0) = (1; 1), T(0; 1) = (−1; 2) → (0; 0), (1; 0), (1; 1), (0; 1)"]) }),
+      ej("Simetría respecto del origen", "Un giro de 180°", { filas: filasEj(["f(x₁; x₂) = (−x₁; −x₂)"]), figura: "letra" }),
+      ej("Simetrías", "Respecto de un eje y de la recta y = x", { filas: filasEj(["f(x; y) = (−x; y)", "g(x; y) = (y; x)"]), figura: "letra" }),
+      ej("Giro de 90°", "No cambia el tamaño de las figuras", { filas: filasEj(["f(x; y) = (−y; x)"]), figura: "letra" }),
+      ej("Homotecia", "Agranda sin deformar", { filas: filasEj(["f(x; y) = (2x; 2y)"]) }),
+      ej("Deslizamiento", "Los cuadrados se inclinan, pero el área no cambia", { filas: filasEj(["f(x; y) = (x + y; y)"]), figura: "letra" }),
+      ej("Proyección", "Aplasta el plano sobre una recta", { filas: filasEj(["f(x; y) = (x; 0)"]) }),
+      ej("Del plano al espacio", "La cuadrícula queda en un plano", { filas: filasEj(["f(x₁; x₂) = (x₁; x₂; x₁ + x₂)"]) }),
+      ej("El cubo unitario", "Se transforma en un paralelepípedo", { filas: filasEj(["f(x; y; z) = (x + z; y; 2z)"]) }),
+      ej("Del espacio al plano", "La sombra de un cubo", { filas: filasEj(["f(x; y; z) = (y − 1/2x; z − 1/2x)"]) }),
+    ],
     subEspacios: (function () {
       function fs(filas, op) { return Object.assign({ filas: filas.map(function (t, i) { return { nombre: "STUW"[i], texto: t, color: COLORES[[0, 2, 4, 5][i % 4]] }; }) }, op || {}); }
       return [
@@ -37663,7 +38826,7 @@
   Object.keys(EJEMPLOS).forEach(function (k) { GEN[k].ejemplos = EJEMPLOS[k]; });
 
   // orden de las pestanas del panel (la primera es la que se abre por defecto)
-  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "sistemas", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "baseDim", "espVectorial", "propEspacios", "subEspacios", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias"];
+  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "sistemas", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "baseDim", "espVectorial", "propEspacios", "subEspacios", "apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias"];
   // nombre e icono (un simbolo) de cada generador en el menu desplegable
   // panel: titulo del panel cuando no es el nombre del item (los items solos
   // en su seccion no repiten el nombre de la seccion)
@@ -37720,6 +38883,12 @@
     espVectorial: { nombre: "¿Es un espacio vectorial?", icono: "E, K" },
     propEspacios: { nombre: "Propiedades", panel: "Propiedades de los espacios vectoriales", icono: "0·v" },
     subEspacios: { nombre: "Subespacios vectoriales", icono: "S⊂E" },
+    apLineal: { nombre: "¿Es una aplicación lineal?", icono: "f(u)" },
+    nucleoImagen: { nombre: "Núcleo, imagen y clasificación", icono: "N, I" },
+    teoremaAL: { nombre: "Hallar f a partir de imágenes", icono: "f = ?" },
+    matrizAL: { nombre: "Matriz asociada", panel: "Matriz asociada a una aplicación lineal", icono: "M(f)" },
+    verAL: { nombre: "Transformaciones (gráfico)", panel: "Ver una aplicación lineal", icono: "▱" },
+    dibujoAL: { nombre: "Dibujar y transformar", panel: "Dibujar y transformar", icono: "✎" },
     grafos: { nombre: "Representación y grados", panel: "Grafos: representación y grados", icono: "G" },
     grafoMatrices: { nombre: "Matrices de adyacencia e incidencia", panel: "Matrices de un grafo", icono: "[01]" },
     grafoComplemento: { nombre: "Grafo completo y complemento", icono: "Kₙ" },
@@ -37746,6 +38915,7 @@
     { grupo: "Vectores", seccion: true, items: ["vectores", "moduloVectores", "hallarVectores", "graficoVectores"] },
     { grupo: "Rectas y planos", seccion: true, items: ["ecRectas", "posRectas", "ecPlano"] },
     { grupo: "Espacios vectoriales", seccion: true, items: ["espVectorial", "propEspacios", "subEspacios", "combLineal", "depLineal", "subGenerado", "baseDim"] },
+    { grupo: "Aplicaciones lineales", seccion: true, items: ["apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL"] },
     { grupo: "Teoría de grafos", seccion: true, items: ["grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias"] },
     MENU_OTROS,
   ];
@@ -38117,8 +39287,8 @@
       var dibujar = function (w, apretar) { nuevos = []; anchoUsado = w; generarConEnunciado(tipo, w ? Object.assign({}, op, { anchoHoja: w, notasMax: ox + w }, apretar ? { apretar: true } : {}) : op, ox, oy, function (e) {
         // pasos para animar (ver «Exportar animación»): el enunciado y, si el
         // generador los marca con nuevoPaso(), el paso de cada elemento
-        var enunciado = e.__enunciado, paso = e.__paso, junto = e.__junto, anuncia = e.__anuncia;
-        delete e.__enunciado; delete e.__paso; delete e.__junto; delete e.__anuncia;
+        var enunciado = e.__enunciado, paso = e.__paso, junto = e.__junto, anuncia = e.__anuncia, ventana = e.__espejo;
+        delete e.__enunciado; delete e.__paso; delete e.__junto; delete e.__anuncia; delete e.__espejo;
         // regla general: las raices cuadradas se dibujan (ver expandirRaices)
         expandirRaices(e).forEach(function (p) {
           delete p.__enunciado; delete p.__paso; delete p.__junto; delete p.__anuncia;
@@ -38128,6 +39298,7 @@
           else if (paso) p.customData.pizarra.paso = paso;
           if (junto) p.customData.pizarra.junto = junto;
           if (anuncia) p.customData.pizarra.anuncia = true;
+          if (ventana) p.customData.pizarra.espejo = ventana; // (ver `espejo`)
           nuevos.push(p);
         });
         return e;
@@ -39173,6 +40344,20 @@
           });
           destino.appendChild(s);
         },
+        // un número entre min y max, que se elige arrastrando
+        desliz: function (txt, clave, min, max, sufijo) {
+          etiqueta(txt);
+          var d = document.createElement("div"), i = document.createElement("input"), v = document.createElement("span");
+          d.className = "campos";
+          i.type = "range"; i.min = min; i.max = max; i.step = 1; i.value = op[clave];
+          i.style.cssText = "flex:1;width:auto;min-width:120px;padding:0";
+          i.setAttribute("aria-label", txt);
+          function ver() { v.textContent = op[clave] + (sufijo || ""); }
+          i.oninput = function () { op[clave] = +i.value; ver(); self.cambio(); };
+          ver();
+          d.appendChild(i); d.appendChild(v);
+          destino.appendChild(d);
+        },
         // encabezado de un grupo de casillas, con "todas" y "ninguna"
         grupo: function (txt, claves) {
           var d = document.createElement("div");
@@ -39493,7 +40678,7 @@
     graficoVectores: "Mano: arrastrar gira la cámara, la rueda acerca o aleja y con Mayús se desplaza (Escape: salir)",
     moduloVectores: "Mano: arrastrar gira la cámara, la rueda acerca o aleja y con Mayús se desplaza (Escape: salir)",
   };
-  TITULO_MANO.sistemas = TITULO_MANO.cramer = TITULO_MANO.ecRectas = TITULO_MANO.ecPlano = TITULO_MANO.posRectas = TITULO_MANO.combLineal = TITULO_MANO.depLineal = TITULO_MANO.subGenerado = TITULO_MANO.baseDim = TITULO_MANO.subEspacios = TITULO_MANO.graficoVectores;
+  TITULO_MANO.sistemas = TITULO_MANO.cramer = TITULO_MANO.ecRectas = TITULO_MANO.ecPlano = TITULO_MANO.posRectas = TITULO_MANO.combLineal = TITULO_MANO.depLineal = TITULO_MANO.subGenerado = TITULO_MANO.baseDim = TITULO_MANO.subEspacios = TITULO_MANO.apLineal = TITULO_MANO.nucleoImagen = TITULO_MANO.teoremaAL = TITULO_MANO.matrizAL = TITULO_MANO.verAL = TITULO_MANO.dibujoAL = TITULO_MANO.graficoVectores;
   function conCamara(tipo) { return tipo === "graficoVectores" || tipo === "moduloVectores" || variasCamaras(tipo); }
   function camaraLibre(tipo, op) { return op.perspectiva === "libre" && (tipo === "graficoVectores" || !!op.grafico); }
   // cual: el n.º de gráfico, en los que pueden tener varios (sin él, alguno)
@@ -40056,6 +41241,284 @@
     },
   };
 
+  // ------------------------------------------------- dibujo espejado por una aplicación lineal
+  // «Dibujar y transformar» (dibujoAL): lo que se dibuja a mano sobre el dominio aparece, a
+  // medida que se lo dibuja, transformado por f sobre el codominio. Cada gráfico tiene una
+  // línea cerrada (la «ventana») con customData.pizarra.espejo: dónde están el origen y los
+  // vectores de la base canónica (o sus imágenes) en fracciones de la ventana; así no importa
+  // si el dibujo se mueve, se achica o se gira la cámara. Las imágenes son elementos comunes,
+  // bloqueados, con un id que sale del original («al-…»). Van a la escena con EVENTUALLY: entran
+  // en el mismo Ctrl+Z que el trazo que las produjo.
+  // En una sala las calcula solo la ventana que se está usando.
+  var espejo = {
+    CADA: 30, USO: 3000,
+    reloj: null, ultimo: 0, toque: 0, apretado: false,
+    antes: {},  // clave -> la ventana del dominio y lo dibujado en ella, la última vez
+    hechas: {}, // id del original -> sus imágenes, para no recalcular lo que no cambió
+
+    iniciar: function () {
+      var self = this;
+      // (al volver a usar la ventana, cómo está todo antes de que cambie algo)
+      var uso = function () {
+        if (Date.now() - self.toque > self.USO) { try { self.recordar(); } catch (e) { console.error("espejo:", e); } }
+        self.toque = Date.now();
+      };
+      window.addEventListener("pointerdown", function (e) { self.apretado = true; uso(); self.soltar(e); }, true);
+      ["pointerup", "pointercancel"].forEach(function (n) { window.addEventListener(n, function () { self.apretado = false; uso(); self.programar(); self.volver(); }, true); });
+      window.addEventListener("keydown", uso, true);
+      window.addEventListener("input", uso, true);
+    },
+    // una flecha que se dibuja en el dominio no se engancha a los números ni a los nombres del
+    // gráfico (correría la punta): sin esto, un vector no podría salir del origen. Y la goma
+    // que empieza en el dominio borra lo dibujado, no el gráfico: queda bloqueado mientras
+    // tanto (con NEVER, para que no entre en el historial)
+    soltar: function (ev) {
+      var A = api(), st = A && A.getAppState();
+      var goma = st && st.activeTool.type === "eraser";
+      if (!st || !goma && (!st.isBindingEnabled || st.activeTool.type !== "arrow") || !ev.target || ev.target.tagName !== "CANVAS") return;
+      var z = st.zoom.value, p = [(ev.clientX - st.offsetLeft) / z - st.scrollX, (ev.clientY - st.offsetTop) / z - st.scrollY], v = this.ventanas(A.getSceneElements()), self = this;
+      var k0 = Object.keys(v).filter(function (k) { return self.adentro(v[k].dom, p); })[0];
+      if (!k0) return;
+      if (goma) { this.protegido = v[k0].gid; this.bloquear(v[k0].gid, true); return; }
+      this.suelto = true;
+      A.updateScene({ appState: { isBindingEnabled: false } });
+    },
+    bloquear: function (gid, si) {
+      api().updateScene({ elements: api().getSceneElementsIncludingDeleted().map(function (e) {
+        return datosDe(e) && datosDe(e).gid === gid && e.locked !== si ? Object.assign({}, e, { locked: si, version: e.version + 1, versionNonce: rnd(), updated: Date.now() }) : e;
+      }), captureUpdate: "NEVER" });
+    },
+    volver: function () {
+      var gid = this.protegido, self = this;
+      this.protegido = null;
+      if (gid) setTimeout(function () { self.bloquear(gid, false); }, 60); // (cuando ya borró)
+      if (!this.suelto) return;
+      this.suelto = false;
+      setTimeout(function () { api().updateScene({ appState: { isBindingEnabled: true } }); }, 0);
+    },
+    programar: function () {
+      var self = this;
+      if (this.reloj || !this.apretado && Date.now() - this.toque > this.USO) return;
+      this.reloj = setTimeout(function () {
+        self.reloj = null;
+        self.ultimo = Date.now();
+        try { self.actualizar(); } catch (e) { console.error("espejo:", e); }
+      }, Math.max(0, this.ultimo + this.CADA - Date.now()));
+    },
+
+    recordar: function () {
+      var A = api(), self = this, els = A ? A.getSceneElements() : [], v = this.ventanas(els);
+      this.antes = {};
+      Object.keys(v).forEach(function (k) {
+        var ids = {};
+        els.forEach(function (e) { if (self.sirve(e, v[k].dom)) ids[e.id] = [e.x, e.y]; });
+        self.antes[k] = { dom: v[k].dom, ids: ids };
+      });
+    },
+
+    // { clave: { dom, cod } }, con la caja de cada ventana en la hoja
+    ventanas: function (els) {
+      var v = {};
+      els.forEach(function (e) {
+        var d = datosDe(e), m = d && d.espejo;
+        if (!m || e.isDeleted) return;
+        var k = d.gid + "-" + m.i, c = caja(e), w = v[k] = v[k] || { gid: d.gid };
+        if (!w[m.lado]) w[m.lado] = { x: c.x0, y: c.y0, w: c.x1 - c.x0, h: c.y1 - c.y0, o: m.o, e1: m.e1, e2: m.e2, marco: e.frameId || null };
+      });
+      Object.keys(v).forEach(function (k) { if (!v[k].dom || !v[k].cod || !v[k].dom.w || !v[k].dom.h) delete v[k]; });
+      return v;
+    },
+    // de la hoja a las componentes (en el dominio los ejes son perpendiculares), y al revés
+    componentes: function (V, p) { return [((p[0] - V.x) / V.w - V.o[0]) / V.e1[0], ((p[1] - V.y) / V.h - V.o[1]) / V.e2[1]]; },
+    enHoja: function (V, c) {
+      return [V.x + V.w * (V.o[0] + c[0] * V.e1[0] + c[1] * V.e2[0]), V.y + V.h * (V.o[1] + c[0] * V.e1[1] + c[1] * V.e2[1])];
+    },
+    adentro: function (V, p) { return p[0] >= V.x - 0.01 && p[0] <= V.x + V.w + 0.01 && p[1] >= V.y - 0.01 && p[1] <= V.y + V.h + 0.01; },
+
+    // ¿es algo dibujado a mano en la ventana V? El centro, o donde empieza un trazo, cae adentro
+    sirve: function (e, V) {
+      if (e.isDeleted || datosDe(e) || e.customData && e.customData.imagenAL && e.id.indexOf("al-") === 0) return false;
+      if (["line", "arrow", "freedraw", "rectangle", "diamond", "ellipse", "text"].indexOf(e.type) < 0) return false;
+      // (de los textos, solo los nombres de puntos y vectores)
+      if (e.type === "text" && (e.containerId || !/^\S{1,4}$/.test(e.text))) return false;
+      var c = caja(e);
+      return this.adentro(V, [(c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2]) || !!e.points && !!e.points.length && this.adentro(V, [e.x + e.points[0][0], e.y + e.points[0][1]]);
+    },
+
+    // el contorno en la hoja: { pts, cerrado, curva, muestreado }
+    contorno: function (e) {
+      var c = caja(e), cx = (c.x0 + c.x1) / 2, cy = (c.y0 + c.y1) / 2, r = { cerrado: true }, i;
+      if (e.points) {
+        r.pts = e.points.map(function (p) { return [e.x + p[0], e.y + p[1]]; });
+        var a = r.pts[0], b = r.pts[r.pts.length - 1];
+        r.cerrado = r.pts.length > 3 && Math.hypot(a[0] - b[0], a[1] - b[1]) < (e.type === "freedraw" ? 8 : 0.5);
+        r.curva = e.type !== "freedraw" && !!e.roundness && r.pts.length > 2;
+      } else if (e.type === "ellipse") {
+        r.pts = []; r.muestreado = true;
+        for (i = 0; i <= 64; i++) r.pts.push([cx + e.width / 2 * Math.cos(i * Math.PI / 32), cy + e.height / 2 * Math.sin(i * Math.PI / 32)]);
+      } else {
+        var q = e.type === "diamond" ? [[cx, c.y0], [c.x1, cy], [cx, c.y1], [c.x0, cy]] : [[c.x0, c.y0], [c.x1, c.y0], [c.x1, c.y1], [c.x0, c.y1]];
+        if (e.roundness) {
+          // esquinas redondeadas, como las de Excalidraw: una curva con la esquina de control
+          var l = e.type === "diamond" ? Math.hypot(e.width, e.height) / 2 : Math.min(e.width, e.height), rad = Math.min(32, l / 4), o = [];
+          q.forEach(function (p, j) {
+            var hacia = function (z) { var d = Math.hypot(z[0] - p[0], z[1] - p[1]) || 1, t = Math.min(0.5, rad / d); return [p[0] + (z[0] - p[0]) * t, p[1] + (z[1] - p[1]) * t]; };
+            var u = hacia(q[(j + 3) % 4]), v = hacia(q[(j + 1) % 4]);
+            for (var k = 0; k <= 6; k++) { var t = k / 6; o.push([0, 1].map(function (n) { return (1 - t) * (1 - t) * u[n] + 2 * t * (1 - t) * p[n] + t * t * v[n]; })); }
+          });
+          q = o; r.muestreado = true;
+        }
+        r.pts = q.concat([q[0]]);
+      }
+      if (e.angle) {
+        var s = Math.sin(e.angle), k = Math.cos(e.angle);
+        r.pts = r.pts.map(function (p) { return [cx + (p[0] - cx) * k - (p[1] - cy) * s, cy + (p[0] - cx) * s + (p[1] - cy) * k]; });
+      }
+      return r;
+    },
+    // una curva de Excalidraw pasa por sus puntos: con más puntos, para poder recortarla
+    alisar: function (p) {
+      var o = [p[0]];
+      for (var i = 0; i + 1 < p.length; i++) {
+        var a = p[i - 1] || p[i], b = p[i], c = p[i + 1], d = p[i + 2] || c;
+        for (var k = 1; k <= 10; k++) {
+          var t = k / 10, u = 1 - t;
+          o.push([0, 1].map(function (n) { return u * u * u * b[n] + 3 * u * u * t * (b[n] + (c[n] - a[n]) / 6) + 3 * u * t * t * (c[n] - (d[n] - b[n]) / 6) + t * t * t * c[n]; }));
+        }
+      }
+      return o;
+    },
+    // los tramos de un trazo que quedan dentro de la ventana
+    recortar: function (V, pts) {
+      var l = [], act = null, lim = [[V.x, V.x + V.w], [V.y, V.y + V.h]];
+      for (var i = 0; i + 1 < pts.length; i++) {
+        var a = pts[i], b = pts[i + 1], t0 = 0, t1 = 1;
+        for (var j = 0; j < 2; j++) {
+          var d = b[j] - a[j];
+          if (Math.abs(d) < 1e-9) { if (a[j] < lim[j][0] || a[j] > lim[j][1]) t0 = 2; continue; }
+          var u = (lim[j][0] - a[j]) / d, v = (lim[j][1] - a[j]) / d;
+          t0 = Math.max(t0, Math.min(u, v)); t1 = Math.min(t1, Math.max(u, v));
+        }
+        if (t0 > t1) { act = null; continue; }
+        var en = function (t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; };
+        if (!act || t0 > 0) { act = { pts: [en(t0)], ini: i === 0 && t0 === 0 }; l.push(act); }
+        act.pts.push(en(t1));
+        act.fin = i + 2 === pts.length && t1 === 1;
+        if (t1 < 1) act = null;
+      }
+      return l;
+    },
+    // el interior de una figura cerrada, dentro de la ventana
+    relleno: function (V, pts) {
+      [[0, V.x, 1], [0, V.x + V.w, -1], [1, V.y, 1], [1, V.y + V.h, -1]].forEach(function (q) {
+        var o = [], si = function (p) { return (p[q[0]] - q[1]) * q[2] >= 0; };
+        pts.forEach(function (b, i) {
+          var a = pts[(i || pts.length) - 1];
+          if (si(a) !== si(b)) { var t = (q[1] - a[q[0]]) / (b[q[0]] - a[q[0]]); o.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
+          if (si(b)) o.push(b);
+        });
+        pts = o;
+      });
+      return pts.length > 2 ? pts.concat([pts[0]]) : null;
+    },
+
+    // las imágenes de e: los datos de cada elemento, sin id
+    imagenes: function (e, w) {
+      var self = this, V = w.cod, f = function (p) { return self.enHoja(V, self.componentes(w.dom, p)); };
+      var comun = { strokeColor: e.strokeColor, opacity: e.opacity, angle: 0, locked: true, frameId: V.marco, groupIds: [], seed: e.seed };
+      var c = caja(e);
+      if (e.type === "text") {
+        var m = f([(c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2]), t = texto(m[0], m[1] - e.height / 2, e.text + "′", e.fontSize, fuenteDeId(e.fontFamily), e.strokeColor, "center");
+        return this.adentro(V, m) ? [Object.assign(comun, { type: "text", x: t.x, y: t.y, width: t.width, height: e.height, text: t.text, originalText: t.text, fontSize: e.fontSize, fontFamily: e.fontFamily,
+          textAlign: "center", verticalAlign: "top", containerId: null, autoResize: true, lineHeight: e.lineHeight })] : [];
+      }
+      var q = this.contorno(e), pts = q.pts.map(f), todo = pts.every(function (p) { return self.adentro(V, p); }), lleno = e.backgroundColor !== "transparent" && q.cerrado;
+      Object.assign(comun, { strokeWidth: e.strokeWidth, strokeStyle: e.strokeStyle, fillStyle: e.fillStyle, roughness: q.muestreado ? 0 : e.roughness, backgroundColor: todo && lleno ? e.backgroundColor : "transparent" });
+      if (!todo && q.curva) pts = this.alisar(pts);
+      // aplastada en un punto (es del núcleo): se ve el punto
+      var mide = function (j) { var l = pts.map(function (p) { return p[j]; }); return Math.max.apply(null, l) - Math.min.apply(null, l); };
+      if (pts.length > 1 && Math.hypot(mide(0), mide(1)) < 0.5 && Math.hypot(c.x1 - c.x0, c.y1 - c.y0) > 2) {
+        return this.adentro(V, pts[0]) ? [Object.assign(comun, { type: "ellipse", x: pts[0][0] - 4, y: pts[0][1] - 4, width: 8, height: 8, roughness: 0, strokeStyle: "solid", fillStyle: "solid", backgroundColor: e.strokeColor, roundness: null })] : [];
+      }
+      var hacer = function (p, mas) {
+        var t = e.type === "freedraw" ? { type: "freedraw" } : e.type === "arrow" ? { type: "arrow" } : null, l = trazo(p, t && t.type === "arrow" ? t : null);
+        var o = { type: t ? t.type : "line", x: l.x, y: l.y, width: l.width, height: l.height, points: l.points, roundness: todo && q.curva ? e.roundness : null };
+        if (o.type === "freedraw") Object.assign(o, { pressures: todo ? e.pressures : [], simulatePressure: !todo || e.simulatePressure });
+        else Object.assign(o, { startBinding: null, endBinding: null, startArrowhead: e.startArrowhead || null, endArrowhead: e.endArrowhead || null }, t ? { elbowed: false } : { polygon: false });
+        return Object.assign({}, comun, o, mas || {});
+      };
+      if (todo) return [hacer(pts)];
+      var l = [], r = lleno ? this.relleno(V, pts) : null;
+      if (r) l.push(Object.assign(hacer(r), { type: "line", strokeColor: "transparent", backgroundColor: e.backgroundColor, polygon: false, startArrowhead: null, endArrowhead: null }));
+      this.recortar(V, pts).forEach(function (s) {
+        l.push(hacer(s.pts, e.type === "freedraw" ? null : { startArrowhead: s.ini ? e.startArrowhead || null : null, endArrowhead: s.fin ? e.endArrowhead || null : null }));
+      });
+      return l;
+    },
+
+    // si el gráfico se movió o cambió de escala, lo dibujado va con él (salvo que se haya
+    // movido también, por estar seleccionado o por deshacer)
+    acompanar: function (k, w, porId, nuevos) {
+      var a = this.antes[k], self = this, b = w.dom;
+      if (!a || JSON.stringify(a.dom) === JSON.stringify(b)) return;
+      var lleva = function (p) { return self.enHoja(b, self.componentes(a.dom, p)); };
+      var ex = b.w * b.e1[0] / (a.dom.w * a.dom.e1[0]), ey = b.h * b.e2[1] / (a.dom.h * a.dom.e2[1]);
+      Object.keys(a.ids).forEach(function (id) {
+        var e = porId[id], z = a.ids[id];
+        if (!e || e.isDeleted || e.x !== z[0] || e.y !== z[1]) return;
+        var c = caja(e), p = lleva([c.x0, c.y0]), o = { frameId: b.marco };
+        if (e.type === "text") { p = lleva([(c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2]); o.x = p[0] - e.width / 2; o.y = p[1] - e.height / 2; }
+        else {
+          o.x = p[0] + (e.x - c.x0) * ex; o.y = p[1] + (e.y - c.y0) * ey;
+          o.width = e.width * ex; o.height = e.height * ey;
+          if (e.points) o.points = e.points.map(function (q) { return [q[0] * ex, q[1] * ey]; });
+        }
+        nuevos[id] = porId[id] = Object.assign({}, e, o, { version: e.version + 1, versionNonce: rnd(), updated: Date.now() });
+      });
+    },
+
+    actualizar: function () {
+      var A = api(), self = this;
+      if (!A) return;
+      var st = A.getAppState();
+      if (st.editingTextElement) return;
+      var todos = A.getSceneElementsIncludingDeleted(), v = this.ventanas(todos), claves = Object.keys(v);
+      var viejas = todos.filter(function (e) { return e.customData && e.customData.imagenAL && e.id.indexOf("al-") === 0; });
+      if (!claves.length && !viejas.length) { this.antes = {}; this.hechas = {}; return; }
+      var porId = {}, cambios = {}, quedan = {}, agregados = [], hechas = {}, ahora = Date.now();
+      todos.forEach(function (e) { porId[e.id] = e; });
+      claves.forEach(function (k) { self.acompanar(k, v[k], porId, cambios); });
+      var antes = {};
+      claves.forEach(function (k) {
+        var w = v[k], mapa = JSON.stringify([w.dom, w.cod]), ids = {};
+        todos.forEach(function (e0) {
+          var e = porId[e0.id];
+          if (!self.sirve(e, w.dom)) return;
+          ids[e.id] = [e.x, e.y];
+          var h = self.hechas[k + e.id];
+          if (!h || h.n !== e.versionNonce || h.v !== e.version || h.mapa !== mapa) h = { n: e.versionNonce, v: e.version, mapa: mapa, l: self.imagenes(e, w) };
+          hechas[k + e.id] = h;
+          h.l.forEach(function (o, j) {
+            var id = "al-" + k + "-" + e.id + "-" + j, x = porId[id];
+            quedan[id] = true;
+            if (x && !x.isDeleted && Object.keys(o).every(function (p) { return x[p] === o[p] || JSON.stringify(x[p]) === JSON.stringify(o[p]); })) return;
+            var dato = { customData: { imagenAL: { gid: w.gid, de: e.id } }, isDeleted: false };
+            if (x) cambios[id] = Object.assign({}, x, o, dato, { version: x.version + 1, versionNonce: rnd(), updated: ahora });
+            else agregados.push(base(o.type, Object.assign({}, o, dato, { id: id })));
+          });
+        });
+        antes[k] = { dom: w.dom, ids: ids };
+      });
+      viejas.forEach(function (e) {
+        if (!e.isDeleted && !quedan[e.id]) cambios[e.id] = Object.assign({}, e, { isDeleted: true, version: e.version + 1, versionNonce: rnd(), updated: ahora });
+      });
+      this.antes = antes;
+      this.hechas = hechas;
+      if (!agregados.length && !Object.keys(cambios).length) return;
+      A.updateScene({ elements: todos.map(function (e) { return cambios[e.id] || e; }).concat(agregados), captureUpdate: "EVENTUALLY" });
+    },
+  };
+
   // pinta un elemento en un lienzo como lo hace Excalidraw (solo lo que usan los
   // gráficos de funciones: líneas, flechas, textos, rectángulos y elipses)
   function pintarElemento(ctx, e) {
@@ -40429,6 +41892,7 @@
     var tipo = ORDEN[0];
     try { tipo = localStorage.getItem("pizarra-generador-tipo") || ORDEN[0]; } catch (e) {}
     vivo.iniciar();
+    espejo.iniciar();
     mano.iniciar(); // antes que el panel: Escape saca primero la mano
     panel.construir();
     panel.mostrar(GEN[tipo] ? tipo : ORDEN[0]);
@@ -40440,7 +41904,7 @@
       var A = api();
       if (!A || !A.onChange) return;
       clearInterval(espera);
-      A.onChange(function () { seleccionCambio(); mano.actualizar(); vivo.actualizar(); });
+      A.onChange(function () { seleccionCambio(); mano.actualizar(); vivo.actualizar(); espejo.programar(); });
     }, 300);
   }
 

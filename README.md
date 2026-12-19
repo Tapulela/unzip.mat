@@ -155,7 +155,7 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   (Unidad 7)» (Formas y operaciones, Raíces n-ésimas). Al elegir uno se abre el panel
   con ese generador. Arriba del menú, un botón muestra la materia («Matemática discreta») y
   ofrece cambiar a la otra («Álgebra lineal»); cada materia tiene sus secciones (en
-  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Vectores» → Operaciones con vectores, Módulo, versor y ángulos, Hallar un vector o una componente, y Puntos y vectores (gráfico); «Rectas y planos» → Ecuaciones de una recta, Posición relativa de dos rectas y Ecuación del plano; «Espacios vectoriales» → ¿Es un espacio vectorial?, Propiedades, Subespacios vectoriales, Combinación lineal, Dependencia lineal, Subespacio generado y Base y dimensión; «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud) y «Otros» está en las
+  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Vectores» → Operaciones con vectores, Módulo, versor y ángulos, Hallar un vector o una componente, y Puntos y vectores (gráfico); «Rectas y planos» → Ecuaciones de una recta, Posición relativa de dos rectas y Ecuación del plano; «Espacios vectoriales» → ¿Es un espacio vectorial?, Propiedades, Subespacios vectoriales, Combinación lineal, Dependencia lineal, Subespacio generado y Base y dimensión; «Aplicaciones lineales» → ¿Es una aplicación lineal?, Núcleo, imagen y clasificación, Hallar f a partir de imágenes, Matriz asociada, Transformaciones (gráfico) y Dibujar y transformar; «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud) y «Otros» está en las
   dos. La materia elegida se recuerda (`localStorage`, `pizarra-materia`).
   **Operaciones con matrices**: cada fila es una matriz con su nombre (`1 0; 2 −1`: filas
   con «;», elementos con espacios; enteros, fracciones o decimales) o una operación con
@@ -405,6 +405,29 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   En ℝ² y ℝ³ los otros cuatro dibujan el gráfico al lado (`graficoEV`): los vectores, la recta o el plano que
   generan y los sumandos de la combinación lineal. En el espacio admite la cámara libre y la primera vista
   evita que el plano se vea de canto (`vistaEV`).
+  **Aplicaciones lineales**: seis generadores con el mismo motor (`piezasAL`, `generarAL`, que usa las piezas de
+  `piezasEV`). Cada fila es una función, `f(x₁; x₂) = (x₁ + 2x₂; −x₂; x₁ − x₂)`, con `f: ℝ² → ℝ³ /` adelante si se quiere.
+  *¿Es una aplicación lineal?*: la demostración, con la suma y el producto por un escalar o con α · u + β · v, o
+  por qué no lo es: no lleva el vector nulo al nulo, o un contraejemplo con números enteros (`contraejemploAL`).
+  *Núcleo, imagen y clasificación*: N(f) e I(f) (la imagen, con un sistema o con las imágenes de la base canónica),
+  una base y la dimensión de cada uno y si es mono, epi, iso, endo o automorfismo; opcionalmente, la demostración de
+  que son subespacios. Después de una flecha, un conjunto para ver si genera y si es base: `→ N: (0; −1; 1)`,
+  `→ I: (1; 2), (−2; 1)`, o `→ f:` si lo que importa son sus imágenes.
+  *Hallar f a partir de imágenes*: con `f(1; 2) = 3, f(2; 2) = −1` halla la regla (teorema fundamental); si hay
+  condiciones de más ve si existe, y si faltan avisa que hay infinitas. `→ (3; 3)` pide la imagen de un vector.
+  *Matriz asociada*: `f(...) = (...), A = {(2; 0), (1; 2)}, B = {...} → (2; 2)`; la base que no se escribe es la
+  canónica, y con la flecha se calcula la imagen de un vector con la matriz.
+  *Transformaciones (gráfico)*: en qué se transforman la cuadrícula y una figura (el cuadrado o el cubo unitario, una
+  letra F o los vértices que se den después de una flecha), qué es geométricamente (`geometriaAL`) y qué pasa con las
+  áreas. El deslizador «Transformación» (`avance`) muestra las posiciones intermedias, (1 − t) · I + t · M.
+  Con dimensiones hasta 3, los cinco dibujan el dominio y el codominio uno al lado del otro (`graficoAL`), con cada
+  vector y su imagen del mismo color; en el espacio, cada gráfico tiene su cámara (`camarasAL`).
+  *Dibujar y transformar* (`dibujoAL`): se define una aplicación lineal de ℝ² en ℝ, ℝ² o ℝ³ y lo que se dibuja a mano
+  dentro del marco del dominio (lápiz, líneas, flechas, rectángulos, rombos, elipses y nombres cortos: A → A′) aparece
+  transformado en el codominio a medida que se lo dibuja; si se mueve, se cambia o se borra, la imagen también, y al mover
+  el gráfico o cambiar la función o la escala, lo dibujado va con él. Lo hace `espejo`: cada marco guarda en
+  `customData.pizarra.espejo` dónde están el origen y los vectores de la base, y las imágenes son elementos bloqueados con
+  id «al-…» que entran en el mismo Ctrl+Z que el trazo original. Lo que se sale del marco del codominio se recorta.
   **Teoría de grafos**: seis generadores con el mismo motor (`ESPEC_G` tiene lo que resuelve cada
   uno). El grafo (hasta 12 vértices, dirigido o no) se escribe con sus conjuntos (`V = {A, B, C}; E =
   {AB, {B, C}}`; con paréntesis, `(1, 2)`, las aristas tienen sentido), solo con las aristas
