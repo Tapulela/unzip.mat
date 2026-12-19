@@ -137,7 +137,7 @@
     var der = !I.b || vCmp(p, I.b) < 0 || (vCmp(p, I.b) === 0 && I.cb);
     return izq && der;
   }
-  function enConj(A, p) { return A.some(function (I) { return contiene(I, p); }); }
+  function enConj(A, p) { if (A.tiene) return A.tiene(p); return A.some(function (I) { return contiene(I, p); }); }
   function quitarPuntos(A, pts) {
     var r = A;
     pts.forEach(function (p) {
@@ -186,6 +186,7 @@
   // Conjunto como piezas: textos y valores (el generador dibuja los valores
   // con fracciones). ℝ, ℝ − {2}, {1, 3}, (−∞, 1/2) ∪ (1, ∞), ∅
   function piezasConj(A, sinRmenos) {
+    if (A.etiqueta) return A.piezas || [A.etiqueta]; // ℕ, ℤ, {1, 2, 3} (ver leerDiscreto)
     A = normalizar(A);
     if (!A.length) return ["∅"];
     if (A.length === 1 && !A[0].a && !A[0].b) return ["ℝ"];
@@ -240,6 +241,7 @@
   }
   // un conjunto escrito como condicion: −2 ≤ x < 0, x ≠ 2, x ≤ −3 o x ≥ 3
   function piezasCondicion(A, vari) {
+    if (A.etiqueta) return [vari + " ∈ "].concat(piezasConj(A));
     A = normalizar(A);
     if (A.length === 1 && !A[0].a && !A[0].b) return [vari + " ∈ ℝ"];
     var C = complemento(A), r = [];
@@ -291,10 +293,19 @@
         resto = rama;
       } else {
         if (!k[3].trim()) errar("Falta la condición del tramo «" + t + "»");
-        rama.conj = leerCondicion(k[3]);
+        var kp = /^(?:[A-Za-z]\s+)?(?:es\s+)?(im)?par$/i.exec(k[3].trim().replace(/\.$/, ""));
+        if (kp) { rama.conj = REALES; rama.par = kp[1] ? 1 : 0; }
+        else rama.conj = leerCondicion(k[3]);
       }
       ramas.push(rama);
     });
+    var pares = ramas.filter(function (q) { return q.par !== undefined; });
+    if (pares.length) {
+      if (pares.length + (resto ? 1 : 0) !== ramas.length || ramas.length !== 2 || (!resto && pares[0].par === pares[1].par))
+        errar("Con «par» e «impar» van dos tramos: n/2 si n es par; n + 1 si n es impar");
+      if (resto) { resto.conj = REALES; resto.par = 1 - pares[0].par; }
+      return { nombre: nombre, vari: vari || "x", arbol: { k: "tramos", ramas: ramas } };
+    }
     if (resto) {
       resto.conj = complemento([].concat.apply([], ramas.map(function (q) { return q.conj || []; })));
       if (!resto.conj.length) errar("«en otro caso» no deja ningún valor: los otros tramos ya cubren ℝ");
@@ -1720,7 +1731,13 @@
     opciones = opciones || {};
     try {
       // opciones.arbol, vari, conj: una formula ya armada y su dominio (operar)
-      var L = opciones.arbol ? { arbol: opciones.arbol, vari: opciones.vari, nombre: opciones.nombre || null } : leer(texto), vari = L.vari, S = familiaDe(L.arbol, vari);
+      var L = opciones.arbol ? { arbol: opciones.arbol, vari: opciones.vari, nombre: opciones.nombre || null } : leer(texto), vari = L.vari;
+      var D = opciones.conj ? (opciones.conj.tiene ? opciones.conj : null) : leerDiscreto(opciones.dominio);
+      if (D) return analizarDiscreta(L, D, opciones);
+      if (conParidad(L.arbol)) errar("«par» e «impar» son para números enteros: escribí el dominio, ℕ o ℤ");
+      var dc = leerDiscreto(opciones.codominio);
+      if (dc && !dc.finito) errar("Con codominio " + dc.etiqueta + ", el dominio también tiene que ser ℕ, ℤ o un conjunto finito");
+      var S = familiaDe(L.arbol, vari);
       var F = S.F, Fm = S.Fm, huecos = S.huecos, original = S.original, datos = S.datos;
 
       var restr = leerConjunto(opciones.dominio, vari), codom = leerConjunto(opciones.codominio, vari) || REALES;
@@ -1854,6 +1871,283 @@
       throw e;
     }
   }
+
+  // ===================================================== DOMINIOS DISCRETOS
+  // ℕ = {1, 2, 3, …}, ℕ₀, ℤ, ℤ⁺ (con o sin algunos elementos: ℤ − {0}) y los
+  // conjuntos finitos {−2, −1, 0}. Son la lista de intervalos que los encierra
+  // (asi sirve el estudio de la funcion en ℝ) con lo propio del conjunto:
+  //   etiqueta   como se escribe          tiene(v)   si v es un elemento
+  //   finito     lista de valores o null  desde      primer entero (null en ℤ)
+  var VENTANA = 60; // cuantos enteros se miran a cada lado
+  function finitoD(vs) {
+    vs = vs.slice().sort(vCmp).filter(function (v, i, L) { return !i || !vIgual(v, L[i - 1]); });
+    var D = vs.length ? [iv(vs[0], vs[vs.length - 1], true, true)] : [];
+    D.etiqueta = vs.length ? "{" + vs.map(vTexto).join(", ") + "}" : "∅";
+    D.finito = vs;
+    D.tiene = function (v) { return vs.some(function (w) { return vIgual(w, v); }); };
+    return D;
+  }
+  function enterosD(nombre, desde, sin) {
+    sin = sin || [];
+    var D = quitarPuntos([desde === null ? iv(null, null) : iv(V(Q(desde)), null, true)], sin);
+    D.etiqueta = nombre + (sin.length ? " − {" + sin.map(vTexto).join(", ") + "}" : "");
+    D.base = nombre; D.desde = desde; D.sin = sin; D.finito = null;
+    D.tiene = function (v) {
+      var n = v.q ? (v.q.d === 1 ? v.q.n : NaN) : Object.keys(v).length === 1 && Math.floor(v.n) === v.n ? v.n : NaN;
+      return n === n && (desde === null || n >= desde) && !sin.some(function (w) { return w.n === n; });
+    };
+    return D;
+  }
+  // el texto de un conjunto discreto, o null si no lo es
+  function leerDiscreto(texto) {
+    var t = String(texto || "").trim().replace(/[−–]/g, "-").replace(/\s+/g, " "), m;
+    if (/^(ℕ|ℤ|N|Z)₀?\s*(×|x\s)/.test(t)) errar("Por ahora solo se estudian funciones de una variable");
+    function lista(s) {
+      var sep = /;/.test(s) ? /;/ : /,\s/.test(s) ? /,\s+/ : /,/;
+      return s.split(sep).map(function (x) { return x.trim(); }).filter(Boolean).map(function (x) {
+        var q = leerNumero(x);
+        if (!q) errar("No se entiende «" + x + "»");
+        return V(q);
+      });
+    }
+    if ((m = /^\{([^{}]*)\}$/.exec(t))) {
+      var vs = lista(m[1]);
+      if (!vs.length) errar("El conjunto está vacío");
+      return finitoD(vs);
+    }
+    m = /^(?:(ℕ|N|IN)\s*(?:_?0|₀)|(ℕ|N|IN)\s*(?:\^?\+|⁺)?|(ℤ|Z)\s*(?:(?:\^?\+|⁺)\s*(?:_?0|₀)|(?:_?0|₀)\s*(?:\^?\+|⁺))|(ℤ|Z)\s*(?:\^?\+|⁺)|(ℤ|Z))(\s*∪\s*\{\s*0\s*\})?(?:\s*[-\\]\s*\{([^{}]*)\})?$/.exec(t);
+    if (!m) return null;
+    var cero = !!m[6], sin = m[7] ? lista(m[7]) : [];
+    if (m[1] || (m[2] && cero)) return enterosD("ℕ₀", 0, sin);
+    if (m[2]) return enterosD("ℕ", 1, sin);
+    if (m[3] || (m[4] && cero)) return enterosD("ℤ₀⁺", 0, sin);
+    return m[4] ? enterosD("ℤ⁺", 1, sin) : enterosD("ℤ", null, sin);
+  }
+  // elementos: todos si es finito; si no, los de la ventana (alrededor de los
+  // puntos donde cambia la funcion)
+  function elementosD(D, notables) {
+    if (D.finito) return D.finito;
+    var c = [0].concat(notables || []), lo = Math.floor(Math.min.apply(null, c)) - VENTANA, hi = Math.ceil(Math.max.apply(null, c)) + VENTANA, r = [];
+    if (hi - lo > 4000) errar("Los números de la función son demasiado grandes para un dominio discreto");
+    for (var n = D.desde === null ? lo : Math.max(lo, D.desde); n <= hi; n++) if (D.tiene({ n: n })) r.push(V(Q(n)));
+    return r;
+  }
+  // los elementos de D que estan en S
+  function restringirD(D, S) {
+    if (S.tiene && !D.tiene) { var t = D; D = S; S = t; }
+    var ext = [];
+    S.forEach(function (I) { if (I.a) ext.push(I.a.n); if (I.b) ext.push(I.b.n); });
+    var E = elementosD(D, ext), si = E.filter(function (v) { return enConj(S, v); });
+    if (si.length === E.length) return D;
+    if (D.finito || !si.length) return finitoD(si);
+    var no = E.filter(function (v) { return !enConj(S, v); }), u = E[E.length - 1], p = E[0];
+    if (!enConj(S, u) && (D.desde !== null || !enConj(S, p))) return finitoD(si);
+    if (no.length < 6) return enterosD(D.base, D.desde, D.sin.concat(no));
+    errar("El dominio que queda no se puede escribir con ℕ, ℤ o un conjunto finito");
+  }
+  function cumplePar(q, v) { return q.par === undefined || (v.n % 2 === 0) === (q.par === 0); }
+  // la rama de un arbol por tramos que le toca a v
+  function ramaEn(arbol, v) { return arbol.ramas.filter(function (q) { return cumplePar(q, v) && enConj(q.conj, v); })[0]; }
+  function condicionRama(q, vari) { return q.par === undefined ? piezasCondicion(q.conj, vari) : [vari + (q.par ? " es impar" : " es par")]; }
+  function conParidad(arbol) { return arbol.k === "tramos" && arbol.ramas.some(function (q) { return q.par !== undefined; }); }
+
+  // Estudio de una funcion con dominio discreto. El resultado tiene los mismos
+  // campos que analizar (dom, im, inyectiva, contraejemplo, sobreyectiva…) y:
+  //   discreta true     valores  [{ x, y }] para la tabla
+  //   fuera   { x, y }  un elemento cuya imagen no esta en el codominio
+  //   lineal  si es una sola formula de grado 1
+  function analizarDiscreta(L, D, opciones) {
+    var vari = L.vari, porTramos = L.arbol.k === "tramos", nom = L.nombre || "f";
+    var textoCod = String(opciones.codominio || "").trim(), C = leerDiscreto(textoCod) || leerConjunto(textoCod, vari) || REALES;
+    if (conParidad(L.arbol) && (D.finito || []).some(function (v) { return !v.q || v.q.d !== 1; })) errar("«par» e «impar» son para un dominio de números enteros");
+    var subs = [];
+    (porTramos ? L.arbol.ramas : [{ arbol: L.arbol, conj: REALES }]).forEach(function (q) {
+      var K = interConj(D, q.conj), R;
+      if (!K.length) return;
+      R = analizar("", { arbol: q.arbol, vari: vari, conj: K });
+      if (R.error && !/dominio queda vacío/.test(R.error)) errar(R.error);
+      subs.push({ q: q, R: R.error ? null : R, tiene: function (v) { return D.tiene(v) && cumplePar(q, v) && enConj(q.conj, v); } });
+    });
+    var notables = [];
+    subs.forEach(function (s) {
+      if (s.R) s.R.piezas.forEach(function (p) { [p.I.a, p.I.b].forEach(function (v) { if (v) notables.push(v.n); }); });
+    });
+    var puntos = [], vistos = {}, contra = null;
+    function subDe(v) { return subs.filter(function (s) { return s.tiene(v); })[0]; }
+    // existencia: todos los elementos de D tienen imagen
+    var E = elementosD(D, notables), sinIm = E.filter(function (x) { var s = subDe(x); return !s || !s.R || !enConj(s.R.dom, x); });
+    sinIm.sort(function (a, b) { return Math.abs(a.n) - Math.abs(b.n); });
+    if (sinIm.length) errar(nom + "(" + vTexto(sinIm[0]) + ") no existe: no es una función de " + D.etiqueta + " en " + textoConj(C) +
+      (D.finito || D.sin.length || sinIm.length > 1 ? "" : " (probá con " + D.etiqueta + " − {" + vTexto(sinIm[0]) + "})"));
+    E.forEach(function (x) {
+      var s = subDe(x), y;
+      try { y = s.R.valor(x); } catch (e) {
+        if (!e.msjAnalisis || Math.abs(x.n) < 5) throw e;
+        return;
+      }
+      // los numeros enormes pierden exactitud: no hace falta llegar tan lejos
+      if (!isFinite(y.n) || Math.abs(y.n) > 1e12 || (y.q && y.q.d > 1e12)) return;
+      puntos.push({ x: x, y: y, s: s });
+    });
+    if (!puntos.length) errar("Los valores de la función son demasiado grandes");
+    function distancia(a, b) { return Math.abs(a.n) + Math.abs(b.n); }
+    puntos.forEach(function (p) {
+      var k = vTexto(p.y), L2 = vistos[k] = vistos[k] || [];
+      L2.forEach(function (a) { if (!contra || distancia(a, p.x) < distancia(contra.x1, contra.x2)) contra = { x1: a, x2: p.x, y: p.y }; });
+      L2.push(p.x);
+    });
+    function esRecta(S) { return S.F.ramas ? S.F.ramas.every(function (q) { return esRecta(q.S); }) : S.datos.tipo === "poli" && S.datos.P.length <= 2; }
+    var lineales = subs.every(function (s) { return esRecta(s.R.S); });
+    var uno = subs.length === 1 && !porTramos ? subs[0].R : null;
+
+    // y es imagen: se resuelve la ecuacion en cada tramo
+    function esImagen(y) {
+      return !!vistos[vTexto(y)] || (!D.finito && subs.some(function (s) {
+        var Fm = s.R.S.Fm, xs = y.q && Fm ? preimagenesSeguras(Fm, y.q) : [];
+        return xs === "todos" || xs.some(s.tiene);
+      }));
+    }
+    // hacia donde van los valores cuando n crece (o decrece) sin fin
+    var sube = false, baja = false, tope = false;
+    if (!D.finito) subs.forEach(function (s) {
+      s.R.piezas.forEach(function (p) {
+        [p.I.b ? 0 : 1, !p.I.a && D.desde === null ? -1 : 0].forEach(function (lado) {
+          if (!lado || (p.dir === 0)) return;
+          if (p.dir * lado > 0) { if (p.img[0].b) tope = true; else sube = true; }
+          else if (p.img[0].a) tope = true; else baja = true;
+        });
+      });
+    });
+    var im = imagenD();
+
+    var contenida = true, fuera = null;
+    puntos.forEach(function (p) { if (!enConj(C, p.y) && (!fuera || Math.abs(p.x.n) < Math.abs(fuera.x.n))) { fuera = { x: p.x, y: p.y }; contenida = false; } });
+    var falta = null, candidatos = C.finito || (C.tiene ? elementosD(C).slice().sort(function (a, b) { return Math.abs(a.n) - Math.abs(b.n) || b.n - a.n; })
+      : CANDIDATOS.map(V).concat([Q(1, 3), Q(2, 3), Q(1, 7)].map(V), [].concat.apply([], C.map(function (I) { return esPunto(I) ? [I.a] : puntosEn(I, 30); }))));
+    if (contenida) falta = candidatos.filter(function (y) { return enConj(C, y) && !esImagen(y); })[0] || null;
+    var sobre = contenida && !falta;
+
+    // inyectividad: demostrada si f es estrictamente monotona en ℝ, si es
+    // cuadratica con eje que no es entero ni medio entero, o si son rectas
+    var iny = !contra, dos = null, d = uno && uno.datos, avisos = [], razon = null;
+    if (iny && d && d.tipo === "poli" && d.P.length === 3 && !uno.inyectiva) dos = qMul(Q(2), d.h);
+    if (iny) {
+      if (D.finito) razon = "No hay dos valores con la misma imagen";
+      else if (uno && uno.inyectiva) razon = null;
+      else if (dos) razon = "Si dos valores tienen la misma imagen, son iguales";
+      else razon = porTramos ? "Los valores de cada tramo no se repiten" : "Los valores no se repiten";
+      if (!D.finito && !(uno && uno.inyectiva) && !dos && !lineales) avisos.push("La inyectividad se comprobó con los valores de " + vari + " hasta " + vTexto(puntos[puntos.length - 1].x) + ": falta demostrarla");
+    }
+    if (sobre && !C.finito && !lineales) avisos.push("La sobreyectividad se comprobó con los primeros valores: falta demostrarla");
+
+    var muestraT = D.finito ? puntos : puntos.filter(function (p) { return D.desde === null ? Math.abs(p.x.n) <= 2 : p.x.n < D.desde + (porTramos ? 6 : 5) + D.sin.length; });
+    if (!muestraT.length) muestraT = puntos.slice(0, 5);
+    function ramaD(q, tiene, S) {
+      var K = interConj(D, q.conj);
+      K.tiene = tiene;
+      return { dom: K, cond: condicionRama(q, vari), formula: piezasArbol(q.arbol, vari), js: jsArbol(q.arbol), datos: S.datos, huecos: S.huecos, vari: vari,
+        codominio: REALES, domNatural: false, ramas: null, formulaCon: function (x) { return piezasArbol(q.arbol, x); }, S: S, piezas: [] };
+    }
+    var ramas = porTramos ? subs.map(function (s) {
+      var ys = puntos.filter(function (p) { return p.s === s; }).map(function (p) { return p.y; });
+      return Object.assign(ramaD(s.q, s.tiene, s.R.S), { piezas: s.R.piezas, im: imagenD(s, ys) });
+    }) : null;
+    // |n − 2|: los casos del valor absoluto, para resolver ecuaciones (operar)
+    var casosAbs = uno && uno.S.F.ramas ? uno.S.F.ramas.map(function (r) {
+      return ramaD(r, function (v) { return D.tiene(v) && enConj(r.conj, v); }, r.S);
+    }).filter(function (q) { return q.dom.length; }) : null;
+    var base = uno || subs[0].R;
+    return Object.assign({}, base, {
+      discreta: true, familia: porTramos ? "por tramos" : base.familia, nombre: L.nombre, vari: vari, arbol: L.arbol,
+      porTramos: porTramos, ramas: ramas, casosAbs: casosAbs, formula: porTramos ? piezasRamas(ramas) : piezasArbol(L.arbol, vari),
+      datos: porTramos ? { tipo: "tramos" } : base.datos, dom: D, im: im, codominio: C, codominioDado: !!textoCod, restringido: true,
+      domNatural: false, inyectiva: iny, contraejemplo: contra, contenida: contenida, fuera: fuera, sobreyectiva: sobre, falta: falta, biyectiva: iny && sobre,
+      valores: muestraT.map(function (p) { return { x: p.x, y: p.y }; }), razonIny: razon, sumaIny: dos,
+      lineal: !!uno && d.tipo === "poli" && d.P.length === 2, avisos: avisos, marcar: [], elementos: [], gauss: null,
+      notas: { dom: null, im: "Los valores que toma " + nom + " en " + D.etiqueta }, js: porTramos ? null : base.js,
+      esImagen: esImagen, preimagenes: function (y) { return puntos.length && preimagenD(y); },
+      grafico: ventanaD().ejes, graficos: ventanaD().curvas,
+      valor: function (x) { return subDe(x).R.valor(x); },
+      formulaCon: function (x) {
+        if (!porTramos) return piezasArbol(L.arbol, x);
+        var s = typeof x === "string" ? null : subDe(x);
+        return s ? piezasArbol(s.q.arbol, x) : null;
+      },
+    });
+
+    // todos los x de D con f(x) = y
+    function preimagenD(y) {
+      var r = [];
+      subs.forEach(function (s) {
+        var xs = y.q && s.R.S.Fm ? preimagenesSeguras(s.R.S.Fm, y.q) : puntos.filter(function (p) { return p.s === s && vIgual(p.y, y); }).map(function (p) { return p.x; });
+        if (xs === "todos") {
+          if (!porTramos) { r = D; return; }
+          if (!D.finito) errar("En un tramo " + nom + " es constante: la preimagen es infinita");
+          xs = D.finito.filter(s.tiene);
+        }
+        r = r === D ? D : r.concat(xs.filter(s.tiene));
+      });
+      return r === D ? D : finitoD(r);
+    }
+    // la imagen, por extension: {3, 4, 5, …}, {…, −5, −2, 1, 4, 7, …}, ℤ
+    // (o solo la de una rama, con sus valores ys)
+    function imagenD(s, ys) {
+      var arriba = sube, abajo = baja, lim = tope, vs = [];
+      if (s) {
+        arriba = abajo = lim = false;
+        if (!D.finito) s.R.piezas.forEach(function (p) {
+          if (!p.dir) return;
+          if (!p.I.b) { if (p.dir > 0 ? p.img[0].b : p.img[0].a) lim = true; else if (p.dir > 0) arriba = true; else abajo = true; }
+          if (!p.I.a && D.desde === null) { if (p.dir < 0 ? p.img[0].b : p.img[0].a) lim = true; else if (p.dir < 0) arriba = true; else abajo = true; }
+        });
+      }
+      (ys || puntos.map(function (p) { return p.y; })).forEach(function (y) { if (!vs.some(function (z) { return vIgual(z, y); })) vs.push(y); });
+      var P, A = [];
+      if (lim) { // se acercan a un valor: en el orden de n
+        P = D.desde === null || s || porTramos ? ["{", nom + "(" + vari + ") : ", vari + " ∈ " + D.etiqueta + "}"] : piezasLista(vs.slice(0, 4)).slice(0, -1).concat([", …}"]);
+        if (s) P = ["{"].concat(piezasArbol(s.q.arbol, vari), [" : "], condicionRama(s.q, vari), ["}"]);
+      } else {
+        vs.sort(vCmp);
+        var i0 = 0;
+        vs.forEach(function (v, i) { if (Math.abs(v.n) < Math.abs(vs[i0].n)) i0 = i; });
+        var enteros = vs.every(function (v) { return v.q && v.q.d === 1; }), tiene = {};
+        vs.forEach(function (v) { tiene[v.n] = true; });
+        var seguidos = function (a, b) { for (var n = a; n <= b; n++) if (!tiene[n]) return false; return true; };
+        var pri = vs[0].n, ult = vs[vs.length - 1].n;
+        if (arriba && abajo) {
+          if (enteros && seguidos(-20, 20)) P = ["ℤ"];
+          else P = ["{…, "].concat(piezasLista(vs.slice(Math.max(0, i0 - 2), i0 + 3)).slice(1, -1), [", …}"]);
+        } else if (arriba) {
+          var corr = enteros && seguidos(pri, pri + 20);
+          P = corr && pri === 1 ? ["ℕ"] : corr && pri === 0 ? ["ℕ₀"] : piezasLista(vs.slice(0, corr ? 3 : 5)).slice(0, -1).concat([", …}"]);
+        } else if (abajo) P = ["{…, "].concat(piezasLista(vs.slice(enteros && seguidos(ult - 20, ult) ? -3 : -5)).slice(1));
+        else if (vs.length > 14) P = piezasLista(vs.slice(0, 5)).slice(0, -1).concat([", …, ", vs[vs.length - 1], "}"]);
+        else P = piezasLista(vs);
+      }
+      A.piezas = P;
+      A.etiqueta = textoPiezas(P);
+      A.tiene = function (y) { return s ? ys.some(function (z) { return vIgual(z, y); }) : esImagen(y); };
+      A.finito = arriba || abajo || lim ? null : vs;
+      return A;
+    }
+    // grafico: puntos sueltos, una «curva» por formula
+    function ventanaD() {
+      var ps = puntos.filter(function (p) { return D.finito || (D.desde === null ? Math.abs(p.x.n) <= 5 : p.x.n <= D.desde + 8); });
+      if (!D.finito) { // sin las potencias que aplastan el resto
+        var corto = ps.filter(function (p) { return Math.abs(p.y.n) <= 60; });
+        if (corto.length > 3) ps = corto;
+      }
+      var xs = ps.map(function (p) { return p.x.n; }).concat(0), ys = ps.map(function (p) { return p.y.n; }).concat(0);
+      function lim(L, f, pad) { return Math[f].apply(null, L) + (f === "min" ? -pad : pad); }
+      var ax = Math.floor(lim(xs, "min", 1)), bx = Math.ceil(lim(xs, "max", 1)), alto = lim(ys, "max", 0) - lim(ys, "min", 0), pad = Math.max(1, alto * 0.08);
+      if (bx - ax < 6) bx = ax + 6;
+      return { ejes: { xMin: ax, xMax: bx, yMin: Math.floor(lim(ys, "min", pad)), yMax: Math.ceil(lim(ys, "max", pad)), asintotas: [] },
+        curvas: subs.map(function (s) {
+          return { js: jsArbol(s.q.arbol), dom: ps.filter(function (p) { return p.s === s; }).map(function (p) { return punto(p.x); }) };
+        }).filter(function (c) { return c.dom.length; }) };
+    }
+  }
+  function textoConj(A) { return textoPiezas(piezasConj(A)); }
 
   // Para demostrar la paridad: f(−x) y f(x) (o −f(x)) simplificadas, como listas
   // de piezas, si quedan escritas igual; si no, null. Los terminos llevan el
@@ -2061,7 +2355,10 @@
     function pre(p, y) {
       if (esPunto(p.I)) return p.I.a;
       var G = p.rama ? p.rama.S.Fm : Fm;
-      return G ? preimagenes(G, y).filter(function (x) { return contiene(p.I, x); })[0] : null;
+      try { return G ? preimagenes(G, y).filter(function (x) { return contiene(p.I, x); })[0] : null; } catch (e) {
+        if (!e.msjAnalisis) throw e;
+        return null; // numeros demasiado grandes: se prueba con otro y
+      }
     }
     var xs = [], ys;
     CANDIDATOS.map(V).concat([].concat.apply([], piezas.map(function (p) { return [p.I.a, p.I.b]; }))).forEach(function (x) {
@@ -2303,9 +2600,18 @@
 
   // ---- compuesta F ∘ G (cada una { arbol, R }): el arbol, con sus tramos
   function ramasArbol(X) { return X.arbol.k === "tramos" ? X.arbol.ramas : [{ arbol: X.arbol, conj: REALES }]; }
+  // los x de Dom G (discreto) con G(x) en Dom F
+  function dominioCompD(F, G) {
+    var D = G.R.dom, A = [];
+    A.tiene = function (x) { return D.tiene(x) && enConj(F.R.dom, G.R.valor(V(Q(Math.round(x.n * 1e6), 1e6)))); };
+    return restringirD(D, A);
+  }
   function componer(F, G) {
-    var ramas = [];
-    var dom = preimagenConj(G.R, F.R.dom);
+    var ramas = [], dom;
+    if (F.R.discreta && !G.R.discreta) errar("Como Dom " + (F.nombre || "f") + " = " + F.R.dom.etiqueta + ", la función de adentro también tiene que tener dominio ℕ, ℤ o finito");
+    if (conParidad(F.arbol) || conParidad(G.arbol)) errar("La fórmula de una compuesta con tramos «par» e «impar» no se escribe: calculá valores, como (f ∘ g)(2)");
+    if (G.R.discreta) dom = dominioCompD(F, G); else
+      dom = preimagenConj(G.R, F.R.dom);
     if (F.arbol.k !== "tramos" && G.arbol.k !== "tramos") return { arbol: cambiarX(F.arbol, { k: "par", a: G.arbol }), dom: dom };
     ramasArbol(G).forEach(function (g) {
       ramasArbol(F).forEach(function (f) {
@@ -2313,6 +2619,7 @@
         if (C.length) ramas.push({ arbol: cambiarX(f.arbol, { k: "par", a: g.arbol }), conj: C });
       });
     });
+    if (!ramas.length) return { arbol: F.arbol, dom: [] };
     return { arbol: ramas.length === 1 ? ramas[0].arbol : { k: "tramos", ramas: ramas }, dom: dom };
   }
   function funcionDe(arbol, vari, dom, nombre) {
@@ -2590,9 +2897,9 @@
         var ya = cuentas.filter(function (c) { return c.nombre === G.nombre && vIgual(c.x, v); })[0];
         if (ya) return ya.valor;
         if (!enConj(G.R.dom, v)) errar(G.nombre + "(" + vTexto(v) + ") no existe: " + vTexto(v) + " no está en Dom " + G.nombre + " = " + textoPiezas(piezasConj(G.R.dom)));
-        var rama = G.arbol.k === "tramos" ? G.arbol.ramas.filter(function (q) { return enConj(q.conj, v); })[0] : null;
+        var rama = G.arbol.k === "tramos" ? ramaEn(G.arbol, v) : null;
         var val = G.R.valor(v), c = { nombre: G.nombre, vari: G.R.vari, x: v, valor: val, formula: G.R.formulaCon(G.R.vari) };
-        if (rama) { c.formula = piezasArbol(rama.arbol, G.R.vari); c.cond = piezasCondicion(rama.conj, "§"); }
+        if (rama) { c.formula = piezasArbol(rama.arbol, G.R.vari); c.cond = condicionRama(rama, "§"); }
         if (v.q) {
           var P = pasosValor(cambiarX(rama ? rama.arbol : G.arbol, num(v.q)));
           c.pasos = P.pasos;
@@ -2694,18 +3001,19 @@
         var G = funcion(n.nombres), a = sinParN(poner(n.a)), d;
         if (G.arbol.k === "tramos") errar("Las cuentas con una función por tramos se hacen evaluando o componiendo");
         if (a.k === "x") d = G.R.dom;
+        else if (G.R.discreta) errar("Con Dom " + G.nombre + " = " + G.R.dom.etiqueta + " se puede usar " + G.nombre + "(" + v + "), pero no " + G.nombre + " de otra expresión");
         else {
           var Ra = analizar("", { arbol: a, vari: v });
           if (Ra.error) errar(Ra.error);
           d = preimagenConj(Ra, G.R.dom);
         }
-        dom = interConj(dom, d);
+        dom = dom.tiene || d.tiene ? restringirD(dom, d) : interConj(dom, d);
         return { k: "par", a: cambiarX(G.arbol, a.k === "x" ? a : { k: "par", a: a }) };
       }
       var arbol = poner(o.arbol), S = null;
       o.expr = piezasArbol(o.arbol, v);
       try { S = familiaDe(arbol, v); } catch (e) { if (!e.msjAnalisis) throw e; }
-      if (S) dom = interConj(dom, S.dom);
+      if (S) dom = dom.tiene ? restringirD(dom, S.dom) : interConj(dom, S.dom);
       if (!S && /"k":"div"/.test(JSON.stringify(o.arbol))) errar("No se puede hallar el dominio de ese cociente");
       o.arbolFinal = arbol;
       o.dom = dom;
@@ -2718,6 +3026,7 @@
       o.f = G; o.nombre = G.nombre;
       if (!R.inyectiva) return;
       o.dom = R.im; o.im = R.dom;
+      if (R.discreta && (R.ramas || R.casosAbs)) { o.sinFormula = true; return; }
       var partes = R.ramas ? R.ramas.map(function (q) {
         return { q: q, dom: q.dom, datos: q.datos, img: normalizar([].concat.apply([], q.piezas.map(function (p) { return p.img; }))) };
       }) : [{ q: R, dom: R.dom, datos: R.datos, img: R.im }];
@@ -2745,11 +3054,15 @@
     function opPreimagen(o) {
       var G = funcion(o.nombres), R = G.R, v = R.vari;
       o.f = G; o.nombre = G.nombre; o.vari = v;
-      o.resultado = preimagenConj(R, o.B);
+      if (R.discreta) {
+        if (!o.B.every(esPunto)) errar("Con Dom " + G.nombre + " = " + R.dom.etiqueta + " escribí los valores uno por uno: " + G.nombre + "⁻¹({4, 5})");
+        var Rd = o.B.map(function (I) { return R.preimagenes(I.a); });
+        o.resultado = Rd.filter(function (X) { return X === R.dom; })[0] || finitoD([].concat.apply([], Rd.map(function (X) { return X.finito; })));
+      } else o.resultado = preimagenConj(R, o.B);
       var puntos = o.B.filter(esPunto).map(function (I) { return I.a; });
       // con intervalos, o muchos valores, se mira la imagen de cada tramo de monotonia
       o.soloPuntos = puntos.length === o.B.length;
-      var ramas = R.S.F.ramas ? R.ramas.map(function (q, i) { return { q: q, S: R.S.F.ramas.filter(function (r) { return piezasIguales(r, q); })[0].S }; }) : [{ q: R, S: R.S }];
+      var ramas = R.discreta && (R.ramas || R.casosAbs) ? (R.ramas || R.casosAbs).map(function (q) { return { q: q, S: q.S }; }) : R.S.F.ramas ? R.ramas.map(function (q, i) { return { q: q, S: R.S.F.ramas.filter(function (r) { return piezasIguales(r, q); })[0].S }; }) : [{ q: R, S: R.S }];
       o.ramas = ramas.map(function (r) {
         var t = { formula: r.q.formulaCon(v), cond: r.q.cond || null, dom: r.q.dom, datos: r.S.datos, q: r.q, img: normalizar([].concat.apply([], r.q.piezas.map(function (p) { return p.img; }))) };
         if (o.soloPuntos) t.ecuaciones = puntos.map(function (y) {
@@ -2772,7 +3085,7 @@
 
   var API = {
     analizar: analizar, operar: operar, piezasCondicion: piezasCondicion, leerConjunto: leerConjunto, piezasConj: piezasConj, textoPiezas: textoPiezas,
-    vTexto: vTexto, qTexto: qTexto, vNeg: vNeg, vCmp: vCmp, enConj: enConj, interConj: interConj, intervalo: iv, vIgual: vIgual, puntosEn: puntosEn, V: V, Q: Q, textoPoli: textoPoli, piezasFactor: piezasFactor, textoConj: function (A) { return textoPiezas(piezasConj(A)); },
+    vTexto: vTexto, qTexto: qTexto, vNeg: vNeg, vCmp: vCmp, ceros: function (P) { return raicesTodas(P); }, enConj: enConj, interConj: interConj, intervalo: iv, vIgual: vIgual, puntosEn: puntosEn, V: V, Q: Q, textoPoli: textoPoli, piezasFactor: piezasFactor, textoConj: textoConj,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   if (raiz) raiz.__pizarraAnalisis = API;

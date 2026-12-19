@@ -556,7 +556,9 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   filas anteriores). Cada relación se dibuja como gráfico cartesiano, diagrama
   sagital y grafo dirigido (con lazos y flechas curvas si están los dos
   sentidos); opcionalmente escribe dominio, imagen y propiedades (reflexiva,
-  simétrica, antisimétrica, transitiva, con contraejemplos).
+  simétrica, antisimétrica, transitiva, con contraejemplos). «¿Es función?» (`esFuncion`)
+  revisa los pares que no están en A × B, la existencia y la unicidad y, si es función,
+  dice si es inyectiva, sobreyectiva y biyectiva (`funcionTipo`).
   **Estructuras** define operaciones binarias por fila (`x * y = x + y - 3`,
   con el conjunto en «en»; el símbolo es lo que está entre las dos variables)
   y desarrolla ley de composición interna, asociatividad, conmutatividad,
@@ -1005,6 +1007,11 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   que no se pueden escribir así van aproximadas, con ≈. «Lugar del gráfico» lo pone al lado
   o debajo del resumen (para una hoja A4). Al repartir en hojas, el estudio se corta antes
   de un título, un intervalo, una demostración o un ejemplo.
+  Con dominio ℕ (desde 1), ℕ₀, ℤ, ℤ − {0} o un conjunto finito (`analizarDiscreta`, `leerDiscreto`)
+  el estudio es otro: los primeros valores, la imagen por extensión ({3, 4, 5, …}), la
+  inyectividad y la sobreyectividad (con demostración o contraejemplo) y un gráfico de puntos.
+  Ahí los dos tramos pueden ser `n/2 si n es par; (1 − n)/2 si n es impar`. Si algo se
+  comprobó solo con los primeros valores, un aviso lo dice.
 - **Operaciones con funciones** (`operar` en `app/analisis.js`; el dibujo, `generarOperaciones`
   en `generadores.js`): las filas son las funciones y en «Operaciones» van las cuentas,
   separadas con «;»: evaluar (`f(2)`, `3f(−1) + 5h(2)`, `(f ∘ g)(2)`), componer con su dominio
@@ -1013,6 +1020,7 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   `f⁻¹((0, 4] ∪ {5})`). También con funciones por tramos. Va una operación por renglón, en
   los dos miembros. La inversa se despeja si x aparece una sola vez (después de completar
   cuadrados o de dividir, si hace falta); con otras inyectivas (x³ + x) solo dice que existe.
+  El dominio de cada función puede ser ℕ, ℤ o finito (la preimagen, valor por valor).
 
 El detalle exacto del código fuente está en [`cambios-al-codigo.diff`](cambios-al-codigo.diff).
 
