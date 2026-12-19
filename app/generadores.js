@@ -23438,13 +23438,15 @@
 
     function grados(val) { return aproxV(val * 180 / Math.PI) + "°"; }
     var NOTABLES = [[0, "0°", "0"], [30, "30°", "π/6"], [45, "45°", "π/4"], [60, "60°", "π/3"], [90, "90°", "π/2"], [120, "120°", "2π/3"], [135, "135°", "3π/4"], [150, "150°", "5π/6"], [180, "180°", "π"]];
-    // valor de un ángulo conociendo su coseno: 60° = π/3, o ≈ 133,65°
+    // valor de un ángulo conociendo su coseno, en el sistema elegido (op.sistemaAng):
+    // 60°, π/3 o 60° = π/3; si no es notable, ≈ 133,65°, 2,33 rad o los dos
     function anguloIts(cos) {
       var ang = Math.acos(Math.max(-1, Math.min(1, cos)));
       var n = NOTABLES.filter(function (x) { return Math.abs(x[0] * Math.PI / 180 - ang) < 1e-7; })[0];
-      if (!n) return { its: [TF(grados(ang) + (op.radianes ? " ≈ " + aproxV(ang) + " rad" : ""))], rel: "≈" };
-      var f = n[2].split("/");
-      return { its: [TF(n[1])].concat(op.radianes && n[0] ? [TF(" = ")].concat(f[1] ? [FrF(f[0], f[1])] : [TF(f[0])]) : []), rel: "=", notable: true };
+      var sexa = op.sistemaAng !== "circular", circ = op.sistemaAng !== "sexagesimal";
+      if (!n) return { its: [TF((sexa ? grados(ang) : "") + (sexa && circ ? " ≈ " : "") + (circ ? aproxV(ang) + " rad" : ""))], rel: "≈" };
+      var f = n[2].split("/"), enRad = f[1] ? [FrF(f[0], f[1])] : [TF(f[0])];
+      return { its: !sexa ? enRad : [TF(n[1])].concat(circ && n[0] ? [TF(" = ")].concat(enRad) : []), rel: "=", notable: true };
     }
 
     function cosenos(a, color) {
@@ -24367,17 +24369,36 @@
     }
     return v.length > MAX_COMP_V ? { error: "El vector puede tener hasta " + MAX_COMP_V + " componentes" } : { vec: v, inc: inc };
   }
-  // π/4, 3π/4, 45°, 45: { grados, its } o null
+  // π/4, 3π/4, 45°, 45: { grados, n, d (el ángulo es n/d · π), its } o null
   function leerAnguloH(t) {
     var s = String(t).replace(/\s+/g, "").replace(/[−–]/g, "-").replace(/pi/gi, "π"), m;
     if ((m = /^(-?)(\d*)\*?π(?:\/(\d+))?$/.exec(s))) {
       var n = Number(m[2] || 1), d = Number(m[3] || 1);
       if (!d) return null;
       var arriba = (n === 1 ? "" : n) + "π", l = d > 1 ? [FrF(arriba, String(d))] : [TF(arriba)];
-      return { grados: (m[1] ? -1 : 1) * 180 * n / d, its: m[1] ? [TF("−")].concat(l) : l };
+      return { grados: (m[1] ? -1 : 1) * 180 * n / d, n: m[1] ? -n : n, d: d, its: m[1] ? [TF("−")].concat(l) : l };
     }
-    if ((m = /^(-?\d+(?:[.,]\d+)?)°?$/.exec(s))) return { grados: Number(m[1].replace(",", ".")), its: [TF(m[1].replace("-", "−").replace(".", ",") + "°")] };
+    if ((m = /^(-?\d+(?:[.,]\d+)?)°?$/.exec(s))) {
+      var k = Math.pow(10, (m[1].split(/[.,]/)[1] || "").length), x = Number(m[1].replace(",", "."));
+      return { grados: x, n: Math.round(x * k), d: 180 * k, its: [TF(m[1].replace("-", "−").replace(".", ",") + "°")] };
+    }
     return null;
+  }
+  // el ángulo de una condición en el sistema elegido (op.sistemaAng), siempre exacto:
+  // 45° ↔ π/4; con "escrito" queda como lo escribieron
+  function anguloEnH(a, sistema) {
+    if (sistema !== "sexagesimal" && sistema !== "circular") return a;
+    var n = a.n, d = a.d, g = mcdAbs(n, d) || 1, its;
+    n = Math.abs(n / g); d = d / g;
+    if (sistema === "circular") {
+      var arriba = (n === 1 ? "" : n) + "π";
+      its = !n ? [TF("0")] : d > 1 ? [FrF(arriba, String(d))] : [TF(arriba)];
+    } else {
+      // (π/7 no da grados con decimales finitos: queda (180/7)°)
+      var v = 180 * n / d, red = Number(v.toFixed(4)), h = mcdAbs(180 * n, d);
+      its = Math.abs(v - red) < 1e-9 ? [TF(String(red).replace(".", ",") + "°")] : [TF("("), FrF(String(180 * n / h), String(d / h)), TF(")°")];
+    }
+    return Object.assign({}, a, { its: (a.n < 0 ? [TF("−")] : []).concat(its) });
   }
   // tachado, también adentro de las fracciones y las raíces
   function tacharH(its) {
@@ -24457,6 +24478,7 @@
         r.etiqueta = "abcdefghijklmnopqrstuvwxyz".charAt(letra++ % 26) + ")";
         var c = leerCondicionH(t);
         if (!c) fallaM("Escribí una condición: u ⊥ v, u ∥ v, |v| = 3, unitario v, ángulo u, v = π/4, o |w| = 3, θ = π/3");
+        if (c.ang) c.ang = anguloEnH(c.ang, op.sistemaAng);
         r.c = c;
         c.args = c.args.map(function (a) { return argumentoH(a, defs); });
         if (c.que === "polar") {
@@ -24472,11 +24494,12 @@
         if (c.args[1]) mismoV(c.args[0].vec, c.args[1].vec, "comparar");
         if (c.que === "modulo" && nuValorV(c.k) < 0) fallaM("Un módulo no puede ser negativo");
         if (c.que === "angulo") {
-          if (c.ang.grados < 0 || c.ang.grados > 180) fallaM("El ángulo entre dos vectores va de 0° a 180°");
+          var rad = op.sistemaAng === "circular";
+          if (c.ang.grados < 0 || c.ang.grados > 180) fallaM("El ángulo entre dos vectores va de " + (rad ? "0 a π" : "0° a 180°"));
           c.cos = cosenoH(c.ang.grados);
-          if (!c.cos) fallaM("Para resolverlo exacto, usá un ángulo notable: 30°, 45°, 60°, 90°, 120°, 135° o 150°");
+          if (!c.cos) fallaM("Para resolverlo exacto, usá un ángulo notable: " + (rad ? "π/6, π/4, π/3, π/2, 2π/3, 3π/4 o 5π/6" : "30°, 45°, 60°, 90°, 120°, 135° o 150°"));
           if (incs.length > 1) fallaM("Con un ángulo, la incógnita puede estar en uno solo de los vectores");
-          if (c.ang.grados === 0 || c.ang.grados === 180) fallaM("Con 0° o 180° son paralelos: usá u ∥ v");
+          if (c.ang.grados === 0 || c.ang.grados === 180) fallaM("Con " + (rad ? "0 o π" : "0° o 180°") + " son paralelos: usá u ∥ v");
           if (c.args.some(function (a) { return !a.inc && a.vec.every(function (x) { return !x.length; }); })) fallaM("El vector nulo no forma un ángulo con otro vector");
         }
         // que se pueda resolver exacto: lineal, o cuadrática con coeficientes racionales
@@ -31211,7 +31234,7 @@
           { nombre: "", texto: "posición u, v", color: COLORES[4] },
         ],
         datos: true, numerar: true, formulas: true, detallar: true, notas: true, aprox: true, racionalizar: false,
-        radianes: true, angulos: true, verificarCosenos: true, barras: "simples", separador: "punto",
+        sistemaAng: "ambos", angulos: true, verificarCosenos: true, barras: "simples", separador: "punto",
         grafico: true, tamGrafico: "medio", guiasVectores: true, perspectiva: "caballera", cuadricula: true, numeros: true,
         colorResultado: true, tamTexto: "M", fuente: "normal",
         semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
@@ -31244,9 +31267,9 @@
           ui.chk("Escribir qué se hace en cada paso", "notas");
           ui.chk("Escribir el valor aproximado de las raíces", "aprox");
           ui.chk("Racionalizar los denominadores", "racionalizar");
-          ui.chk("Escribir los ángulos también en radianes", "radianes");
           ui.chk("Con los cosenos directores, escribir los ángulos", "angulos");
           ui.chk("Verificar que los cuadrados de los cosenos suman 1", "verificarCosenos");
+          ui.seg("Ángulos", "sistemaAng", [["sexagesimal", "Sexagesimal", "En grados: 60°"], ["circular", "Circular", "En radianes: π/3"], ["ambos", "Ambos", "60° = π/3"]]);
           ui.seg("Módulo", "barras", [["simples", "|v|"], ["dobles", "||v||"]]);
           ui.seg("Componentes", "separador", [["punto", "(a; b)"], ["coma", "(a, b)"]]);
           ui.chk("Dibujar el gráfico", "grafico", true);
@@ -31352,7 +31375,7 @@
           { nombre: "", texto: "u ∥ v", color: COLORES[2] },
           { nombre: "", texto: "ángulo u, v = π/4", color: COLORES[3] },
         ],
-        datos: true, numerar: true, detallar: true, notas: true, aprox: true, barras: "simples", separador: "punto",
+        datos: true, numerar: true, detallar: true, notas: true, aprox: true, barras: "simples", separador: "punto", sistemaAng: "escrito",
         colorResultado: true, tamTexto: "M", fuente: "normal",
         semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
@@ -31366,7 +31389,7 @@
         ["|w|, θ", "|w| = 3, θ = π/3", "Hallar el vector por su módulo y su dirección"], ["√", "√", "Raíz: √2, √3/2"]],
       ayuda: "Escribí los vectores con una letra en la componente que se busca: v = (4; r), b = (2/3; b; 1/4), P(x + 1; 2). Después, cada condición en " +
         "su fila, sin nombre: u ⊥ v, u ∥ v, u · v = 5, |v| = 3, unitario v, ángulo u, v = π/4 (o 45°). Se resuelven por separado. " +
-        "Con |w| = 3, θ = π/3 se halla un vector del plano por su módulo y su dirección. En lugar de un vector pueden ir dos puntos: |PQ| = 5. " +
+        "Con |w| = 3, θ = π/3 se halla un vector del plano por su módulo y su dirección. El ángulo se puede escribir en cualquiera de los dos sistemas; en «Ángulos» se elige en cuál se trabaja. En lugar de un vector pueden ir dos puntos: |PQ| = 5. " +
         "Seleccioná un cálculo ya insertado para editarlo.",
       erroresFila: erroresHallar,
       posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 250 }; },
@@ -31378,6 +31401,7 @@
           ui.chk("Numerar las condiciones (a), b), c)...)", "numerar");
           ui.chk("Escribir qué se hace en cada paso", "notas");
           ui.chk("Escribir el valor aproximado de las raíces", "aprox");
+          ui.seg("Ángulos", "sistemaAng", [["escrito", "Como se escribió", "Cada ángulo, en el sistema en que está en su fila"], ["sexagesimal", "Sexagesimal", "En grados: 45°"], ["circular", "Circular", "En radianes: π/4"]]);
           ui.seg("Módulo", "barras", [["simples", "|v|"], ["dobles", "||v||"]]);
           ui.seg("Componentes", "separador", [["punto", "(a; b)"], ["coma", "(a, b)"]]);
         });
@@ -33859,6 +33883,17 @@
   }
   window.__pizarraEscapeEsDeExcalidraw = escapeEsDeExcalidraw;
 
+  // opciones guardadas (en un dibujo o en el navegador), con lo que les falte. En
+  // «Módulo, versor y ángulos» antes había un sí/no, «también en radianes».
+  function completarOp(tipo, op) {
+    var d = Object.assign(copiar(GEN[tipo].defecto), copiar(op));
+    if (tipo === "moduloVectores" && "radianes" in d) {
+      if (!op.sistemaAng) d.sistemaAng = d.radianes ? "ambos" : "sexagesimal";
+      delete d.radianes;
+    }
+    return d;
+  }
+
   var panel = {
     el: null, abierto: false, tipo: "recta", ops: {}, temporizador: null,
 
@@ -33993,8 +34028,7 @@
 
     // carga opciones (de un dibujo seleccionado o guardadas) para el generador `tipo`
     cargar: function (tipo, op) {
-      var d = copiar(GEN[tipo].defecto);
-      for (var k in op) d[k] = op[k];
+      var d = completarOp(tipo, op);
       this.ops[tipo] = d;
       if (this.el && tipo === this.tipo) this.pintarTodo();
     },
@@ -34751,7 +34785,7 @@
       else if (datosDe(ancla).anchoHoja) op.anchoHoja = datosDe(ancla).anchoHoja;
       return g;
     },
-    completar: function (tipo, op) { return Object.assign(copiar(GEN[tipo].defecto), copiar(op)); },
+    completar: completarOp,
 
     // medidas del gráfico tal como está dibujado (se recuerdan por ancla)
     medidas: function (g) {

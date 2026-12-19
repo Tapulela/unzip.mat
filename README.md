@@ -296,6 +296,7 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   puntos (`|PQ|`, `ángulo PQ, PR`): primero se calcula, y lo ya calculado no se repite. Usa la
   lectura y el dibujo de «Operaciones con vectores» (`analizarVectores` con `leerPedidoV`,
   `piezasV`, `dibujarPedidosV`). Racionalizar los denominadores es opcional.
+  Los ángulos se escriben en el sistema sexagesimal, en el circular o en los dos (`sistemaAng`).
   «Dibujar el gráfico» (`graficosModulo`) representa antes de las cuentas los vectores de los pedidos con
   `dibujarGraficoV`: los versores en trazo grueso, θ con su arco (o la escuadra si es recto) y α, β, γ en los
   cosenos directores. Si hay vectores del plano y del espacio, son dos gráficos. El del espacio también admite la cámara libre.
@@ -304,7 +305,8 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   cada fila sin nombre es una condición que se resuelve por separado: `u ⊥ v`, `u ∥ v`, `u · v = 5`,
   `|v| = 3`, `unitario v`, `|PQ| = 5` y `ángulo u, v = π/4` (ángulos notables; se eleva al cuadrado y
   se verifica el signo para descartar las soluciones de más). Con `|w| = 3, θ = π/3` se halla el
-  vector del plano por su módulo y su dirección. Las ecuaciones se despejan con las operaciones en
+  vector del plano por su módulo y su dirección. Los ángulos quedan como se escribieron o se pasan al
+  sistema sexagesimal o al circular (`sistemaAng`, `anguloEnH`, siempre exactos). Las ecuaciones se despejan con las operaciones en
   ambos miembros y lo que se cancela tachado; las cuadráticas completas usan `metodoFormula`. Si no
   hay solución o sirve cualquier valor, lo dice.
   **Puntos y vectores (gráfico)**: con los mismos datos, dibuja en el plano (dos componentes) o en el
