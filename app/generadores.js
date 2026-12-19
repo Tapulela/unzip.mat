@@ -23965,7 +23965,7 @@
     lineas = lineas.concat(filas.lineas || []);
 
     // --- límites de cada eje y escala
-    var todos = [O].concat(puntos.map(function (p) { return p.p; }), vectores.map(function (v) { return v.o; }), vectores.map(function (v) { return mas(v.o, v.v); }), [].concat.apply([], lineas), filas.sis ? filas.sis.interes : []);
+    var todos = [O].concat(puntos.map(function (p) { return p.p; }), vectores.map(function (v) { return v.o; }), vectores.map(function (v) { return mas(v.o, v.v); }), [].concat.apply([], lineas), filas.interes || [], filas.sis ? filas.sis.interes : []);
     var mn = O.map(function (_, i) { return Math.min.apply(null, todos.map(function (p) { return p[i]; })); });
     var mx = O.map(function (_, i) { return Math.max.apply(null, todos.map(function (p) { return p[i]; })); });
     var span = Math.max.apply(null, mx.map(function (x, i) { return x - mn[i]; }).concat([1]));
@@ -24139,6 +24139,8 @@
       H: H, dir: dir, seg: seg, agregar: agregar, marcar: marcar, seVe: seVe, recortar: recortar, etiquetas: etiquetas,
       guias: guias, LC: LC, eje: eje, desde: ini, hasta: fin.map(function (x) { return x + (libre ? paso * 0.9 : 0); }),
     });
+    // (ver graficoSE) una región o una curva del plano
+    if (filas.fondo) { nuevoPaso(); filas.fondo(zona, { H: H, seg: seg, agregar: agregar, marcar: marcar, etiquetas: etiquetas }); }
     tramos.forEach(function (q) {
       nuevoPaso();
       var a = q.t[0], b = q.t[1];
@@ -29799,6 +29801,8 @@
     combLineal: { leer: analizarCombLineal, grafico: graficoEV, op: opGraficoEV, vista: vistaEV },
     depLineal: { leer: analizarDepLineal, grafico: graficoEV, op: opGraficoEV, vista: vistaEV },
     subGenerado: { leer: analizarSubGenerado, grafico: graficoEV, op: opGraficoEV, vista: vistaEV },
+    baseDim: { leer: analizarBaseDim, grafico: graficoEV, op: opGraficoEV, vista: vistaEV },
+    subEspacios: { leer: analizarSubEspacios, grafico: graficoSE, op: opGraficoEV, vista: vistaSE },
   };
   // cada sistema en el espacio tiene su cámara: op.vistas = { n.º de gráfico: vista }.
   // Devuelve las opciones con la del gráfico `cual` en `vista`, como las espera camaraDe
@@ -30192,10 +30196,12 @@
   }
 
   // ============================================ ESPACIOS VECTORIALES
-  // (Álgebra lineal) Tres generadores con la misma lectura y los mismos renglones:
+  // (Álgebra lineal) Cinco generadores con la misma lectura y los mismos renglones:
   //   combLineal:  u = (4; 2), v = (−3; 1) → w = (3; 9), (11; 3)     ¿w es C.L. de u y v?
   //   depLineal:   (3; 1), (6; 5)                                    ¿L.I. o L.D.?
   //   subGenerado: (1; 1; 2), (4; 2; 1) → (1; 0; 3)                  Gen(A) y, si se pide, si w está
+  //   baseDim:     (1; 1), (3; 1) → (5; 3)  o  x + y = z             ¿es base?, base y dimensión
+  //   subEspacios: y = 2x,  (x; 1; 1),  (x₁; x₂; x₃) / x₁ · x₂ = 0   ¿es un subespacio?
   // Los vectores son de ℝⁿ, matrices [1 3; 8 1] o polinomios 1 − x + 2x². Cada uno se
   // guarda con sus coordenadas c (racionales), y la combinación lineal se lleva a un
   // sistema, que resuelven desarrolloSistema (Gauss-Jordan) o eliminarEV (en Gen(A) los
@@ -30271,6 +30277,12 @@
     if (r.nombre && !/^[A-Z][₀-₉]*$/.test(r.nombre)) fallaM("El nombre del conjunto tiene que ser una letra mayúscula: A, B, A₁");
     if (m) { if (!r.nombre) r.nombre = normNombreM(m[1]); t = t.slice(m[0].length); }
     r.nombre = r.nombre || "A";
+    if (tipo === "subEspacios" || tipo === "baseDim" && esSubEV(t)) {
+      if (/→|⇒|->/.test(t)) fallaM("Con un subespacio dado por condiciones no va la flecha");
+      leerSubEV(r, t);
+      if (tipo === "baseDim" && !r.es) fallaM("No es un subespacio (se puede ver en «Subespacios vectoriales»): no tiene base");
+      return;
+    }
     var partes = t.split(/→|⇒|->|=>/);
     if (partes.length > 2) fallaM("Una sola flecha: los vectores → el que se quiere analizar");
     if (partes.length > 1 && tipo === "depLineal") fallaM("Acá solo van los vectores del conjunto, sin flecha");
@@ -30317,6 +30329,317 @@
   function analizarCombLineal(op) { return analizarEV("combLineal", op); }
   function analizarDepLineal(op) { return analizarEV("depLineal", op); }
   function analizarSubGenerado(op) { return analizarEV("subGenerado", op); }
+
+  // ---------------------------------------------- subconjuntos con condiciones
+  // S = {(x; y; z) / 2x − 3y = 0},  y ≥ 0,  (x; 1; 1),  [0 a; b 0],  a + bx / a + b = 0.
+  // POL: expresión en varias letras, una lista de { v, k, m }: LIN con los exponentes de
+  // cada letra en m (v es el monomio escrito, x² o x · y)
+  function polLetraEV(n) { return [{ v: n, k: fr(1), m: armarExp(n) }]; }
+  function armarExp(n) { var m = {}; m[n] = 1; return m; }
+  function polMonoEV(k, m) {
+    var v = Object.keys(m).filter(function (n) { return m[n]; }).sort().map(function (n) { return n + (m[n] > 1 ? superindice(String(m[n])) : ""); }).join(" · ");
+    return { v: v, k: k, m: m };
+  }
+  function polSumaEV(a, b, resta) {
+    var r = a.map(function (t) { return { v: t.v, k: t.k, m: t.m }; });
+    b.forEach(function (t) {
+      var k = resta ? frNeg(t.k) : t.k, q = r.filter(function (x) { return x.v === t.v; })[0];
+      if (q) q.k = frSuma(q.k, k); else r.push({ v: t.v, k: k, m: t.m });
+    });
+    return r.filter(function (t) { return !frCero(t.k); });
+  }
+  function polMulEV(a, b) {
+    var r = [];
+    a.forEach(function (s) {
+      b.forEach(function (t) {
+        var m = Object.assign({}, s.m);
+        Object.keys(t.m).forEach(function (n) { m[n] = (m[n] || 0) + t.m[n]; });
+        r = polSumaEV(r, [polMonoEV(frMul(s.k, t.k), m)]);
+      });
+    });
+    return r;
+  }
+  function polNumEV(k) { return frCero(k) ? [] : [{ v: "", k: k, m: {} }]; }
+  // cada letra de `por` cambiada por su POL
+  function polSustEV(a, por) {
+    return a.reduce(function (s, t) {
+      var p = polNumEV(t.k);
+      Object.keys(t.m).forEach(function (n) { for (var i = 0; i < t.m[n]; i++) p = polMulEV(p, por[n] || polLetraEV(n)); });
+      return polSumaEV(s, p);
+    }, []);
+  }
+  function gradoEV(t) { return Object.keys(t.m).reduce(function (s, n) { return s + t.m[n]; }, 0); }
+  function esLinEV(a) { return a.every(function (t) { return gradoEV(t) <= 1; }); }
+  function esHomEV(a) { return a.every(function (t) { return gradoEV(t) === 1; }); }
+  function polLetrasEV(a) {
+    var l = [];
+    a.forEach(function (t) { Object.keys(t.m).forEach(function (n) { if (l.indexOf(n) < 0) l.push(n); }); });
+    return l;
+  }
+  function coefEV(a, v) { var t = a.filter(function (x) { return x.v === v; })[0]; return t ? t.k : fr(0); }
+  // el valor (racional) con las letras de `val`
+  function polValorEV(a, val) {
+    return a.reduce(function (s, t) {
+      var p = t.k;
+      Object.keys(t.m).forEach(function (n) { for (var i = 0; i < t.m[n]; i++) p = frMul(p, val[n]); });
+      return frSuma(s, p);
+    }, fr(0));
+  }
+  function leerExprEV(s) {
+    var i = 0, t = s.replace(/[⁰¹²³⁴-⁹]/g, function (c) { return "^" + "⁰¹²³⁴⁵⁶⁷⁸⁹".indexOf(c); }).replace(/[−–]/g, "-").replace(/\s+/g, "");
+    var mal = function () { fallaM("No entiendo «" + s.trim() + "»"); };
+    function expr() {
+      var a = term();
+      while (t[i] === "+" || t[i] === "-") { var r = t[i++] === "-"; a = polSumaEV(a, term(), r); }
+      return a;
+    }
+    function term() {
+      if (t[i] === "-") { i++; return polMulEV(polNumEV(fr(-1)), term()); }
+      if (t[i] === "+") { i++; return term(); }
+      var a = pot();
+      for (;;) {
+        if (t[i] === "/") {
+          i++;
+          var b = pot();
+          if (b.length !== 1 || b[0].v) fallaM("En «" + s.trim() + "» solo se puede dividir por un número distinto de 0");
+          a = polMulEV(a, polNumEV(frDiv(fr(1), b[0].k)));
+        } else if (t[i] && /[·*⋅]/.test(t[i])) { i++; a = polMulEV(a, pot()); }
+        else if (t[i] && /[a-z(]/.test(t[i])) a = polMulEV(a, pot());
+        else return a;
+      }
+    }
+    function pot() {
+      var a = atomo(), m, b = a;
+      if (!(m = /^\^(\d)/.exec(t.slice(i)))) return a;
+      i += m[0].length;
+      if (+m[1] < 1 || +m[1] > 4) fallaM("Los exponentes pueden ir de 1 a 4");
+      for (var k = 1; k < +m[1]; k++) b = polMulEV(b, a);
+      return b;
+    }
+    function atomo() {
+      var r = t.slice(i), m;
+      if ((m = /^\d+(?:[.,]\d+)?/.exec(r))) { i += m[0].length; return polNumEV(frDeTextoM(m[0])); }
+      if ((m = /^[a-z](?:_?\d+|[₀-₉]+)?/.exec(r))) { i += m[0].length; return polLetraEV(normNombreM(m[0])); }
+      if (t[i] === "(") { i++; var a = expr(); if (t[i++] !== ")") mal(); return a; }
+      mal();
+    }
+    if (!t) fallaM("Falta un miembro de la condición");
+    var r = expr();
+    if (i < t.length) mal();
+    return r;
+  }
+  // la condición o la forma, sin S = { } ni ∈ ℝ³
+  function limpiarSubEV(t) {
+    return t.trim().replace(/^[A-Z][\d₀-₉]*\s*=\s*(?=\{)/, "").replace(/^\{([\s\S]*)\}$/, "$1").replace(/\s*∈\s*(?:ℝ|R|M|P)[^\s\/|:,;]*/g, "").trim();
+  }
+  var BARRA_EV = /\s\/\s|[)\]]\s*\/|\||:/;
+  // ¿la fila de Base y dimensión es un subespacio con condiciones, o un conjunto de vectores?
+  function esSubEV(t) {
+    t = limpiarSubEV(t.split(/→|⇒|->|=>/)[0]);
+    if (/[<>≤≥≠]/.test(t) || BARRA_EV.test(t)) return true;
+    return partirEV(t).some(function (p) {
+      var m = /^([A-Za-zα-ω][\d₀-₉_]*)\s*=\s*(.+)$/.exec(p);
+      if (m && (/^[(\[]/.test(m[2]) || !/^[xyz]/.test(m[1]) && !/[a-wyz]/.test(m[2]))) p = m[2]; // u = (1; 2), p = 1 − x
+      return /=/.test(p) || /[a-wyz]/.test(p) || /x[\d₀-₉]/.test(p) || /^\[/.test(p) && /x/.test(p) || /^\(.*;.*\)$/.test(p) && /x/.test(p);
+    });
+  }
+  function leerSubEV(r, t) {
+    t = limpiarSubEV(t).replace(/>=/g, "≥").replace(/<=/g, "≤").replace(/!=|<>/g, "≠");
+    if (!t) fallaM("Escribí el conjunto: y = 2x, (x; y; z) / x + y = z, (a; a + b; b) o [0 a; b 0]");
+    var b = BARRA_EV.exec(t), forma = "", conds = t, RE = /[=≠<>≤≥]/;
+    if (b) { forma = t.slice(0, b.index + (/[)\]]/.test(b[0][0]) ? 1 : 0)).trim(); conds = t.slice(b.index + b[0].length); }
+    else if (!RE.test(t)) { forma = t; conds = ""; }
+    r.esSub = true; r.V = []; r.W = []; r.conds = [];
+    partirEV(conds.replace(/∧/g, ",")).forEach(function (c) {
+      var ls = c.split(RE), rs = c.match(/[=≠<>≤≥]/g);
+      if (!rs) fallaM("«" + c + "» no es una condición: falta =, ≥, ≤, <, > o ≠");
+      rs.forEach(function (rel, i) { r.conds.push(condEV(leerExprEV(ls[i]), rel, leerExprEV(ls[i + 1]))); });
+    });
+    if (r.conds.length > 4) fallaM("Como máximo, 4 condiciones");
+    if (forma) leerFormaEV(r, forma);
+    else {
+      var l = r.conds.reduce(function (s, c) { return s.concat(polLetrasEV(c.izq), polLetrasEV(c.der)); }, []);
+      var sub = l.filter(function (n) { return /^x[₀-₉]+$/.test(n); }), xyz = l.filter(function (n) { return /^[xyz]$/.test(n); });
+      if (!l.length || sub.length + xyz.length < l.length || sub.length && xyz.length) {
+        fallaM("Sin la forma del vector, las condiciones van con x, y, z o con x₁, x₂, x₃...; si no, escribila antes: (a; b; c) / a + b = c");
+      }
+      r.que = "tupla";
+      r.m = sub.length ? Math.max.apply(null, [2].concat(sub.map(function (n) { return +leerSubindiceEV(n.slice(1)); }))) : xyz.indexOf("z") < 0 ? 2 : 3;
+      if (r.m > MAX_VEC_EV || sub.indexOf("x₀") >= 0) fallaM("Los vectores pueden tener hasta " + MAX_VEC_EV + " componentes: x₁, x₂, ..., x" + subindice(String(MAX_VEC_EV)));
+      r.cs = rangoM(r.m).map(function (i) { return sub.length ? "x" + subindice(String(i + 1)) : "xyz"[i]; });
+      r.tipoS = "cond";
+    }
+    if (r.m < 2) fallaM("Los vectores tienen que tener por lo menos dos componentes");
+    r.dim = r.que === "tupla" ? r.m : 0;
+    r.dado = { forma: r.forma || r.cs.map(polLetraEV), conds: r.conds.slice() };
+    if (r.tipoS === "forma") reducirFormaEV(r);
+    r.conds = r.conds.filter(function (c) { return c.f.length || /[≠<>]/.test(c.rel); }); // (0 = 0 no dice nada)
+    decidirEV(r);
+  }
+  function leerSubindiceEV(s) { return s.split("").map(function (c) { return "₀₁₂₃₄₅₆₇₈₉".indexOf(c); }).join(""); }
+  function condEV(izq, rel, der) { return { izq: izq, rel: rel, der: der, f: polSumaEV(izq, der, true) }; }
+  // (a; a + e; e), [0 a; b 0] o a + bx + cx²
+  function leerFormaEV(r, t) {
+    if (/^\([^;]*\)$/.test(t) && t.indexOf(",") < 0) t = t.slice(1, -1).trim();
+    var cerrado = /^[(\[]/.test(t) && cierreM(t, 0) === t.length - 1;
+    var F = !cerrado ? [] : t.slice(1, -1).split(/[;\n]/).map(function (f) { return f.trim().replace(/\s+([+\-−–·*])\s+/g, "$1").split(/\s+/).filter(Boolean); });
+    // (a b; c d), con espacios entre los elementos, también es una matriz
+    if (cerrado && (t[0] === "[" || t.indexOf(",") < 0 && F[0].length > 1 && F.every(function (f) { return f.length === F[0].length; }))) {
+      if (F.some(function (f) { return f.length !== F[0].length || !f.length; })) fallaM("Todas las filas de la matriz tienen que tener la misma cantidad de elementos");
+      r.que = "mat"; r.filas = F.length;
+      r.forma = [].concat.apply([], F).map(leerExprEV);
+    } else if (cerrado) {
+      r.que = "tupla";
+      r.forma = t.slice(1, -1).split(/;/.test(t) ? ";" : ",").map(leerExprEV);
+    } else {
+      r.que = "pol"; r.forma = [];
+      leerExprEV(t).forEach(function (q) {
+        var g = q.m.x || 0, m = Object.assign({}, q.m);
+        delete m.x;
+        while (r.forma.length <= g) r.forma.push([]);
+        r.forma[g] = polSumaEV(r.forma[g], [polMonoEV(q.k, m)]);
+      });
+      if (r.forma.length < 2) fallaM("No entiendo «" + t + "»: la forma va como (a; a + b; b), [0 a; b 0] o a + bx + cx²");
+    }
+    r.m = r.forma.length;
+    if (r.m > MAX_VEC_EV) fallaM("Como máximo, " + MAX_VEC_EV + " componentes");
+    r.letras = r.forma.reduce(function (l, c) { return l.concat(polLetrasEV(c).filter(function (n) { return l.indexOf(n) < 0; })); }, []);
+    if (!r.letras.length) fallaM("La forma de los vectores tiene que tener alguna letra: (x; 1; 1)");
+    r.conds.forEach(function (c) {
+      polLetrasEV(c.izq).concat(polLetrasEV(c.der)).forEach(function (n) { if (r.letras.indexOf(n) < 0) fallaM("La letra " + n + " de la condición no está en la forma de los vectores"); });
+    });
+    // si cada componente es una letra distinta, lo que manda son las condiciones
+    var simple = r.letras.length === r.m && r.forma.every(esLetraEV);
+    if (simple) r.cs = r.letras;
+    r.tipoS = simple ? "cond" : "forma";
+  }
+  function esLetraEV(c) { return c.length === 1 && gradoEV(c[0]) === 1 && frUno(c[0].k); }
+  // deja la forma sin condiciones y de primer grado; si no se puede, la cambia por
+  // condiciones sobre las componentes (r.conv)
+  function reducirFormaEV(r) {
+    r.cambios = [];
+    while (r.conds.length) {
+      var c = r.conds.shift();
+      if (!c.f.length && c.rel === "=") continue;
+      if (c.rel !== "=" || !esLinEV(c.f) || !polLetrasEV(c.f).length) fallaM("Con esa forma, las condiciones tienen que ser ecuaciones de primer grado; si no, poné una letra distinta en cada componente");
+      var v = despejableEV(c), por = {};
+      por[v] = despejarEV(c.f, v);
+      r.cambios.push({ cond: c, v: v, val: por[v] });
+      r.forma = r.forma.map(function (x) { return polSustEV(x, por); });
+      r.conds = r.conds.map(function (q) { return condEV(polSustEV(q.izq, por), q.rel, polSustEV(q.der, por)); });
+      r.letras = r.letras.filter(function (n) { return n !== v; });
+    }
+    var generico = function () {
+      return rangoM(r.m).map(function (i) { return r.que !== "tupla" ? "abcdef"[i] : r.m < 4 ? "xyz"[i] : "x" + subindice(String(i + 1)); });
+    };
+    if (!r.forma.every(esLinEV)) {
+      var cs = generico(), por2 = {}, sol = r.forma.map(esLetraEV);
+      r.forma.forEach(function (f, i) { if (sol[i] && !por2[f[0].v]) por2[f[0].v] = polLetraEV(cs[i]); else sol[i] = false; });
+      if (r.letras.some(function (n) { return !por2[n]; })) fallaM("Con componentes que no son de primer grado, cada letra tiene que ser también una componente: (a; a²)");
+      r.conds = [];
+      r.forma.forEach(function (f, i) { if (!sol[i]) r.conds.push(condEV(polLetraEV(cs[i]), "=", polSustEV(f, por2))); });
+      r.cs = cs; r.tipoS = "cond"; r.conv = true;
+      return;
+    }
+    r.c0 = r.forma.map(function (f) { return coefEV(f, ""); });
+    r.gens = r.letras.map(function (n) { return r.forma.map(function (f) { return coefEV(f, n); }); });
+    if (r.c0.every(frCero)) return;
+    var A = rangoM(r.m).map(function (i) { return r.gens.map(function (g) { return g[i]; }); });
+    if (!r.gens.length || escalonarM(A.map(function (f, i) { return f.concat([r.c0[i]]); }), r.gens.length, false, false).absurda !== undefined) return;
+    // (a + 1; b): los números sobran, es el subespacio que generan las letras
+    r.cs = generico();
+    r.conds = condicionesEV(eliminarEV(A, r.cs.map(polLetraEV), false), r.cs).map(function (c) {
+      return condEV(c.simple.map(function (t) { return { v: t.v, k: t.k, m: armarExp(t.v) }; }), "=", []);
+    });
+    r.tipoS = "cond"; r.conv = true;
+  }
+  // la letra que conviene despejar: la que ya está sola en un miembro, o una con coeficiente ±1
+  function despejableEV(c) {
+    if (esLetraEV(c.izq) && !coefDeEV(c.der, c.izq[0].v)) return c.izq[0].v;
+    if (esLetraEV(c.der) && !coefDeEV(c.izq, c.der[0].v)) return c.der[0].v;
+    var l = c.f.filter(function (t) { return t.v; });
+    return (l.filter(function (t) { return frUno(frAbs(t.k)); })[0] || l[0]).v;
+  }
+  function coefDeEV(a, v) { return !frCero(coefEV(a, v)); }
+  function despejarEV(f, v) {
+    var k = coefEV(f, v);
+    return polMulEV(f.filter(function (t) { return t.v !== v; }), polNumEV(frDiv(fr(-1), k)));
+  }
+  var CUMPLE_EV = {
+    "=": function (x) { return !x; }, "≠": function (x) { return !!x; }, "<": function (x) { return x < 0; },
+    ">": function (x) { return x > 0; }, "≤": function (x) { return x <= 0; }, "≥": function (x) { return x >= 0; },
+  };
+  function estaEV(r, p) {
+    var val = {};
+    r.cs.forEach(function (n, i) { val[n] = p[i]; });
+    return r.conds.every(function (c) { return CUMPLE_EV[c.rel](polValorEV(c.f, val).n); });
+  }
+  // r.es: si es subespacio; si no, r.falla = { que: "nulo" | "suma" | "producto", u, v, k }
+  function decidirEV(r) {
+    if (r.tipoS === "forma") {
+      r.es = r.c0.every(frCero);
+      if (!r.es) r.falla = { que: "nulo" };
+    } else {
+      var cero = r.cs.map(function () { return fr(0); });
+      r.es = r.conds.every(function (c) { return c.rel === "=" && c.f.length && esHomEV(c.f); });
+      if (!r.es) r.falla = estaEV(r, cero) ? contraejemploEV(r) : { que: "nulo" };
+      if (!r.es && !r.falla) fallaM("No encontré un contraejemplo con números enteros: no puedo decidir si es un subespacio");
+    }
+    if (r.es) baseSubEV(r);
+  }
+  // vectores de S con componentes enteras chicas cuya suma (o un múltiplo) no está en S
+  function contraejemploEV(r) {
+    var h = r.m < 4 ? 3 : r.m < 5 ? 2 : 1, l = [[]];
+    rangoM(r.m).forEach(function () {
+      l = [].concat.apply([], l.map(function (p) { return rangoM(2 * h + 1).map(function (i) { return p.concat([i - h]); }); }));
+    });
+    var peso = function (p) { return p.reduce(function (s, x) { return s + Math.abs(x) + (x < 0 ? 0.6 : 0); }, 0); };
+    var F = function (p) { return p.map(function (x) { return fr(x); }); }, i, j, k;
+    l = l.filter(function (p) { return p.some(Boolean) && estaEV(r, F(p)); }).sort(function (a, b) { return peso(a) - peso(b); }).slice(0, 90);
+    for (j = 1; j < l.length; j++) for (i = 0; i < j; i++) {
+      if (!estaEV(r, F(l[i].map(function (x, q) { return x + l[j][q]; })))) return { que: "suma", u: F(l[i]), v: F(l[j]) };
+    }
+    var ks = [fr(-1), fr(2), fr(1, 2), fr(3)];
+    // (mejor uno sin ceros: se ve más claro en el gráfico)
+    l = l.filter(function (p) { return p.every(Boolean); }).concat(l.filter(function (p) { return !p.every(Boolean); }));
+    for (k = 0; k < ks.length; k++) for (i = 0; i < l.length; i++) {
+      if (!estaEV(r, F(l[i]).map(function (x) { return frMul(ks[k], x); }))) return { que: "producto", u: F(l[i]), k: ks[k] };
+    }
+    return null;
+  }
+  // una base de S: r.val, cada componente en función de las letras libres r.libres;
+  // r.gens, lo que multiplica a cada una; r.V, los de la base (sin fracciones)
+  function baseSubEV(r) {
+    if (r.tipoS === "cond") {
+      var val = {}, H = r.conds.map(function (c) { return c.f; });
+      if (H.length === 1) {
+        r.despejada = despejableEV(r.conds[0]);
+        val[r.despejada] = despejarEV(H[0], r.despejada);
+      } else if (H.length) {
+        var e = escalonarM(H.map(function (f) { return r.cs.map(function (n) { return coefEV(f, n); }).concat([fr(0)]); }), r.m, false, false);
+        e.pivotes.forEach(function (p, i) {
+          val[r.cs[p]] = rangoM(r.m).filter(function (j) { return j !== p && !frCero(e.mat[i][j]); }).map(function (j) { return { v: r.cs[j], k: frNeg(e.mat[i][j]), m: armarExp(r.cs[j]) }; });
+        });
+      }
+      r.libres = r.cs.filter(function (n) { return !val[n]; });
+      r.val = r.cs.map(function (n) { return val[n] || polLetraEV(n); });
+      r.gens = r.libres.map(function (n) { return r.val.map(function (f) { return coefEV(f, n); }); });
+    } else { r.libres = r.letras; r.val = r.forma; }
+    r.multiplos = r.gens.map(function (g) { return g.reduce(function (s, k) { return s * k.d / mcdAbs(s, k.d); }, 1); });
+    r.todosV = r.gens.map(function (g, i) { return { n: "v" + subindice(String(i + 1)), que: r.que, filas: r.filas, c: g.map(function (k) { return frMul(k, fr(r.multiplos[i])); }) }; });
+    conVectoresEV(r, r.todosV);
+    if (r.rango < r.V.length) conVectoresEV(r, r.pivotes.map(function (j) { return r.todosV[j]; }));
+  }
+  function conVectoresEV(r, V) {
+    r.V = V;
+    r.A = rangoM(r.m).map(function (i) { return V.map(function (v) { return v.c[i]; }); });
+    r.pivotes = V.length ? escalonarM(r.A.map(function (f) { return f.concat([fr(0)]); }), V.length, false, false).pivotes : [];
+    r.rango = r.pivotes.length;
+    return r;
+  }
+  function analizarBaseDim(op) { return analizarEV("baseDim", op); }
+  function analizarSubEspacios(op) { return analizarEV("subEspacios", op); }
+  function decEV(k) { return k.n / k.d; }
 
   // Triangula M (coeficientes) con los términos independientes B (LIN en las
   // coordenadas): solo hacen falta ceros debajo de cada pivote
@@ -30406,7 +30729,7 @@
     }
     function escalares(r) {
       var letras = r.V.map(function (_, i) { return "abcdef"[i]; });
-      var choca = r.V.concat(r.W).some(function (v) { return letras.indexOf(v.n) >= 0; }) || tipo === "subGenerado" && r.que !== "tupla";
+      var choca = r.V.concat(r.W).some(function (v) { return letras.indexOf(v.n) >= 0; }) || /^(subGenerado|baseDim)$/.test(tipo) && r.que !== "tupla";
       return op.escalares === "letras" && !choca ? letras : r.V.map(function (_, i) { return "α" + (r.V.length > 1 ? subindice(String(i + 1)) : ""); });
     }
     function combNombres(r, es) { return unir(r.V.map(function (v, i) { return [TF(es[i] + " · "), nom(r, v)]; }), " + "); }
@@ -30471,6 +30794,33 @@
       return "Por ejemplo, con " + listaM(sol.params.map(function (p, i) { return p + " = " + (uno && !i ? 1 : 0); })) + ":";
     }
 
+    // α₁v₁ + α₂v₂ = 0, resuelto: agrega los renglones a L y devuelve la solución
+    function dependencia(r, L) {
+      var es = escalares(r), nulo = rangoM(r.m).map(function () { return fr(0); });
+      L.push(suelta([TF("Se busca para qué valores de " + listaM(es) + " la combinación lineal da el vector nulo:")]));
+      L.push(seccion(LnF([cero(r)], "=", combNombres(r, es))));
+      var D = planteo(r, valor(r, nulo), es);
+      D[0].sub = false;
+      D.forEach(function (l) { L.push(l); });
+      return resolver(r, L, nulo, es);
+    }
+    // (x; y; z) como combinación lineal, hasta triangular el sistema. Devuelve las
+    // condiciones que quedan en las filas de ceros. G: lo que lo forma, Gen(A) o A
+    function genera(r, L, G) {
+      var es = escalares(r), cs = coordsEV(r, op), varios = es.length > 1, B = cs.map(function (c) { return [{ v: c, k: fr(1) }]; });
+      L.push(suelta([TF({ tupla: "Un vector ", mat: "Una matriz ", pol: "Un polinomio " }[r.que])].concat(generico(r, cs), [TF((/^Gen/.test(G) ? " está en " + G : " es combinación lineal de los vectores de " + G) + " si " + (varios ? "existen " : "existe ") + listaM(es) + (varios ? " tales" : " tal") + " que:")])));
+      planteo(r, generico(r, cs), es).forEach(function (l) { L.push(l); });
+      L.push(seccion(LnF(null, null, [sistemaLin(r, es, B)], igualar(r))));
+      // la ampliada, hasta que debajo de los pivotes hay ceros
+      var E = eliminarEV(r.A, B, op.pivoteUno);
+      L.push(seccion(LnF([TF("(A | B)")], "=", [ampliadaLin(r.A, B)], nota("Escribir la matriz ampliada", TINTA))));
+      E.pasos.forEach(function (p, k) {
+        var c = COLORES_PASO_C[k % COLORES_PASO_C.length];
+        L.push(LnF(null, "~", [ampliadaLin(p.M, p.B, p.filas, c)], nota(p.notas, c)));
+      });
+      return condicionesEV(E, cs);
+    }
+
     var res = {
       combLineal: function (r) {
         var L = [], es = escalares(r), varios = es.length > 1, nombres = lista(r.V.map(function (v) { return [nom(r, v)]; }));
@@ -30499,14 +30849,7 @@
       },
 
       depLineal: function (r) {
-        var L = [], es = escalares(r), n = r.V.length, nulo = r.V[0].c.map(function () { return fr(0); });
-        L.push(suelta(conjuntoDado(r)));
-        L.push(suelta([TF("Se busca para qué valores de " + listaM(es) + " la combinación lineal da el vector nulo:")]));
-        L.push(seccion(LnF([cero(r)], "=", combNombres(r, es))));
-        var D = planteo(r, valor(r, nulo), es);
-        D[0].sub = false;
-        L = L.concat(D);
-        var sol = resolver(r, L, nulo, es);
+        var L = [suelta(conjuntoDado(r))], es = escalares(r), n = r.V.length, sol = dependencia(r, L);
         if (!sol.params.length) {
           L.push(suelta([TF("La única solución es la trivial: " + es.join(" = ") + " = 0.")]));
           L.push(caja(r, [TF(r.nombre + " es linealmente independiente (L.I.)")]));
@@ -30528,22 +30871,12 @@
       },
 
       subGenerado: function (r) {
-        var L = [], es = escalares(r), cs = coordsEV(r, op), varios = es.length > 1, G = "Gen(" + r.nombre + ")";
+        var L = [], es = escalares(r), cs = coordsEV(r, op), G = "Gen(" + r.nombre + ")";
         var B = cs.map(function (c) { return [{ v: c, k: fr(1) }]; });
         L.push(suelta(conjuntoDado(r)));
         L.push(suelta([TF(G + " es el conjunto de todas las combinaciones lineales de los vectores de " + r.nombre + ":")]));
         L.push(suelta([TF(G + " = {")].concat(combNombres(r, es), [TF(" / " + es.join(", ") + " ∈ ℝ}")])));
-        L.push(suelta([TF({ tupla: "Un vector ", mat: "Una matriz ", pol: "Un polinomio " }[r.que])].concat(generico(r, cs), [TF(" está en " + G + " si " + (varios ? "existen " : "existe ") + listaM(es) + (varios ? " tales" : " tal") + " que:")])));
-        L = L.concat(planteo(r, generico(r, cs), es));
-        L.push(seccion(LnF(null, null, [sistemaLin(r, es, B)], igualar(r))));
-        // la ampliada, hasta que debajo de los pivotes hay ceros
-        var E = eliminarEV(r.A, B, op.pivoteUno);
-        L.push(seccion(LnF([TF("(A | B)")], "=", [ampliadaLin(r.A, B)], nota("Escribir la matriz ampliada", TINTA))));
-        E.pasos.forEach(function (p, k) {
-          var c = COLORES_PASO_C[k % COLORES_PASO_C.length];
-          L.push(LnF(null, "~", [ampliadaLin(p.M, p.B, p.filas, c)], nota(p.notas, c)));
-        });
-        var cond = condicionesEV(E, cs);
+        var cond = genera(r, L, G);
         if (!cond.length) {
           L.push(suelta([TF("No quedan filas de ceros: el sistema tiene solución para cualquier valor de " + listaM(cs) + ".")]));
           L.push(caja(r, [TF(G + " = ")].concat(espacio(r))));
@@ -30576,7 +30909,322 @@
         });
         return L;
       },
+
+      // ¿es base?, una base de Gen(A) y las coordenadas de un vector; o la base de un subespacio
+      baseDim: function (r) {
+        if (r.esSub) return baseDeSub(r, [suelta(subDado(r))], true);
+        var L = [suelta(conjuntoDado(r))], n = r.V.length, m = r.m, E = espacio(r), G = "Gen(" + r.nombre + ")", li = r.rango === n, hecho = false;
+        var vecs = function (k) { return k + (k === 1 ? " vector" : " vectores"); };
+        if (op.pide !== "gen") {
+          L.push(suelta([TF("dim ")].concat(E, [TF(" = " + m + ": todas las bases de ")], E, [TF(" tienen " + vecs(m) + ".")])));
+          var esBase = li && n === m, no = null;
+          if (n !== m) no = r.nombre + " tiene " + vecs(n) + (n > m ? ", más de " + m + ": es L.D." : ", menos de " + m + ": no alcanza para generar todo el espacio.");
+          else {
+            hecho = true;
+            if (op.criterio === "definicion") {
+              var cond = genera(r, L, r.nombre);
+              L.push(suelta([TF(cond.length ? "Quedan filas de ceros: el sistema no siempre tiene solución, y " + r.nombre + " no genera a " : "No quedan filas de ceros: el sistema siempre tiene solución, y " + r.nombre + " genera a ")].concat(E, [TF(".")])));
+            }
+            dependencia(r, L);
+            if (!li) no = "Además de la solución trivial, hay infinitas: " + r.nombre + " es L.D.";
+            else L.push(suelta([TF("La única solución es la trivial: " + r.nombre + " es L.I. " + (op.criterio === "definicion" ? "Y ya se vio que genera a " : "Como además tiene " + vecs(m) + ", también genera a "))].concat(E, [TF(".")])));
+          }
+          if (no) L.push(suelta([TF(no)]));
+          L.push(caja(r, [TF(r.nombre + (esBase ? " es base de " : " no es base de "))].concat(E), !esBase));
+        }
+        var B = r;
+        if (op.pide !== "base" || r.W.length) {
+          if (!r.rango) {
+            L.push(suelta([TF("El único vector que se puede formar es el nulo: " + G + " = {"), cero(r), TF("}, y ningún conjunto que lo contenga es L.I.")]));
+            L.push(caja(r, [TF("dim " + G + " = 0")]));
+          } else if (li && n === m && op.pide !== "gen") {
+            if (op.pide !== "base") L.push(suelta([TF("Entonces " + G + " = ")].concat(E, [TF(", " + r.nombre + " es una de sus bases y dim " + G + " = " + m + ".")])));
+          } else {
+            if (!hecho) dependencia(r, L);
+            if (li) L.push(suelta([TF("La única solución es la trivial: " + r.nombre + " es L.I. y, como genera a " + G + ", es una de sus bases.")]));
+            else {
+              var sobran = rangoM(n).filter(function (j) { return r.pivotes.indexOf(j) < 0; });
+              B = conVectoresEV(Object.assign({}, r), r.pivotes.map(function (j) { return r.V[j]; }));
+              B.nombre = r.nombre === "B" ? "C" : "B";
+              L.push(suelta([TF(sobran.length > 1 ? "Los vectores de las incógnitas libres son combinaciones lineales de los otros:" : "El vector de la incógnita libre es combinación lineal de los otros:")]));
+              sobran.forEach(function (j, k) {
+                var ks = enBase(B, r.V[j].c), van = rangoM(ks.length).filter(function (i) { return !frCero(ks[i]); });
+                var l = LnF([nom(r, r.V[j])], "=", van.length ? combinacion(r, van.map(function (i) { return ks[i]; }), van.map(function (i) { return B.V[i]; })) : [cero(r)]);
+                L.push(k ? l : seccion(l));
+              });
+              L.push(suelta([TF("Al " + (sobran.length > 1 ? "quitarlos" : "quitarlo") + " se sigue generando el mismo subespacio, y " + (r.rango > 1 ? "los que quedan son L.I." : "el que queda es L.I."))]));
+            }
+            L.push(caja(r, baseEscrita(B, B.nombre).concat([TF(" es una base de " + G)])));
+            L.push(caja(r, [TF("dim " + G + " = " + r.rango)]));
+          }
+        }
+        r.W.forEach(function (w) {
+          if (!r.rango) return;
+          L.push(suelta([TF("Coordenadas de ", GUIA), nom(r, w, GUIA), TF(" = ", GUIA)].concat(valor(r, w.c, GUIA), [TF(" en la base " + B.nombre + ":", GUIA)])));
+          var es = escalares(B);
+          L.push(seccion(LnF([nom(r, w)], "=", combNombres(B, es))));
+          var D = planteo(B, valor(r, w.c), es);
+          D[0].sub = false;
+          D.forEach(function (l) { L.push(l); });
+          var sol = resolver(B, L, w.c, es);
+          if (sol.absurda) { L.push(caja(r, [nom(r, w), TF(" ∉ " + G + ": no tiene coordenadas en " + B.nombre)], true)); return; }
+          var ks = particular(sol, es);
+          L.push(suelta([TF("Es decir, "), nom(r, w), TF(" = ")].concat(combinacion(B, ks, B.V), [TF(".")])));
+          L.push(caja(r, [TF("["), nom(r, w), TF("]"), { sub: [TF(B.nombre)] }, TF(" = (")].concat(unir(ks.map(function (k) { return num(k); }), sep), [TF(")")])));
+        });
+        return L;
+      },
+
+      subEspacios: function (r) {
+        var L = [suelta(subDado(r))], S = r.nombre;
+        cambiosEscritos(r, L);
+        if (r.cambios && r.cambios.length && r.tipoS === "forma") L.push(suelta([TF("Los vectores de " + S + " son los de la forma ")].concat(valorLin(r, r.forma), [TF(".")])));
+        if (r.conv) L.push(suelta([TF("Con condiciones sobre las componentes: " + S + " = {")].concat(generico(r, r.cs), r.conds.length ? [TF(" / ")].concat(condsIts(r.conds)) : [], [TF("}")])));
+        if (r.es) esSubespacio(r, L); else noEsSubespacio(r, L);
+        L.push(caja(r, [TF(S + (r.es ? " es" : " no es") + " un subespacio de ")].concat(espacio(r)), !r.es));
+        var geo = op.geometrica && (r.dim === 2 || r.dim === 3) ? geometricaSub(r) : null;
+        if (geo) L.push(suelta([TF("Geométricamente, " + S + " es ")].concat(geo, [TF(".")])));
+        if (op.conBase && r.es) baseDeSub(r, L);
+        return L;
+      },
     };
+    // los coeficientes de c en la base B (que la genera)
+    function enBase(B, c) {
+      var e = escalonarM(B.A.map(function (f, i) { return f.concat([c[i]]); }), B.V.length, false, false);
+      return rangoM(B.V.length).map(function (i) { return e.mat[i][B.V.length]; });
+    }
+    function baseEscrita(r, n) { return [TF(n + " = {")].concat(unir(r.V.map(function (v) { return valor(r, v.c); }), ", "), [TF("}")]); }
+
+    // ---- subconjuntos con condiciones (ver leerSubEV)
+    function condIts(c) { return linItsM(c.izq).concat([TF(" " + c.rel + " ")], linItsM(c.der)); }
+    function condsIts(l) { return unir(l.map(condIts), ", "); }
+    // S = {(x; y; z) ∈ ℝ³ / 2x − 3y = 0}; sin condiciones, las letras son números cualesquiera
+    function subDado(r) {
+      var d = r.dado, l = [];
+      d.forma.forEach(function (c) { polLetrasEV(c).forEach(function (n) { if (l.indexOf(n) < 0) l.push(n); }); });
+      return [TF(r.nombre + " = {")].concat(valorLin(r, d.forma), d.conds.length ? [TF(" ∈ ")].concat(espacio(r), [TF(" / ")], condsIts(d.conds)) : [TF(" / " + l.join(", ") + " ∈ ℝ")], [TF("}")]);
+    }
+    function cambiosEscritos(r, L) {
+      (r.cambios || []).forEach(function (c) {
+        var ya = esLetraEV(c.cond.izq) && c.cond.izq[0].v === c.v;
+        if (!ya) L.push(suelta([TF("Se despeja " + c.v + " de la condición: ")].concat(condIts(c.cond), [{ flecha: 2.2 }, TF(c.v + " = ")], linItsM(c.val))));
+      });
+    }
+    // x₁ y x₂ (los de u y los de v); si ya llevan subíndice, u₁ y v₁, o a₁ y a₁′
+    function nombresDe(l) {
+      var con = l.some(function (n) { return n.length > 1; }), misma = l.every(function (n) { return n[0] === l[0][0]; }), u = {}, v = {};
+      l.forEach(function (n) {
+        u[n] = !con ? n + "₁" : misma ? "u" + n.slice(1) : n;
+        v[n] = !con ? n + "₂" : misma ? "v" + n.slice(1) : n + "′";
+      });
+      return { u: u, v: v };
+    }
+    function renombrar(f, por, antes) { return f.map(function (t) { return { v: t.v ? (antes || "") + por[t.v] : "", k: t.k }; }); }
+    // f con cada letra cambiada por una expresión: 2(x₁ + x₂) − (y₁ + y₂)
+    function conSuma(f, its, color) {
+      var r = [];
+      f.forEach(function (t, i) {
+        var ab = frAbs(t.k), neg = t.k.n < 0, x = colorearM(its(t.v), color || TINTA);
+        if (i || neg) r.push(TF(i ? (neg ? " − " : " + ") : "−"));
+        r = r.concat(frUno(ab) ? [] : num(ab), x.length === 1 || frUno(ab) && !neg && f.length === 1 ? x : [TF("(", color)].concat(x, [TF(")", color)]));
+      });
+      return r.length ? r : [TF("0")];
+    }
+    // f con números: 2 · 3 − (−1)²
+    function conNumeros(f, val) {
+      var r = [];
+      f.forEach(function (t, i) {
+        var ab = frAbs(t.k), neg = t.k.n < 0, l = Object.keys(t.m).sort(), fs = !l.length || !frUno(ab) ? [num(ab)] : [];
+        if (i || neg) r.push(TF(i ? (neg ? " − " : " + ") : "−"));
+        l.forEach(function (n) {
+          var e = t.m[n], primero = !r.length && !fs.length && e === 1;
+          fs.push(num(val[n], cE, !primero).concat(e > 1 ? [SupF(String(e))] : []));
+        });
+        r = r.concat(unir(fs, " · "));
+      });
+      return r.length ? r : [TF("0")];
+    }
+    // reemplaza un vector en las condiciones de S, hasta la primera que no se cumple
+    var NIEGA = { "=": "≠", "≠": "=", "<": "≥", ">": "≤", "≤": ">", "≥": "<" };
+    function comprobar(r, L, p) {
+      var val = {}, bien = true, sec = true;
+      r.cs.forEach(function (n, i) { val[n] = p[i]; });
+      function poner(l) { L.push(sec ? seccion(l) : l); sec = false; }
+      r.conds.forEach(function (c) {
+        if (!bien) return;
+        var a = polValorEV(c.izq, val), b = polValorEV(c.der, val), ok = CUMPLE_EV[c.rel](frRes(a, b).n), rel = ok ? c.rel : NIEGA[c.rel];
+        var lado = function (f, x) { return conNumeros(f, val).concat(esLetraEV(f) ? [] : [TF(" = ")].concat(num(x))); };
+        if (!polLetrasEV(c.der).length && polLetrasEV(c.izq).length) {
+          poner(LnF(linItsM(c.izq), "=", lado(c.izq, a).concat(rel === "=" ? [] : [TF(" " + rel + " ")].concat(num(b)), [MarcaF(ok)])));
+        } else {
+          [[c.izq, a], [c.der, b]].forEach(function (q) { if (polLetrasEV(q[0]).length) poner(LnF(linItsM(q[0]), "=", lado(q[0], q[1]))); });
+          L.push(suelta(num(a).concat([TF(" " + rel + " ")], num(b), [MarcaF(ok)])));
+          sec = true;
+        }
+        bien = ok;
+      });
+      return bien;
+    }
+    function en(r, v, si) { return [nom(r, v), TF((si ? " ∈ " : " ∉ ") + r.nombre)]; }
+    var vu = { n: "u" }, vv = { n: "v" };
+    function sumaUV(r) { return [nom(r, vu), TF(" + "), nom(r, vv)]; }
+    // celdas escritas (listas de items) como n-upla, matriz o polinomio
+    function conCeldas(r, celdas, nulas) {
+      if (r.que !== "pol") return armar(r, celdas);
+      return unir(celdas.map(function (c, g) { return nulas[g] ? null : [TF("(")].concat(c, [TF(")" + pot(g))]); }).filter(Boolean), " + ");
+    }
+    function noEsSubespacio(r, L) {
+      var F = r.falla, S = r.nombre, nulo = rangoM(r.m).map(function () { return fr(0); });
+      if (F.que === "nulo") {
+        L.push(suelta([TF("Todo subespacio contiene al vector nulo, "), cero(r), TF(" = ")].concat(valor(r, nulo), [TF(". En " + S + ":")])));
+        if (r.tipoS === "cond") comprobar(r, L, nulo);
+        else {
+          // una componente que es siempre el mismo número, o un sistema sin solución
+          var i = r.forma.map(function (f) { return f.length === 1 && !f[0].v; }).indexOf(true);
+          var cual = { tupla: "La " + (i + 1) + ".ª componente", mat: "El elemento de la fila " + (Math.floor(i * r.filas / r.m) + 1) + " y la columna " + (i % (r.m / r.filas) + 1), pol: i ? "El coeficiente de " + pot(i) : "El término independiente" }[r.que];
+          if (i >= 0) L.push(suelta([TF(cual + " siempre es ")].concat(num(r.forma[i][0].k, cE), [TF(", distinto de 0 "), MarcaF(false)])));
+          else L.push(suelta([TF("Tendría que ser ")].concat(lista(r.forma.filter(function (f) { return f.length; }).map(function (f) { return linItsM(f).concat([TF(" = 0")]); })), [TF(", y no se pueden cumplir a la vez "), MarcaF(false)])));
+        }
+        L.push(suelta([cero(r), TF(" ∉ " + S + ", y entonces no puede ser un subespacio.")]));
+        return;
+      }
+      var suma = F.que === "suma", w = F.u.map(function (x, i) { return suma ? frSuma(x, F.v[i]) : frMul(F.k, x); });
+      L.push(suelta([TF((suma ? "La suma de dos vectores de " : "El producto de un número por un vector de ") + S + " tendría que estar en " + S + ", pero no siempre pasa. Por ejemplo:")]));
+      [[vu, F.u]].concat(suma ? [[vv, F.v]] : []).forEach(function (q) {
+        L.push(suelta([nom(r, q[0]), TF(" = ")].concat(valor(r, q[1]), [TF(" está en " + S + ":")])));
+        comprobar(r, L, q[1]);
+      });
+      var izq = suma ? sumaUV(r) : num(F.k).concat([TF(" · "), nom(r, vu)]);
+      L.push(suelta([TF("Pero ")].concat(izq, [TF(" = ")], suma ? factor(r, F.u).concat([TF(" + ")], factor(r, F.v)) : num(F.k).concat([TF(" · ")], factor(r, F.u)), [TF(" = ")], valor(r, w), [TF(" no está:")])));
+      comprobar(r, L, w);
+      L.push(suelta(izq.concat([TF(" ∉ " + S)])));
+    }
+    // la demostración, con las dos condiciones por separado o con α · u + β · v
+    function esSubespacio(r, L) {
+      var S = r.nombre, cond = r.tipoS === "cond", l = cond ? r.cs : r.letras, N = nombresDe(l), k = 1;
+      var forma = cond ? r.cs.map(polLetraEV) : r.forma, nulas = forma.map(function (f) { return !f.length; });
+      if (cond && !r.conds.length) { L.push(suelta([TF("No hay ninguna condición: " + S + " es todo el espacio.")])); return; }
+      // cada condición, como f = 0 con el primer coeficiente positivo
+      var H = cond ? r.conds.map(function (c) {
+        if (!c.der.length) return c.f;
+        var f = r.cs.map(function (n) { return c.f.filter(function (t) { return t.v === n; })[0]; }).filter(Boolean);
+        return f[0].k.n < 0 ? polMulEV(f, polNumEV(fr(-1))) : f;
+      }) : [];
+      r.conds.forEach(function (c, i) {
+        if (c.der.length) L.push(suelta(condIts(c).concat([{ flecha: 2.2 }], linItsM(H[i]), [TF(" = 0")])));
+      });
+      // 1) el vector nulo
+      if (cond) {
+        L.push(suelta([TF(k++ + ") El vector nulo está en " + S + ":")]));
+        var z = {};
+        r.cs.forEach(function (n) { z[n] = fr(0); });
+        H.forEach(function (f, i) {
+          var l1 = LnF(linItsM(f), "=", conNumeros(f, z).concat(esLetraEV(f) ? [] : [TF(" = 0")], [MarcaF(true)]));
+          L.push(i ? l1 : seccion(l1));
+        });
+      } else L.push(suelta([TF(k++ + ") El vector nulo está en " + S + ": se forma con " + l.join(" = ") + " = 0 "), MarcaF(true)]));
+      var gen = function (por, antes) { return valorLin(r, forma.map(function (f) { return renombrar(f, por, antes); })); };
+      var cumple = function (por) { return H.map(function (f) { return linItsM(renombrar(f, por)).concat([TF(" = 0")]); }); };
+      function presentar(t) {
+        L.push(suelta([TF(k++ + ") " + t), nom(r, vu), TF(" = ")].concat(gen(N.u), [TF(" y "), nom(r, vv), TF(" = ")], gen(N.v), [TF(", vectores de " + S + ".")])));
+        if (cond) L.push(suelta([TF("Por estar en " + S + ": ")].concat(lista(cumple(N.u).concat(cumple(N.v))), [TF(".")])));
+      }
+      // pa y pb: lo que multiplica a u y a v ("", o α y β); b: si está v
+      function probar(izq, pa, pb, b) {
+        var cada = function (n) { return [TF(pa + N.u[n])].concat(b ? [TF(" + " + pb + N.v[n])] : []); };
+        var par = function (x) { return x.length > 1 ? [TF("(")].concat(x, [TF(")")]) : x; };
+        var celdas = function (c) { return conCeldas(r, forma.map(function (f) { return f.length ? conSuma(f, cada, c) : [TF("0")]; }), nulas); };
+        if (cond) {
+          L.push(seccion(LnF(izq, "=", celdas())));
+          H.forEach(function (f, h) {
+            var fu = linItsM(renombrar(f, N.u)), fv = linItsM(renombrar(f, N.v)), ls = [], ca = pa ? COLOR_PROD_M : COLOR_SUMA_M;
+            if (!esLetraEV(f)) {
+              if (op.detallar && b) {
+                ls.push([linItsM([].concat.apply([], f.map(function (t) { return [{ v: pa + N.u[t.v], k: t.k }, { v: pb + N.v[t.v], k: t.k }]; }))), nota(f.every(function (t) { return frUno(frAbs(t.k)); }) ? "Quitar los paréntesis" : "Aplicar la distributiva", COLOR_TRAS_M)]);
+              }
+              ls.push([(pa ? [TF(pa, ca)] : []).concat(par(fu), b ? [TF(" + ")].concat(pb ? [TF(pb, ca)] : [], par(fv)) : []),
+                nota(!b ? "Sacar factor común " + pa : pa ? "Agrupar y sacar α y β" : "Agrupar lo de u y lo de v", ca)]);
+            }
+            var cero0 = [TF((pa ? pa + " · " : "")), TF("0", cE)].concat(b ? [TF(" + " + (pb ? pb + " · " : "")), TF("0", cE)] : []);
+            ls.push([cero0.concat([TF(" = 0"), MarcaF(true)]), nota(b ? "u y v cumplen la condición" : "u cumple la condición", cE)]);
+            // (como texto: los corchetes del factor común van del otro lado del =)
+            var fi = linItsM(f), solo = fi.every(function (t) { return typeof t.t === "string"; });
+            L.push(seccion(LnF(solo ? fi.map(function (t) { return t.t; }).join("") : fi, "=", conSuma(f, cada), h ? null : nota("Reemplazar en " + (H.length > 1 ? "las condiciones" : "la condición"), TINTA))));
+            ls.forEach(function (q) { L.push(LnF(null, "=", q[0], q[1])); });
+          });
+        } else {
+          var env = function (x) { return r.que === "pol" ? [TF("(")].concat(x, [TF(")")]) : x; };
+          L.push(seccion(LnF(izq, "=", (pa ? [TF(pa + " · ")] : []).concat(env(gen(N.u)), b ? [TF(" + " + (pb ? pb + " · " : ""))].concat(env(gen(N.v))) : []))));
+          if (pa) L.push(LnF(null, "=", b ? env(gen(N.u, pa)).concat([TF(" + ")], env(gen(N.v, pb))) : gen(N.u, pa), nota("Multiplicar por " + (b ? "cada escalar" : "el escalar"), COLOR_PROD_M)));
+          if (b) L.push(LnF(null, "=", celdas(cE), nota("Sumar y agrupar", cE)));
+          L.push(suelta([TF("Tiene la forma de los vectores de " + S + ", con ")].concat(lista(l.map(function (n) { return [TF(n + " = ")].concat(cada(n)); })), [TF(" "), MarcaF(true)])));
+        }
+        L.push(suelta(izq.concat([TF(" ∈ " + S)])));
+      }
+      if (op.metodoSub === "junto") {
+        presentar("La combinación lineal. Sean α, β ∈ ℝ, ");
+        probar([TF("α · "), nom(r, vu), TF(" + β · "), nom(r, vv)], "α", "β", true);
+      } else {
+        presentar("La suma. Sean ");
+        probar(sumaUV(r), "", "", true);
+        L.push(suelta([TF(k++ + ") El producto por un escalar. Sean α ∈ ℝ y "), nom(r, vu), TF(" el mismo vector de antes:")]));
+        probar([TF("α · "), nom(r, vu)], "α", "", false);
+      }
+    }
+    function geometricaSub(r) {
+      if (!r.es) {
+        var a = afinEV(r);
+        return a && a.que && a.que !== "punto" ? [TF(a.que === "recta" ? "una recta que no pasa por el origen" : "un plano que no pasa por el origen")] : null;
+      }
+      if (!r.rango) return [TF("solo el origen")];
+      if (r.rango === r.dim) return [TF("todo el " + (r.dim === 2 ? "plano" : "espacio"))];
+      return r.rango === 1 ? [TF("la recta que pasa por el origen con la dirección de ")].concat(valor(r, r.V[0].c))
+        : [TF("el plano que pasa por el origen y contiene a ")].concat(valor(r, r.V[0].c), [TF(" y ")], valor(r, r.V[1].c));
+    }
+    // una base de S: despejar, separar lo de cada letra libre y sacarla como factor
+    function baseDeSub(r, L, sola) {
+      var S = r.nombre, unaCond = r.tipoS === "cond" && r.conds.length === 1;
+      if (sola) cambiosEscritos(r, L); else L.push(suelta([TF("Una base de " + S + ":", GUIA)]));
+      if (sola && r.conv) L.push(suelta([TF("Con condiciones sobre las componentes: " + S + " = {")].concat(generico(r, r.cs), r.conds.length ? [TF(" / ")].concat(condsIts(r.conds)) : [], [TF("}")])));
+      if (unaCond) {
+        var c = r.conds[0], d0 = r.despejada;
+        if (!(esLetraEV(c.izq) && c.izq[0].v === d0)) {
+          L.push(suelta([TF("Se despeja " + d0 + " de la condición: ")].concat(condIts(c), [{ flecha: 2.2 }, TF(d0 + " = ")], linItsM(r.val[r.cs.indexOf(d0)]))));
+        }
+      } else if (r.tipoS === "cond" && r.conds.length) {
+        L.push(suelta([TF("Se resuelve el sistema que forman las condiciones:")]));
+        desarrolloSistema({ vars: r.cs, M: r.conds.map(function (q) { return r.cs.map(function (n) { return coefEV(q.f, n); }).concat([fr(0)]); }), ordenado: true, color: r.color },
+          Object.assign({}, op, { sinSol: true, verificar: false, parametros: "incognitas" }), P).forEach(function (l) { L.push(l); });
+      }
+      if (!r.rango) {
+        L.push(suelta([TF("El único vector de " + S + " es el nulo, y ningún conjunto que lo contenga es L.I.")]));
+        L.push(caja(r, [TF("dim " + S + " = 0")]));
+        return L;
+      }
+      var n = r.libres.length, env = function (x) { return r.que === "pol" && n > 1 ? [TF("(")].concat(x, [TF(")")]) : x; };
+      L.push(suelta([TF("Todo vector de " + S + " se puede escribir así:")]));
+      L.push(seccion(LnF(r.tipoS === "cond" ? generico(r, r.cs) : [nom(r, vu)], "=", valorLin(r, r.val))));
+      if (n > 1) L.push(LnF(null, "=", unir(r.libres.map(function (v) {
+        return env(valorLin(r, r.val.map(function (f) { return f.filter(function (t) { return t.v === v; }); })));
+      }), " + "), nota("Separar lo que tiene cada letra", COLOR_SUMA_M)));
+      L.push(LnF(null, "=", unir(r.libres.map(function (v, i) { return [TF(v, cE), TF(" · ")].concat(factor(r, r.gens[i])); }), " + "), nota("Sacar cada letra como factor", cE)));
+      r.gens.forEach(function (g, i) {
+        if (r.multiplos[i] > 1) L.push(suelta([TF("Para no tener fracciones, se puede tomar " + r.multiplos[i] + " · ")].concat(factor(r, g), [TF(" = ")], valor(r, r.todosV[i].c), [TF(".")])));
+      });
+      var T = r.todosV, d = conVectoresEV(Object.assign({}, r), T);
+      L.push(suelta([TF(n > 1 ? "Los vectores " : "El vector ")].concat(lista(T.map(function (v) { return [nom(r, v), TF(" = ")].concat(valor(r, v.c)); })), [TF((n > 1 ? " generan a " : " genera a ") + S + ".")])));
+      var comp = r.libres.every(function (v) { return r.val.some(function (f) { return esLetraEV(f) && f[0].v === v; }); });
+      if (n === 1) L.push(suelta([TF("Como es uno solo y no es el nulo, es L.I.")]));
+      else if (n === 2 && d.rango === 2) L.push(suelta([TF("Son dos y ninguno es múltiplo del otro: son L.I.")]));
+      else if (comp) L.push(suelta([TF("Son L.I.: " + listaM(r.libres) + " son componentes del vector que se forma, así que solo da el nulo si " + r.libres.join(" = ") + " = 0.")]));
+      else {
+        dependencia(d, L);
+        L.push(suelta([TF(d.rango === n ? "La única solución es la trivial: son L.I." : "Son L.D.: se quitan los de las incógnitas libres, que son combinaciones lineales de los otros.")]));
+      }
+      L.push(caja(r, baseEscrita(r, S === "B" ? "C" : "B").concat([TF(" es una base de " + S)])));
+      L.push(caja(r, [TF("dim " + S + " = " + r.rango)]));
+      return L;
+    }
     // las coordenadas (LIN) de un vector que cumple las condiciones: las últimas,
     // despejadas en función de las primeras
     function despejadas(r, cond, cs, B) {
@@ -30622,8 +31270,15 @@
     function pedido(r) {
       var con = function (l) { return lista(l.map(function (v) { return [nom(r, v), TF(" = ")].concat(valor(r, v.c)); })); }, uno = r.W.length < 2;
       if (tipo === "combLineal") return [TF("Determinar si ")].concat(con(r.W), [TF(uno ? " es combinación lineal de " : " son combinaciones lineales de ")], con(r.V));
+      if (tipo === "subEspacios") return [TF("Determinar si ")].concat(subDado(r), [TF(" es un subespacio de ")], espacio(r), op.conBase ? [TF(" y, si lo es, hallar una base y su dimensión")] : []);
+      if (r.esSub) return [TF("Hallar una base y la dimensión de ")].concat(subDado(r));
       var A = [TF(r.nombre + " = {")].concat(unir(r.V.map(function (v) { return valor(r, v.c); }), ", "), [TF("}")]);
       if (tipo === "depLineal") return [TF("Determinar si es linealmente independiente o dependiente el conjunto ")].concat(A);
+      if (tipo === "baseDim") {
+        var gen = [TF("una base y la dimensión del subespacio generado por ")];
+        return (op.pide === "gen" ? [TF("Hallar ")].concat(gen, A) : [TF("Determinar si ")].concat(A, [TF(" es base de ")], espacio(r), op.pide === "base" ? [] : [TF(" y hallar una base y la dimensión de Gen(" + r.nombre + ")")]))
+          .concat(r.W.length ? [TF(", y las coordenadas de ")].concat(con(r.W), [TF(" en esa base")]) : []);
+      }
       return [TF("Hallar el subespacio generado por ")].concat(A, r.W.length ? [TF(" y determinar si ")].concat(con(r.W), [TF(uno ? " pertenece a él" : " pertenecen a él")]) : []);
     }
     return { resolucion: function (r) { return res[tipo](r); }, pedido: pedido, dato: function () { return []; } };
@@ -30686,7 +31341,7 @@
       }
     });
     if (op.verSubespacio && r.rango && r.rango < r.dim) {
-      var nombre = "Gen(" + (r.conjunto ? r.nombre : r.V.map(function (v) { return flechaPL(v.n); }).join(", ")) + ")", cG = r.conjunto ? r.color : GUIA;
+      var nombre = r.esSub ? r.nombre : "Gen(" + (r.conjunto ? r.nombre : r.V.map(function (v) { return flechaPL(v.n); }).join(", ")) + ")", cG = r.conjunto ? r.color : GUIA;
       if (r.rango === 1) G.rectas.push({ p: O, u: base[0], color: cG, its: [TF(nombre, cG)] });
       else {
         G.ajustado = true;
@@ -30694,6 +31349,178 @@
       }
     }
     return G;
+  }
+  // las soluciones de condiciones lineales con =: { que, p: un punto, us: direcciones }
+  function afinEV(r) {
+    var N = function (k) { return k.n / k.d; };
+    if (r.tipoS === "forma") {
+      var d = conVectoresEV({ m: r.m }, r.gens.map(function (g) { return { c: g }; }));
+      return { que: ["punto", "recta", "plano"][d.rango], p: r.c0.map(N), us: d.pivotes.map(function (j) { return r.gens[j].map(N); }) };
+    }
+    if (!r.conds.length || r.conds.some(function (c) { return c.rel !== "=" || !esLinEV(c.f); })) return null;
+    var e = escalonarM(r.conds.map(function (c) { return r.cs.map(function (n) { return coefEV(c.f, n); }).concat([frNeg(coefEV(c.f, ""))]); }), r.m, false, false);
+    if (e.absurda !== undefined) return { vacio: true };
+    var p = rangoM(r.m).map(function () { return 0; }), libres = rangoM(r.m).filter(function (j) { return e.pivotes.indexOf(j) < 0; });
+    e.pivotes.forEach(function (j, i) { p[j] = N(e.mat[i][r.m]); });
+    return { que: ["punto", "recta", "plano"][libres.length], p: p, us: libres.map(function (j) {
+      var u = p.map(function () { return 0; });
+      u[j] = 1;
+      e.pivotes.forEach(function (q, i) { u[q] = -N(e.mat[i][j]); });
+      return u;
+    }) };
+  }
+  // un punto, una recta o un plano, para dibujarGraficoV
+  function ponerAfinEV(G, a, its, color, nombre) {
+    if (a.que === "punto") { G.marcas.push({ p: a.p, its: its, color: color }); return; }
+    if (a.que === "recta") { G.rectas.push({ p: a.p, u: a.us[0], color: color, its: its }); return; }
+    if (a.que !== "plano" || G.dim < 3) return;
+    var n = cruzS(a.us[0], a.us[1]), l = normaS(n);
+    n = n.map(function (x) { return x / l; });
+    G.ajustado = true;
+    G.sis = { dim: 3, ecs: [{ n: n, d: prodS(n, a.p), color: color, nula: false, igual: 0, nombre: nombre, its: [] }], sol: { que: "nada" }, color: color, cortes: false, interes: G.interes };
+  }
+  // Subespacios vectoriales: S en el plano o en el espacio y, si no lo es, los vectores
+  // del contraejemplo
+  function graficoSE(op, r) {
+    var N = function (c) { return c.map(function (x) { return x.n / x.d; }); }, O = rangoM(r.dim).map(function () { return 0; }), c = r.color, its = [TF(r.nombre, c)], G = [];
+    G.dim = r.dim; G.versores = []; G.arcos = []; G.lineas = []; G.marcas = []; G.rectas = []; G.interes = [O];
+    if (r.es) {
+      r.V.forEach(function (v) { G.interes.push(N(v.c), N(v.c).map(function (x) { return -x; })); });
+      if (r.rango < r.dim) ponerAfinEV(G, { que: ["punto", "recta", "plano"][r.rango], p: O, us: r.V.map(function (v) { return N(v.c); }) }, its, c, r.nombre);
+      return G;
+    }
+    var F = r.falla, flecha = function (v, t, color) {
+      G.interes.push(v);
+      G.versores.push({ o: O, v: v, its: t, color: color, comun: true });
+    };
+    if (F.u) {
+      var pal = COLORES.filter(function (x) { return x !== c && x !== COLOR_MAL; }), u = N(F.u), T = function (t, k) { return [TF(t, k)]; };
+      flecha(u, T(flechaPL("u"), pal[0]), pal[0]);
+      if (F.que === "suma") {
+        var v = N(F.v), w = masS(u, v);
+        flecha(v, T(flechaPL("v"), pal[1]), pal[1]);
+        if (normaS(w) > 1e-9) flecha(w, T(flechaPL("u") + " + " + flechaPL("v"), COLOR_MAL), COLOR_MAL);
+        G.lineas.push([u, w], [v, w]);
+      } else {
+        var menos = F.k.n === -F.k.d;
+        flecha(u.map(function (x) { return x * F.k.n / F.k.d; }), (menos ? T("−", COLOR_MAL) : piezasM(op).num(F.k, COLOR_MAL)).concat(T(flechaPL("u"), COLOR_MAL)), COLOR_MAL);
+      }
+    }
+    var a = afinEV(r);
+    if (a) {
+      if (a.vacio) return G;
+      G.interes.push(a.p);
+      a.us.forEach(function (d) { G.interes.push(masS(a.p, d), masS(a.p, d, -1)); });
+      ponerAfinEV(G, a, its, c, r.nombre);
+      return G;
+    }
+    if (r.dim === 3) {
+      // x · y = 0: los planos x = 0 e y = 0
+      var q = r.conds[0];
+      if (r.conds.length === 1 && q.rel === "=" && q.f.length === 1) {
+        G.ajustado = true;
+        G.sis = { dim: 3, sol: { que: "nada" }, color: c, cortes: false, interes: G.interes, ecs: Object.keys(q.f[0].m).map(function (n, i) {
+          return { n: r.cs.map(function (x) { return x === n ? 1 : 0; }), d: 0, color: c, nula: false, igual: i, nombre: n + " = 0", its: [] };
+        }) };
+      }
+      return G;
+    }
+    // (dónde corta a los ejes, para que se vea)
+    r.conds.forEach(function (q) {
+      if (!esLinEV(q.f)) { G.interes.push([2, 2], [-2, -2]); return; }
+      var k = -decEV(coefEV(q.f, ""));
+      r.cs.forEach(function (n, i) { var x = decEV(coefEV(q.f, n)), p = [0, 0]; if (x) { p[i] = k / x; if (Math.abs(p[i]) < 20) G.interes.push(p); } });
+    });
+    G.interes.push([2, 2], [-2, -2]);
+    G.fondo = function (zona, K) { fondoSE(r, zona, K); };
+    return G;
+  }
+  // S en el plano: una región sombreada, o la curva de una condición que no es lineal
+  function fondoSE(r, zona, K) {
+    var c = r.color, a = zona[0], b = zona[1], DES = /[<>≤≥]/;
+    var lin = r.conds.filter(function (q) { return esLinEV(q.f); }), pol = [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]];
+    // n · p ≤ d (signo 1) o ≥ d (signo −1)
+    var dato = function (q) { return { n: r.cs.map(function (x) { return decEV(coefEV(q.f, x)); }), d: -decEV(coefEV(q.f, "")), s: /[<≤]/.test(q.rel) ? 1 : -1 }; };
+    var etiqueta = function (p) { K.etiquetas.push({ p: K.H(p), its: [TF(r.nombre, c)], color: c, grande: true, paso: pasoActual }); };
+    if (lin.length === r.conds.length) {
+      var igual = lin.filter(function (q) { return q.rel === "="; });
+      lin.forEach(function (q) { var e = dato(q); if (DES.test(q.rel) && pol.length) pol = cortarPolS(pol, e.n, e.d, e.s); });
+      if (pol.length < 3) return;
+      if (!igual.length) {
+        K.agregar(trazo(pol.concat([pol[0]]).map(K.H), { strokeColor: "transparent", backgroundColor: c, strokeWidth: 1, opacity: 25 }));
+        etiqueta(pol.reduce(function (s, p) { return masS(s, p, 1 / pol.length); }, [0, 0]));
+      }
+      lin.forEach(function (q) {
+        var e = dato(q), l2 = prodS(e.n, e.n);
+        if (!l2) return;
+        var t = tramoSis({ p: e.n.map(function (x) { return x * e.d / l2; }), u: [-e.n[1], e.n[0]] }, a, b);
+        // solo la parte que está en el borde de la región
+        lin.forEach(function (o) {
+          if (!t || o === q || !DES.test(o.rel)) return;
+          var g = dato(o), f = t.map(function (p) { return (prodS(g.n, p) - g.d) * g.s; });
+          if (Math.max(f[0], f[1]) < 1e-9) return;
+          if (Math.min(f[0], f[1]) > -1e-9) { t = null; return; }
+          var m = masS(t[0], masS(t[1], t[0], -1), f[0] / (f[0] - f[1]));
+          t = f[0] > 0 ? [m, t[1]] : [t[0], m];
+        });
+        if (!t) return;
+        K.seg(t[0], t[1], { strokeColor: c, strokeWidth: 2.5, strokeStyle: /[<>≠]/.test(q.rel) ? "dashed" : "solid" }, 3);
+        if (q === igual[0]) etiqueta(masS(t[0], masS(t[1], t[0], -1), 0.85));
+      });
+      return;
+    }
+    r.conds.forEach(function (q) {
+      var ls = curvaEV(function (x, y) {
+        return q.f.reduce(function (s, t) { return s + decEV(t.k) * Math.pow(x, t.m[r.cs[0]] || 0) * Math.pow(y, t.m[r.cs[1]] || 0); }, 0);
+      }, a, b), larga = null;
+      ls.forEach(function (l) {
+        K.agregar(trazo(l.map(K.H), { strokeColor: c, strokeWidth: 2.5, strokeStyle: /[<>≠]/.test(q.rel) ? "dashed" : "solid" }));
+        l.forEach(function (p, i) { if (i) K.marcar(K.H(l[i - 1]), K.H(p), 3); });
+        if (!larga || l.length > larga.length) larga = l;
+      });
+      if (larga && q.rel === "=" && r.conds.length === 1) etiqueta(larga[Math.floor(larga.length * 0.9)]);
+    });
+  }
+  // f(x, y) = 0 en la zona: se busca en cada cuadradito y se unen los segmentos
+  function curvaEV(f, a, b) {
+    var n = 71, dx = (b[0] - a[0]) / n, dy = (b[1] - a[1]) / n, segs = [], ls = [];
+    var V = rangoM(n + 1).map(function (i) { return rangoM(n + 1).map(function (j) { return f(a[0] + i * dx, a[1] + j * dy) || 1e-12; }); });
+    rangoM(n).forEach(function (i) {
+      rangoM(n).forEach(function (j) {
+        var c = [];
+        [[i, j, i + 1, j], [i + 1, j, i + 1, j + 1], [i, j + 1, i + 1, j + 1], [i, j, i, j + 1]].forEach(function (q) {
+          var u = V[q[0]][q[1]], v = V[q[2]][q[3]], t = u / (u - v);
+          if (u * v < 0) c.push({ k: q.join(), p: [a[0] + (q[0] + t * (q[2] - q[0])) * dx, a[1] + (q[1] + t * (q[3] - q[1])) * dy] });
+        });
+        for (var h = 0; h + 1 < c.length; h += 2) segs.push([c[h], c[h + 1]]);
+      });
+    });
+    while (segs.length) {
+      var l = segs.pop(), sigue = true;
+      while (sigue) {
+        sigue = false;
+        for (var s = 0; s < segs.length && !sigue; s++) {
+          var g = segs[s], ini = l[0].k, fin = l[l.length - 1].k;
+          sigue = true;
+          if (g[0].k === fin) l.push(g[1]);
+          else if (g[1].k === fin) l.push(g[0]);
+          else if (g[0].k === ini) l.unshift(g[1]);
+          else if (g[1].k === ini) l.unshift(g[0]);
+          else sigue = false;
+          if (sigue) segs.splice(s, 1);
+        }
+      }
+      if (l.length > 2) ls.push(l.map(function (q) { return q.p; }));
+    }
+    return ls;
+  }
+  // (el plano S, que no se vea de canto)
+  function vistaSE(r) {
+    if (r.dim !== 3) return null;
+    var a = r.es ? null : afinEV(r);
+    if (r.es ? r.rango !== 2 : !a || a.que !== "plano") return null;
+    var us = r.es ? r.V.map(function (v) { return v.c.map(decEV); }) : a.us;
+    return vistaPlano({ n: cruzS(us[0], us[1]).map(function (x) { return [{ c: { n: x, d: 1 }, m: 1 }]; }) });
   }
   function opGraficoEV(op) {
     return Object.assign({}, op, { coordenadas: false, componentes: false, fijos: false, guias: op.guiasEV ? "camino" : "no", suma: "no", sombra: false });
@@ -30765,6 +31592,28 @@
         if (dificultad === "facil") return [f(vectores(2, 2, 2, 6)), f(vectores(2, 2, 1, 5)), f(vectores(3, 2, 2, 4))];
         if (dificultad === "media") return [f(vectores(2, 3, 2, 5)), f(vectores(3, 3, azar.elegir([2, 3]), 4))];
         return [f(vectores(3, me, azar.elegir([2, 3]), 3), null, esc), f(vectores(3, 4, azar.elegir([2, 3]), 3))];
+      }
+      // un conjunto escrito con sus condiciones
+      var s = function (t) { return { nombre: "STUW"[i], texto: t.replace(/-/g, "−"), color: COLORES[[0, 2, 4, 5][i++ % 4]] }; };
+      // 2x − 3y + z = 0, con coeficientes distintos de 0
+      var ec = function (cs, d) {
+        return cs.map(function (c, k) { var n = k === 0 ? azar.entero(1, 3) : n0(3), a = Math.abs(n); return (k ? (n < 0 ? " − " : " + ") : "") + (a === 1 ? "" : a) + c; }).join("") + " = " + (d || 0);
+      };
+      if (tipo === "baseDim") {
+        if (dificultad === "facil") return [f(vectores(2, 2, azar.elegir([1, 2]), 5)), f(vectores(3, 2, 2, 4))];
+        if (dificultad === "media") return [f(vectores(3, 3, azar.elegir([2, 3]), 3)), s("(x; y; z) / " + ec(["x", "y", "z"]))];
+        return [moneda() ? f(vectores(4, 3, azar.elegir([2, 3]), 3)) : f(vectores(3, me, 2, 3), null, esc),
+          s(moneda() ? "(x; y; z) / " + ec(["x", "y"]) + ", " + ec(["y", "z"]) : "(x₁; x₂; x₃; x₄) / " + ec(["x₁", "x₂", "x₃", "x₄"]))];
+      }
+      if (tipo === "subEspacios") {
+        var a = n0(4), b = n0(4), y = function (n) { return n === 1 ? "x" : n === -1 ? "−x" : n + "x"; }, mas = function (n) { return (n < 0 ? " − " : " + ") + Math.abs(n); };
+        if (dificultad === "facil") return [s("(x; y) / y = " + y(a)), s(azar.elegir(["(x; y) / y = " + y(a) + mas(b), "(x; y) / y " + azar.elegir(["≥", "≤"]) + " 0", "(x; y) / x " + azar.elegir(["≥", "≤"]) + " 0", "(x; " + b + ")"]))];
+        if (dificultad === "media") {
+          return [s(moneda() ? "(x; y; z) / " + ec(["x", "y", "z"]) : azar.elegir(["(a; b; a" + (a < 0 ? " − " : " + ") + (Math.abs(a) === 1 ? "" : Math.abs(a)) + "b)", "(a; a + b; b)", "(a; " + a + "a; b)"])),
+            s(azar.elegir(["(x; y; z) / " + ec(["x", "y", "z"], b), "(x; " + b + "; y)", "(x; y; z) / x · y = 0", "(x; y; z) / y · z = 0", "(x; y; z) / z ≥ 0"]))];
+        }
+        return [s(azar.elegir(["[a b; c d] / " + ec(["a", "d"]), "[a b; b " + a + "a]", "a + bx + cx² / " + ec(["a", "b", "c"]), "(x; y; z) / " + ec(["x", "y"]) + ", " + ec(["y", "z"])])),
+          s(azar.elegir(["(x; y) / y = x²", "(x; y) / x · y = 0", "(x; y) / x ≥ 0, y ≥ 0", "[" + b + " a; b " + b + "]", "a + bx + cx² / " + ec(["a", "b"], b)]))];
       }
       if (dificultad === "facil") return [f(vectores(1, 2, 1, 5)), f(vectores(2, 2, azar.elegir([1, 2]), 4))];
       if (dificultad === "media") {
@@ -32153,7 +33002,7 @@
   // contenido: claves que "Restablecer" no toca (lo que se grafica, no el aspecto).
   // lo común a los tres generadores de espacios vectoriales
   function especEV(tipo, x) {
-    var gen = tipo === "subGenerado", g = {
+    var gen = tipo === "subGenerado", sub = tipo === "subEspacios", bd = tipo === "baseDim", g = {
       titulo: x.titulo,
       dibujo: "cálculo", femenino: false,
       clave: x.clave,
@@ -32166,14 +33015,15 @@
         colorResultado: true, tamTexto: "M", fuente: "normal",
         semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       }, gen ? { coordenadasEV: "xyz", forma: true, geometrica: true } : { clasificar: true, parametros: "letras" },
-        tipo === "combLineal" ? { verificar: true, sumandos: true } : tipo === "depLineal" ? { relacion: true, propiedades: true } : {}),
-      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+        tipo === "combLineal" ? { verificar: true, sumandos: true } : tipo === "depLineal" ? { relacion: true, propiedades: true }
+          : bd ? { pide: "ambas", criterio: "dimension", coordenadasEV: "xyz" } : sub ? { metodoSub: "separado", geometrica: true, conBase: false } : {}),
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"].concat(bd ? ["pide", "criterio"] : sub ? ["metodoSub", "conBase"] : []),
       aleatorio: aleatorioEV(tipo),
       agregarFila: x.agregarFila,
       placeholder: x.placeholder,
-      simbolos: [["( ; )", "(; )", "Vector de ℝ²: componentes separadas con punto y coma"], ["( ; ; )", "(; ; )", "Vector de ℝ³"],
-        ["[ ]", "[ ; ]", "Matriz: elementos separados con espacios y filas con punto y coma, [1 3; 8 1]"], ["x²", "x²", "Para los polinomios: 1 − x + 2x² (también x^2)"]].concat(x.simbolos),
-      ayuda: x.ayuda + "Los vectores pueden ser de ℝ² a ℝ⁶, (1; 2; 3); matrices, [1 3; 8 1], con los elementos separados con espacios y las filas con punto y coma; o polinomios, 1 − x + 2x². " +
+      simbolos: (sub ? [] : [["( ; )", "(; )", "Vector de ℝ²: componentes separadas con punto y coma"], ["( ; ; )", "(; ; )", "Vector de ℝ³"],
+        ["[ ]", "[ ; ]", "Matriz: elementos separados con espacios y filas con punto y coma, [1 3; 8 1]"], ["x²", "x²", "Para los polinomios: 1 − x + 2x² (también x^2)"]]).concat(x.simbolos),
+      ayuda: sub ? x.ayuda : x.ayuda + "Los vectores pueden ser de ℝ² a ℝ⁶, (1; 2; 3); matrices, [1 3; 8 1], con los elementos separados con espacios y las filas con punto y coma; o polinomios, 1 − x + 2x². " +
         "Los números son enteros, fracciones o decimales. En ℝ² y ℝ³ se dibuja el gráfico. Seleccioná un cálculo ya insertado para editarlo.",
       erroresFila: erroresEV(tipo),
       posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 250 }; },
@@ -32182,7 +33032,7 @@
         var tam = Object.keys(TAMANOS).map(function (k) { return [k, k]; });
         ui.chk("Dibujar el gráfico (en ℝ² y ℝ³)", "grafico", true);
         if (op.grafico) {
-          ui.chk("La recta o el plano que generan", "verSubespacio");
+          if (!sub) ui.chk("La recta o el plano que generan", "verSubespacio");
           if (tipo === "combLineal") ui.chk("Los sumandos de la combinación lineal", "sumandos");
           ui.chk("Líneas de trazos hasta los ejes", "guiasEV");
           ui.seg("Tamaño del gráfico", "tamGrafico", [["chico", "Chico"], ["medio", "Medio"], ["grande", "Grande"]]);
@@ -32202,16 +33052,25 @@
           ui.chk("Si es L.D., escribir un vector con los otros", "relacion");
           ui.chk("Decir si se podía ver con una propiedad", "propiedades");
         }
+        if (bd) {
+          ui.seg("Con un conjunto", "pide", [["ambas", "¿Es base? y Gen(A)"], ["base", "¿Es base?", "Solo si es base de todo el espacio"], ["gen", "Base de Gen(A)", "Una base y la dimensión del subespacio que genera"]], true);
+          ui.seg("Para ver si es base", "criterio", [["dimension", "Con la dimensión", "n vectores L.I. en un espacio de dimensión n"], ["definicion", "Por la definición", "Genera todo el espacio y es L.I."]], true);
+        }
+        if (sub) {
+          ui.seg("Demostración", "metodoSub", [["separado", "Suma y producto", "El vector nulo, la suma y el producto por un escalar"], ["junto", "α · u + β · v", "La condición necesaria y suficiente: toda combinación lineal está en S"]], true);
+          ui.chk("Interpretación geométrica (en ℝ² y ℝ³)", "geometrica");
+          ui.chk("Hallar también una base y la dimensión", "conBase");
+        }
         if (gen) {
           ui.chk("Escribir la forma de los vectores", "forma");
           ui.chk("Interpretación geométrica (en ℝ² y ℝ³)", "geometrica");
           ui.seg("Coordenadas", "coordenadasEV", [["xyz", "x, y, z"], ["sub", "x₁, x₂, x₃"]]);
-        } else {
+        } else if (!sub || op.conBase) {
           ui.chk("Clasificar el sistema con los rangos", "clasificar");
-          ui.seg("Infinitas soluciones", "parametros", [["letras", "Con parámetros t, s", "α₂ = t, con t ∈ ℝ"], ["incognitas", "Con las incógnitas libres", "α₂ ∈ ℝ"]], true);
+          if (!sub) ui.seg("Infinitas soluciones", "parametros", [["letras", "Con parámetros t, s", "α₂ = t, con t ∈ ℝ"], ["incognitas", "Con las incógnitas libres", "α₂ ∈ ℝ"]], true);
         }
-        ui.chk("Intercambiar filas para tener un 1 de pivote", "pivoteUno");
-        ui.seg("Escalares", "escalares", [["griegas", "α₁, α₂"], ["letras", "a, b, c"]]);
+        if (!sub || op.conBase) ui.chk("Intercambiar filas para tener un 1 de pivote", "pivoteUno");
+        if (!sub) ui.seg("Escalares", "escalares", [["griegas", "α₁, α₂"], ["letras", "a, b, c"]]);
         ui.chk(x.numerar, "numerar");
         ui.chk("Escribir las cuentas intermedias", "detallar");
         ui.chk("Escribir qué se hace en cada paso", "notas");
@@ -34185,6 +35044,34 @@
         "Con una flecha se averigua además si un vector pertenece al subespacio: (1; 2; 3) → (2; 4; 6). ",
     }),
 
+    baseDim: especEV("baseDim", {
+      titulo: "Base y dimensión",
+      clave: "pizarra-generador-base-dimension",
+      filas: [{ nombre: "A", texto: "(1; 1), (3; 1)", color: COLORES[0] }, { nombre: "S", texto: "(x; y; z) / 2x − 3y + 5z = 0", color: COLORES[2] }],
+      agregarFila: "+ Conjunto",
+      numerar: "Numerar los conjuntos (a), b), c)...)",
+      nombreFila: { porDefecto: NOMBRE_CONJ_EV, titulo: "Nombre del conjunto o del subespacio: A, B, S..." },
+      placeholder: "Ej: (1; 1), (3; 1)   o   (x; y; z) / x + y = z",
+      simbolos: [["→", " → ", "Después de la flecha, un vector para hallar sus coordenadas en la base"], ["/", " / ", "Separa la forma de los vectores de las condiciones: (x; y; z) / x + y = z"]],
+      ayuda: "Cada fila es un conjunto de vectores, (1; 1), (3; 1), para ver si es base del espacio y hallar una base de lo que genera; o un subespacio dado por sus condiciones, " +
+        "(x; y; z) / x + y = 0, y − z = 0, o por la forma de sus vectores, (a; a + b; b), [0 a; b 0]. Con una flecha se buscan las coordenadas de un vector: (1; 1), (3; 1) → (5; 3). ",
+    }),
+
+    subEspacios: especEV("subEspacios", {
+      titulo: "Subespacios vectoriales",
+      clave: "pizarra-generador-subespacios",
+      filas: [{ nombre: "S", texto: "(x; y; z) / z = x + y", color: COLORES[0] }],
+      agregarFila: "+ Conjunto",
+      numerar: "Numerar los conjuntos (a), b), c)...)",
+      nombreFila: { porDefecto: function (i) { return "STUWVHABCD"[(i || 0) % 10]; }, titulo: "Nombre del conjunto: S, T, W..." },
+      placeholder: "Ej: (x; y; z) / z = x + y   o   (x; 1; 1)",
+      simbolos: [["/", " / ", "Separa la forma de los vectores de las condiciones"], ["≥", " ≥ ", "Mayor o igual (también >=)"], ["≤", " ≤ ", "Menor o igual (también <=)"], ["·", " · ", "Producto de dos componentes: x · y = 0"],
+        ["x²", "²", "Cuadrado (también x^2)"], ["x₁", "x₁", "Componentes con subíndice (también x1)"], ["[ ]", "[ ; ]", "Matriz: elementos separados con espacios y filas con punto y coma, [0 a; b 0]"]],
+      ayuda: "Cada fila es un conjunto, con la forma de sus vectores y, después de una barra entre espacios, las condiciones separadas con comas: (x; y; z) / x + y = 0, y − z = 0. " +
+        "En ℝ² y ℝ³ alcanza con las condiciones: y = 2x, x₁ · x₂ = 0, y ≥ 0. También solo la forma: (x; x; x), (x; 1; 1), matrices [0 a; b 0] o polinomios a + bx + cx² / a + b = 0. " +
+        "Si es un subespacio, se demuestra; si no, se muestra que falta el vector nulo o se busca un contraejemplo. En ℝ² y ℝ³ se dibuja el gráfico. Seleccioná un cálculo ya insertado para editarlo.",
+    }),
+
     ecMatriciales: {
       titulo: "Ecuaciones matriciales",
       dibujo: "ecuación", femenino: true,
@@ -34854,7 +35741,7 @@
       // (por su módulo y su dirección, sin ningún dato: es un vector del plano)
       hallarVectores: function (op) { var l = vectores(analizarHallar)(op); return l.length ? l : ["ℝ²"]; },
       ecRectas: conDim(analizarRectas), posRectas: conDim(analizarPosRectas), ecPlano: conDim(analizarPlanos),
-      combLineal: espacios(analizarCombLineal), depLineal: espacios(analizarDepLineal), subGenerado: espacios(analizarSubGenerado),
+      combLineal: espacios(analizarCombLineal), depLineal: espacios(analizarDepLineal), subGenerado: espacios(analizarSubGenerado), baseDim: espacios(analizarBaseDim), subEspacios: espacios(analizarSubEspacios),
       sistemas: sistemas, cramer: sistemas,
       matrices: matrices(analizarMatrices), cofactores: matrices(analizarCofactores), determinantes: matrices(analizarDeterminantes),
       propDeterminantes: matrices(analizarPropDet), rango: matrices(analizarRango), invertibles: matrices(analizarParametro),
@@ -35328,6 +36215,39 @@
         ej("Polinomios", "Tres que no alcanzan para generar todo P₂", fg(["1 − x, 5 + 3x − 2x², 1 + 3x − x²"])),
       ];
     })(),
+    baseDim: (function () {
+      function fb(filas, op) { return Object.assign({ filas: filas.map(function (t, i) { return { nombre: / \/ |[a-w]/.test(t) ? "STUW"[i] : "ABCD"[i], texto: t, color: COLORES[[0, 2, 4, 5][i % 4]] }; }) }, op || {}); }
+      return [
+        ej("Dos vectores del plano", "Uno es base de ℝ² y el otro no", fb(["(1; 1), (3; 1)", "(−2; 4), (3; −6)"])),
+        ej("Un solo vector", "No alcanza para generar el plano", fb(["(4; 3)"])),
+        ej("Tres vectores del plano", "Sobra uno: se quita para tener una base", fb(["(−1; 2), (4; 3), (2; 0)"])),
+        ej("Tres vectores independientes", "Son una base del espacio", fb(["(1; 1; 1), (1; 1; 0), (1; 0; 0)"])),
+        ej("Cuatro vectores que generan un plano", "Se quitan los dos que sobran", fb(["(1; 1; 2), (4; 2; 1), (3; 1; −1), (−1; 1; 5)"], { pide: "gen" })),
+        ej("Por la definición", "Primero si genera y después si es L.I.", fb(["(2; 1), (3; 0)"], { pide: "base", criterio: "definicion" })),
+        ej("Coordenadas en una base", "Los escalares de la combinación lineal", fb(["(1; 1), (3; 1) → (5; 3)"], { pide: "base" })),
+        ej("Subespacio con una condición", "Un plano: dimensión 2", fb(["(x₁; x₂; x₃) / 2x₁ − 3x₂ + 5x₃ = 0"])),
+        ej("Subespacio con dos condiciones", "Una recta: dimensión 1", fb(["(x; y; z) / x + y = 0, y − z = 0"])),
+        ej("Subespacio de cuatro componentes", "Tres vectores en la base", fb(["(x₁; x₂; x₃; x₄) / x₁ − x₂ − x₃ + x₄ = 0"])),
+        ej("Espacio de matrices", "La base canónica tiene cuatro matrices", fb(["[a b; c d]"])),
+        ej("Polinomios", "Tres que generan un subespacio de P₂", fb(["1 − x, 5 + 3x − 2x², 1 + 3x − x²"])),
+      ];
+    })(),
+    subEspacios: (function () {
+      function fs(filas, op) { return Object.assign({ filas: filas.map(function (t, i) { return { nombre: "STUW"[i], texto: t, color: COLORES[[0, 2, 4, 5][i % 4]] }; }) }, op || {}); }
+      return [
+        ej("Rectas del plano", "La que pasa por el origen es subespacio; la otra no", fs(["(x; y) / y = 2x", "(x; y) / y = −3x + 1"])),
+        ej("Un semiplano", "Falla el producto por un escalar", fs(["(x; y) / y ≥ 0"])),
+        ej("El primer cuadrante", "Dos condiciones a la vez", fs(["(x; y) / x ≥ 0, y ≥ 0"])),
+        ej("Una parábola", "Falla la suma", fs(["(x; y) / y = x²"])),
+        ej("Por la forma de sus vectores", "Una recta del espacio y otra que no pasa por el origen", fs(["(x; x; x)", "(x; 1; 1)"])),
+        ej("Un producto igual a 0", "Dos planos: falla la suma", fs(["(x₁; x₂; x₃) / x₁ · x₂ = 0"])),
+        ej("Un plano por el origen", "Con una base y la dimensión", fs(["(x₁; x₂; x₃) / x₃ = x₁ + x₂"], { conBase: true })),
+        ej("Dos condiciones", "La recta donde se cortan dos planos", fs(["(x; y; z) / x + y = 0, y − z = 0"], { conBase: true })),
+        ej("Con α · u + β · v", "La condición necesaria y suficiente, en un solo paso", fs(["(x; y; z) / y = x + z"], { metodoSub: "junto" })),
+        ej("Matrices", "Con ceros o con unos en la diagonal", fs(["[0 a; b 0]", "[1 a; b 1]"])),
+        ej("Polinomios", "Con una condición sobre los coeficientes", fs(["a + bx + cx² / a + b + c = 0"])),
+      ];
+    })(),
     ecMatriciales: (function () {
       function fe(A, B, ecs) {
         return { filas: filasEj([{ nombre: "A", texto: A }, { nombre: "B", texto: B }].concat(
@@ -35732,7 +36652,7 @@
   Object.keys(EJEMPLOS).forEach(function (k) { GEN[k].ejemplos = EJEMPLOS[k]; });
 
   // orden de las pestanas del panel (la primera es la que se abre por defecto)
-  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "sistemas", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias"];
+  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "sistemas", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "baseDim", "subEspacios", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias"];
   // nombre e icono (un simbolo) de cada generador en el menu desplegable
   // panel: titulo del panel cuando no es el nombre del item (los items solos
   // en su seccion no repiten el nombre de la seccion)
@@ -35785,6 +36705,8 @@
     combLineal: { nombre: "Combinación lineal", icono: "αu+βv" },
     depLineal: { nombre: "Dependencia lineal", panel: "Dependencia e independencia lineal", icono: "L.I." },
     subGenerado: { nombre: "Subespacio generado", icono: "Gen" },
+    baseDim: { nombre: "Base y dimensión", icono: "dim" },
+    subEspacios: { nombre: "Subespacios vectoriales", icono: "S⊂E" },
     grafos: { nombre: "Representación y grados", panel: "Grafos: representación y grados", icono: "G" },
     grafoMatrices: { nombre: "Matrices de adyacencia e incidencia", panel: "Matrices de un grafo", icono: "[01]" },
     grafoComplemento: { nombre: "Grafo completo y complemento", icono: "Kₙ" },
@@ -35810,7 +36732,7 @@
     { grupo: "Sistemas de ecuaciones", seccion: true, items: ["sistemas", "cramer"] },
     { grupo: "Vectores", seccion: true, items: ["vectores", "moduloVectores", "hallarVectores", "graficoVectores"] },
     { grupo: "Rectas y planos", seccion: true, items: ["ecRectas", "posRectas", "ecPlano"] },
-    { grupo: "Espacios vectoriales", seccion: true, items: ["combLineal", "depLineal", "subGenerado"] },
+    { grupo: "Espacios vectoriales", seccion: true, items: ["subEspacios", "combLineal", "depLineal", "subGenerado", "baseDim"] },
     { grupo: "Teoría de grafos", seccion: true, items: ["grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias"] },
     MENU_OTROS,
   ];
@@ -37558,7 +38480,7 @@
     graficoVectores: "Mano: arrastrar gira la cámara, la rueda acerca o aleja y con Mayús se desplaza (Escape: salir)",
     moduloVectores: "Mano: arrastrar gira la cámara, la rueda acerca o aleja y con Mayús se desplaza (Escape: salir)",
   };
-  TITULO_MANO.sistemas = TITULO_MANO.cramer = TITULO_MANO.ecRectas = TITULO_MANO.ecPlano = TITULO_MANO.posRectas = TITULO_MANO.combLineal = TITULO_MANO.depLineal = TITULO_MANO.subGenerado = TITULO_MANO.graficoVectores;
+  TITULO_MANO.sistemas = TITULO_MANO.cramer = TITULO_MANO.ecRectas = TITULO_MANO.ecPlano = TITULO_MANO.posRectas = TITULO_MANO.combLineal = TITULO_MANO.depLineal = TITULO_MANO.subGenerado = TITULO_MANO.baseDim = TITULO_MANO.subEspacios = TITULO_MANO.graficoVectores;
   function conCamara(tipo) { return tipo === "graficoVectores" || tipo === "moduloVectores" || variasCamaras(tipo); }
   function camaraLibre(tipo, op) { return op.perspectiva === "libre" && (tipo === "graficoVectores" || !!op.grafico); }
   // cual: el n.º de gráfico, en los que pueden tener varios (sin él, alguno)
