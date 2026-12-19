@@ -423,11 +423,13 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   Con dimensiones hasta 3, los cinco dibujan el dominio y el codominio uno al lado del otro (`graficoAL`), con cada
   vector y su imagen del mismo color; en el espacio, cada gráfico tiene su cámara (`camarasAL`).
   *Dibujar y transformar* (`dibujoAL`): se define una aplicación lineal de ℝ² en ℝ, ℝ² o ℝ³ y lo que se dibuja a mano
-  dentro del marco del dominio (lápiz, líneas, flechas, rectángulos, rombos, elipses y nombres cortos: A → A′) aparece
+  dentro del marco del dominio (lápiz, líneas, flechas, rectángulos, rombos, elipses y textos) aparece
   transformado en el codominio a medida que se lo dibuja; si se mueve, se cambia o se borra, la imagen también, y al mover
   el gráfico o cambiar la función o la escala, lo dibujado va con él. Lo hace `espejo`: cada marco guarda en
   `customData.pizarra.espejo` dónde están el origen y los vectores de la base, y las imágenes son elementos bloqueados con
   id «al-…» que entran en el mismo Ctrl+Z que el trazo original. Lo que se sale del marco del codominio se recorta.
+  Los textos se transforman letra por letra (`imagenTexto`, con los contornos sacados de un lienzo) o, con «Textos: Se
+  copian», quedan derechos y los nombres llevan prima (A → A′).
   **Teoría de grafos**: seis generadores con el mismo motor (`ESPEC_G` tiene lo que resuelve cada
   uno). El grafo (hasta 12 vértices, dirigido o no) se escribe con sus conjuntos (`V = {A, B, C}; E =
   {AB, {B, C}}`; con paréntesis, `(1, 2)`, las aristas tienen sentido), solo con las aristas

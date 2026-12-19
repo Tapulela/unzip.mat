@@ -33050,6 +33050,7 @@
         var fr01 = function (p, desde) { return [(p[0] - desde[0]) / (c[0][1] - c[0][0]), (p[1] - desde[1]) / (c[1][1] - c[1][0])]; };
         var marco = trazo([[c[0][0], c[1][0]], [c[0][1], c[1][0]], [c[0][1], c[1][1]], [c[0][0], c[1][1]], [c[0][0], c[1][0]]], { strokeColor: GUIA, strokeWidth: 1 });
         marco.__espejo = { lado: dom ? "dom" : "cod", o: fr01(e0, [c[0][0], c[1][0]]), e1: fr01(pE[0], e0), e2: fr01(pE[1], e0) };
+        if (op.textosAL === "copiar") marco.__espejo.copia = true;
         K.agregar(marco);
       };
       return G;
@@ -35552,7 +35553,7 @@
         semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       }, ap ? { metodoSub: "separado", sumaAL: true } : nu ? { bases: true, clases: true, demostrar: false, metodoIm: "sistema", clasificar: false, canonica: true }
         : teo ? { verificar: true, coordenadasEV: "sub", clasificar: false } : mat ? { sistemasAL: "separados", verificar: true, clasificar: false }
-          : { coordenadasEV: "sub", figura: "cuadrado", canonica: true, matrizVer: true, geometrica: true, areas: true }, dib ? { tamGrafico: "grande", alcance: "4", escalaCod: "igual" } : {}),
+          : { coordenadasEV: "sub", figura: "cuadrado", canonica: true, matrizVer: true, geometrica: true, areas: true }, dib ? { tamGrafico: "grande", alcance: "4", escalaCod: "igual", textosAL: "transformar" } : {}),
       contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"].concat(nu ? ["demostrar"] : ver ? ["figura", "avance"] : []),
       aleatorio: dib ? null : aleatorioAL(tipo), agregarFila: "+ Función", placeholder: "Ej: " + x.ejemplo,
       simbolos: x.simbolos.concat([["x₁", "x₁", "Componente con subíndice (también x1)"]]),
@@ -35563,9 +35564,10 @@
       opciones: function (ui, op) {
         if (dib) {
           ui.nota("Con el gráfico insertado, dibujá dentro del marco del dominio con las herramientas de siempre (lápiz, líneas, flechas, rectángulos, elipses): la imagen aparece al mismo tiempo en el codominio, del mismo color. " +
-            "Si movés, cambiás o borrás un trazo, su imagen también cambia. Un texto corto, como A, se copia como A′. Lo que se sale del marco del codominio no se ve: para que entre, elegí «Que entre todo».");
+            "Si movés, cambiás o borrás un trazo, su imagen también cambia. Lo que se sale del marco del codominio no se ve: para que entre, elegí «Que entre todo».");
           ui.seg("Los ejes llegan hasta", "alcance", [["2", "3"], ["4", "5"], ["8", "10"], ["15", "20"]]);
           ui.seg("Escala del codominio (en ℝ y ℝ²)", "escalaCod", [["igual", "Igual al dominio", "Los tamaños se pueden comparar; lo que se sale del marco no se ve"], ["todo", "Que entre todo", "Entra la imagen de todo el marco del dominio"]]);
+          ui.seg("Textos", "textosAL", [["transformar", "Se transforman", "Las letras se deforman, como cualquier otro dibujo"], ["copiar", "Se copian", "Para poner nombres: las letras quedan derechas, y A pasa a ser A′"]]);
         } else if (ver && op.grafico) {
           ui.desliz("Transformación", "avance", 0, 100, " %");
           ui.nota("Arrastrando se ve cómo pasa cada vector a su imagen, de 0 % (todavía no se movió) a 100 %. Es para funciones de ℝ² en ℝ² o de ℝ³ en ℝ³.");
@@ -41972,6 +41974,7 @@
         if (!m || e.isDeleted) return;
         var k = d.gid + "-" + m.i, c = caja(e), w = v[k] = v[k] || { gid: d.gid };
         if (!w[m.lado]) w[m.lado] = { x: c.x0, y: c.y0, w: c.x1 - c.x0, h: c.y1 - c.y0, o: m.o, e1: m.e1, e2: m.e2, marco: e.frameId || null };
+        if (m.copia) w.copia = true;
       });
       Object.keys(v).forEach(function (k) { if (!v[k].dom || !v[k].cod || !v[k].dom.w || !v[k].dom.h) delete v[k]; });
       return v;
@@ -41987,8 +41990,8 @@
     sirve: function (e, V) {
       if (e.isDeleted || datosDe(e) || e.customData && e.customData.imagenAL && e.id.indexOf("al-") === 0) return false;
       if (["line", "arrow", "freedraw", "rectangle", "diamond", "ellipse", "text"].indexOf(e.type) < 0) return false;
-      // (de los textos, solo los nombres de puntos y vectores)
-      if (e.type === "text" && (e.containerId || !/^\S{1,4}$/.test(e.text))) return false;
+      // (los textos de adentro de una figura o de una flecha, no)
+      if (e.type === "text" && (e.containerId || !e.text.trim())) return false;
       var c = caja(e);
       return this.adentro(V, [(c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2]) || !!e.points && !!e.points.length && this.adentro(V, [e.x + e.points[0][0], e.y + e.points[0][1]]);
     },
@@ -42070,15 +42073,148 @@
       return pts.length > 2 ? pts.concat([pts[0]]) : null;
     },
 
+    // los contornos de las letras de un texto, en la hoja: se dibuja cada renglón grande en un
+    // lienzo aparte y se sigue el borde de la tinta; así sirve para cualquier fuente
+    FAMILIAS: { 1: "Virgil", 2: "Helvetica", 3: "Cascadia", 5: "Excalifont", 6: "Nunito", 7: "Lilita One", 8: "Comic Shanns", 9: "Liberation Sans", 10: "Assistant" },
+    renglones: {}, guardados: 0,
+    letras: function (e) {
+      var self = this, fs = e.fontSize, cx = e.x + e.width / 2, cy = e.y + e.height / 2, s = Math.sin(e.angle || 0), k = Math.cos(e.angle || 0), l = [];
+      e.text.split("\n").forEach(function (t, i) {
+        if (!t.trim()) return;
+        var g = self.renglon(t, self.FAMILIAS[e.fontFamily] || "Nunito", e.lineHeight), sobra = e.width - g.ancho * fs;
+        var x0 = e.x + (e.textAlign === "center" ? sobra / 2 : e.textAlign === "right" ? sobra : 0), y0 = e.y + i * fs * e.lineHeight;
+        g.l.forEach(function (c) {
+          l.push(c.map(function (p) { var x = x0 + p[0] * fs - cx, y = y0 + p[1] * fs - cy; return [cx + x * k - y * s, cy + x * s + y * k]; }));
+        });
+      });
+      return l;
+    },
+    // { ancho, l: contornos }, con la letra de tamaño 1 y el renglón desde (0, 0)
+    renglon: function (t, familia, lh) {
+      var clave = JSON.stringify([t, familia, lh]), self = this;
+      if (this.renglones[clave]) return this.renglones[clave];
+      var T = 96, letra = "\"" + familia + "\", \"Segoe UI Emoji\", sans-serif", cv = document.createElement("canvas"), ctx = cv.getContext("2d", { willReadFrequently: true });
+      ctx.font = T + "px " + letra;
+      var largo = ctx.measureText(t).width;
+      if (largo > 12000) { T = Math.max(8, Math.floor(T * 12000 / largo)); ctx.font = T + "px " + letra; }
+      var m = ctx.measureText(t), sube = m.fontBoundingBoxAscent, baja = m.fontBoundingBoxDescent, W = Math.ceil(m.width) + 2 * T, H = Math.ceil(sube + baja) + 2 * T;
+      var base0 = (T * lh - sube - baja) / 2 + sube; // (la línea de base, como la ubica Excalidraw)
+      cv.width = W; cv.height = H;
+      ctx.font = T + "px " + letra;
+      ctx.fillText(t, T, T + sube);
+      var r = { ancho: m.width / T, l: this.bordes(ctx.getImageData(0, 0, W, H).data, W, H).map(function (c) {
+        return self.simplificar(c, 0.3).map(function (p) { return [(p[0] + 0.5 - T) / T, (p[1] + 0.5 - T - sube + base0) / T]; });
+      }).filter(function (c) { return c.length > 3; }) };
+      // (si la fuente todavía no cargó, se rehace cuando esté)
+      if (!document.fonts.check(T + "px \"" + familia + "\"", t)) {
+        document.fonts.load(T + "px \"" + familia + "\"", t).then(function (l) { if (l.length) { self.hechas = {}; self.toque = Date.now(); self.programar(); } }, function () {});
+        return r;
+      }
+      if (this.guardados++ > 300) { this.renglones = {}; this.guardados = 0; }
+      return (this.renglones[clave] = r);
+    },
+    // los bordes de la tinta, cerrados y con la tinta siempre del mismo lado (los huecos de una
+    // «o» quedan al revés que su borde de afuera). En cada cuadradito de cuatro píxeles, por qué
+    // lados entra y sale el borde: 0 arriba, 1 derecha, 2 abajo, 3 izquierda
+    BORDES: [[], [[3, 2]], [[2, 1]], [[3, 1]], [[1, 0]], [[3, 2], [1, 0]], [[2, 0]], [[3, 0]], [[0, 3]], [[0, 2]], [[0, 3], [2, 1]], [[0, 1]], [[1, 3]], [[1, 2]], [[2, 3]], []],
+    bordes: function (d, W, H) {
+      var sigue = new Map(), M = 127.5, v = function (x, y) { return d[(y * W + x) * 4 + 3]; }, self = this;
+      var lado = function (x, y, n) { return n === 0 ? (y * W + x) * 2 : n === 2 ? ((y + 1) * W + x) * 2 : (y * W + x + (n === 1 ? 1 : 0)) * 2 + 1; };
+      for (var y = 0; y + 1 < H; y++) for (var x = 0; x + 1 < W; x++) {
+        var a = v(x, y), b = v(x + 1, y), c = v(x + 1, y + 1), e = v(x, y + 1), n = (a > M ? 8 : 0) + (b > M ? 4 : 0) + (c > M ? 2 : 0) + (e > M ? 1 : 0);
+        if (!n || n === 15) continue;
+        var pasos = self.BORDES[n];
+        // (dos esquinas opuestas con tinta: ¿se tocan?)
+        if ((n === 5 || n === 10) && a + b + c + e > 4 * M) pasos = n === 5 ? [[3, 0], [1, 2]] : [[0, 1], [2, 3]];
+        pasos.forEach(function (q) { sigue.set(lado(x, y, q[0]), lado(x, y, q[1])); });
+      }
+      var punto = function (k) {
+        var i = k >> 1, x = i % W, y = (i - x) / W, a = v(x, y), b = k & 1 ? v(x, y + 1) : v(x + 1, y), t = (M - a) / (b - a);
+        return k & 1 ? [x, y + t] : [x + t, y];
+      };
+      var l = [];
+      sigue.forEach(function (_, k0) {
+        if (!sigue.has(k0)) return;
+        var c = [], k = k0;
+        while (sigue.has(k)) { c.push(punto(k)); var z = sigue.get(k); sigue.delete(k); k = z; }
+        if (c.length > 5) l.push(c.concat([c[0]]));
+      });
+      return l;
+    },
+    // un contorno cerrado con menos puntos, sin apartarse más de eps (Douglas-Peucker)
+    simplificar: function (p, eps) {
+      var queda = {}, n = p.length - 1, lejos = 0, mejor = -1;
+      p.forEach(function (q, i) { var d = Math.hypot(q[0] - p[0][0], q[1] - p[0][1]); if (d > mejor) { mejor = d; lejos = i; } });
+      queda[0] = queda[lejos] = queda[n] = true;
+      var pila = [[0, lejos], [lejos, n]];
+      while (pila.length) {
+        var s = pila.pop(), a = p[s[0]], b = p[s[1]], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy), max = eps, cual = -1;
+        for (var i = s[0] + 1; i < s[1]; i++) {
+          var d = l ? Math.abs((p[i][0] - a[0]) * dy - (p[i][1] - a[1]) * dx) / l : Math.hypot(p[i][0] - a[0], p[i][1] - a[1]);
+          if (d > max) { max = d; cual = i; }
+        }
+        if (cual >= 0) { queda[cual] = true; pila.push([s[0], cual], [cual, s[1]]); }
+      }
+      return p.filter(function (_, i) { return queda[i]; });
+    },
+    // un texto transformado por f, letra por letra: una sola figura rellena, con los contornos
+    // unidos por una línea que va y vuelve (no se ve). Si f lo aplasta, sus sombras sobre la recta
+    imagenTexto: function (e, V, f, comun) {
+      var self = this, l = this.letras(e).map(function (c) { return c.map(f); }), o = f([0, 0]), u = f([1000, 0]), v = f([0, 1000]);
+      if (!l.length) return [];
+      u = [u[0] - o[0], u[1] - o[1]]; v = [v[0] - o[0], v[1] - o[1]];
+      if (Math.hypot(v[0], v[1]) > Math.hypot(u[0], u[1])) u = v;
+      var n = Math.hypot(u[0], u[1]), dir = n > 1e-6 ? [u[0] / n, u[1] / n] : [1, 0], p0 = l[0][0], max = [-Infinity, -Infinity], min = [Infinity, Infinity], tramos = [];
+      l.forEach(function (c) {
+        var a = Infinity, b = -Infinity;
+        c.forEach(function (p) {
+          var x = p[0] - p0[0], y = p[1] - p0[1], s = x * dir[0] + y * dir[1], t = y * dir[0] - x * dir[1];
+          a = Math.min(a, s); b = Math.max(b, s);
+          min = [Math.min(min[0], s), Math.min(min[1], t)]; max = [Math.max(max[0], s), Math.max(max[1], t)];
+        });
+        tramos.push([a, b]);
+      });
+      var linea = function (p, mas) {
+        var t = trazo(p);
+        return Object.assign({}, comun, { type: "line", x: t.x, y: t.y, width: t.width, height: t.height, points: t.points, roundness: null, strokeStyle: "solid", fillStyle: "solid", roughness: 0,
+          startBinding: null, endBinding: null, startArrowhead: null, endArrowhead: null, polygon: false, backgroundColor: "transparent" }, mas);
+      };
+      if (max[1] - min[1] < 0.5) {
+        if (max[0] - min[0] < 0.5) return this.adentro(V, p0) ? [Object.assign(comun, { type: "ellipse", x: p0[0] - 4, y: p0[1] - 4, width: 8, height: 8, strokeWidth: 2, roughness: 0, strokeStyle: "solid", fillStyle: "solid", backgroundColor: e.strokeColor, roundness: null })] : [];
+        var juntos = [], r = [];
+        tramos.sort(function (a, b) { return a[0] - b[0]; }).forEach(function (t) {
+          var z = juntos[juntos.length - 1];
+          if (z && t[0] <= z[1]) z[1] = Math.max(z[1], t[1]); else juntos.push(t);
+        });
+        juntos.forEach(function (t) {
+          self.recortar(V, t.map(function (s) { return [p0[0] + dir[0] * s, p0[1] + dir[1] * s]; })).forEach(function (q) { r.push(linea(q.pts, { strokeWidth: 3 })); });
+        });
+        return r;
+      }
+      var pts = [];
+      l.forEach(function (c) {
+        if (!c.every(function (p) { return self.adentro(V, p); })) c = self.relleno(V, c.slice(0, -1));
+        if (c) pts = pts.concat(c, pts.length ? [pts[0]] : []);
+      });
+      return pts.length ? [linea(pts, { strokeColor: "transparent", strokeWidth: 1, backgroundColor: e.strokeColor })] : [];
+    },
+
     // las imágenes de e: los datos de cada elemento, sin id
     imagenes: function (e, w) {
       var self = this, V = w.cod, f = function (p) { return self.enHoja(V, self.componentes(w.dom, p)); };
       var comun = { strokeColor: e.strokeColor, opacity: e.opacity, angle: 0, locked: true, frameId: V.marco, groupIds: [], seed: e.seed };
       var c = caja(e);
       if (e.type === "text") {
-        var m = f([(c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2]), t = texto(m[0], m[1] - e.height / 2, e.text + "′", e.fontSize, fuenteDeId(e.fontFamily), e.strokeColor, "center");
-        return this.adentro(V, m) ? [Object.assign(comun, { type: "text", x: t.x, y: t.y, width: t.width, height: e.height, text: t.text, originalText: t.text, fontSize: e.fontSize, fontFamily: e.fontFamily,
-          textAlign: "center", verticalAlign: "top", containerId: null, autoResize: true, lineHeight: e.lineHeight })] : [];
+        if (!w.copia) return this.imagenTexto(e, V, f, comun);
+        // (opción «Se copian») no se deforma: va centrado en la imagen de su centro. Un nombre
+        // lleva prima (A → A′); uno de varias palabras queda como está
+        var m = f([(c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2]), nombre = !/\s/.test(e.text), s = nombre ? e.text + "′" : e.text;
+        if (!this.adentro(V, m)) return [];
+        var an = nombre ? medir(s, e.fontSize, fuenteDeId(e.fontFamily)) : e.width;
+        // uno largo, cerca del borde, se corre lo justo para no salirse del marco
+        var entra = function (p, l, v0, lv) { return l > lv ? p - l / 2 : Math.max(v0, Math.min(v0 + lv - l, p - l / 2)); };
+        return [Object.assign(comun, { type: "text", x: entra(m[0], an, V.x, V.w), y: entra(m[1], e.height, V.y, V.h), width: an, height: e.height, text: s, originalText: s, fontSize: e.fontSize, fontFamily: e.fontFamily,
+          textAlign: nombre ? "center" : e.textAlign, verticalAlign: "top", containerId: null, autoResize: true, lineHeight: e.lineHeight })];
       }
       var q = this.contorno(e), pts = q.pts.map(f), todo = pts.every(function (p) { return self.adentro(V, p); }), lleno = e.backgroundColor !== "transparent" && q.cerrado;
       Object.assign(comun, { strokeWidth: e.strokeWidth, strokeStyle: e.strokeStyle, fillStyle: e.fillStyle, roughness: q.muestreado ? 0 : e.roughness, backgroundColor: todo && lleno ? e.backgroundColor : "transparent" });
@@ -42138,7 +42274,7 @@
       claves.forEach(function (k) { self.acompanar(k, v[k], porId, cambios); });
       var antes = {};
       claves.forEach(function (k) {
-        var w = v[k], mapa = JSON.stringify([w.dom, w.cod]), ids = {};
+        var w = v[k], mapa = JSON.stringify([w.dom, w.cod, w.copia]), ids = {};
         todos.forEach(function (e0) {
           var e = porId[e0.id];
           if (!self.sirve(e, w.dom)) return;
@@ -42147,7 +42283,7 @@
           if (!h || h.n !== e.versionNonce || h.v !== e.version || h.mapa !== mapa) h = { n: e.versionNonce, v: e.version, mapa: mapa, l: self.imagenes(e, w) };
           hechas[k + e.id] = h;
           h.l.forEach(function (o, j) {
-            var id = "al-" + k + "-" + e.id + "-" + j, x = porId[id];
+            var id = "al-" + k + "-" + e.id + "-" + j + (e.type === "text" && o.type !== "text" ? o.type.charAt(0) : ""), x = porId[id];
             quedan[id] = true;
             if (x && !x.isDeleted && Object.keys(o).every(function (p) { return x[p] === o[p] || JSON.stringify(x[p]) === JSON.stringify(o[p]); })) return;
             var dato = { customData: { imagenAL: { gid: w.gid, de: e.id } }, isDeleted: false };
