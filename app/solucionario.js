@@ -1456,7 +1456,7 @@
         if (!p.gruposListos) p.els.forEach(function (e) { e.groupIds = [gid]; });
         var rs = p.cortes ? renglonesConCortes(p) : renglones(p.els);
         // en un dibujo que se parte, un titulo no queda solo al pie: va con el renglon siguiente
-        if (p.partir && p.unidos) {
+        if (p.unidos && (p.partir || !p.cortes)) {
           var juntos = [];
           rs.forEach(function (q) {
             var ant = juntos[juntos.length - 1];

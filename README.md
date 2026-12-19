@@ -993,6 +993,16 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   reemplazó por `<script src="./almacen.js" data-app="./assets/index-*.js">`, que
   lo carga después (si se recompila, hay que repetir ese reemplazo).
 - Sin servicios externos: se quitó la analítica (Simple Analytics), el CDN de fuentes de Excalidraw, Google Fonts y la redirección a Excalidraw+. Estos cambios se hicieron directamente sobre `app/index.html` y `app/assets/*.css` (no están en el diff). La fuente de la interfaz (Assistant) usa solo el peso Regular local.
+- **Análisis de funciones** (`app/analisis.js` hace las cuentas exactas; el dibujo está en
+  `generadores.js`): dominio, imagen, C⁰, C⁺, C⁻, crecimiento, paridad, inyectividad y
+  sobreyectividad, con definición, demostración y ejemplo con tabla de verdad. Familias:
+  polinómicas (hasta grado 8) y racionales (con la derivada), exponenciales, logarítmicas,
+  con una raíz (k·ⁿ√g(x) + v o k/ⁿ√g(x) + v), con valor absoluto (se separan en casos por el
+  signo de lo de adentro) y por tramos, separados con «;»: `x² si x < 0; x − 1 si x ≥ 0`.
+  Los valores son exactos (fracciones, √, ∛, logaritmos); solo las raíces de un polinomio
+  que no se pueden escribir así van aproximadas, con ≈. «Lugar del gráfico» lo pone al lado
+  o debajo del resumen (para una hoja A4). Al repartir en hojas, el estudio se corta antes
+  de un título, un intervalo, una demostración o un ejemplo.
 
 El detalle exacto del código fuente está en [`cambios-al-codigo.diff`](cambios-al-codigo.diff).
 
