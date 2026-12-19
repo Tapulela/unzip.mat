@@ -155,7 +155,7 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   (Unidad 7)» (Formas y operaciones, Raíces n-ésimas). Al elegir uno se abre el panel
   con ese generador. Arriba del menú, un botón muestra la materia («Matemática discreta») y
   ofrece cambiar a la otra («Álgebra lineal»); cada materia tiene sus secciones (en
-  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Vectores» → Operaciones con vectores, Módulo, versor y ángulos, Hallar un vector o una componente, y Puntos y vectores (gráfico); «Rectas y planos» → Ecuaciones de una recta, Posición relativa de dos rectas y Ecuación del plano; «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud) y «Otros» está en las
+  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Vectores» → Operaciones con vectores, Módulo, versor y ángulos, Hallar un vector o una componente, y Puntos y vectores (gráfico); «Rectas y planos» → Ecuaciones de una recta, Posición relativa de dos rectas y Ecuación del plano; «Espacios vectoriales» → Combinación lineal, Dependencia lineal y Subespacio generado; «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud) y «Otros» está en las
   dos. La materia elegida se recuerda (`localStorage`, `pizarra-materia`).
   **Operaciones con matrices**: cada fila es una matriz con su nombre (`1 0; 2 −1`: filas
   con «;», elementos con espacios; enteros, fracciones o decimales) o una operación con
@@ -360,6 +360,25 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   (`dibujarSis`) con la normal y su escuadra (si es muy larga, n/2, n/3...), los vectores, los cortes con los
   ejes y, para un punto que no pertenece, la perpendicular hasta el plano. Con la cámara libre, la primera
   vista se elige para que el plano no se vea de canto (`vistaPlano`).
+  **Espacios vectoriales**: tres generadores con el mismo motor (`piezasEV`, `generarEV`). Los vectores se
+  separan con comas y pueden ser de ℝ² a ℝ⁶ (`(1; 1; 2)`), matrices (`[1 3; 8 1]`) o polinomios
+  (`1 − x + 2x²`), con nombre si se quiere (`u = (3; 1)`); todos los de una fila tienen que ser del mismo
+  espacio. Las matrices y los polinomios se pasan a sus coordenadas (`coordsEV`) y el sistema se resuelve
+  con el desarrollo de Gauss-Jordan (`desarrolloSistema`, con `sinSol`).
+  **Combinación lineal**: después de una flecha van los vectores que se quieren escribir con los otros
+  (`u = (4; 2), v = (−3; 1) → w = (3; 9), (11; 3)`). Plantea w = α₁ · u + α₂ · v, iguala componente a
+  componente, resuelve y verifica la combinación hallada; si el sistema es incompatible, no es combinación
+  lineal, y si tiene infinitas soluciones da una como ejemplo.
+  **Dependencia e independencia lineal**: iguala la combinación al vector nulo. Si la única solución es la
+  trivial, el conjunto es L.I.; si no, es L.D. y escribe uno de los vectores con los otros. Al final dice si
+  se podía ver con una propiedad (está el vector nulo, hay más vectores que componentes...).
+  **Subespacio generado**: plantea el sistema con un vector genérico ((x; y; z), o x₁, x₂...), escalona y, de las
+  filas de ceros, saca las ecuaciones que cumplen los vectores de Gen(A) (`condicionesEV`); da también la
+  forma de los vectores y la interpretación geométrica. Con una flecha averigua si un vector pertenece:
+  `(1; 2; 3) → (2; 4; 6)`.
+  En ℝ² y ℝ³ los tres dibujan el gráfico al lado (`graficoEV`): los vectores, la recta o el plano que
+  generan y los sumandos de la combinación lineal. En el espacio admite la cámara libre y la primera vista
+  evita que el plano se vea de canto (`vistaEV`).
   **Teoría de grafos**: seis generadores con el mismo motor (`ESPEC_G` tiene lo que resuelve cada
   uno). El grafo (hasta 12 vértices, dirigido o no) se escribe con sus conjuntos (`V = {A, B, C}; E =
   {AB, {B, C}}`; con paréntesis, `(1, 2)`, las aristas tienen sentido), solo con las aristas
@@ -699,7 +718,7 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   conjuntos están en `EJEMPLOS` (`{ nombre, descripcion, op }` por generador).
   En Álgebra lineal (salvo los grafos) cada ejemplo dice además en qué dimensión
   es: ℝ², ℝ³ o ℝⁿ en los vectores, rectas, planos y sistemas (según sus
-  incógnitas) y el orden de las matrices dadas (2×3). No se escribe a mano: sale
+  incógnitas), el orden de las matrices dadas (2×3) o Pₙ en los polinomios. No se escribe a mano: sale
   de leer las filas del ejemplo (`DIMENSION_EJ`, `dimensionEj`).
   Modo «Practicar»: todos los generadores salvo Plantillas tienen arriba dos
   pestañas, «Resolver» (se escribe lo que se resuelve) y «Practicar» (un ejercicio

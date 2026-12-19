@@ -29600,12 +29600,13 @@
   }
 
   // el desarrollo de un sistema: lista de renglones (LnF). `sinSistema`: ya está
-  // escrito en el enunciado
+  // escrito en el enunciado. Con op.sinSol no se escribe S. La solución queda en L.sol:
+  // { absurda } o { val, params, libres } (ver piezasEV)
   function desarrolloSistema(r, op, P, sinSistema) {
     var L = [], vars = r.vars, n = vars.length, color = op.colorResultado ? r.color : TINTA;
     function suelto(it, nt) { var l = LnF(null, null, [it], nt); l.sub = true; L.push(l); return l; }
     function aviso(t, c) { var l = libreF(LnF(null, null, Array.isArray(t) ? t : [TF(t, c || GUIA)])); l.sub = true; L.push(l); return l; }
-    function solucion(its) { aviso([TF("S = ", color)].concat(its)).caja = color; }
+    function solucion(its) { if (!op.sinSol) aviso([TF("S = ", color)].concat(its)).caja = color; }
     if (!sinSistema) {
       if (!r.ordenado) suelto(sistemaEscritoM(r));
       suelto(sistemaM(r.M, vars), r.ordenado ? null : P.nota(["Ordenar: las incógnitas de un lado", "y los números del otro"], TINTA));
@@ -29625,6 +29626,7 @@
       aviso([TF("La fila " + (e.absurda + 1) + " dice que " + ceros + " = ", COLOR_MAL)].concat(linItsM(linNumM(e.mat[e.absurda][n]), COLOR_MAL), [TF(", y eso es absurdo.", COLOR_MAL)]));
       if (op.clasificar) aviso("rg(A) < rg(A | B): sistema incompatible (no tiene solución).", TINTA);
       solucion([TF("∅", color)]);
+      L.sol = { absurda: true };
       return L;
     }
     // 3) se vuelve al sistema (sin las filas de ceros)
@@ -29660,6 +29662,7 @@
       libres.forEach(function (j, i) { val[vars[j]] = [{ v: params[i], k: fr(1) }]; });
       e.pivotes.forEach(function (j, i) { val[vars[j]] = despejadas[i]; });
     } else red.forEach(function (f, i) { val[vars[i]] = linNumM(f[n]); });
+    L.sol = { val: val, params: libres.length ? params : [], libres: libres.map(function (j) { return vars[j]; }) };
     // 4) la clasificación y el conjunto solución
     if (op.clasificar) {
       aviso("rg(A) = rg(A | B) = " + rango + " y hay " + n + (n > 1 ? " incógnitas" : " incógnita") + ": sistema compatible " +
@@ -29793,6 +29796,9 @@
     ecRectas: { leer: analizarRectas, grafico: graficoRecta, op: opGraficoRecta },
     ecPlano: { leer: analizarPlanos, grafico: graficoPlano, op: opGraficoPlano, vista: vistaPlano },
     posRectas: { leer: analizarPosRectas, grafico: graficoPosRectas, op: opGraficoRecta, vista: vistaPosRectas },
+    combLineal: { leer: analizarCombLineal, grafico: graficoEV, op: opGraficoEV, vista: vistaEV },
+    depLineal: { leer: analizarDepLineal, grafico: graficoEV, op: opGraficoEV, vista: vistaEV },
+    subGenerado: { leer: analizarSubGenerado, grafico: graficoEV, op: opGraficoEV, vista: vistaEV },
   };
   // cada sistema en el espacio tiene su cámara: op.vistas = { n.º de gráfico: vista }.
   // Devuelve las opciones con la del gráfico `cual` en `vista`, como las espera camaraDe
@@ -30183,6 +30189,590 @@
       var b = cajaDe(oculta);
       agregar0(base("rectangle", { x: b.x0, y: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0, strokeColor: "transparent" }));
     }
+  }
+
+  // ============================================ ESPACIOS VECTORIALES
+  // (Álgebra lineal) Tres generadores con la misma lectura y los mismos renglones:
+  //   combLineal:  u = (4; 2), v = (−3; 1) → w = (3; 9), (11; 3)     ¿w es C.L. de u y v?
+  //   depLineal:   (3; 1), (6; 5)                                    ¿L.I. o L.D.?
+  //   subGenerado: (1; 1; 2), (4; 2; 1) → (1; 0; 3)                  Gen(A) y, si se pide, si w está
+  // Los vectores son de ℝⁿ, matrices [1 3; 8 1] o polinomios 1 − x + 2x². Cada uno se
+  // guarda con sus coordenadas c (racionales), y la combinación lineal se lleva a un
+  // sistema, que resuelven desarrolloSistema (Gauss-Jordan) o eliminarEV (en Gen(A) los
+  // términos independientes son x, y, z).
+  var MAX_VEC_EV = 6;
+  function partirEV(s) {
+    var l = [], act = "", prof = 0;
+    s.split("").forEach(function (c, i) {
+      if (/[(\[{]/.test(c)) prof++;
+      if (/[)\]}]/.test(c)) prof--;
+      // (la coma pegada entre dos cifras es la de un decimal)
+      if (!prof && /[,;\n]/.test(c) && !(c === "," && /\d/.test(s[i - 1] || "") && /\d/.test(s[i + 1] || ""))) { l.push(act); act = ""; } else act += c;
+    });
+    return l.concat([act]).map(function (x) { return x.trim(); }).filter(Boolean);
+  }
+  // 1 − x + 1/3x² -> coeficientes [1, −1, 1/3]
+  function leerPolEV(t) {
+    var s = t.replace(/[⁰¹²³⁴-⁹]/g, function (c) { return "⁰¹²³⁴⁵⁶⁷⁸⁹".indexOf(c); }).replace(/[−–]/g, "-").replace(/\s+/g, ""), c = [];
+    var ts = s.match(/[+\-]?[^+\-]+/g) || [];
+    if (!ts.length || ts.join("") !== s) fallaM("No entiendo el vector «" + t + "»: (4; 2), [1 3; 8 1] o 1 − x + 2x²");
+    ts.forEach(function (x) {
+      var m = /^([+\-]?)(\d+(?:[.,]\d+)?(?:\/\d+)?)?[·*]?(x(?:\^?(\d))?)?(?:\/(\d+))?$/i.exec(x);
+      var k = m && (m[2] || m[3]) ? frDeTextoM(m[2] || "1") : null, g = m && m[3] ? +(m[4] || 1) : 0;
+      if (!k || m[5] && !+m[5]) fallaM("No entiendo «" + x + "» en «" + t + "»: los vectores son (4; 2), matrices [1 3; 8 1] o polinomios 1 − x + 2x²");
+      if (g >= MAX_VEC_EV) fallaM("El grado puede ser como máximo " + (MAX_VEC_EV - 1));
+      if (m[5]) k = frDiv(k, fr(+m[5]));
+      while (c.length <= g) c.push(fr(0));
+      c[g] = frSuma(c[g], m[1] === "-" ? frNeg(k) : k);
+    });
+    return { que: "pol", c: c };
+  }
+  function leerVectorEV(t) {
+    var r = { n: "" }, m = /^([A-Za-zα-ω][\d₀-₉_]*)\s*=\s*(.+)$/.exec(t);
+    if (m) { r.n = normNombreM(m[1]); t = m[2].trim(); }
+    var cerrado = /^[(\[]/.test(t) && cierreM(t, 0) === t.length - 1;
+    if (!cerrado || /x/i.test(t)) return Object.assign(r, leerPolEV(cerrado ? t.slice(1, -1) : t));
+    var num = function (x) {
+      var v = frDeTextoM(x.replace(/\s+/g, ""));
+      if (!v) fallaM("No entiendo «" + x.trim() + "» en «" + t + "»: van números enteros, decimales o fracciones");
+      return v;
+    };
+    var den = t.slice(1, -1), partes = den.split(/[;\n|]/).map(function (x) { return x.trim(); });
+    if (t[0] === "[" || partes.some(function (p) { return /\d\s+[+\-−–]?\d/.test(p); })) {
+      var M = leerMatrizM(t);
+      if (!M || M.error) fallaM(M ? M.error : "No entiendo la matriz «" + t + "»");
+      if (M.m.length * M.m[0].length > MAX_VEC_EV) fallaM("Las matrices pueden tener como máximo " + MAX_VEC_EV + " elementos");
+      return Object.assign(r, { que: "mat", filas: M.m.length, c: [].concat.apply([], M.m) });
+    }
+    if (partes.length === 1) partes = den.split(",");
+    if (partes.length < 2) fallaM("El vector «" + t + "» tiene que tener por lo menos dos componentes, separadas con punto y coma");
+    if (partes.length > MAX_VEC_EV) fallaM("Como máximo, " + MAX_VEC_EV + " componentes");
+    return Object.assign(r, { que: "tupla", c: partes.map(num) });
+  }
+  // cada fila: { V: los vectores, W: los que van después de la flecha, que, m: cantidad de
+  // coordenadas, dim: la de ℝⁿ (0 con matrices y polinomios), A: los vectores en columnas }
+  function analizarEV(tipo, op) {
+    var letra = 0;
+    return op.filas.map(function (f) {
+      var r = { color: f.color, errores: [], nombre: normNombreM(f.nombre || ""), tipo: "op", dim: 0, conjunto: tipo !== "combLineal" };
+      try {
+        leerFilaEV(tipo, r, String(f.texto || "").trim());
+        r.etiqueta = "abcdefghijklmnopqrstuvwxyz".charAt(letra++ % 26) + ")";
+      } catch (e) {
+        if (!e || !e.errorM) throw e;
+        r.errores.push(e.errorM);
+      }
+      return r;
+    });
+  }
+  function leerFilaEV(tipo, r, t) {
+    var cl = tipo === "combLineal", m = /^([A-Z]\d*)\s*=\s*(?=\{)/.exec(t);
+    if (cl) r.nombre = "";
+    if (r.nombre && !/^[A-Z][₀-₉]*$/.test(r.nombre)) fallaM("El nombre del conjunto tiene que ser una letra mayúscula: A, B, A₁");
+    if (m) { if (!r.nombre) r.nombre = normNombreM(m[1]); t = t.slice(m[0].length); }
+    r.nombre = r.nombre || "A";
+    var partes = t.split(/→|⇒|->|=>/);
+    if (partes.length > 2) fallaM("Una sola flecha: los vectores → el que se quiere analizar");
+    if (partes.length > 1 && tipo === "depLineal") fallaM("Acá solo van los vectores del conjunto, sin flecha");
+    var leer = function (s) {
+      return partirEV(s.trim().replace(/^\{([\s\S]*)\}$/, "$1").replace(/([)\]])\s+y\s+/g, "$1, ")).map(leerVectorEV);
+    };
+    r.V = leer(partes[0]);
+    r.W = partes.length > 1 ? leer(partes[1]) : [];
+    if (!r.V.length) fallaM("Escribí los vectores separados con comas: (4; 2), (−3; 1)");
+    if (r.V.length > MAX_VEC_EV) fallaM("Como máximo, " + MAX_VEC_EV + " vectores");
+    if (cl && !r.W.length) fallaM("Falta el vector que se quiere escribir como combinación lineal, después de una flecha: u = (4; 2), v = (−3; 1) → w = (3; 9)");
+    var T = r.V.concat(r.W), a = T[0], QUE = { tupla: "vectores de ℝⁿ", mat: "matrices", pol: "polinomios" };
+    r.que = a.que; r.filas = a.filas;
+    T.forEach(function (v) {
+      if (v.que !== a.que) fallaM("Todos los vectores tienen que ser del mismo espacio (hay " + QUE[a.que] + " y " + QUE[v.que] + ")");
+      if (v.que === "tupla" && v.c.length !== a.c.length) fallaM("Todos los vectores tienen que tener la misma cantidad de componentes");
+      if (v.que === "mat" && (v.c.length !== a.c.length || v.filas !== a.filas)) fallaM("Todas las matrices tienen que ser del mismo orden");
+    });
+    r.m = Math.max.apply(null, T.map(function (v) { return v.c.length; }));
+    if (r.que === "pol") {
+      T.forEach(function (v) { while (v.c.length < r.m) v.c.push(fr(0)); });
+      if (r.m < 2) fallaM("Los polinomios tienen que tener x (los vectores de ℝⁿ van entre paréntesis: (4; 2))");
+    }
+    if (r.que === "tupla") r.dim = r.m;
+    // los nombres que falten: u y v (o v₁, v₂, v₃...) y w
+    var usados = T.map(function (v) { return v.n; }).filter(Boolean);
+    usados.forEach(function (n, i) { if (usados.indexOf(n) < i) fallaM("Hay dos vectores con el nombre " + n); });
+    function poner(L, listas) {
+      if (L.every(function (v) { return v.n; })) return;
+      var ns = listas.map(function (f) { return L.map(function (_, i) { return f(i); }); });
+      ns = ns.filter(function (l) { return l.every(function (n, i) { return L[i].n || usados.indexOf(n) < 0; }); })[0] || L.map(function (_, i) { return "p" + subindice(String(i + 1)); });
+      L.forEach(function (v, i) { if (!v.n) { v.n = ns[i]; usados.push(v.n); } });
+    }
+    var sub = function (x) { return function (i) { return x + subindice(String(i + 1)); }; };
+    poner(r.V, (cl && r.V.length < 3 ? [function (i) { return "uv"[i]; }] : []).concat([sub("v"), sub("u"), sub("a")]));
+    poner(r.W, (r.W.length === 1 ? ["w", "b", "z"].map(function (x) { return function () { return x; }; }) : []).concat([sub("w"), sub("b"), sub("z")]));
+    r.A = rangoM(r.m).map(function (i) { return r.V.map(function (v) { return v.c[i]; }); });
+    r.pivotes = escalonarM(r.A.map(function (f) { return f.concat([fr(0)]); }), r.V.length, false, false).pivotes;
+    r.rango = r.pivotes.length;
+  }
+  function erroresEV(tipo) {
+    return function (t, op, i) { var f = analizarEV(tipo, op)[i]; return f ? f.errores : []; };
+  }
+  function analizarCombLineal(op) { return analizarEV("combLineal", op); }
+  function analizarDepLineal(op) { return analizarEV("depLineal", op); }
+  function analizarSubGenerado(op) { return analizarEV("subGenerado", op); }
+
+  // Triangula M (coeficientes) con los términos independientes B (LIN en las
+  // coordenadas): solo hacen falta ceros debajo de cada pivote
+  function eliminarEV(M, B, buscarUno) {
+    M = M.map(function (f) { return f.slice(); }); B = B.slice();
+    var pasos = [], h = 0, F = function (i) { return "F" + subindice(String(i + 1)); };
+    var guardar = function (notas, filas) { pasos.push({ M: M.map(function (f) { return f.slice(); }), B: B.slice(), notas: notas, filas: filas }); };
+    for (var c = 0; c < M[0].length && h < M.length; c++) {
+      var cand = rangoM(M.length).filter(function (i) { return i >= h && !frCero(M[i][c]); });
+      if (!cand.length) continue;
+      var p = cand[0];
+      if (buscarUno && !frUno(frAbs(M[p][c])) && cand.length > 1) p = cand.filter(function (i) { return frUno(frAbs(M[i][c])); })[0] || p;
+      if (p !== h) {
+        var t = M[h], b = B[h];
+        M[h] = M[p]; M[p] = t; B[h] = B[p]; B[p] = b;
+        guardar([F(h) + " ↔ " + F(p)], [h, p]);
+      }
+      var notas = [], filas = [];
+      for (var i = h + 1; i < M.length; i++) {
+        if (frCero(M[i][c])) continue;
+        var k = frDiv(M[i][c], M[h][c]), ab = frAbs(k);
+        M[i] = M[i].map(function (x, j) { return frRes(x, frMul(k, M[h][j])); });
+        B[i] = linSumaM(B[i], linEscM(B[h], k), true);
+        notas.push(notaItsF([F(i) + " → " + F(i) + (k.n > 0 ? " − " : " + ")].concat(frUno(ab) ? [F(h)] : [itemRac(ab), (ab.d === 1 ? "" : " ") + F(h)])));
+        filas.push(i);
+      }
+      if (notas.length) guardar(notas, filas);
+      h++;
+    }
+    return { pasos: pasos, M: M, B: B, rango: h };
+  }
+  // los nombres de las coordenadas de un vector cualquiera: (x; y; z), (a b; c d), a + bx
+  function coordsEV(r, op) {
+    return rangoM(r.m).map(function (i) {
+      return r.que !== "tupla" ? "abcdef"[i] : r.m < 4 && op.coordenadasEV !== "sub" ? "xyz"[i] : "x" + subindice(String(i + 1));
+    });
+  }
+  // las condiciones que cumplen las coordenadas de los vectores de Gen(A): la de cada
+  // fila de ceros (lin = 0) y la misma con enteros sin factores comunes (simple = 0)
+  function condicionesEV(E, cs) {
+    return E.B.slice(E.rango).map(function (b) {
+      var l = cs.map(function (x) { return b.filter(function (t) { return t.v === x; })[0]; }).filter(Boolean);
+      var den = l.reduce(function (s, t) { return s * t.k.d / mcdAbs(s, t.k.d); }, 1);
+      var g = l.reduce(function (s, t) { return mcdAbs(s, t.k.n * (den / t.k.d)); }, 0);
+      return { lin: b, simple: linEscM(l, fr(den * (l[0].k.n < 0 ? -1 : 1), g)) };
+    });
+  }
+
+  function piezasEV(tipo, op) {
+    var P = piezasM(op), nota = P.nota, num = P.num, sep = op.separador === "coma" ? ", " : "; ", cE = COLOR_ESCALAR_M;
+    function suelta(its) { var l = libreF(LnF(null, null, its)); l.sub = true; return l; }
+    function seccion(l) { l.sub = true; return l; }
+    function nombre(r, v) { return r.que === "tupla" ? flechaPL(v.n) : v.n; }
+    function nom(r, v, c) { return TF(nombre(r, v), c); }
+    function cero(r) { return TF(r.que === "tupla" ? conFlechaV("0") : "0"); }
+    function unir(l, s) { return [].concat.apply([], l.map(function (x, i) { return (i ? [TF(s)] : []).concat(x); })); }
+    // «u, v y w»
+    function lista(l) { return [].concat.apply([], l.map(function (x, i) { return (i ? [TF(i === l.length - 1 ? " y " : ", ")] : []).concat(x); })); }
+    function pot(g) { return g ? "x" + (g > 1 ? superindice(String(g)) : "") : ""; }
+    // una n-upla o una matriz con esas celdas (listas de items)
+    function armar(r, celdas) {
+      if (r.que !== "mat") return [TF("(")].concat(unir(celdas, sep), [TF(")")]);
+      var cols = r.m / r.filas;
+      return [MatrizF(rangoM(r.filas).map(function (i) { return celdas.slice(i * cols, (i + 1) * cols); }))];
+    }
+    function valor(r, c, color) {
+      var its = r.que === "pol" ? linItsM(c.map(function (k, g) { return { v: pot(g), k: k }; }).filter(function (t) { return !frCero(t.k); })) : armar(r, c.map(function (k) { return num(k); }));
+      return color ? colorearM(its, color) : its;
+    }
+    // como factor: un polinomio va entre paréntesis
+    function factor(r, c) { return r.que === "pol" ? [TF("(")].concat(valor(r, c), [TF(")")]) : valor(r, c); }
+    // con coordenadas LIN: (4a − 3b; 2a + b); en un polinomio, (a + 5b) + (−a + 3b)x
+    function valorLin(r, ls) {
+      if (r.que !== "pol") return armar(r, ls.map(function (l) { return linItsM(l); }));
+      var its = [];
+      ls.forEach(function (l, g) {
+        if (!l.length) return;
+        if (its.length) its.push(TF(" + "));
+        its = its.concat(l.length === 1 && l[0].k.n > 0 && (frUno(l[0].k) || !g) ? linItsM(l) : [TF("(")].concat(linItsM(l), [TF(")")]), g ? [TF(pot(g))] : []);
+      });
+      return its.length ? its : [TF("0")];
+    }
+    function generico(r, cs) { return valorLin(r, cs.map(function (c) { return [{ v: c, k: fr(1) }]; })); }
+    function espacio(r) {
+      if (r.que === "tupla") return [TF("ℝ" + superindice(String(r.m)))];
+      return r.que === "pol" ? [TF("P" + subindice(String(r.m - 1)))] : [TF("M"), { sub: [TF(r.filas + "×" + r.m / r.filas)] }];
+    }
+    function escalares(r) {
+      var letras = r.V.map(function (_, i) { return "abcdef"[i]; });
+      var choca = r.V.concat(r.W).some(function (v) { return letras.indexOf(v.n) >= 0; }) || tipo === "subGenerado" && r.que !== "tupla";
+      return op.escalares === "letras" && !choca ? letras : r.V.map(function (_, i) { return "α" + (r.V.length > 1 ? subindice(String(i + 1)) : ""); });
+    }
+    function combNombres(r, es) { return unir(r.V.map(function (v, i) { return [TF(es[i] + " · "), nom(r, v)]; }), " + "); }
+    function dados(r) { return unir(r.V.map(function (v) { return [nom(r, v), TF(" = ")].concat(valor(r, v.c)); }), ",   "); }
+    // A = {v₁, v₂}, con v₁ = ..., v₂ = ...
+    function conjuntoDado(r) { return [TF(r.nombre + " = {")].concat(unir(r.V.map(function (v) { return [nom(r, v)]; }), ", "), [TF("},  con  ")], dados(r)); }
+
+    // izq = α₁v₁ + α₂v₂, con los vectores reemplazados, hasta que queda un solo vector
+    function planteo(r, izq, es) {
+      var pol = r.que === "pol", mat = r.que === "mat", D = [], n = r.V.length;
+      D.push(seccion(LnF(izq, "=", unir(r.V.map(function (v, i) { return [TF(es[i] + " · ")].concat(factor(r, v.c)); }), " + "), nota("Reemplazar " + (mat ? (n > 1 ? "las matrices" : "la matriz") : (n > 1 ? "los " : "el ") + (pol ? "polinomio" : "vector") + (n > 1 ? (pol ? "s" : "es") : "")), TINTA))));
+      // las coordenadas de α₁v₁, como LIN
+      var por = r.V.map(function (v, i) { return v.c.map(function (k) { return frCero(k) ? [] : [{ v: es[i], k: k }]; }); });
+      if (op.detallar || n === 1) {
+        var its = [];
+        if (pol) r.V.forEach(function (v, i) {
+          v.c.forEach(function (k, g) {
+            if (frCero(k)) return;
+            if (its.length) its.push(TF(k.n < 0 ? " − " : " + "));
+            its = its.concat(linItsM([{ v: es[i] + pot(g), k: its.length ? frAbs(k) : k }]));
+          });
+        }); else its = unir(por.map(function (c) { return valorLin(r, c); }), " + ");
+        D.push(LnF(null, "=", its.length ? its : [TF("0")], nota(pol ? "Aplicar la distributiva" : "Multiplicar " + (mat ? "cada matriz" : "cada vector") + " por su escalar", cE)));
+      }
+      if (n > 1 || pol && r.V[0].c.filter(function (k) { return !frCero(k); }).length > 1) {
+        D.push(LnF(null, "=", valorLin(r, rangoM(r.m).map(function (j) { return [].concat.apply([], por.map(function (c) { return c[j]; })); })),
+          nota(pol ? "Agrupar las potencias iguales de x" : mat ? "Sumar elemento a elemento" : "Sumar componente a componente", COLOR_SUMA_M)));
+      }
+      return D;
+    }
+    function igualar(r) {
+      return nota(r.que === "pol" ? ["Igualar los coeficientes", "de cada potencia de x"] : r.que === "mat" ? ["Igualar los elementos que", "ocupan el mismo lugar"] : "Igualar las componentes", TINTA);
+    }
+    // el sistema por Gauss-Jordan, con b de términos independientes. Agrega los renglones
+    // a L y devuelve la solución
+    function resolver(r, L, b, es) {
+      var D = desarrolloSistema({ vars: es, M: r.A.map(function (f, i) { return f.concat([b[i]]); }), ordenado: true, color: r.color },
+        Object.assign({}, op, { sinSol: true, verificar: false }), P);
+      D[0].nota = igualar(r);
+      D.forEach(function (l) { L.push(l); });
+      return D.sol;
+    }
+    // −2u + 3v, con todos los términos (0 · v también)
+    function combinacion(r, ks, V) {
+      return [].concat.apply([], ks.map(function (k, i) {
+        var ab = frAbs(k), sg = i ? (k.n < 0 ? " − " : " + ") : k.n < 0 ? "−" : "";
+        return (sg ? [TF(sg)] : []).concat(frUno(ab) ? [] : num(ab), frCero(k) ? [TF(" · ")] : [], [nom(r, V[i])]);
+      }));
+    }
+    function caja(r, its, mal) {
+      var c = mal ? COLOR_MAL : op.colorResultado ? r.color : TINTA, l = suelta(colorearM(its, c));
+      l.caja = c;
+      return l;
+    }
+    // los escalares con los parámetros en 0 (con `uno`, el primero en 1)
+    function particular(sol, es, uno) {
+      return es.map(function (e) {
+        return sol.val[e].reduce(function (s, t) { return !t.v || uno && t.v === sol.params[0] ? frSuma(s, t.k) : s; }, fr(0));
+      });
+    }
+    function conParametros(sol, uno) {
+      return "Por ejemplo, con " + listaM(sol.params.map(function (p, i) { return p + " = " + (uno && !i ? 1 : 0); })) + ":";
+    }
+
+    var res = {
+      combLineal: function (r) {
+        var L = [], es = escalares(r), varios = es.length > 1, nombres = lista(r.V.map(function (v) { return [nom(r, v)]; }));
+        L.push(suelta(dados(r)));
+        r.W.forEach(function (w) {
+          L.push(suelta([nom(r, w), TF(" es combinación lineal de ")].concat(nombres, [TF(" si " + (varios ? "existen " : "existe ") + listaM(es) + " ∈ ℝ " + (varios ? "tales" : "tal") + " que:")])));
+          L.push(seccion(LnF([nom(r, w)], "=", combNombres(r, es))));
+          var D = planteo(r, valor(r, w.c), es);
+          D[0].sub = false;
+          L = L.concat(D);
+          var sol = resolver(r, L, w.c, es);
+          if (sol.absurda) {
+            L.push(caja(r, [nom(r, w), TF(" no es combinación lineal de ")].concat(nombres), true));
+            return;
+          }
+          var ks = particular(sol, es);
+          if (sol.params.length) L.push(suelta([nom(r, w), TF(" se puede escribir de infinitas maneras. " + conParametros(sol))]));
+          L.push(caja(r, [nom(r, w), TF(" = ")].concat(combinacion(r, ks, r.V))));
+          if (!op.verificar) return;
+          L.push(suelta([TF("Verificación:", GUIA)]));
+          L.push(seccion(LnF(combinacion(r, ks, r.V), "=", unir(r.V.map(function (v, i) { return num(ks[i], null, i > 0).concat([TF(" · ")], factor(r, v.c)); }), " + "))));
+          if (varios) L.push(LnF(null, "=", unir(r.V.map(function (v, i) { return factor(r, v.c.map(function (x) { return frMul(x, ks[i]); })); }), " + ")));
+          L.push(LnF(null, "=", valor(r, w.c).concat([TF(" = "), nom(r, w), MarcaF(true)])));
+        });
+        return L;
+      },
+
+      depLineal: function (r) {
+        var L = [], es = escalares(r), n = r.V.length, nulo = r.V[0].c.map(function () { return fr(0); });
+        L.push(suelta(conjuntoDado(r)));
+        L.push(suelta([TF("Se busca para qué valores de " + listaM(es) + " la combinación lineal da el vector nulo:")]));
+        L.push(seccion(LnF([cero(r)], "=", combNombres(r, es))));
+        var D = planteo(r, valor(r, nulo), es);
+        D[0].sub = false;
+        L = L.concat(D);
+        var sol = resolver(r, L, nulo, es);
+        if (!sol.params.length) {
+          L.push(suelta([TF("La única solución es la trivial: " + es.join(" = ") + " = 0.")]));
+          L.push(caja(r, [TF(r.nombre + " es linealmente independiente (L.I.)")]));
+        } else {
+          L.push(suelta([TF("Además de la solución trivial, hay infinitas.")]));
+          L.push(caja(r, [TF(r.nombre + " es linealmente dependiente (L.D.)")]));
+          if (op.relacion && n > 1) {
+            var ks = particular(sol, es, true), j = es.indexOf(sol.libres[0]), van = rangoM(n).filter(function (i) { return !frCero(ks[i]); });
+            var de = function (ids, f) { return combinacion(r, ids.map(f), ids.map(function (i) { return r.V[i]; })); };
+            L.push(suelta([TF(conParametros(sol, true))]));
+            L.push(seccion(LnF(de(van, function (i) { return ks[i]; }), "=", [cero(r)])));
+            van = van.filter(function (i) { return i !== j; });
+            if (van.length) L.push(LnF([nom(r, r.V[j])], "=", de(van, function (i) { return frNeg(ks[i]); }), nota("Despejar " + nombre(r, r.V[j]), cE)));
+          }
+        }
+        var razon = op.propiedades ? propiedad(r) : null;
+        if (razon) L.push(suelta([TF("También se podía ver sin cuentas: " + razon + ".")]));
+        return L;
+      },
+
+      subGenerado: function (r) {
+        var L = [], es = escalares(r), cs = coordsEV(r, op), varios = es.length > 1, G = "Gen(" + r.nombre + ")";
+        var B = cs.map(function (c) { return [{ v: c, k: fr(1) }]; });
+        L.push(suelta(conjuntoDado(r)));
+        L.push(suelta([TF(G + " es el conjunto de todas las combinaciones lineales de los vectores de " + r.nombre + ":")]));
+        L.push(suelta([TF(G + " = {")].concat(combNombres(r, es), [TF(" / " + es.join(", ") + " ∈ ℝ}")])));
+        L.push(suelta([TF({ tupla: "Un vector ", mat: "Una matriz ", pol: "Un polinomio " }[r.que])].concat(generico(r, cs), [TF(" está en " + G + " si " + (varios ? "existen " : "existe ") + listaM(es) + (varios ? " tales" : " tal") + " que:")])));
+        L = L.concat(planteo(r, generico(r, cs), es));
+        L.push(seccion(LnF(null, null, [sistemaLin(r, es, B)], igualar(r))));
+        // la ampliada, hasta que debajo de los pivotes hay ceros
+        var E = eliminarEV(r.A, B, op.pivoteUno);
+        L.push(seccion(LnF([TF("(A | B)")], "=", [ampliadaLin(r.A, B)], nota("Escribir la matriz ampliada", TINTA))));
+        E.pasos.forEach(function (p, k) {
+          var c = COLORES_PASO_C[k % COLORES_PASO_C.length];
+          L.push(LnF(null, "~", [ampliadaLin(p.M, p.B, p.filas, c)], nota(p.notas, c)));
+        });
+        var cond = condicionesEV(E, cs);
+        if (!cond.length) {
+          L.push(suelta([TF("No quedan filas de ceros: el sistema tiene solución para cualquier valor de " + listaM(cs) + ".")]));
+          L.push(caja(r, [TF(G + " = ")].concat(espacio(r))));
+        } else {
+          L.push(suelta([TF("El sistema tiene solución solo si en " + (cond.length > 1 ? "las filas" : "la fila") + " de ceros el término independiente también es 0:")]));
+          cond.forEach(function (c) {
+            L.push(suelta(linItsM(c.lin).concat([TF(" = 0")], linIgualM(c.lin, c.simple) ? [] : [{ flecha: 2.2 }].concat(linItsM(c.simple), [TF(" = 0")]))));
+          });
+          L.push(caja(r, !r.rango ? [TF(G + " = {")].concat(valor(r, r.V[0].c), [TF("}")])
+            : [TF(G + " = {")].concat(generico(r, cs), [TF(" ∈ ")], espacio(r), [TF(" / ")], unir(cond.map(function (c) { return linItsM(c.simple).concat([TF(" = 0")]); }), ", "), [TF("}")])));
+          if (op.forma && r.rango) L.push(suelta([TF("Es decir, sus vectores son los de la forma ")].concat(valorLin(r, despejadas(r, cond, cs, B)), [TF(".")])));
+        }
+        if (op.geometrica && (r.dim === 2 || r.dim === 3)) L.push(suelta([TF("Geométricamente, " + G + " es ")].concat(geometrica(r), [TF(".")])));
+        r.W.forEach(function (w) {
+          L.push(suelta([TF("¿", GUIA), nom(r, w, GUIA), TF(" = ", GUIA)].concat(valor(r, w.c, GUIA), [TF(" pertenece a " + G + "?", GUIA)])));
+          var bien = true;
+          cond.forEach(function (c, k) {
+            var its = [], tot = fr(0);
+            c.simple.forEach(function (t) {
+              var x = w.c[cs.indexOf(t.v)], ab = frAbs(t.k), neg = t.k.n < 0;
+              tot = frSuma(tot, frMul(t.k, x));
+              if (its.length || neg) its.push(TF(its.length ? (neg ? " − " : " + ") : "−"));
+              its = its.concat(frUno(ab) ? [] : num(ab).concat([TF(" · ")]), num(x, cE, its.length > 0 || !frUno(ab)));
+            });
+            var ok = frCero(tot), l = LnF(linItsM(c.simple), "=", its.concat([TF(" = ")], num(tot), ok ? [] : [TF(" ≠ 0")], [MarcaF(ok)]));
+            L.push(k ? l : seccion(l));
+            bien = bien && ok;
+          });
+          L.push(caja(r, [nom(r, w), TF((bien ? " ∈ " : " ∉ ") + G)], !bien));
+        });
+        return L;
+      },
+    };
+    // las coordenadas (LIN) de un vector que cumple las condiciones: las últimas,
+    // despejadas en función de las primeras
+    function despejadas(r, cond, cs, B) {
+      var m = r.m, val = B.slice(), q = escalonarM(cond.map(function (c) {
+        return cs.map(function (x) { var t = c.simple.filter(function (y) { return y.v === x; })[0]; return t ? t.k : fr(0); }).reverse().concat([fr(0)]);
+      }), m, false, false);
+      q.pivotes.forEach(function (p, i) {
+        val[m - 1 - p] = rangoM(m).filter(function (j) { return j !== m - 1 - p && !frCero(q.mat[i][m - 1 - j]); })
+          .map(function (j) { return { v: cs[j], k: frNeg(q.mat[i][m - 1 - j]) }; });
+      });
+      return val;
+    }
+    // la propiedad que permitía saberlo antes de resolver, si hay alguna
+    function propiedad(r) {
+      var n = r.V.length, nulo = r.V.some(function (v) { return v.c.every(frCero); });
+      if (n === 1) return nulo ? "el conjunto que solo tiene al vector nulo es L.D" : "un conjunto con un solo vector, no nulo, es L.I";
+      if (nulo) return "todo conjunto que contiene al vector nulo es L.D";
+      if (n > r.m) return "son " + n + " vectores de un espacio de dimensión " + r.m + ", y más de " + r.m + " vectores siempre son L.D";
+      if (n === 2) return "son dos vectores y " + (r.rango === 1 ? "uno es múltiplo del otro" : "ninguno es múltiplo del otro");
+      return null;
+    }
+    function geometrica(r) {
+      var N = r.pivotes.map(function (j) { return [nom(r, r.V[j])]; });
+      if (!r.rango) return [TF("solo el origen")];
+      if (r.rango === r.dim) return [TF("todo el " + (r.dim === 2 ? "plano" : "espacio"))];
+      return r.rango === 1 ? [TF("la recta que pasa por el origen con la dirección de ")].concat(N[0])
+        : [TF("el plano que pasa por el origen y contiene a ")].concat(lista(N));
+    }
+    // el sistema y la ampliada, con expresiones en los términos independientes
+    function sistemaLin(r, es, B) {
+      var it = sistemaM(r.A.map(function (f) { return f.concat([fr(0)]); }), es);
+      it.matriz.forEach(function (f, i) { f[f.length - 1] = linItsM(B[i]); });
+      return it;
+    }
+    function ampliadaLin(M, B, filas, c) {
+      var it = MatrizF(M.map(function (f, i) {
+        var cl = filas && filas.indexOf(i) >= 0 ? c : null;
+        return f.map(function (v) { return num(v, cl); }).concat([linItsM(B[i], cl)]);
+      }));
+      it.barra = M[0].length;
+      return it;
+    }
+    function pedido(r) {
+      var con = function (l) { return lista(l.map(function (v) { return [nom(r, v), TF(" = ")].concat(valor(r, v.c)); })); }, uno = r.W.length < 2;
+      if (tipo === "combLineal") return [TF("Determinar si ")].concat(con(r.W), [TF(uno ? " es combinación lineal de " : " son combinaciones lineales de ")], con(r.V));
+      var A = [TF(r.nombre + " = {")].concat(unir(r.V.map(function (v) { return valor(r, v.c); }), ", "), [TF("}")]);
+      if (tipo === "depLineal") return [TF("Determinar si es linealmente independiente o dependiente el conjunto ")].concat(A);
+      return [TF("Hallar el subespacio generado por ")].concat(A, r.W.length ? [TF(" y determinar si ")].concat(con(r.W), [TF(uno ? " pertenece a él" : " pertenecen a él")]) : []);
+    }
+    return { resolucion: function (r) { return res[tipo](r); }, pedido: pedido, dato: function () { return []; } };
+  }
+
+  // ---------------------------------------------- gráfico
+  // En ℝ² y ℝ³: los vectores desde el origen, el subespacio que generan si es una recta
+  // o un plano (lo dibuja dibujarSis) y, en combLineal, cada w con los sumandos que lo forman
+  function graficoEV(op, r) {
+    var N = function (c) { return c.map(function (x) { return x.n / x.d; }); }, O = rangoM(r.dim).map(function () { return 0; });
+    var G = [], paleta = COLORES.concat(["#c2255c", "#5c940d"]).filter(function (c) { return c !== r.color; }), num = piezasM(op).num, pts = [O];
+    G.dim = r.dim; G.versores = []; G.arcos = []; G.lineas = []; G.marcas = []; G.rectas = [];
+    function flecha(v, its, color, mas) {
+      if (normaS(v) < 1e-9) return;
+      pts.push(v);
+      G.versores.push(Object.assign({ o: O, v: v, its: its, color: color, comun: true }, mas || {}));
+    }
+    var colores = r.V.map(function (_, i) { return paleta[i % paleta.length]; });
+    r.V.forEach(function (v, i) { flecha(N(v.c), [TF(flechaPL(v.n), colores[i])], colores[i]); });
+    var base = r.pivotes.map(function (j) { return N(r.V[j].c); }), un = null;
+    if (r.dim === 3 && r.rango === 2) {
+      un = cruzS(base[0], base[1]);
+      var largo = normaS(un);
+      un = un.map(function (x) { return x / largo; });
+    }
+    r.W.forEach(function (w, k) {
+      var c = k ? paleta[(r.V.length + k - 1) % paleta.length] : r.color, p = N(w.c);
+      flecha(p, [TF(flechaPL(w.n), c)], c);
+      var e = escalonarM(r.A.map(function (f, i) { return f.concat([w.c[i]]); }), r.V.length, false, false);
+      if (e.absurda !== undefined) {
+        if (!un) return;
+        // fuera del plano: la perpendicular hasta él
+        var d = prodS(un, p), pie = masS(p, un, -d);
+        G.lineas.push([p, pie]);
+        pts.push(pie);
+        if (normaS(pie) > 1e-9) G.arcos.push({ o: pie, a: un.map(function (x) { return x * d; }), b: pie.map(function (x) { return -x; }), color: GUIA, recto: true });
+        return;
+      }
+      if (!op.sumandos) return;
+      var ts = [];
+      e.pivotes.forEach(function (j, i) {
+        var t = e.mat[i][r.V.length];
+        if (frCero(t)) return;
+        ts.push({ k: t, v: N(r.V[j].c).map(function (x) { return x * t.n / t.d; }), color: colores[j],
+          its: (t.n < 0 ? [TF("−", colores[j])] : []).concat(frUno(frAbs(t)) ? [] : num(frAbs(t), colores[j]), [TF(flechaPL(r.V[j].n), colores[j])]) });
+      });
+      if (ts.length === 2) {
+        // el paralelogramo
+        ts.forEach(function (t, i) {
+          if (!frUno(t.k)) flecha(t.v, t.its, t.color, { punteado: true });
+          G.lineas.push([ts[1 - i].v, p]);
+        });
+      } else if (ts.length > 2) {
+        // uno a continuación del otro
+        ts.reduce(function (o, t) {
+          if (normaS(o) > 1e-9 || !frUno(t.k)) G.versores.push({ o: o, v: t.v, its: t.its, color: t.color, punteado: true });
+          pts.push(masS(o, t.v));
+          return masS(o, t.v);
+        }, O);
+      }
+    });
+    if (op.verSubespacio && r.rango && r.rango < r.dim) {
+      var nombre = "Gen(" + (r.conjunto ? r.nombre : r.V.map(function (v) { return flechaPL(v.n); }).join(", ")) + ")", cG = r.conjunto ? r.color : GUIA;
+      if (r.rango === 1) G.rectas.push({ p: O, u: base[0], color: cG, its: [TF(nombre, cG)] });
+      else {
+        G.ajustado = true;
+        G.sis = { dim: 3, ecs: [{ n: un, d: 0, color: cG, nula: false, igual: 0, nombre: nombre, its: [] }], sol: { que: "nada" }, color: cG, cortes: false, interes: pts };
+      }
+    }
+    return G;
+  }
+  function opGraficoEV(op) {
+    return Object.assign({}, op, { coordenadas: false, componentes: false, fijos: false, guias: op.guiasEV ? "camino" : "no", suma: "no", sombra: false });
+  }
+  // (el plano que generan, que no se vea de canto)
+  function vistaEV(r) {
+    if (r.dim !== 3 || r.rango !== 2) return null;
+    var v = r.pivotes.map(function (j) { return r.V[j].c.map(nuV); });
+    return vistaPlano({ n: cruzPL(v[0], v[1]) });
+  }
+  function generarEV(tipo) {
+    return function (op, ox, oy, agregar) {
+      var gf = GRAFICOS_FILA[tipo], filas = gf.leer(op), P = piezasEV(tipo, op), esp = filas.filter(function (r) { return !r.errores.length && r.dim === 3; });
+      if (op.grafico) P.despues = function (r, x, y, ag, y0, x1) {
+        if (r.dim !== 2 && r.dim !== 3) return y;
+        // al lado de las cuentas; en una hoja A4, debajo
+        var tam = TAMANOS[op.tamTexto] || 20, abajo = !!op.anchoHoja;
+        nuevoPaso();
+        var b = dibujarGraficoV(r.dim === 3 ? opCamara(tipo, op, esp.indexOf(r)) : opGraficoEV(op), gf.grafico(op, r), piezasV(op), abajo ? x : x1 + tam * 3, abajo ? y : y0, ag);
+        return Math.max(y, b.y1 + tam * 2);
+      };
+      dibujarPedidosV(tipo, op, filas, P, function () { return ""; }, ox, oy, agregar);
+    };
+  }
+
+  // ---------------------------------------------- ejercicios al azar
+  // fácil: vectores de ℝ²; media: de ℝ³; difícil: matrices, polinomios, ℝ⁴ o conjuntos
+  // de ℝ³ con más vectores de los necesarios
+  function aleatorioEV(tipo) {
+    return function (azar, dificultad) {
+      var t = function (v) { return String(v).replace("-", "−"); }, i = 0, n0 = function (m) { return azar.elegir([-1, 1]) * azar.entero(1, m); };
+      var tup = function (c) { return "(" + c.map(t).join("; ") + ")"; }, mat = function (c) { return "[" + t(c[0]) + " " + t(c[1]) + "; " + t(c[2]) + " " + t(c[3]) + "]"; };
+      var pol = function (c) {
+        return c.map(function (k, g) { return k ? (k < 0 ? " − " : " + ") + (g && Math.abs(k) === 1 ? "" : Math.abs(k)) + ["", "x", "x²"][g] : ""; }).join("").replace(/^ \+ /, "").replace(/^ − /, "−") || "0";
+      };
+      var rango = function (V) { return escalonarM(V[0].map(function (_, j) { return V.map(function (v) { return fr(v[j]); }).concat([fr(0)]); }), V.length, false, false).pivotes.length; };
+      var comb = function (V, ks) { return V[0].map(function (_, j) { return V.reduce(function (s, v, h) { return s + v[j] * ks[h]; }, 0); }); };
+      var alAzar = function (m, max) { return rangoM(m).map(function () { return azar.entero(-max, max); }); };
+      // n vectores de m componentes: los primeros rg, independientes, y los demás combinaciones de ellos
+      var vectores = function (n, m, rg, max) {
+        for (;;) {
+          var V = rangoM(rg).map(function () { return alAzar(m, max); });
+          if (V.some(function (v) { return v.filter(Boolean).length < 2; }) || rango(V) !== rg) continue;
+          while (V.length < n) V.push(comb(V.slice(0, rg), rangoM(rg).map(function () { return n0(2); })));
+          if (V.every(function (v, k) { return v.some(Boolean) && v.every(function (x) { return Math.abs(x) < 13; }) && V.every(function (q, h) { return h >= k || String(q) !== String(v); }); })) return V;
+        }
+      };
+      // un vector que no sea combinación lineal de los de V
+      var fuera = function (V, max) { for (;;) { var w = alAzar(V[0].length, max); if (rango(V.concat([w])) > rango(V)) return w; } };
+      var moneda = function () { return azar.real() < 0.5; };
+      var f = function (V, W, esc) {
+        esc = esc || tup;
+        return { nombre: "ABCD"[i], texto: V.map(esc).join(", ") + (W && W.length ? " → " + W.map(esc).join(", ") : ""), color: COLORES[[0, 2, 4, 5][i++ % 4]] };
+      };
+      var esc = azar.elegir([mat, pol]), me = esc === mat ? 4 : 3, V, U;
+      if (tipo === "combLineal") {
+        if (dificultad === "facil") {
+          V = vectores(2, 2, 2, 5); U = vectores(2, 2, 1, 4);
+          return [f(V, [comb(V, [n0(3), n0(3)])]), f(U, [moneda() ? fuera(U, 5) : comb(U.slice(0, 1), [azar.elegir([-3, 3, 4])])])];
+        }
+        if (dificultad === "media") {
+          V = vectores(3, 3, 3, 3); U = vectores(2, 3, 2, 3);
+          return [f(V, [comb(V, [n0(3), n0(2), n0(2)])]), f(U, [moneda() ? fuera(U, 5) : comb(U, [n0(3), n0(3)])])];
+        }
+        V = vectores(2, me, 2, 4); U = vectores(3, 3, 2, 3);
+        return [f(V, [comb(V, [n0(3), n0(3)]), fuera(V, 5)], esc), f(U, [comb(U.slice(0, 2), [n0(2), n0(2)])])];
+      }
+      if (tipo === "depLineal") {
+        if (dificultad === "facil") return [f(vectores(2, 2, 2, 6)), f(vectores(2, 2, 1, 5)), f(vectores(3, 2, 2, 4))];
+        if (dificultad === "media") return [f(vectores(2, 3, 2, 5)), f(vectores(3, 3, azar.elegir([2, 3]), 4))];
+        return [f(vectores(3, me, azar.elegir([2, 3]), 3), null, esc), f(vectores(3, 4, azar.elegir([2, 3]), 3))];
+      }
+      if (dificultad === "facil") return [f(vectores(1, 2, 1, 5)), f(vectores(2, 2, azar.elegir([1, 2]), 4))];
+      if (dificultad === "media") {
+        V = vectores(2, 3, 2, 3);
+        return [f(V, [moneda() ? fuera(V, 4) : comb(V, [n0(2), n0(2)])]), f(vectores(3, 3, azar.elegir([2, 3]), 3))];
+      }
+      return [f(vectores(2, me, 2, 3), null, esc), f(vectores(4, 3, 2, 3))];
+    };
   }
 
   // ============================================ TEORÍA DE GRAFOS
@@ -31561,6 +32151,81 @@
   // ====================================================== GENERADORES
   // Cada generador define su contenido (filas), opciones, panel y como dibujar.
   // contenido: claves que "Restablecer" no toca (lo que se grafica, no el aspecto).
+  // lo común a los tres generadores de espacios vectoriales
+  function especEV(tipo, x) {
+    var gen = tipo === "subGenerado", g = {
+      titulo: x.titulo,
+      dibujo: "cálculo", femenino: false,
+      clave: x.clave,
+      enunciadoDibujado: true,
+      defecto: Object.assign({
+        enunciado: true, filas: x.filas,
+        numerar: true, detallar: true, notas: true, pivoteUno: true, separador: "punto", escalares: "griegas",
+        grafico: true, tamGrafico: "medio", verSubespacio: true, guiasEV: false,
+        perspectiva: "libre", cuadricula: true, piso: false, numeros: true,
+        colorResultado: true, tamTexto: "M", fuente: "normal",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
+      }, gen ? { coordenadasEV: "xyz", forma: true, geometrica: true } : { clasificar: true, parametros: "letras" },
+        tipo === "combLineal" ? { verificar: true, sumandos: true } : tipo === "depLineal" ? { relacion: true, propiedades: true } : {}),
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioEV(tipo),
+      agregarFila: x.agregarFila,
+      placeholder: x.placeholder,
+      simbolos: [["( ; )", "(; )", "Vector de ℝ²: componentes separadas con punto y coma"], ["( ; ; )", "(; ; )", "Vector de ℝ³"],
+        ["[ ]", "[ ; ]", "Matriz: elementos separados con espacios y filas con punto y coma, [1 3; 8 1]"], ["x²", "x²", "Para los polinomios: 1 − x + 2x² (también x^2)"]].concat(x.simbolos),
+      ayuda: x.ayuda + "Los vectores pueden ser de ℝ² a ℝ⁶, (1; 2; 3); matrices, [1 3; 8 1], con los elementos separados con espacios y las filas con punto y coma; o polinomios, 1 − x + 2x². " +
+        "Los números son enteros, fracciones o decimales. En ℝ² y ℝ³ se dibuja el gráfico. Seleccioná un cálculo ya insertado para editarlo.",
+      erroresFila: erroresEV(tipo),
+      posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 250 }; },
+      generar: generarEV(tipo),
+      opciones: function (ui, op) {
+        var tam = Object.keys(TAMANOS).map(function (k) { return [k, k]; });
+        ui.chk("Dibujar el gráfico (en ℝ² y ℝ³)", "grafico", true);
+        if (op.grafico) {
+          ui.chk("La recta o el plano que generan", "verSubespacio");
+          if (tipo === "combLineal") ui.chk("Los sumandos de la combinación lineal", "sumandos");
+          ui.chk("Líneas de trazos hasta los ejes", "guiasEV");
+          ui.seg("Tamaño del gráfico", "tamGrafico", [["chico", "Chico"], ["medio", "Medio"], ["grande", "Grande"]]);
+          ui.seg("Espacio", "perspectiva", [["caballera", "Caballera", "El eje x hacia adelante, en diagonal"], ["axonometrica", "Axonométrica", "Vista desde un costado, con los ejes x e y en diagonal"],
+            ["libre", "Cámara libre", "Se gira, se acerca y se aleja con la barra que aparece al seleccionar el dibujo"]], true);
+          if (op.perspectiva === "libre") {
+            ui.nota("Con el dibujo seleccionado aparece una barra al costado del gráfico del espacio: con la mano, arrastrar gira la cámara, " +
+              "la rueda acerca o aleja, y arrastrar con Mayús (o el botón derecho) desplaza. Si hay varios, cada gráfico tiene su cámara.");
+            ui.camaraMovida();
+          }
+          ui.chk("Cuadrícula (en el plano)", "cuadricula");
+          ui.chk("Cuadrícula del plano xy (en el espacio)", "piso");
+          ui.chk("Numerar los ejes", "numeros");
+        }
+        if (tipo === "combLineal") ui.chk("Verificar la combinación lineal", "verificar");
+        if (tipo === "depLineal") {
+          ui.chk("Si es L.D., escribir un vector con los otros", "relacion");
+          ui.chk("Decir si se podía ver con una propiedad", "propiedades");
+        }
+        if (gen) {
+          ui.chk("Escribir la forma de los vectores", "forma");
+          ui.chk("Interpretación geométrica (en ℝ² y ℝ³)", "geometrica");
+          ui.seg("Coordenadas", "coordenadasEV", [["xyz", "x, y, z"], ["sub", "x₁, x₂, x₃"]]);
+        } else {
+          ui.chk("Clasificar el sistema con los rangos", "clasificar");
+          ui.seg("Infinitas soluciones", "parametros", [["letras", "Con parámetros t, s", "α₂ = t, con t ∈ ℝ"], ["incognitas", "Con las incógnitas libres", "α₂ ∈ ℝ"]], true);
+        }
+        ui.chk("Intercambiar filas para tener un 1 de pivote", "pivoteUno");
+        ui.seg("Escalares", "escalares", [["griegas", "α₁, α₂"], ["letras", "a, b, c"]]);
+        ui.chk(x.numerar, "numerar");
+        ui.chk("Escribir las cuentas intermedias", "detallar");
+        ui.chk("Escribir qué se hace en cada paso", "notas");
+        ui.seg("Componentes", "separador", [["punto", "(a; b; c)"], ["coma", "(a, b, c)"]]);
+        ui.seg("Texto", "tamTexto", tam);
+        ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
+        ui.chk("Resultado en el color de la fila", "colorResultado");
+      },
+    };
+    if (x.nombreFila) g.nombreFila = x.nombreFila;
+    return g;
+  }
+
+  function NOMBRE_CONJ_EV(i) { return "ABCDEFGHIJKLMNPQRSTUVWXYZ"[(i || 0) % 25]; }
   var GEN = {
     recta: {
       titulo: "Recta real",
@@ -33482,6 +34147,44 @@
       },
     },
 
+    combLineal: especEV("combLineal", {
+      titulo: "Combinación lineal",
+      clave: "pizarra-generador-combinacion-lineal",
+      filas: [{ texto: "u = (4; 2), v = (−3; 1) → w = (3; 9)", color: COLORES[0] }],
+      agregarFila: "+ Ejercicio",
+      numerar: "Numerar los ejercicios (a), b), c)...)",
+      placeholder: "Ej: u = (4; 2), v = (−3; 1) → w = (3; 9)",
+      simbolos: [["→", " → ", "Después de la flecha, el vector que se quiere escribir como combinación lineal (o varios)"]],
+      ayuda: "Cada fila tiene los vectores y, después de una flecha, el que se quiere escribir como combinación lineal de ellos: u = (4; 2), v = (−3; 1) → w = (3; 9). " +
+        "Pueden ser varios: → (3; 9), (11; 3). Los nombres son opcionales. ",
+    }),
+
+    depLineal: especEV("depLineal", {
+      titulo: "Dependencia e independencia lineal",
+      clave: "pizarra-generador-dependencia-lineal",
+      filas: [{ nombre: "A", texto: "(1; 2; 4), (6; 1; 1), (0; −1; 0)", color: COLORES[0] }],
+      agregarFila: "+ Conjunto",
+      numerar: "Numerar los conjuntos (a), b), c)...)",
+      nombreFila: { porDefecto: NOMBRE_CONJ_EV, titulo: "Nombre del conjunto: A, B, C..." },
+      placeholder: "Ej: (3; 1), (6; 5)",
+      simbolos: [],
+      ayuda: "Cada fila es un conjunto de vectores, separados con comas: (3; 1), (6; 5), con nombres si se quiere: u = (3; 1), v = (6; 5). " +
+        "Se iguala una combinación lineal al vector nulo y se resuelve: si la única solución es la trivial, el conjunto es linealmente independiente. ",
+    }),
+
+    subGenerado: especEV("subGenerado", {
+      titulo: "Subespacio generado",
+      clave: "pizarra-generador-subespacio-generado",
+      filas: [{ nombre: "A", texto: "(1; 1; 2), (4; 2; 1)", color: COLORES[0] }],
+      agregarFila: "+ Conjunto",
+      numerar: "Numerar los conjuntos (a), b), c)...)",
+      nombreFila: { porDefecto: NOMBRE_CONJ_EV, titulo: "Nombre del conjunto: A, B, C..." },
+      placeholder: "Ej: (1; 1; 2), (4; 2; 1)   o   (1; 2; 3) → (2; 4; 6)",
+      simbolos: [["→", " → ", "Después de la flecha, un vector para ver si pertenece al subespacio"]],
+      ayuda: "Cada fila es un conjunto de vectores, separados con comas: (1; 1; 2), (4; 2; 1). Se buscan las condiciones que cumplen las componentes de los vectores de Gen(A). " +
+        "Con una flecha se averigua además si un vector pertenece al subespacio: (1; 2; 3) → (2; 4; 6). ",
+    }),
+
     ecMatriciales: {
       titulo: "Ecuaciones matriciales",
       dibujo: "ecuación", femenino: true,
@@ -34126,6 +34829,14 @@
         return enR(fijos.concat(vers.length ? [mayor] : []));
       };
     };
+    // ℝⁿ, el orden de las matrices o Pₙ
+    var espacios = function (leer) {
+      return function (op) {
+        var l = leer(op).filter(function (r) { return !r.errores.length; });
+        var otros = l.map(function (r) { return r.que === "mat" ? r.filas + "×" + r.m / r.filas : r.que === "pol" ? "P" + subindice(String(r.m - 1)) : ""; });
+        return enR(l.map(function (r) { return r.dim; })).concat(otros.filter(function (o, i) { return o && otros.indexOf(o) === i; }));
+      };
+    };
     // un sistema, según sus incógnitas
     var sistemas = function (op) { return enR(analizarSistemas(op).map(function (r) { return r.vars ? r.vars.length : 0; })); };
     var matrices = function (leer) {
@@ -34143,6 +34854,7 @@
       // (por su módulo y su dirección, sin ningún dato: es un vector del plano)
       hallarVectores: function (op) { var l = vectores(analizarHallar)(op); return l.length ? l : ["ℝ²"]; },
       ecRectas: conDim(analizarRectas), posRectas: conDim(analizarPosRectas), ecPlano: conDim(analizarPlanos),
+      combLineal: espacios(analizarCombLineal), depLineal: espacios(analizarDepLineal), subGenerado: espacios(analizarSubGenerado),
       sistemas: sistemas, cramer: sistemas,
       matrices: matrices(analizarMatrices), cofactores: matrices(analizarCofactores), determinantes: matrices(analizarDeterminantes),
       propDeterminantes: matrices(analizarPropDet), rango: matrices(analizarRango), invertibles: matrices(analizarParametro),
@@ -34573,6 +35285,49 @@
         ej("Solo el plano y su normal", "Sin los cortes con los ejes, para girarlo con la mano", fp(["A(3; 0; 1), B(0; 3; 1), C(1; 1; 3)"], { piso: true, cortesEjes: false })),
       ];
     })(),
+    combLineal: (function () {
+      function fc(filas) { return { filas: filas.map(function (t, i) { return { texto: t, color: COLORES[[0, 2, 4, 5][i % 4]] }; }) }; }
+      return [
+        ej("Dos vectores no colineales", "Todo vector del plano es combinación lineal de ellos", fc(["u = (4; 2), v = (−3; 1) → (3; 9), (11; 3)"])),
+        ej("Dos vectores colineales", "Solo se forman los vectores de la misma recta", fc(["u = (3; −4), v = (−6; 8) → (1; 2), (1; −4/3)"])),
+        ej("Tres vectores independientes", "Una única combinación lineal", fc(["(1; 1; 1), (1; 2; 3), (2; −1; 1) → (−1; 2; 5)"])),
+        ej("Fuera del plano que generan", "El sistema no tiene solución", fc(["(0; 1; 2), (2; 3; 0) → (−1; 2; 5)"])),
+        ej("Con un coeficiente nulo", "Es múltiplo de uno solo de los vectores", fc(["(2; −4; −10), (−3; 6; −15) → (−1; 2; 5)"])),
+        ej("El vector nulo", "Siempre es combinación lineal: con los escalares iguales a 0", fc(["(0; 1; 2), (2; 3; 0) → (0; 0; 0)"])),
+        ej("De infinitas maneras", "Cuando los vectores son linealmente dependientes", fc(["(1; 0; 1), (0; 1; 1), (1; 1; 2) → (2; 3; 5)"])),
+        ej("Con matrices", "Igualando elemento a elemento", fc(["A = [1 3; 8 1], B = [−1 2; 0 1] → [3 1; 0 −1], [0 5/2; 4 1]"])),
+        ej("Con polinomios", "Igualando los coeficientes de cada potencia", fc(["p = 1 − x, q = 5 + 3x − 2x² → 2 + 6x − 2x², 1 + 2x − 3x²"])),
+      ];
+    })(),
+    depLineal: (function () {
+      function fd(filas) { return { filas: filas.map(function (t, i) { return { nombre: "ABCD"[i], texto: t, color: COLORES[[0, 2, 4, 5][i % 4]] }; }) }; }
+      return [
+        ej("Dos vectores del plano", "Un conjunto independiente y otro dependiente", fd(["(3; 1), (6; 5)", "(5; −2), (20; −8)"])),
+        ej("Un solo vector", "Independiente, si no es el nulo", fd(["(4; 1)"])),
+        ej("Tres vectores del plano", "Siempre son linealmente dependientes", fd(["(1; 4), (2; 5), (6; 7)"])),
+        ej("Tres vectores independientes", "La única solución es la trivial", fd(["(1; 2; 4), (6; 1; 1), (0; −1; 0)"])),
+        ej("Tres vectores coplanares", "Uno es combinación lineal de los otros", fd(["(−2; 4; −3), (0; 1; 5), (4; −5; 21)"])),
+        ej("Con el vector nulo", "Siempre es linealmente dependiente", fd(["(4; 1; 1), (0; 0; 0)"])),
+        ej("Cuatro componentes", "Un conjunto independiente y otro dependiente", fd(["(1; 1; 0; 0), (1; 2; 1; 0), (0; 0; 1; 4)", "(1; 1; −2; 3), (2; 2; −4; 6), (0; 0; 1; 4)"])),
+        ej("Polinomios", "Con los coeficientes de cada potencia de x", fd(["1 − x, 5 + 3x − 2x², 1 + 3x − x²"])),
+        ej("Matrices", "Con los elementos que ocupan el mismo lugar", fd(["[1 0; 0 1], [1 1; 0 0], [0 1; 1 0]"])),
+      ];
+    })(),
+    subGenerado: (function () {
+      function fg(filas) { return { filas: filas.map(function (t, i) { return { nombre: "ABCD"[i], texto: t, color: COLORES[[0, 2, 4, 5][i % 4]] }; }) }; }
+      return [
+        ej("Una recta del espacio", "Lo que genera un vector no nulo", fg(["(1; 2; 3)"])),
+        ej("Un plano", "Dos vectores no colineales del espacio", fg(["(1; 1; 2), (4; 2; 1)"])),
+        ej("Todo el espacio", "Tres vectores linealmente independientes", fg(["(1; 1; 1), (1; 1; 0), (1; 0; 0)"])),
+        ej("Dos vectores colineales", "Generan solo una recta", fg(["(4; −2; 6), (−2; 1; −3)"])),
+        ej("Cuatro vectores en un plano", "Hay vectores de más", fg(["(1; 1; 2), (4; 2; 1), (3; 1; −1), (−1; 1; 5)"])),
+        ej("¿Pertenece al subespacio?", "Reemplazando en la condición", fg(["(1; 1; 1), (1; 2; 1), (1; 4; 1) → v = (−1; 1; 1), w = (2; 5; 2)"])),
+        ej("El vector nulo", "Genera el subespacio más chico", fg(["(0; 0; 0)"])),
+        ej("Vectores del plano", "Una recta y todo ℝ²", fg(["(3; −4), (−6; 8)", "(4; 2), (−3; 1)"])),
+        ej("Matrices", "Dos condiciones sobre los elementos", fg(["[1 3; 8 1], [−1 2; 0 1] → [−2 4; 0 2]"])),
+        ej("Polinomios", "Tres que no alcanzan para generar todo P₂", fg(["1 − x, 5 + 3x − 2x², 1 + 3x − x²"])),
+      ];
+    })(),
     ecMatriciales: (function () {
       function fe(A, B, ecs) {
         return { filas: filasEj([{ nombre: "A", texto: A }, { nombre: "B", texto: B }].concat(
@@ -34977,7 +35732,7 @@
   Object.keys(EJEMPLOS).forEach(function (k) { GEN[k].ejemplos = EJEMPLOS[k]; });
 
   // orden de las pestanas del panel (la primera es la que se abre por defecto)
-  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "sistemas", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias"];
+  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "sistemas", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias"];
   // nombre e icono (un simbolo) de cada generador en el menu desplegable
   // panel: titulo del panel cuando no es el nombre del item (los items solos
   // en su seccion no repiten el nombre de la seccion)
@@ -35027,6 +35782,9 @@
     ecRectas: { nombre: "Ecuaciones de una recta", icono: "P+tv" },
     posRectas: { nombre: "Posición relativa de dos rectas", icono: "L₁L₂" },
     ecPlano: { nombre: "Ecuación del plano", icono: "π" },
+    combLineal: { nombre: "Combinación lineal", icono: "αu+βv" },
+    depLineal: { nombre: "Dependencia lineal", panel: "Dependencia e independencia lineal", icono: "L.I." },
+    subGenerado: { nombre: "Subespacio generado", icono: "Gen" },
     grafos: { nombre: "Representación y grados", panel: "Grafos: representación y grados", icono: "G" },
     grafoMatrices: { nombre: "Matrices de adyacencia e incidencia", panel: "Matrices de un grafo", icono: "[01]" },
     grafoComplemento: { nombre: "Grafo completo y complemento", icono: "Kₙ" },
@@ -35052,6 +35810,7 @@
     { grupo: "Sistemas de ecuaciones", seccion: true, items: ["sistemas", "cramer"] },
     { grupo: "Vectores", seccion: true, items: ["vectores", "moduloVectores", "hallarVectores", "graficoVectores"] },
     { grupo: "Rectas y planos", seccion: true, items: ["ecRectas", "posRectas", "ecPlano"] },
+    { grupo: "Espacios vectoriales", seccion: true, items: ["combLineal", "depLineal", "subGenerado"] },
     { grupo: "Teoría de grafos", seccion: true, items: ["grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias"] },
     MENU_OTROS,
   ];
@@ -36799,7 +37558,7 @@
     graficoVectores: "Mano: arrastrar gira la cámara, la rueda acerca o aleja y con Mayús se desplaza (Escape: salir)",
     moduloVectores: "Mano: arrastrar gira la cámara, la rueda acerca o aleja y con Mayús se desplaza (Escape: salir)",
   };
-  TITULO_MANO.sistemas = TITULO_MANO.cramer = TITULO_MANO.ecRectas = TITULO_MANO.ecPlano = TITULO_MANO.posRectas = TITULO_MANO.graficoVectores;
+  TITULO_MANO.sistemas = TITULO_MANO.cramer = TITULO_MANO.ecRectas = TITULO_MANO.ecPlano = TITULO_MANO.posRectas = TITULO_MANO.combLineal = TITULO_MANO.depLineal = TITULO_MANO.subGenerado = TITULO_MANO.graficoVectores;
   function conCamara(tipo) { return tipo === "graficoVectores" || tipo === "moduloVectores" || variasCamaras(tipo); }
   function camaraLibre(tipo, op) { return op.perspectiva === "libre" && (tipo === "graficoVectores" || !!op.grafico); }
   // cual: el n.º de gráfico, en los que pueden tener varios (sin él, alguno)
@@ -37677,7 +38436,7 @@
       b.type = "button";
       b.className = "ToolIcon ToolIcon_type_toggle ToolIcon_size_medium pz-boton-generadores";
       b.setAttribute("data-testid", "toolbar-generadores");
-      b.title = "Generadores: lógica proposicional (tablas de verdad, razonamientos deductivos, cuantificadores), álgebra de Boole, conjuntos, diagramas de Venn, relaciones, recta real, gráficos de funciones, estructuras algebraicas, combinatoria (cálculos y expresiones), MCM y MCD, identidad de Bézout, expresiones con valor absoluto, factorización de polinomios, números complejos, simplificación paso a paso, plantillas y, en Álgebra lineal, operaciones con matrices, igualdad de matrices con incógnitas, ecuaciones matriciales, vectores y teoría de grafos (el botón de arriba del menú cambia de materia)";
+      b.title = "Generadores: lógica proposicional (tablas de verdad, razonamientos deductivos, cuantificadores), álgebra de Boole, conjuntos, diagramas de Venn, relaciones, recta real, gráficos de funciones, estructuras algebraicas, combinatoria (cálculos y expresiones), MCM y MCD, identidad de Bézout, expresiones con valor absoluto, factorización de polinomios, números complejos, simplificación paso a paso, plantillas y, en Álgebra lineal, operaciones con matrices, igualdad de matrices con incógnitas, ecuaciones matriciales, vectores, espacios vectoriales y teoría de grafos (el botón de arriba del menú cambia de materia)";
       b.setAttribute("aria-label", b.title);
       b.innerHTML = '<div class="ToolIcon__icon">' + ICONO + "</div>";
       b.setAttribute("aria-haspopup", "menu");
