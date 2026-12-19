@@ -23139,7 +23139,9 @@
   // resolución de cada fila. P: { dato, pedido, resolucion }; verbo(r): lo que va
   // adelante de cada pedido, que va en su renglón; sin él, «Calcular:» y los
   // pedidos seguidos. Con P.grafico(x, y, agregar) -> y, el dibujo va antes de las
-  // cuentas, que P.sinCuentas(r) puede omitir (ver piezasGraficoV)
+  // cuentas, que P.sinCuentas(r) puede omitir (ver piezasGraficoV); con
+  // P.despues(r, x, y, agregar, y0, x1) -> y, va algo debajo o al lado de las cuentas de
+  // cada fila, que empiezan en y0 y llegan hasta x1 (ver generarRectas)
   // En una hoja A4, op.anchoHoja (lo pone `aplicar`) es el ancho que hay: las notas
   // que no entran al costado van arriba de su renglón y la consigna baja de renglón.
   function dibujarPedidosV(tipo, op, filas, P, verbo, ox, oy, agregar) {
@@ -23217,7 +23219,12 @@
         var letra = texto(ox, y + ar - lh / 2, r.etiqueta, tam, fuente, TINTA, "left");
         agregar(L ? conPasoQueSigue(letra) : letra);
       }
-      if (L) { y = dibujarBloqueF(L, x, y, op, agregar) + lh * 0.9; return; }
+      if (L) {
+        var y0 = y, hechos = [];
+        y = dibujarBloqueF(L, x, y, op, P.despues ? function (e) { hechos.push(e); return agregar(e); } : agregar) + lh * 0.9;
+        if (P.despues) y = P.despues(r, x, y, agregar, y0, cajaDe(hechos).x1);
+        return;
+      }
       // se entiende, pero no se puede hacer: se escribe por qué
       dibujarItsF(ped, x, y + ar, TINTA, tam, fuente, agregar);
       y += ar + mp.ab + lh * 0.1;
@@ -23859,7 +23866,7 @@
   // si cambiaron los datos se conserva el giro, pero no el acercamiento
   function camaraDe(op) {
     var v = op.vista;
-    if (!sirveCamara(v)) return Object.assign({}, CAMARA_V);
+    if (!sirveCamara(v)) return Object.assign({}, CAMARA_V, op.vistaInicial); // (ver vistaPlano)
     var igual = v.clave === claveCamara(op);
     return { giro: v.giro, alto: v.alto, zoom: igual ? v.zoom : 1, centro: igual ? v.centro || null : null };
   }
@@ -23878,6 +23885,11 @@
     if (tipo === "moduloVectores") {
       var G = op.grafico ? graficosModulo(analizarModulo(op), piezasModV(op)).filter(function (g) { return g.dim === 3; })[0] : null;
       return G ? dibujarGraficoV(opGraficoModulo(op), G, piezasV(op), 0, 0, agregar).camara : null;
+    }
+    var gf = GRAFICOS_FILA[tipo];
+    if (gf) {
+      var opR = opCamara(tipo, op, cual), f = op.grafico ? gf.leer(opR)[0] : null;
+      return f && !f.errores.length ? dibujarGraficoV(opR, gf.grafico(op, f), piezasV(op), 0, 0, agregar).camara : null;
     }
     var filas = analizarGraficoV(op);
     return filas.dim === 3 ? dibujarGraficoV(op, filas, piezasV(op), 0, 0, agregar).camara : null;
@@ -23947,7 +23959,10 @@
     });
 
     // (ver graficosModulo) los versores, encima de su vector
-    (filas.versores || []).forEach(function (v) { agVector(v.o, v.v, v.its, v.color, v.punteado ? { punteado: true } : { grueso: true }); });
+    (filas.versores || []).forEach(function (v) { agVector(v.o, v.v, v.its, v.color, v.punteado ? { punteado: true } : v.comun ? null : { grueso: true }); });
+
+    // (ver graficoRecta) el triángulo de la pendiente y otras líneas de trazos
+    lineas = lineas.concat(filas.lineas || []);
 
     // --- límites de cada eje y escala
     var todos = [O].concat(puntos.map(function (p) { return p.p; }), vectores.map(function (v) { return v.o; }), vectores.map(function (v) { return mas(v.o, v.v); }), [].concat.apply([], lineas), filas.sis ? filas.sis.interes : []);
@@ -23955,19 +23970,24 @@
     var mx = O.map(function (_, i) { return Math.max.apply(null, todos.map(function (p) { return p[i]; })); });
     var span = Math.max.apply(null, mx.map(function (x, i) { return x - mn[i]; }).concat([1]));
     // (un sistema, ver graficosSis) la zona donde se dibujan las rectas o los planos: un cuadrado o un cubo
-    if (filas.sis) O.forEach(function (_, i) { var falta = span - (mx[i] - mn[i]); mn[i] -= falta / 2; mx[i] += falta / 2; });
+    if (filas.sis || filas.rectas) O.forEach(function (_, i) { var falta = span - (mx[i] - mn[i]); mn[i] -= falta / 2; mx[i] += falta / 2; });
     var lado = { chico: 300, medio: 420, grande: 560 }[op.tamGrafico] || 420;
     var libre = esp && op.perspectiva === "libre", cam = null, LC = 0;
     var enteros = todos.every(function (p) { return p.every(function (x) { return Math.abs(x - Math.round(x)) < 1e-9; }); });
     var paso = pasoLindo(span * 1.6, enteros || span >= 3);
     var ini, fin;
     function extremos(q) {
-      ini = mn.map(function (x) { return (Math.floor(x * q / paso + 1e-9) - 1) * paso; });
-      fin = mx.map(function (x) { return (Math.ceil(x * q / paso - 1e-9) + 1) * paso; });
+      var u = filas.ajustado ? paso / 2 : paso; // (un plano ocupa toda la zona: con menos margen)
+      ini = mn.map(function (x) { return (Math.floor(x * q / u + 1e-9) - 1) * u; });
+      fin = mx.map(function (x) { return (Math.ceil(x * q / u - 1e-9) + 1) * u; });
     }
     extremos(1);
     var SI = filas.sis ? ubicarSis(filas.sis, ini.slice(), fin.slice()) : null;
     if (SI) SI.formas.forEach(function (f) { todos = todos.concat(f.pts); });
+    // (ver graficoRecta) el tramo de cada recta que entra en la zona
+    var zona = [ini.slice(), fin.slice()];
+    var tramos = (filas.rectas || []).map(function (q) { return Object.assign({ t: tramoSis(q, zona[0], zona[1]) }, q); }).filter(function (q) { return q.t; });
+    tramos.forEach(function (q) { todos = todos.concat(q.t); });
     var nomEje = function (i) { return filas.ejes ? filas.ejes[i] : "xyz"[i]; };
     if (libre) {
       // la escala sin zoom: todo entra en el cuadrado, se mire desde donde se mire
@@ -24035,7 +24055,7 @@
     if (libre) agregar(base("rectangle", { x: -cam.lado / 2, y: -cam.lado / 2, width: cam.lado, height: cam.lado, strokeColor: "transparent" }));
     // cuadrícula (en el espacio, la del plano xy)
     if (esp ? op.piso : op.cuadricula) [[0, 1], [1, 0]].forEach(function (q) {
-      for (var n = Math.round(ini[q[0]] / paso); n <= Math.round(fin[q[0]] / paso); n++) {
+      for (var n = Math.ceil(ini[q[0]] / paso - 1e-9); n <= Math.floor(fin[q[0]] / paso + 1e-9); n++) {
         if (!n) continue;
         var a = eje(q[0], n * paso), b = a.slice();
         a[q[1]] = ini[q[1]]; b[q[1]] = fin[q[1]];
@@ -24056,7 +24076,7 @@
       var px = paso * s * largo, lugar = tamN * (Math.abs(u[0]) > 0.7 ? 1.9 : 1.4);
       var cada = [1, 2, 5, 10, 20, 50].filter(function (c) { return px * c >= lugar; })[0];
       if (!cada) return;
-      for (var k = Math.round(ini[i] / paso); k <= Math.round(fin[i] / paso); k++) {
+      for (var k = Math.ceil(ini[i] / paso - 1e-9); k <= Math.floor(fin[i] / paso + 1e-9); k++) {
         var q = H(eje(i, k * paso));
         if (!k || !seVe(q)) continue;
         agregar(trazo([[q[0] - n[0] * 4, q[1] - n[1] * 4], [q[0] + n[0] * 4, q[1] + n[1] * 4]], { strokeWidth: 1 }));
@@ -24080,7 +24100,7 @@
       // la marca, perpendicular al eje (en el eje x del espacio, horizontal)
       var m = Math.abs(d[1]) < 0.3 ? [0, 4] : [4, 0], cada = px < tamN * 1.5 ? (px * 2 < tamN * 1.5 ? 5 : 2) : 1;
       if (d[0] > 0.9 && px < tamN * 2) cada = Math.max(cada, 2);
-      for (var n = Math.round(ini[i] / paso); n <= Math.round(fin[i] / paso); n++) {
+      for (var n = Math.ceil(ini[i] / paso - 1e-9); n <= Math.floor(fin[i] / paso + 1e-9); n++) {
         if (!n) continue;
         var q = H(eje(i, n * paso)), t = formatear(Number((n * paso).toFixed(6)));
         agregar(trazo([[q[0] - m[0], q[1] - m[1]], [q[0] + m[0], q[1] + m[1]]], { strokeWidth: 1 }));
@@ -24118,6 +24138,26 @@
     if (SI) dibujarSis(SI, {
       H: H, dir: dir, seg: seg, agregar: agregar, marcar: marcar, seVe: seVe, recortar: recortar, etiquetas: etiquetas,
       guias: guias, LC: LC, eje: eje, desde: ini, hasta: fin.map(function (x) { return x + (libre ? paso * 0.9 : 0); }),
+    });
+    tramos.forEach(function (q) {
+      nuevoPaso();
+      var a = q.t[0], b = q.t[1];
+      // su proyección sobre el plano xy ayuda a ver por dónde pasa
+      if (esp && op.sombra && Math.hypot(q.u[0], q.u[1]) > 1e-9) seg([a[0], a[1], 0], [b[0], b[1], 0], { strokeColor: q.color, strokeWidth: 1.5, strokeStyle: "dotted", opacity: 55 }, 1);
+      seg(a, b, { strokeColor: q.color, strokeWidth: 2 }, 3);
+      var rc = recortar(H(a), H(b));
+      if (rc) etiquetas.push({ a: [0, 1].map(function (j) { return rc.a[j] + (rc.b[j] - rc.a[j]) * 0.7; }), b: rc.b, its: q.its, color: q.color, grande: true, paso: pasoActual });
+    });
+    (filas.marcas || []).forEach(function (q, i) {
+      if (!i) nuevoPaso();
+      if ((q.p || q.a).some(function (x, j) { return x < zona[0][j] - 1e-9 || x > zona[1][j] + 1e-9; })) return;
+      if (q.a) { etiquetas.push({ a: H(q.a), b: H(q.b), its: q.its, color: q.color, paso: pasoActual }); return; }
+      var h = H(q.p);
+      if (!seVe(h)) return;
+      agregar(base("ellipse", { x: h[0] - 3, y: h[1] - 3, width: 6, height: 6, strokeColor: q.color, backgroundColor: "#ffffff" }));
+      marcar([h[0] - 3, h[1]], [h[0] + 3, h[1]], 4);
+      // (en el punto de otro dato ya está escrito su nombre)
+      etiquetas.push({ p: h, its: q.its, color: q.color, paso: pasoActual });
     });
     puntos.forEach(function (p) {
       nuevoPaso();
@@ -24943,7 +24983,7 @@
     function dato(r, color) {
       return r.punto ? [TF(r.nombre, color)].concat(vector(r.v.vec, r.v.inc)) : [TF(conFlechaV(r.nombre), color), TF(" = ")].concat(vector(r.v.vec, r.v.inc));
     }
-    return { resolucion: resolucion, pedido: pedido, dato: dato };
+    return { resolucion: resolucion, pedido: pedido, dato: dato, resolver: resolver, terminos: terminos, tsIts: tsIts, polIts: polIts, factor: factor };
   }
   function generarHallar(op, ox, oy, agregar) {
     dibujarPedidosV("hallarVectores", op, analizarHallar(op), piezasHallarV(op), function () { return ""; }, ox, oy, agregar);
@@ -24973,6 +25013,1807 @@
     } while (D <= 0 || Math.round(Math.sqrt(D)) * Math.round(Math.sqrt(D)) !== D);
     return [f("a", tup(u)), f("b", tup([u[0] * m, "r", u[2] * m])), f("u", tup(U)), f("v", tup([c, "x"])),
       f("", "a ⊥ b"), f("", "a ∥ b"), f("", "ángulo u, v = " + azar.elegir(["π/4", "3π/4"]))];
+  }
+
+  // ======================================================= ecuaciones de una recta
+  // (Álgebra lineal) Cada fila es una recta del plano o del espacio, dada por:
+  //   M(−2; 3), v = (−1; 5)      Q(−1; 4), R(3; 1)      O, 60°      A(1; 5), pendiente 3
+  //   A(1; 5) ∥ 2x + y + 2 = 0   (o ⊥, en el plano)
+  //   una ecuación: (x; y) = (1; 2) + t(3; 1),  x = 2 − 3t; y = 2t,
+  //   (x + 3)/(−2) = (y − 1)/2,  4x − y − 7 = 0,  y = 3x − 3
+  //   una ecuación con una incógnita y su condición: 4x − ky − 7 = 0, pendiente 3
+  // y, si se quiere, lo que se pide: ... → explícita, general. Sin eso se escriben las
+  // formas marcadas en las opciones. Todo se lleva a un punto p y un director v exactos.
+  var FORMAS_R = [["vectorial", "vectorial", /^vectorial(?:es)?$/], ["parametrica", "paramétrica", /^param[eé]tricas?$/], ["simetrica", "simétrica", /^sim[eé]tricas?$/],
+    ["general", "general", /^(?:general|impl[ií]cita|cartesiana)$/], ["explicita", "explícita", /^expl[ií]cita$/],
+    ["pendiente", "la pendiente y la ordenada al origen", /^(?:la\s+)?(?:pendiente|ordenada)(?:\s+(?:y\s+(?:la\s+)?)?ordenada)?(?:\s+(?:al|en el)\s+origen)?$/],
+    ["punto", "un punto y un vector director", /^(?:(?:un\s+)?punto|(?:(?:un\s+)?vector\s+)?director)(?:\s+y\s+(?:(?:un\s+)?vector(?:\s+director)?|director))?$/],
+    ["directores", "dos vectores directores", /^(?:dos\s+)?(?:vectores\s+)?directores$/]];
+  var EJES_R = ["x", "y", "z"];
+  function menosR(a, b) { return nuSumaV(a, nuNegV(b)); }
+  function divR(a, b) { return nuMulV(a, nuInvV(b) || []); }
+  function cerosR(n) { return rangoM(n).map(function () { return []; }); }
+  function nuloR(v) { return v.every(function (x) { return !x.length; }); }
+  // LIN (racional) -> términos { v, c: número exacto }
+  function tsDeLinR(l) { return l.map(function (t) { return { v: t.v, c: nuV(t.k) }; }); }
+  function coefR(l, v) { var t = l.filter(function (x) { return x.v === v; })[0]; return t ? t.k : fr(0); }
+
+  // un punto de a·x + b·y + c = 0, con coordenadas enteras y chicas si hay
+  function puntoGeneralR(a, b, c) {
+    var en = function (x) { return divR(nuNegV(nuSumaV(nuMulV(a, x), c)), b); };
+    if (!b.length) return { p: [divR(nuNegV(c), a), []], con: null };
+    var xs = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5].map(function (n) { return nuV(fr(n)); });
+    var x = xs.filter(function (q) { var y = nuRacV(en(q)); return y && y.d === 1; })[0] || [];
+    return { p: [x, en(x)], con: x };
+  }
+  // deja en E el punto y el director de a·x + b·y + c = 0
+  function deGeneralR(E, g) {
+    E.gen = g;
+    if (!g[0].length && !g[1].length) fallaM("Se cancelan las dos incógnitas: no es la ecuación de una recta");
+    var q = puntoGeneralR(g[0], g[1], g[2]);
+    E.p = q.p; E.con = q.con; E.v = [nuNegV(g[1]), g[0]];
+    return E;
+  }
+
+  // la ecuación escrita: { forma, dim, p, v, nombre, ... }, o null si no es una
+  function leerEcuacionR(txt) {
+    var s = txt.trim().replace(/^\{|\}$/g, ""), m, E = { nombre: "" };
+    if ((m = /^([A-Za-z][\d₀-₉_]*)\s*:\s*(.+)$/.exec(s))) { E.nombre = normNombreM(m[1]); s = m[2].trim(); }
+    if (s.indexOf("=") < 0) return null;
+    // vectorial
+    if ((m = /^\(\s*x\s*[;,]\s*y\s*([;,]\s*z\s*)?\)\s*=\s*(.+)$/i.exec(s))) {
+      var malV = "La ecuación vectorial se escribe (x; y) = (1; 2) + t(3; 1)";
+      var q = /^(\(.*?\))\s*([+−–-])\s*([a-zλμ])\s*[·*⋅]?\s*(\(.*\))$/i.exec(m[2].trim());
+      if (!q) fallaM(malV);
+      var p = leerVectorV(q[1]), v = leerVectorV(q[4]);
+      [p, v].forEach(function (x) { if (!x || x.error || x.versores) fallaM(x && x.error || malV); });
+      E.dim = m[1] ? 3 : 2;
+      if (p.vec.length !== E.dim || v.vec.length !== E.dim) fallaM("El punto y el vector tienen que tener " + E.dim + " componentes, como (" + EJES_R.slice(0, E.dim).join("; ") + ")");
+      return Object.assign(E, { forma: "vectorial", t: q[3].toLowerCase(), p: p.vec, v: q[2] === "+" ? v.vec : v.vec.map(nuNegV) });
+    }
+    if (/^[A-Za-z][\d₀-₉_]*\s*=\s*\(.*[;,].*\)$/.test(s)) return null; // v = (1; 2)
+    s = s.toLowerCase().replace(/\/\s*[-−–]\s*(\d+)/g, "/(-$1)");
+    var partes = s.split(/[;\n]|,\s+(?=[xyz]\s*=)/).map(function (x) { return x.trim(); }).filter(Boolean);
+    var ejesDe = function (x) { return EJES_R.filter(function (e) { return x.indexOf(e) >= 0; }); };
+    // paramétrica
+    var pars = partes.map(function (x) { var a = /^([xyz])\s*=\s*([^=xyz]+)$/.exec(x); return a && { e: a[1], d: a[2] }; });
+    if (partes.length > 1 && pars.every(Boolean)) {
+      var orden = pars.map(function (x) { return x.e; }).sort().join("");
+      if (orden !== "xy" && orden !== "xyz") fallaM("Las ecuaciones paramétricas son una para cada coordenada: x = 2 − 3t; y = 2t");
+      E.forma = "parametrica"; E.dim = orden.length; E.p = []; E.v = []; E.t = null;
+      pars.sort(function (a, b) { return a.e < b.e ? -1 : 1; }).forEach(function (x) {
+        var l = leerLinM(x.d), vs = linVarsM(l);
+        if (vs.length > 1 || vs[0] && E.t && vs[0] !== E.t) fallaM("Las ecuaciones paramétricas llevan un solo parámetro, la misma letra en todas (t)");
+        E.t = E.t || vs[0] || null;
+        E.p.push(nuV(coefR(l, ""))); E.v.push(vs[0] ? nuV(coefR(l, vs[0])) : []);
+      });
+      if (!E.t) fallaM("Falta el parámetro: x = 2 − 3t; y = 2t");
+      return E;
+    }
+    // simétrica
+    var noSe = function () { fallaM("No entiendo la ecuación «" + txt.trim() + "»"); };
+    var ppal = partes.length > 1 ? partes.filter(function (x, i) { return !pars[i]; }) : partes, fijas = partes.length > 1 ? pars.filter(Boolean) : [];
+    if (ppal.length > 1) fallaM("Escribí una sola recta por fila. En el espacio, dos ecuaciones lineales son dos planos");
+    if (!ppal.length) noSe();
+    var ms = ppal[0].split("=").map(function (x) { return x.trim(); });
+    if (ms.length < 2) noSe();
+    if (ms.some(function (x) { return !x; })) fallaM("Falta un miembro de la ecuación");
+    var otras = (ppal[0].match(/[a-zλ]/g) || []).filter(function (c, i, l) { return EJES_R.indexOf(c) < 0 && l.indexOf(c) === i; });
+    var sueltas = ms.map(ejesDe), unaPorMiembro = !otras.length && sueltas.every(function (e, i) {
+      return e.length === 1 && !sueltas.slice(0, i).some(function (q) { return q[0] === e[0]; });
+    });
+    if (unaPorMiembro && (ms.length > 2 || fijas.length || /\//.test(ppal[0]) && ms[0] !== "y")) {
+      var cs = {};
+      E.forma = "simetrica"; E.miembros = [];
+      ms.forEach(function (x) {
+        var e = ejesDe(x)[0], i = -1, prof = 0;
+        x.split("").forEach(function (c, j) { if (c === "(") prof++; else if (c === ")") prof--; else if (c === "/" && !prof) i = j; });
+        // (x + 3/2 no es (x + 3)/2)
+        if (i >= 0 && (x.slice(i).indexOf(e) >= 0 || terminosEscritosR(x).length > 1)) i = -1;
+        var arr = leerLinM(i < 0 ? x : x.slice(0, i)), den = i < 0 ? fr(1) : linValorM(leerLinM(x.slice(i + 1))), a = coefR(arr, e);
+        if (frCero(a) || frCero(den)) fallaM("No entiendo el miembro «" + x + "»");
+        cs[e] = { p: nuV(frNeg(frDiv(coefR(arr, ""), a))), v: nuV(frDiv(den, a)) };
+        E.miembros.push({ arr: tsDeLinR(arr), den: nuV(den), sinDen: i < 0 });
+        if (!frUno(a)) E.ajustar = true;
+      });
+      fijas.forEach(function (f) {
+        if (cs[f.e]) fallaM("La coordenada " + f.e + " está dos veces");
+        var l = leerLinM(f.d);
+        if (!linEsNumM(l)) noSe();
+        cs[f.e] = { p: nuV(linValorM(l)), v: [] };
+      });
+      var ej = Object.keys(cs).sort().join("");
+      if (ej !== "xy" && ej !== "xyz") fallaM("Falta la coordenada " + (ej.indexOf("x") < 0 ? "x" : "y") + " en la ecuación");
+      E.dim = ej.length;
+      E.p = ej.split("").map(function (e) { return cs[e].p; }); E.v = ej.split("").map(function (e) { return cs[e].v; });
+      return E;
+    }
+    if (ms.length !== 2 || partes.length > 1) noSe();
+    if (ejesDe(ppal[0]).indexOf("z") >= 0) fallaM("En el espacio, una sola ecuación lineal es un plano: la recta se escribe en forma vectorial, paramétrica o simétrica");
+    if (!ejesDe(ppal[0]).length) noSe();
+    E.dim = 2;
+    if (otras.length) {
+      // con una incógnita en los coeficientes: polinomios en esa letra
+      if (otras.length > 1) fallaM("Una sola incógnita en los coeficientes: están " + otras.join(" y "));
+      E.inc = otras[0];
+      E.pol = [[], [], []];
+      ms.forEach(function (x, lado) {
+        terminosEscritosR(x).forEach(function (t) {
+          var e = ["x", "y"].filter(function (c) { return t.indexOf(c) >= 0; }), neg = t[0] === "-";
+          var resto = t.replace(/^[+-]/, ""), malT = "No entiendo el término «" + t + "»";
+          if (e.length > 1) fallaM(malT);
+          if (e.length) resto = resto.replace(e[0], "").replace(/[·*⋅]$|^[·*⋅]/g, "");
+          if (resto === "" || resto[0] === "/") resto = "1" + resto;
+          var c = leerCompH(adentroV(resto) === null ? resto : adentroV(resto));
+          if (!c) fallaM(malT);
+          if (c.pol.length > 2) fallaM("La incógnita tiene que ser de primer grado");
+          var k = e.length ? "xy".indexOf(e[0]) : 2;
+          E.pol[k] = polSumaH(E.pol[k], neg !== (lado === 1) ? polNegH(c.pol) : c.pol);
+        });
+      });
+      if (E.pol.every(esNumH)) fallaM("La incógnita " + E.inc + " se cancela");
+      return Object.assign(E, { forma: "incognita" });
+    }
+    var A = leerLinM(ms[0]), B = leerLinM(ms[1]), d = linSumaM(A, B, true);
+    E.izq = tsDeLinR(A); E.der = tsDeLinR(B);
+    if (ms[0] === "y" && frCero(coefR(B, "y"))) {
+      var pend = nuV(coefR(B, "x")), ord = nuV(coefR(B, ""));
+      return Object.assign(E, { forma: "explicita", m: pend, b: ord, p: [[], ord], v: [nuV(fr(1)), pend] });
+    }
+    E.forma = "general";
+    return deGeneralR(E, ["x", "y", ""].map(function (v) { return nuV(coefR(d, v)); }));
+  }
+  // los términos de una expresión, con su signo: 4x − (k + 1)y -> ["4x", "-(k+1)y"]
+  function terminosEscritosR(s) {
+    var out = [], prof = 0, act = "";
+    s.replace(/[−–]/g, "-").replace(/\s+/g, "").split("").forEach(function (c) {
+      if (c === "(") prof++; else if (c === ")") prof--;
+      if (!prof && /[+-]/.test(c) && act && !/[·*\/]$/.test(act)) { out.push(act); act = ""; }
+      act += c;
+    });
+    return act ? out.concat([act]) : out;
+  }
+
+  // parte por las comas que separan datos (no las de 0,5 ni las de (1, 2))
+  function partirDatosR(s) {
+    var out = [""], prof = 0;
+    s.split("").forEach(function (c, i) {
+      if (/[(\[]/.test(c)) prof++; else if (/[)\]]/.test(c)) prof--;
+      if (c === "," && !prof && !(/\d/.test(s[i - 1] || "") && /\d/.test(s[i + 1] || ""))) out.push(""); else out[out.length - 1] += c;
+    });
+    return out.map(function (x) { return x.trim(); }).filter(Boolean);
+  }
+  // M(−2; 3), v = (−1; 5), origen: { n, vec (null: el origen), vector }, o null
+  function leerTuplaR(t) {
+    var s = t.replace(/[\u20d0-\u20ff]/g, "").trim().replace(/^(?:que\s+)?(?:pasa\s+por|por|contiene(?:\s+a)?)\s+/i, "").replace(/^(?:el|los|un)\s+/i, "");
+    if (/^(?:O|(?:punto\s+)?origen(?:\s+de\s+coordenadas)?)$/i.test(s)) return { n: "O", vec: null };
+    var esV = /^(?:vector|director|direcci[oó]n)/i.test(s);
+    s = s.replace(/^(?:vector(?:\s+director)?|director|direcci[oó]n|puntos?)\s*/i, "");
+    var m = /^([A-Za-zα-ω][\d₀-₉_]*)?\s*=?\s*(\(.*\))$/.exec(s), vs = m ? null : /^([a-z][\d₀-₉_]*)\s*=\s*(.+)$/.exec(s);
+    if (!m && !vs) return null;
+    var q = m || vs, lit = leerVectorV(q[2]), n = q[1] ? normNombreM(q[1]) : "";
+    if (!lit || vs && !lit.versores) return null;
+    if (lit.error) fallaM(lit.error);
+    if (lit.vec.length < 2 || lit.vec.length > 3) fallaM("Una recta se da con 2 componentes (en el plano) o con 3 (en el espacio)");
+    return { n: n, vec: lit.vec, vector: esV || !!n && !puntoV(n) || !!lit.versores };
+  }
+
+  function analizarRectas(op) {
+    var letra = 0;
+    return op.filas.map(function (f) {
+      var r = { color: f.color, errores: [], nombre: normNombreM(f.nombre || ""), tipo: "op" };
+      try {
+        leerRectaR(r, String(f.texto || "").trim(), op);
+        r.etiqueta = "abcdefghijklmnopqrstuvwxyz".charAt(letra++ % 26) + ")";
+      } catch (e) {
+        if (!e || !e.errorM) throw e;
+        r.errores.push(e.errorM);
+      }
+      return r;
+    });
+  }
+  function erroresRectas(t, op, i) {
+    var f = analizarRectas(op)[i];
+    return f ? f.errores : [];
+  }
+  function leerRectaR(r, t, op) {
+    if (r.nombre && !/^[A-Za-zα-ω][₀-₉]*$/.test(r.nombre)) fallaM("El nombre de la recta tiene que ser una letra: L, r, L₁");
+    var partes = t.split(/→|⇒|->|=>/), m;
+    if (partes.length > 2) fallaM("Una sola flecha: los datos → lo que se pide");
+    t = partes[0].trim();
+    if (!t) fallaM("Escribí los datos de la recta: P(1; 2), v = (3; 1)");
+    var pide = partes.length > 1 ? leerFormasR(partes[1]) : null;
+    if ((m = /^([A-Za-z][\d₀-₉_]*)\s*:\s*(?=.)/.exec(t))) { if (!r.nombre) r.nombre = normNombreM(m[1]); t = t.slice(m[0].length); }
+    r.nombre = r.nombre || "L";
+    datosRectaR(r, t);
+    if (r.v && nuloR(r.v)) fallaM("El vector director no puede ser el vector nulo");
+    // lo que se pide
+    var E = r.que === "ecuacion" ? r.E : null, plana = ["general", "explicita"];
+    if (pide) r.pide = pide[0] === "todas" ? ["vectorial", "parametrica", "simetrica"].concat(r.dim === 2 ? plana : []) : pide;
+    else r.pide = r.que === "incognita" ? [] : FORMAS_R.map(function (x) { return x[0]; }).filter(function (x) {
+      return op["f_" + x] && !(E && E.forma === x) && (r.dim === 2 || plana.concat(["pendiente"]).indexOf(x) < 0);
+    });
+    if (r.dim === 3 && r.pide.some(function (x) { return plana.indexOf(x) >= 0; })) fallaM("En el espacio una recta no tiene ecuación general ni explícita: una sola ecuación lineal es un plano");
+    if (r.dim === 3 && r.pide.indexOf("pendiente") >= 0) fallaM("La pendiente es de las rectas del plano");
+    if (!r.pide.length && r.que !== "incognita") fallaM("Elegí qué se pide: marcá alguna ecuación en las opciones, o escribilo en la fila (→ general)");
+  }
+  function leerFormasR(s) {
+    s = s.trim().toLowerCase();
+    if (/^todas?$/.test(s)) return ["todas"];
+    var l = [], una = function (x) { return FORMAS_R.filter(function (f) { return f[2].test(x); })[0]; };
+    s.split(/\s*[,;]\s*/).filter(Boolean).forEach(function (x) {
+      x = x.replace(/^(?:y\s+)?(?:las?\s+)?(?:ecuaci[oó]n(?:es)?\s+)?/, "");
+      (una(x) ? [x] : x.split(/\s+y\s+/)).forEach(function (q) {
+        var f = una(q.trim());
+        if (!f) fallaM("No entiendo «" + q.trim() + "»: se puede pedir vectorial, paramétrica, simétrica, general, explícita, pendiente, punto o directores");
+        if (l.indexOf(f[0]) < 0) l.push(f[0]);
+      });
+    });
+    if (!l.length) fallaM("Después de la flecha va lo que se pide: → explícita, general");
+    return FORMAS_R.map(function (f) { return f[0]; }).filter(function (x) { return l.indexOf(x) >= 0; });
+  }
+  // completa r con { que, dim, p, v, np, nv, ... }
+  function datosRectaR(r, t) {
+    var m;
+    function ponerP(P, dim) {
+      r.np = P.n || "P"; r.p = P.vec || cerosR(dim); r.dim = dim;
+      if (r.p.length !== dim) fallaM("El punto tiene " + r.p.length + " componentes, y la otra recta es " + (dim === 2 ? "del plano" : "del espacio"));
+    }
+    r.nv = "v";
+    // paralela o perpendicular a otra
+    if ((m = /^(.+?)\s*,?\s*(?:y\s+)?(?:es\s+)?(∥|\/\/|⊥|paralela\s+a(?:\s+la\s+recta)?|perpendicular\s+a(?:\s+la\s+recta)?)\s*(.+)$/i.exec(t))) {
+      var A = leerTuplaR(m[1]), s = leerEcuacionR(m[3]);
+      if (!A || A.vector) fallaM("Antes de «" + m[2] + "» va el punto: A(1; 5) " + m[2] + " 2x + y + 2 = 0");
+      if (!s || s.inc) fallaM("Después de «" + m[2] + "» va la ecuación de la otra recta: 2x + y + 2 = 0");
+      if (nuloR(s.v)) fallaM("El vector director de la otra recta no puede ser nulo");
+      r.que = "relativa"; r.orto = /⊥|^perp/i.test(m[2]);
+      if (r.orto && s.dim === 3) fallaM("En el espacio hay infinitas rectas perpendiculares a otra que pasan por un punto: hace falta otro dato");
+      ponerP(A, s.dim);
+      s.nombre = s.nombre || (r.nombre === "s" ? "r" : "s");
+      r.s = s;
+      r.v = r.orto ? [nuNegV(s.v[1]), s.v[0]] : s.v;
+      return;
+    }
+    t = t.replace(/(\)|^O|(?:^|\s)origen(?:\s+de\s+coordenadas)?)\s+y\s+(?=(?:por\s+)?(?:el\s+)?(?:[A-Za-z][\d₀-₉]*\s*=?\s*\(|O$|\(|origen|vector|direcci|pendiente|[aá]ngulo))/i, "$1, ");
+    var ds = partirDatosR(t), cond = ds.length > 1 ? /^(?:(?:tiene\s+)?(?:pendiente|m)\s*=?\s*(.+)|(?:pasa\s+)?por\s+(?:el\s+)?(?:punto\s+)?(.+))$/i.exec(ds[ds.length - 1]) : null;
+    if (!ds.length) fallaM("Escribí los datos de la recta: P(1; 2), v = (3; 1)");
+    var P = leerTuplaR(ds[0]);
+    if (!P) {
+      // una ecuación (las paramétricas también se pueden separar con comas)
+      var E = leerEcuacionR(cond ? ds.slice(0, -1).join(", ") : t);
+      if (!E) fallaM("No entiendo los datos: P(1; 2), v = (3; 1); dos puntos; P(1; 2) ∥ 2x + y = 0; o una ecuación");
+      if (!E.inc) {
+        if (cond) fallaM("Para usar una condición (pendiente, pasa por) tiene que haber una incógnita en la ecuación: 4x − ky − 7 = 0");
+        Object.assign(r, { que: "ecuacion", E: E, dim: E.dim, p: E.p, v: E.v, np: "P" });
+        return;
+      }
+      if (!cond) fallaM("Falta la condición para hallar " + E.inc + ": «, pendiente 3» o «, pasa por (−1; 2)»");
+      r.que = "incognita"; r.E = E; r.dim = 2; r.np = "P";
+      var ec;
+      if (cond[1]) {
+        r.m = leerNumV(cond[1]);
+        if (!r.m) fallaM("No entiendo la pendiente «" + cond[1] + "»");
+        ec = polSumaH(polMulH(polNumH(r.m), E.pol[1]), E.pol[0]); // m·B + A = 0
+      } else {
+        var C = leerTuplaR(cond[2]);
+        if (!C || C.vector) fallaM("No entiendo el punto «" + cond[2] + "»");
+        r.pasa = C.vec || cerosR(2); r.np = C.n || "P"; r.conNombre = !!C.n;
+        if (r.pasa.length !== 2) fallaM("El punto tiene que ser del plano: (−1; 2)");
+        ec = polSumaH(polSumaH(polMulH(E.pol[0], polNumH(r.pasa[0])), polMulH(E.pol[1], polNumH(r.pasa[1]))), E.pol[2]);
+      }
+      if (ec.length !== 2 || !nuInvV(ec[1])) fallaM(ec.length ? "Ningún valor de " + E.inc + " cumple esa condición" : "La condición se cumple para cualquier valor de " + E.inc);
+      r.k = divR(nuNegV(ec[0]), ec[1]);
+      var g = E.pol.map(function (p) { return polValorH(p, r.k); });
+      if (cond[1] && !g[1].length) fallaM("Ningún valor de " + E.inc + " cumple esa condición: el que se obtiene anula el coeficiente de y");
+      var S = deGeneralR({}, g);
+      r.gen = g; r.v = S.v; r.p = r.pasa || S.p; r.con = S.con;
+      return;
+    }
+    if (P.vector) fallaM("Primero va el punto y después el vector: P(1; 2), v = (3; 1)");
+    if (ds.length !== 2) fallaM(ds.length < 2 ? "Falta otro dato: un vector, otro punto, un ángulo o una recta paralela" : "Con un punto hace falta un solo dato más");
+    var b = ds[1], ang = /[°π]|pi|^[aá]ngulo/i.test(b) ? leerAnguloH(b.replace(/^(?:(?:con\s+)?(?:un\s+)?[aá]ngulo(?:\s+de)?|θ\s*=|α\s*=)\s*/i, "")) : null;
+    if (ang) {
+      var c = cosenoH(ang.grados);
+      if (ang.grados < 0 || ang.grados >= 180) fallaM("El ángulo con el semieje positivo x va de 0° a 180°");
+      if (!c) fallaM("Para resolverlo exacto, usá un ángulo notable: 30°, 45°, 60°, 90°, 120°, 135° o 150°");
+      ponerP(P, 2);
+      r.que = "angulo"; r.ang = ang; r.cs = [c, cosenoH(ang.grados - 90)];
+      // (1; √3) en lugar de (1/2; √3/2)
+      r.por = ang.grados % 90 === 0 ? null : ang.grados % 45 === 0 ? [{ c: fr(1), m: 2 }] : nuV(fr(2));
+      r.v = r.por ? r.cs.map(function (x) { return nuMulV(x, r.por); }) : r.cs;
+      if (!r.por) r.nv = "u";
+      return;
+    }
+    if (cond && cond[1]) {
+      r.m = leerNumV(cond[1]);
+      if (!r.m) fallaM("No entiendo la pendiente «" + cond[1] + "»");
+      ponerP(P, 2);
+      r.que = "pendiente"; r.v = [nuV(fr(1)), r.m];
+      return;
+    }
+    var Q = leerTuplaR(b);
+    if (!Q) fallaM("No entiendo «" + b + "»: puede ser un vector, v = (3; 1), otro punto, un ángulo, 60°, o una pendiente");
+    var dim = (P.vec || Q.vec || cerosR(2)).length;
+    if (Q.vec && Q.vec.length !== dim) fallaM("Un dato tiene " + dim + " componentes y el otro, " + Q.vec.length);
+    ponerP(P, dim);
+    // sin nombre, el segundo es el vector
+    if (Q.vector || !Q.n) { r.que = "vector"; r.nv = Q.n || "v"; r.v = Q.vec; return; }
+    r.que = "puntos"; r.q = Q.vec || cerosR(dim); r.nq = Q.n;
+    if (r.nq === r.np) fallaM("Los dos puntos tienen el mismo nombre");
+    r.v = r.q.map(function (x, i) { return menosR(x, r.p[i]); });
+    if (nuloR(r.v)) fallaM("Los dos puntos son el mismo: no determinan una recta");
+  }
+
+  function piezasRectas(op) {
+    var P = piezasV(op), H = piezasHallarV(op), num = P.num, nota = P.nota, UNO = nuV(fr(1));
+    var cS = COLOR_SUMA, cP = COLOR_PRODUCTO, sep = op.separador === "coma" ? ", " : "; ";
+    function negativo(c) { return c.length === 1 && c[0].c.n < 0; }
+    function suelta(l) { var f = libreF(LnF(null, null, l)); f.sub = true; return f; }
+    function titulo(L, t) { L.push(suelta([TF(t, GUIA)])); }
+    function sec(l) { l.sub = true; return l; }
+    function flecha(n) { return [TF(conFlechaV(n))]; }
+    // --- expresiones en x, y, z, t: términos { v, c, tach }
+    function ts(l, color, conSigno) {
+      var its = [];
+      l.forEach(function (t, i) {
+        var neg = negativo(t.c), c = neg ? nuNegV(t.c) : t.c, q = [];
+        if (i || conSigno || neg) q.push(TF(i || conSigno ? (neg ? " − " : " + ") : "−", color));
+        if (!t.v) q = q.concat(num(c, color));
+        else q = q.concat(nuIgualV(c, UNO) ? [] : num(c, color, c.length > 1), [TF(t.v, color)]);
+        its = its.concat(t.tach ? tacharH(q) : q);
+      });
+      return its.length ? its : [TF("0", color)];
+    }
+    function sinCeros(l) { return l.filter(function (t) { return t.c.length; }); }
+    function juntar(l) {
+      var res = [];
+      l.forEach(function (t) {
+        var q = res.filter(function (x) { return x.v === t.v; })[0];
+        if (q) q.c = nuSumaV(q.c, t.c); else res.push({ v: t.v, c: t.c });
+      });
+      return sinCeros(res);
+    }
+    function ordenar(l) { return ["x", "y", ""].map(function (v) { return l.filter(function (t) { return t.v === v; })[0]; }).filter(Boolean); }
+    // x − p, sin el 0
+    function dif(e, p) { return sinCeros([{ v: e, c: UNO }, { v: "", c: nuNegV(p) }]); }
+    function ren(L, izq, der, nt) {
+      var u = L[L.length - 1];
+      if (u && Array.isArray(u.izq) && u.rel === "=" && P.igualesIts(u.izq, izq) && P.igualesIts(u.der, der)) return u;
+      var l = LnF(izq, "=", der, nt);
+      L.push(l);
+      return l;
+    }
+    // suma o resta los términos q en los dos miembros; donde están, quedan tachados
+    function pasar(L, A, B, q) {
+      var op1 = q.map(function (t) { return { v: t.v, c: nuNegV(t.c) }; });
+      var lado = function (l) {
+        if (l.indexOf(q[0]) < 0) return l.length ? ts(l).concat(ts(op1, cS, true)) : ts(op1, cS);
+        return ts(l.map(function (t) { return q.indexOf(t) >= 0 ? { v: t.v, c: t.c, tach: true } : t; })).concat(tacharH(ts(op1, cS, true)));
+      };
+      var sumar = negativo(q[0].c), que = ts(sumar ? op1 : q);
+      ren(L, lado(A), lado(B), nota(notaItsF([sumar ? "Sumar " : "Restar "].concat(q.length > 1 ? P.enPar(que) : que, [" en ambos miembros"])), cS));
+      A = juntar(A.concat(op1)); B = juntar(B.concat(op1));
+      ren(L, ts(A), ts(B), nota("Resolver", TINTA));
+      return [A, B];
+    }
+    function xyz(dim) { return [TF("(" + EJES_R.slice(0, dim).join(sep) + ")")]; }
+    // --- las formas, como se escriben
+    function itsVectorial(p, v, t) { return xyz(p.length).concat([TF(" = ")], P.vector(p), [TF(" + " + t + " ")], P.vector(v)); }
+    function itsParametrica(p, v, t, color) {
+      return [llaveSisM(p.map(function (x, i) {
+        return [[TF(EJES_R[i], color)], [TF(" = ", color)], ts(sinCeros([{ v: "", c: x }, { v: t, c: v[i] }]), color)];
+      }), ["d", "c", "i"])];
+    }
+    function razon(e, p, v) { return FrF(ts(dif(e, p)), num(v)); }
+    function itsSimetrica(p, v) {
+      var l = [];
+      v.forEach(function (x, i) { if (x.length) l = l.concat(l.length ? [TF(" = ")] : [], [razon(EJES_R[i], p[i], x)]); });
+      return l.concat(itsFijas(p, v, true));
+    }
+    // las coordenadas constantes: y = 1 ; z = 3
+    function itsFijas(p, v, sigue) {
+      var l = [];
+      v.forEach(function (x, i) { if (!x.length) l = l.concat([TF((l.length || sigue ? " ;   " : "") + EJES_R[i] + " = ")], num(p[i])); });
+      return l;
+    }
+    function itsIgual(A, B) { return ts(A).concat([TF(" = ")], ts(B)); }
+    function genTs(g) { return sinCeros([{ v: "x", c: g[0] }, { v: "y", c: g[1] }, { v: "", c: g[2] }]); }
+    function expTs(m, b) { return sinCeros([{ v: "x", c: m }, { v: "", c: b }]); }
+    function itsEcuacion(E) {
+      switch (E.forma) {
+        case "vectorial": return itsVectorial(E.p, E.v, E.t);
+        case "parametrica": return itsParametrica(E.p, E.v, E.t);
+        case "simetrica":
+          var l = [];
+          E.miembros.forEach(function (m, i) { l = l.concat(i ? [TF(" = ")] : [], m.sinDen ? ts(m.arr) : [FrF(ts(m.arr), num(m.den))]); });
+          return l.concat(itsFijas(E.p, E.v, true));
+        case "incognita": return itsIncognita(E).concat([TF(" = 0")]);
+      }
+      return itsIgual(E.izq, E.der);
+    }
+    // un coeficiente con la incógnita: { neg, its, uno } (el signo va aparte)
+    function coefInc(q, inc) {
+      var una = q.filter(function (c) { return c.length; }).length === 1, neg = una && negativo(q[q.length - 1]), f = neg ? polNegH(q) : q;
+      return { neg: neg, uno: esNumH(f) && nuIgualV(cteH(f), UNO), its: una ? H.polIts(f, inc) : P.enPar(H.polIts(f, inc)) };
+    }
+    // (k + 1)x − ky − 7; con `por`, los valores de x e y: (k + 1) · 2 − k · 3 − 7
+    function itsIncognita(E, por) {
+      var l = [];
+      E.pol.slice(0, 2).forEach(function (q, i) {
+        if (!q.length) return;
+        var c = coefInc(q, E.inc);
+        l.push(TF(l.length ? (c.neg ? " − " : " + ") : c.neg ? "−" : ""));
+        if (!c.uno) l = l.concat(c.its, por ? [TF(" · ")] : []);
+        l = l.concat(por ? num(por[i], cP, true) : [TF("xy"[i])]);
+      });
+      return E.pol[2].length ? l.concat(H.tsIts(H.terminos(E.pol[2]), E.inc, undefined, l.length > 0)) : l;
+    }
+
+    // --- de una ecuación, el vector director (y el punto)
+    function extraer(L, E, np, nv, soloV, de) {
+      var pv = function () {
+        if (!soloV) L.push(suelta([TF(np)].concat(P.vector(E.p))));
+        L.push(sec(LnF(flecha(nv), "=", P.vector(E.v))));
+      };
+      var frase = function (t) { L.push(suelta([TF(t)])); };
+      switch (E.forma) {
+        case "vectorial":
+          frase(soloV ? "El vector que multiplica a " + E.t + " es un director" + de + ":" : "El punto es el término sin " + E.t + ", y el vector director, el que multiplica a " + E.t + ":");
+          return pv();
+        case "parametrica":
+          frase(soloV ? "Los coeficientes de " + E.t + " son las componentes de un vector director" + de + ":" : "Los términos sin " + E.t + " son las coordenadas de un punto, y los coeficientes de " + E.t + ", las componentes del vector director:");
+          return pv();
+        case "simetrica":
+          if (E.ajustar || E.miembros.some(function (m) { return m.sinDen; })) {
+            frase("Escribir cada miembro como una fracción con la incógnita sola en el numerador:");
+            L.push(suelta(itsSimetrica(E.p, E.v)));
+          }
+          frase(soloV ? "Los denominadores son las componentes de un vector director" + de + ":" : "Los denominadores son las componentes del vector director, y los números que se restan en los numeradores, las coordenadas de un punto:");
+          if (E.v.some(function (x) { return !x.length; })) frase("(en la coordenada constante, la componente del vector es 0)");
+          return pv();
+        case "explicita":
+          frase("En y = mx + b, un vector director" + (soloV ? de : "") + " es (1" + sep + "m)" + (soloV ? ":" : ", y un punto, (0" + sep + "b):"));
+          return pv();
+      }
+      // general (o la que quedó al hallar la incógnita)
+      frase("En ax + by + c = 0, un vector director" + de + " es (−b" + sep + "a):");
+      L.push(sec(LnF(flecha(nv), "=", P.vector(E.v))));
+      if (soloV || E.dado) return;
+      if (!E.con) { L.push(suelta([TF("Es vertical: todos sus puntos tienen x = ")].concat(num(E.p[0]), [TF(". Uno es " + np)], P.vector(E.p)))); return; }
+      var its = [];
+      E.gen.forEach(function (q, i) {
+        if (!q.length) return;
+        var neg = negativo(q), c = neg ? nuNegV(q) : q;
+        its.push(TF(its.length ? (neg ? " − " : " + ") : neg ? "−" : ""));
+        if (!i) its = its.concat(nuIgualV(c, UNO) ? [] : num(c).concat([TF(" · ")]), num(E.con, cP, true));
+        else its = its.concat(ts([{ v: i === 1 ? "y" : "", c: c }]));
+      });
+      L.push(suelta([TF("Para hallar un punto se elige x = ")].concat(num(E.con), [TF(" y se despeja y:")])));
+      L.push(suelta(its.concat([TF(" = 0"), { flecha: 2.2 }, TF("y = ")], num(E.p[1]), [{ flecha: 2.2 }, TF(np)], P.vector(E.p))));
+    }
+
+    function resolucion(r) {
+      var L = [], color = op.colorResultado ? r.color : null, borde = color || TINTA, dim = r.dim, E = r.E;
+      var p = r.p, v = r.v, t = E && E.t || "t", tienePV = true, gen = null, exp = null, sim = false;
+      var nom = r.nombre + ": ", y1 = [{ v: "y", c: UNO }];
+      function fin(its, sinNombre) {
+        var l = suelta((sinNombre ? [] : [TF(nom, color)]).concat(color ? P.pintar(its, color) : its));
+        l.caja = borde;
+        L.push(l);
+      }
+      function frase(t1) { L.push(suelta([TF(t1)])); }
+
+      // --- el punto y el vector director
+      if (r.que === "vector") L.push(suelta([TF(r.np)].concat(P.vector(p), [TF(",   ")], flecha(r.nv), [TF(" = ")], P.vector(v))));
+      if (r.que === "puntos") {
+        frase("Un vector director es el que va de " + r.np + " a " + r.nq + ":");
+        var val = function (x) { return { k: "val", v: { vec: x } }; };
+        var D = P.desarrollo([TF(conFlechaV(r.nv) + " = " + conFlechaV(r.np + r.nq))], { arbol: { k: "entre", p: r.np, q: r.nq, vp: p, vq: r.q }, conValores: { k: "par", a: { k: "suma", s: "−", a: val(r.q), b: val(p) } } });
+        sec(D[0]);
+        L = L.concat(D);
+      }
+      if (r.que === "angulo") {
+        var ang = function () { return P.enPar(r.ang.its.map(function (x) { return Object.assign({}, x); })); };
+        frase("Un vector director es el versor que forma ese ángulo con el semieje positivo x:");
+        L.push(sec(LnF(flecha("u"), "=", P.tupla([[TF("cos ")].concat(ang()), [TF("sen ")].concat(ang())]))));
+        L.push(LnF(null, "=", P.vector(r.cs), nota("Seno y coseno de un ángulo notable", TINTA)));
+        if (r.por) {
+          frase("Cualquier vector paralelo también es director. Para trabajar sin fracciones:");
+          L.push(sec(LnF(flecha(r.nv), "=", num(r.por, cP).concat([TF(" · ", cP)], flecha("u")))));
+          L.push(LnF(null, "=", P.vector(v), nota("Resolver", TINTA)));
+        }
+      }
+      if (r.que === "pendiente") {
+        frase("Con pendiente m, un vector director es (1" + sep + "m):");
+        L.push(sec(LnF(flecha(r.nv), "=", P.vector(v))));
+      }
+      if (r.que === "relativa") {
+        var nvs = r.orto ? "u" : r.nv;
+        L.push(suelta([TF(r.s.nombre + ": ")].concat(itsEcuacion(r.s))));
+        extraer(L, r.s, "", nvs, true, " de " + r.s.nombre);
+        if (r.orto) {
+          frase("Para obtener uno ortogonal se intercambian las componentes y se cambia el signo de una:");
+          L.push(sec(LnF(flecha(r.nv), "=", P.vector(v))));
+        } else L.push(suelta([TF("Las rectas paralelas tienen la misma dirección: ")].concat(flecha(nvs), [TF(" también es un vector director de " + r.nombre + ".")])));
+      }
+      if (r.que === "ecuacion") {
+        tienePV = false;
+        L.push(suelta([TF(nom)].concat(itsEcuacion(E))));
+        if (E.forma === "general" && !E.der.length) gen = E.gen;
+        if (E.forma === "explicita") exp = { m: E.m, b: E.b };
+        if (E.forma === "simetrica" && !E.ajustar && v[0].length && v[1].length) sim = true;
+      }
+      if (r.que === "incognita") { tienePV = false; incognita(); gen = r.gen; }
+
+      function conPV() {
+        if (tienePV) return;
+        tienePV = true;
+        titulo(L, "Punto y vector director:");
+        // (de la general que se obtuvo al hallar la incógnita)
+        extraer(L, r.que === "incognita" ? { forma: "general", gen: r.gen, dado: !!r.pasa, con: r.con, p: p, v: v } : E, r.np, r.nv, false, "");
+      }
+
+      // --- las formas
+      function vectorial() {
+        conPV();
+        titulo(L, "Ecuación vectorial:");
+        if (op.formulas) L.push(suelta(xyz(dim).concat([TF(" = " + r.np + " + " + t + " · ")], flecha(r.nv), [TF(",   " + t + " ∈ ℝ")])));
+        fin(itsVectorial(p, v, t));
+      }
+      function parametrica() {
+        conPV();
+        titulo(L, "Ecuaciones paramétricas:");
+        if (op.detallar) {
+          L.push(sec(LnF(xyz(dim), "=", P.vector(p).concat([TF(" + " + t + " ")], P.vector(v)))));
+          L.push(LnF(null, "=", P.tupla(p.map(function (x, i) { return ts(sinCeros([{ v: "", c: x }, { v: t, c: v[i] }])); })), nota("Resolver componente a componente", TINTA)));
+        }
+        var l = suelta([TF(nom + " ", color)].concat(itsParametrica(p, v, t, color)));
+        if (op.detallar) l.nota = nota("Igualar cada componente", TINTA);
+        l.caja = borde;
+        L.push(l);
+      }
+      // `paso`: hace falta para llegar a otra forma, pero no se pidió
+      function simetrica(paso) {
+        if (sim) return;
+        conPV();
+        sim = true;
+        titulo(L, "Ecuación simétrica:");
+        var vivas = rangoM(dim).filter(function (i) { return v[i].length; });
+        if (op.detallar && vivas.length > 1) {
+          frase("Despejar " + t + " en cada ecuación paramétrica:");
+          vivas.forEach(function (i, j) {
+            var l = LnF([TF(EJES_R[i])], "=", ts(sinCeros([{ v: "", c: p[i] }, { v: t, c: v[i] }])).concat([{ flecha: 2.2 }, TF(t + " = "), razon(EJES_R[i], p[i], v[i])]));
+            if (!j) l.sub = true;
+            L.push(l);
+          });
+        }
+        rangoM(dim).filter(function (i) { return !v[i].length; }).forEach(function (i) {
+          L.push(suelta([TF("La componente de ")].concat(flecha(r.nv), [TF(" en " + EJES_R[i] + " es 0: no se puede dividir por ella, y " + EJES_R[i] + " es constante.")])));
+        });
+        if (vivas.length < 2) {
+          frase("Solo cambia " + EJES_R[vivas[0]] + ", así que no hay dos expresiones de " + t + " para igualar. La recta queda dada por:");
+          fin(itsFijas(p, v));
+          return;
+        }
+        if (paso) L.push(suelta(itsSimetrica(p, v))); else fin(itsSimetrica(p, v));
+      }
+      // con coeficientes enteros, sin factores comunes y el primero positivo
+      function normalizar(A) {
+        var rs = A.map(function (x) { return nuRacV(x.c); }), f;
+        if (rs.every(Boolean)) {
+          var den = rs.reduce(function (l, x) { return l * x.d / mcdAbs(l, x.d); }, 1), g = rs.reduce(function (l, x) { return mcdAbs(l, x.n * (den / x.d)); }, 0);
+          f = fr(den * (rs[0].n < 0 ? -1 : 1), g);
+        } else f = fr(negativo(A[0].c) ? -1 : 1);
+        if (frUno(f)) return A;
+        var F = nuV(f), inv = nuV(frDiv(fr(1), f));
+        if (Math.abs(f.n) === 1 && f.d > 1) {
+          var sobre = function (its) { return [FrDivF(its, num(inv, cP), cP)]; };
+          ren(L, sobre(ts(A)), sobre([TF("0")]), nota(notaItsF(["Dividir ambos miembros por "].concat(num(inv))), cP));
+          return A.map(function (x) { return { v: x.v, c: nuMulV(x.c, F) }; });
+        }
+        var por = function () { return num(F, cP, true).concat([TF(" · ", cP)]); };
+        ren(L, por().concat(P.enPar(ts(A))), por().concat([TF("0")]), nota(notaItsF(["Multiplicar ambos miembros por "].concat(num(F))), cP));
+        return A.map(function (x) { return { v: x.v, c: nuMulV(x.c, F) }; });
+      }
+      function general() {
+        if (gen) { if (E && E.forma === "general") fin(itsIgual(genTs(gen), [])); return; }
+        var A, B;
+        if (exp || E && E.forma === "general") {
+          titulo(L, "Ecuación general:");
+          A = exp ? y1.slice() : E.izq.slice(); B = exp ? expTs(exp.m, exp.b) : E.der.slice();
+          L.push(sec(LnF(ts(A), "=", ts(B))));
+        } else if (!v[0].length || !v[1].length) {
+          conPV();
+          titulo(L, "Ecuación general:");
+          var i = v[0].length ? 1 : 0;
+          L.push(suelta([TF("La componente de ")].concat(flecha(r.nv), [TF(" en " + EJES_R[i] + " es 0: la recta es " + (i ? "horizontal" : "vertical") + ", con " + EJES_R[i] + " constante.")])));
+          A = [{ v: EJES_R[i], c: UNO }]; B = sinCeros([{ v: "", c: p[i] }]);
+          L.push(sec(LnF(ts(A), "=", ts(B))));
+        } else {
+          simetrica(true);
+          titulo(L, "Ecuación general:");
+          L.push(sec(LnF([razon("x", p[0], v[0])], "=", [razon("y", p[1], v[1])])));
+          var lado = function (k, e, c) { var d = dif(e, c); return num(k, cP, true).concat([TF(" · ", cP)], d.length > 1 ? P.enPar(ts(d)) : ts(d)); };
+          ren(L, lado(v[1], "x", p[0]), lado(v[0], "y", p[1]), nota("Multiplicar en cruz", cP));
+          var dist = function (k, e, c) { return dif(e, c).map(function (x) { return { v: x.v, c: nuMulV(x.c, k) }; }); };
+          A = dist(v[1], "x", p[0]); B = dist(v[0], "y", p[1]);
+          ren(L, ts(A), ts(B), nota(p[0].length || p[1].length ? "Aplicar la distributiva" : "Resolver", p[0].length || p[1].length ? COLOR_ESCALAR_M : TINTA));
+        }
+        if (B.length) A = pasar(L, A, B, B)[0];
+        A = ordenar(juntar(A));
+        ren(L, ts(A), [TF("0")], nota("Ordenar", TINTA));
+        A = normalizar(A);
+        gen = ["x", "y", ""].map(function (e) { var q = A.filter(function (x) { return x.v === e; })[0]; return q ? q.c : []; });
+        fin(itsIgual(A, []));
+      }
+      // false si es vertical
+      function explicita() {
+        if (exp) { if (E && E.forma === "explicita" && r.pide.indexOf("explicita") >= 0) fin(itsIgual(y1, expTs(exp.m, exp.b))); return true; }
+        if (!v[0].length) {
+          titulo(L, "Ecuación explícita:");
+          L.push(suelta([TF("La recta es vertical, x = ")].concat(num(p[0]), [TF(": no tiene pendiente ni ecuación explícita.")])));
+          return false;
+        }
+        var A, B, q;
+        if (gen || E && E.forma === "general") {
+          titulo(L, "Ecuación explícita:");
+          frase("Despejar y en la ecuación general:");
+          A = gen ? genTs(gen) : E.izq.slice(); B = gen ? [] : E.der.slice();
+          L.push(sec(LnF(ts(A), "=", ts(B))));
+          var yB = B.filter(function (x) { return x.v === "y"; });
+          if (yB.length) { q = pasar(L, A, B, yB); A = q[0]; B = q[1]; }
+          var resto = A.filter(function (x) { return x.v !== "y"; });
+          if (resto.length) { q = pasar(L, A, B, resto); A = q[0]; B = q[1]; }
+          B = ordenar(juntar(B));
+          ren(L, ts(A), ts(B), nota("Ordenar", TINTA));
+          var c = A[0].c;
+          if (!nuIgualV(c, UNO)) {
+            if (nuIgualV(c, nuV(fr(-1)))) {
+              var menos = function () { return [TF("(−1) · ", cP)]; };
+              ren(L, menos().concat(P.enPar(ts(A))), menos().concat(B.length ? P.enPar(ts(B)) : ts(B)), nota("Multiplicar ambos miembros por −1", cP));
+            } else ren(L, [FrDivF(tacharH(num(c)).concat([TF("y")]), tacharH(num(c, cP)), cP)], [FrDivF(ts(B), num(c, cP), cP)], nota(notaItsF(["Dividir ambos miembros por "].concat(num(c))), cP));
+            B = B.map(function (x) { return { v: x.v, c: divR(x.c, c) }; });
+          }
+        } else {
+          conPV();
+          titulo(L, "Ecuación explícita:");
+          var m = divR(v[1], v[0]);
+          if (r.que === "pendiente") L.push(sec(LnF([TF("m")], "=", num(m))));
+          else {
+            frase("La pendiente es el cociente entre las componentes del vector director:");
+            if (op.formulas) L.push(sec(LnF([TF("m")], "=", [FrF([TF(r.nv + "₂")], [TF(r.nv + "₁")])])));
+            L.push(LnF(op.formulas ? null : [TF("m")], "=", [FrF(num(v[1]), num(v[0]))]));
+            if (!op.formulas) sec(L[L.length - 1]);
+            if (!P.igualesIts(L[L.length - 1].der, num(m))) L.push(LnF(null, "=", num(m), nota("Resolver", TINTA)));
+          }
+          if (op.formulas) frase("La recta de pendiente m que pasa por (x₀" + sep + "y₀) es  y − y₀ = m · (x − x₀):");
+          var dx = dif("x", p[0]), conDist = dx.length > 1 && m.length;
+          A = dif("y", p[1]);
+          L.push(sec(LnF(ts(A), "=", num(m, cP, true).concat([TF(" · ", cP)], dx.length > 1 ? P.enPar(ts(dx)) : ts(dx)))));
+          B = sinCeros(dx.map(function (x) { return { v: x.v, c: nuMulV(x.c, m) }; }));
+          ren(L, ts(A), ts(B), nota(conDist ? "Aplicar la distributiva" : "Resolver", conDist ? COLOR_ESCALAR_M : TINTA));
+          if (A.length > 1) B = ordenar(pasar(L, A, B, [A[1]])[1]);
+        }
+        var co = function (e) { var x = B.filter(function (z) { return z.v === e; })[0]; return x ? x.c : []; };
+        exp = { m: co("x"), b: co("") };
+        fin(itsIgual(y1, B));
+        return true;
+      }
+      function pendiente() {
+        if (!explicita()) return;
+        titulo(L, "Pendiente y ordenada al origen:");
+        frase("En y = mx + b, la pendiente es el coeficiente de x, y la ordenada al origen, el término independiente:");
+        fin([TF("m = ")].concat(num(exp.m), [TF(" ,   b = ")], num(exp.b)), true);
+      }
+      function punto() {
+        conPV();
+        fin([TF(r.np)].concat(P.vector(p), [TF(" ,   ")], flecha(r.nv), [TF(" = ")], P.vector(v)), true);
+      }
+      function directores() {
+        titulo(L, "Vectores directores:");
+        if (E && E.forma === "explicita" && !tienePV) {
+          frase("Con pendiente m, un vector director es (1" + sep + "m):");
+          L.push(sec(LnF(flecha(r.nv), "=", P.vector(v))));
+        } else conPV();
+        frase("Cualquier múltiplo no nulo también lo es. Por ejemplo:");
+        var dos = v.map(function (x) { return nuMulV(x, nuV(fr(2))); });
+        L.push(sec(LnF([TF("2 · ")].concat(flecha(r.nv)), "=", P.vector(dos))));
+        fin(P.vector(v).concat([TF("  y  ")], P.vector(dos)), true);
+      }
+
+      // --- el valor de la incógnita
+      function incognita() {
+        var k = E.inc, A = E.pol[0], B = E.pol[1];
+        L.push(suelta([TF(nom)].concat(itsEcuacion(E))));
+        if (r.pasa) {
+          L.push(suelta([TF("Si pasa por " + (r.conNombre ? r.np : ""))].concat(P.vector(r.pasa), [TF(", sus coordenadas cumplen la ecuación:")])));
+          L.push(sec(LnF(itsIncognita(E, r.pasa), "=", [TF("0")])));
+          var T = H.terminos(polMulH(A, polNumH(r.pasa[0]))).concat(H.terminos(polMulH(B, polNumH(r.pasa[1]))), H.terminos(E.pol[2]));
+          ren(L, H.tsIts(T, k), [TF("0")], nota("Resolver los productos", TINTA));
+          H.resolver(L, T, [], k);
+        } else {
+          var nA = polNegH(A), mb = polMulH(polNumH(r.m), B);
+          L.push(suelta([TF("La pendiente de ax + by + c = 0 es  m = −"), FrF("a", "b"), TF(" :")]));
+          L.push(sec(LnF([TF("−"), FrF(H.polIts(A, k), H.polIts(B, k))], "=", num(r.m))));
+          ren(L, [FrF(H.polIts(nA, k), tacharH(H.polIts(B, k))), TF(" · ", cP)].concat(tacharH(H.factor(B, k))), num(r.m).concat([TF(" · ", cP)], P.pintar(H.factor(B, k), cP)), nota(["Multiplicar ambos miembros", "por el denominador"], cP));
+          ren(L, H.polIts(nA, k), H.polIts(mb, k), nota("Resolver", TINTA));
+          H.resolver(L, H.terminos(nA), H.terminos(mb), k);
+        }
+        fin([TF(k + " = ")].concat(num(r.k)), true);
+        L.push(suelta([TF("La recta es  " + nom)].concat(itsIgual(genTs(r.gen), []))));
+      }
+
+      var F = { vectorial: vectorial, parametrica: parametrica, simetrica: simetrica, general: general, explicita: explicita, pendiente: pendiente, punto: punto, directores: directores };
+      r.pide.forEach(function (f) { F[f](); });
+      return L;
+    }
+
+    // lo que pide la fila, como en un enunciado
+    function pedido(r) {
+      if (r.que === "incognita") {
+        var l0 = [TF("Hallar " + r.E.inc + " para que la recta " + r.nombre + ": ")].concat(itsEcuacion(r.E));
+        return r.pasa ? l0.concat([TF(" pase por " + (r.conNombre ? r.np : "el punto "))], P.vector(r.pasa)) : l0.concat([TF(" tenga pendiente ")], num(r.m));
+      }
+      var nombres = function (ecu) {
+        return FORMAS_R.filter(function (x, i) { return i < 5 === ecu && r.pide.indexOf(x[0]) >= 0; }).map(function (x) { return x[1]; });
+      };
+      var ecs = nombres(true), piezas = (ecs.length ? [(ecs.length > 1 ? "las ecuaciones " : "la ecuación ") + listaM(ecs)] : []).concat(nombres(false));
+      var l = [TF("Hallar " + (piezas.length > 1 ? piezas.slice(0, -1).join(", ") + ", y " : "") + piezas[piezas.length - 1] + " de la recta " + r.nombre)];
+      var pto = function (n, x) { return n === "O" && nuloR(x) ? [TF("el origen de coordenadas")] : [TF(n)].concat(P.vector(x)); };
+      var por = [TF(" que pasa por ")].concat(pto(r.np, r.p));
+      switch (r.que) {
+        case "vector": return l.concat(por, [TF(" y tiene vector director ")], flecha(r.nv), [TF(" = ")], P.vector(r.v));
+        case "puntos": return l.concat(por, [TF(" y por ")], pto(r.nq, r.q));
+        case "angulo": return l.concat(por, [TF(" y forma con el semieje positivo x un ángulo de ")], r.ang.its);
+        case "pendiente": return l.concat(por, [TF(" y tiene pendiente ")], num(r.m));
+        case "relativa": return l.concat(por, [TF(" y es " + (r.orto ? "perpendicular" : "paralela") + " a " + r.s.nombre + ": ")], itsEcuacion(r.s));
+      }
+      return l.concat([TF(": ")], itsEcuacion(r.E));
+    }
+    return { resolucion: resolucion, pedido: pedido, dato: function () { return []; },
+      ts: ts, ren: ren, pasar: pasar, suelta: suelta, sec: sec, sinCeros: sinCeros, juntar: juntar, dif: dif, itsEcuacion: itsEcuacion, extraer: extraer };
+  }
+
+  // Lo que se dibuja de una recta: una lista de filas como las de analizarGraficoV
+  // (los puntos), con rectas: [{ p, u, color, its }], versores (el director, desde P y
+  // desde el origen), lineas (de trazos) y marcas: [{ p | a, b, its, color, punto }],
+  // que solo se dibujan si entran en la zona del gráfico
+  function graficoRecta(op, r) {
+    var P = piezasV(op), n = function (v) { return v.map(nuValorV); }, p = n(r.p), v = n(r.v);
+    var G = [], libres = COLORES.filter(function (c) { return c !== r.color && c !== COLORES[1]; }), cV = libres[1], cS = libres[0];
+    G.dim = r.dim; G.versores = []; G.arcos = []; G.lineas = []; G.marcas = [];
+    G.rectas = [{ p: p, u: v, color: r.color, its: [TF(r.nombre, r.color)] }];
+    if (r.s) G.rectas.push({ p: n(r.s.p), u: n(r.s.v), color: cS, its: [TF(r.s.nombre, cS)] });
+    function punto(nombre, x) { G.push({ tipo: "def", punto: true, nombre: nombre, color: r.color, errores: [], v: { vec: x }, dib: { v: x, o: cerosR(r.dim) } }); }
+    punto(r.np, r.p);
+    if (r.que === "puntos") punto(r.nq, r.q);
+    G.versores.push({ o: p, v: v, its: [TF(conFlechaV(r.nv))], color: cV });
+    if (op.directorOrigen && p.some(Boolean)) G.versores.push({ o: p.map(function () { return 0; }), v: v, its: [TF(conFlechaV(r.nv))], color: cV, punteado: true });
+    if (op.valoresT) [-1, 1, 2].forEach(function (k) {
+      G.marcas.push({ p: masS(p, v, k), its: [TF((r.E && r.E.t || "t") + " = " + String(k).replace("-", "−"))], color: r.color, punto: true });
+    });
+    if (r.dim === 3) return G;
+    // el triángulo de la pendiente: cuánto avanza en x y cuánto en y
+    if (op.triangulo && v[0] && v[1]) {
+      var e = [p[0] + v[0], p[1]], f = masS(p, v);
+      G.lineas.push([p, e], [e, f]);
+      G.marcas.push({ a: p, b: e, its: P.num(r.v[0]), color: GUIA }, { a: e, b: f, its: P.num(r.v[1]), color: GUIA });
+    }
+    if (r.que === "angulo" && v[1]) {
+      var largo = normaS(v);
+      if (p[1]) G.lineas.push([p, [p[0] + largo, p[1]]]);
+      G.arcos.push({ o: p, a: [largo, 0], b: v, its: r.ang.its, color: cV });
+    }
+    if (r.orto) {
+      // la escuadra, donde se cortan
+      var s = n(r.s.v), q = n(r.s.p);
+      G.arcos.push({ o: masS(q, s, prodS(masS(p, q, -1), s) / prodS(s, s)), a: s, b: v, color: GUIA, recto: true });
+    }
+    return G;
+  }
+  // las opciones de dibujarGraficoV que acá son fijas
+  function opGraficoRecta(op) {
+    return Object.assign({}, op, { coordenadas: true, componentes: false, fijos: false, guias: "camino", guiasVectores: false, suma: "no" });
+  }
+  function generarRectas(op, ox, oy, agregar) {
+    var filas = analizarRectas(op), P = piezasRectas(op), esp = filas.filter(function (r) { return !r.errores.length && r.dim === 3; });
+    if (op.grafico) P.despues = function (r, x, y, ag, y0, x1) {
+      // al lado de las cuentas; en una hoja A4, debajo
+      var tam = TAMANOS[op.tamTexto] || 20, abajo = !!op.anchoHoja;
+      var opG = r.dim === 3 ? opCamara("ecRectas", op, esp.indexOf(r)) : opGraficoRecta(op);
+      nuevoPaso();
+      var b = dibujarGraficoV(opG, graficoRecta(op, r), piezasV(op), abajo ? x : x1 + tam * 3, abajo ? y : y0, ag);
+      return Math.max(y, b.y1 + tam * 2);
+    };
+    dibujarPedidosV("ecRectas", op, filas, P, function () { return ""; }, ox, oy, agregar);
+  }
+
+  // fácil: en el plano, por un punto y un vector, por dos puntos, y una explícita; media:
+  // pasajes, una paralela o perpendicular y una incógnita; difícil: en el espacio
+  function aleatorioRectas(azar, dificultad) {
+    var t = function (v) { return String(v).replace("-", "−"); }, tup = function (l) { return "(" + l.map(t).join("; ") + ")"; };
+    var ent = function (m) { return azar.elegir([-1, 1]) * azar.entero(1, m); }, i = 0;
+    var f = function (x) { return { nombre: "", texto: x, color: COLORES[[0, 2, 4, 5][i++ % 4]] }; };
+    // ± k·letra, como sigue en una suma (o como empieza)
+    var suma = function (k, l, primero) { return (primero ? (k < 0 ? "−" : "") : k < 0 ? " − " : " + ") + (l && Math.abs(k) === 1 ? "" : Math.abs(k)) + l; };
+    var p = [ent(4), ent(4), ent(4)], d = [ent(3), ent(5), ent(4)];
+    if (dificultad === "facil") {
+      return [f("P" + tup(p.slice(0, 2)) + ", v = " + tup(d.slice(0, 2)) + " → vectorial, paramétrica, simétrica, general"),
+        f("A" + tup([p[2], p[0]]) + ", B" + tup([p[2] + d[0], p[0] + d[2]]) + " → explícita"), f("y = " + suma(ent(4), "x", true) + suma(ent(5), "") + " → pendiente, directores")];
+    }
+    if (dificultad === "media") {
+      var a = azar.entero(2, 5), c = ent(7);
+      return [f("x = " + t(p[0]) + suma(d[0], "t") + "; y = " + t(p[1]) + suma(d[1], "t") + " → explícita"),
+        f("A" + tup([ent(4), ent(5)]) + azar.elegir([" ∥ ", " ⊥ "]) + suma(a, "x", true) + suma(ent(3), "y") + suma(c, "") + " = 0 → general, explícita"),
+        f(a + "x − ky" + suma(c, "") + " = 0, " + azar.elegir(["pendiente " + azar.elegir([2, 3, 4]), "pasa por " + tup([ent(3), ent(3)])]))];
+    }
+    var q = [ent(4), ent(4), ent(4)], w = [ent(3), ent(4), ent(4)];
+    return [f("P" + tup(q) + ", Q" + tup(q.map(function (x, j) { return x + w[j]; })) + " → vectorial, paramétrica, simétrica"),
+      f(["x", "y", "z"].map(function (e, j) { return "(" + e + suma(-p[j], "") + ")/" + (d[j] < 0 ? "(" + t(d[j]) + ")" : d[j]); }).join(" = ") + " → punto, paramétrica"),
+      f("A" + tup([ent(3), ent(3), ent(3)]) + " ∥ x = " + t(ent(4)) + suma(ent(3), "t") + "; y = " + t(ent(4)) + "; z = " + t(ent(4)) + suma(ent(3), "t") + " → vectorial, simétrica")];
+  }
+
+  // ======================================================= ecuación del plano
+  // (Álgebra lineal) Cada fila es un plano del espacio, dado por:
+  //   A(2; 0; 0), B(0; −1; 0), C(0; 0; 7)      P(3; −4; 2), n = (1; 1; 1)
+  //   P(1; 0; 2), u = (1; 2; 0), v = (0; 1; 3)
+  //   P(1; 2; 3) ∥ 2x + y − z = 4              P(1; 2; 3) ⊥ x = 1 + t; y = 2t; z = 3
+  //   una ecuación: 2x + 12y + 9z = 68,  x/2 − y + z/7 = 1
+  // y, si se quiere, lo que se pide: ... → cartesiana, otro punto, A(−5; 3; n), M(2; −6; −1)
+  // (un punto con una incógnita: hallarla para que pertenezca; sin ella: ver si pertenece).
+  // Todo se lleva a un punto p y una normal n exactos. Usa las lecturas y los renglones
+  // de «Ecuaciones de una recta» (leerTuplaR, leerEcuacionR, piezasRectas).
+  var FORMAS_PL = [["cartesiana", "cartesiana", /^(?:general|impl[ií]cita|cartesiana)$/], ["segmentaria", "segmentaria", /^segmentaria$/],
+    ["vectorial", "vectorial", /^vectorial$/], ["parametrica", "paramétrica", /^param[eé]tricas?$/],
+    ["normal", "un vector normal", /^(?:(?:un\s+)?vector\s+)?normal$/], ["cortes", "los cortes con los ejes", /^(?:los\s+)?(?:cortes|intersecciones|interceptos)(?:\s+con\s+los\s+ejes)?$/],
+    ["punto", "otro punto", /^(?:otro\s+|un\s+)?punto$/]];
+
+  function analizarPlanos(op) {
+    var letra = 0;
+    return op.filas.map(function (f) {
+      var r = { color: f.color, errores: [], nombre: normNombreM(f.nombre || ""), tipo: "op", dim: 3 };
+      try {
+        leerPlanoPL(r, String(f.texto || "").trim(), op);
+        r.etiqueta = "abcdefghijklmnopqrstuvwxyz".charAt(letra++ % 26) + ")";
+      } catch (e) {
+        if (!e || !e.errorM) throw e;
+        r.errores.push(e.errorM);
+      }
+      return r;
+    });
+  }
+  function erroresPlanos(t, op, i) {
+    var f = analizarPlanos(op)[i];
+    return f ? f.errores : [];
+  }
+  function leerPlanoPL(r, t, op) {
+    if (r.nombre && !/^[A-Za-zα-ω][₀-₉]*$/.test(r.nombre)) fallaM("El nombre del plano tiene que ser una letra: π, α, π₁");
+    var partes = t.split(/→|⇒|->|=>/), m;
+    if (partes.length > 2) fallaM("Una sola flecha: los datos → lo que se pide");
+    t = partes[0].trim();
+    if (!t) fallaM("Escribí los datos del plano: P(3; −4; 2), n = (1; 1; 1)");
+    if ((m = /^([A-Za-zα-ω][\d₀-₉_]*)\s*:\s*(?=.)/.exec(t))) { if (!r.nombre) r.nombre = normNombreM(m[1]); t = t.slice(m[0].length); }
+    r.nombre = r.nombre || "π";
+    r.pruebas = [];
+    var pide = partes.length > 1 ? leerPedidosPL(r, partes[1]) : null;
+    datosPlanoPL(r, t);
+    r.d = r.n.reduce(function (s, x, i) { return nuSumaV(s, nuMulV(x, r.p[i])); }, []);
+    r.pruebas.forEach(function (q) {
+      if (!q.inc) return;
+      // el valor de la incógnita, para el gráfico
+      var ec = q.vec.reduce(function (s, x, i) { return polSumaH(s, polMulH(polNumH(r.n[i]), x)); }, polNegH(polNumH(r.d)));
+      if (ec.length > 2) fallaM("La incógnita de " + (q.n || "un punto") + " tiene que ser de primer grado");
+      if (ec.length === 2) { q.k = divR(nuNegV(ec[0]), ec[1]); q.val = q.vec.map(function (x) { return polValorH(x, q.k); }); }
+    });
+    r.pide = pide || FORMAS_PL.map(function (x) { return x[0]; }).filter(function (x) { return op["f_" + x] && !(x === "normal" && r.que === "normal"); });
+    if (!r.pide.length && !r.pruebas.length) fallaM("Elegí qué se pide: marcá alguna ecuación en las opciones, o escribilo en la fila (→ cartesiana)");
+  }
+  function leerPedidosPL(r, s) {
+    var l = [];
+    partirDatosR(s.trim().replace(/\)(\s*\??)\s+y\s+/g, ")$1, ")).forEach(function (x) {
+      x = x.replace(/^(?:y\s+)/i, "").trim();
+      var m = /^¿?\s*(?:pertenece\s+|contiene\s+a\s+|contiene\s+|si\s+)?([A-Z][\d₀-₉_]*)?\s*(\(.*\))\s*(?:∈.*|pertenece.*)?\??$/i.exec(x);
+      if (m) {
+        var v = leerVectorH(m[2]);
+        if (!v || v.error) fallaM(v && v.error || "No entiendo el punto «" + x + "»");
+        if (v.vec.length !== 3) fallaM("El punto «" + x + "» tiene que tener tres componentes");
+        r.pruebas.push({ n: m[1] ? normNombreM(m[1]) : "", vec: v.vec, inc: v.inc, val: v.inc ? null : v.vec.map(cteH) });
+        return;
+      }
+      x = x.toLowerCase();
+      if (/^todas?$/.test(x)) { l = l.concat(["cartesiana", "segmentaria", "vectorial", "parametrica"]); return; }
+      x = x.replace(/^(?:las?\s+)?(?:ecuaci[oó]n(?:es)?\s+)?/, "");
+      var una = function (q) { return FORMAS_PL.filter(function (f) { return f[2].test(q); })[0]; };
+      (una(x) ? [x] : x.split(/\s+y\s+/)).forEach(function (q) {
+        var f = una(q.trim());
+        if (!f) fallaM("No entiendo «" + q.trim() + "»: se puede pedir cartesiana, segmentaria, vectorial, paramétrica, normal, cortes, otro punto, o un punto para ver si pertenece");
+        l.push(f[0]);
+      });
+    });
+    if (!l.length && !r.pruebas.length) fallaM("Después de la flecha va lo que se pide: → cartesiana, otro punto");
+    return FORMAS_PL.map(function (f) { return f[0]; }).filter(function (x) { return l.indexOf(x) >= 0; });
+  }
+  // a·x + b·y + c·z = d -> { A, B: los miembros como se escribieron, n, d }
+  function leerEcuacionPL(s) {
+    var ms = s.toLowerCase().replace(/\/\s*[-−–]\s*(\d+)/g, "/(-$1)").split("=");
+    if (ms.length !== 2 || !ms[0].trim() || !ms[1].trim()) fallaM("La ecuación del plano se escribe 2x + y − z = 4");
+    var otras = (s.toLowerCase().match(/[a-zλμ]/g) || []).filter(function (c) { return EJES_R.indexOf(c) < 0; });
+    if (otras.length) fallaM("La ecuación del plano solo lleva x, y, z (está «" + otras[0] + "»)");
+    var A = leerLinM(ms[0]), B = leerLinM(ms[1]), dif = linSumaM(A, B, true);
+    var n = EJES_R.map(function (e) { return nuV(coefR(dif, e)); });
+    if (nuloR(n)) fallaM("Se cancelan las incógnitas: no es la ecuación de un plano");
+    return { A: tsDeLinR(A), B: tsDeLinR(B), n: n, d: nuV(frNeg(coefR(dif, ""))) };
+  }
+  // un vector con la misma dirección, con enteros sin factores comunes y el primero
+  // positivo: { v, f } con v = f · n; null si ya es así o si tiene raíces
+  function simplificarPL(n) {
+    var rs = n.map(nuRacV);
+    if (!rs.every(Boolean)) return null;
+    var den = rs.reduce(function (l, x) { return l * x.d / mcdAbs(l, x.d); }, 1), g = rs.reduce(function (l, x) { return x.n ? mcdAbs(l, x.n * (den / x.d)) : l; }, 0);
+    var f = fr(den * (rs.filter(function (x) { return x.n; })[0].n < 0 ? -1 : 1), g);
+    return frUno(f) ? null : { f: f, v: n.map(function (x) { return nuMulV(x, nuV(f)); }) };
+  }
+  function cruzPL(a, b) {
+    var m = function (i, j) { return menosR(nuMulV(a[i], b[j]), nuMulV(a[j], b[i])); };
+    return [m(1, 2), m(2, 0), m(0, 1)];
+  }
+  // un punto de n · X = d que no esté en `no`: { p, j: la coordenada que se despeja }
+  function puntoPL(n, d, no) {
+    var j = [2, 1, 0].filter(function (i) { return n[i].length; })[0], o = [0, 1, 2].filter(function (i) { return i !== j; });
+    var cs = [];
+    for (var a = -6; a <= 6; a++) for (var b = -6; b <= 6; b++) cs.push([a, b]);
+    var peso = function (c) { return Math.abs(c[0]) + Math.abs(c[1]) + (c[0] < 0 ? 0.3 : 0) + (c[1] < 0 ? 0.2 : 0); };
+    cs.sort(function (p, q) { return peso(p) - peso(q); });
+    var l = cs.map(function (c) {
+      var p = [];
+      o.forEach(function (i, k) { p[i] = nuV(fr(c[k])); });
+      p[j] = divR(menosR(d, nuSumaV(nuMulV(n[o[0]], p[o[0]]), nuMulV(n[o[1]], p[o[1]]))), n[j]);
+      return p;
+    }).filter(function (p) { return !no.some(function (q) { return q.every(function (x, i) { return nuIgualV(x, p[i]); }); }); });
+    var entero = l.filter(function (p) { var q = nuRacV(p[j]); return q && q.d === 1 && !nuloR(p); })[0];
+    return { p: entero || l[0], j: j };
+  }
+  function datosPlanoPL(r, t) {
+    var m, de3 = function (v, que) { if (v.length !== 3) fallaM(que + " tiene que tener tres componentes: el plano está en el espacio"); return v; };
+    var pto = function (P, i) { return { n: P.n || "PQR"[i], vec: P.vec ? de3(P.vec, "El punto " + P.n) : cerosR(3) }; };
+    if ((m = /^(.+?)\s*,?\s*(?:y\s+)?(?:es\s+)?(∥|\/\/|⊥|paralelo\s+a(?:l\s+plano)?|perpendicular\s+a(?:\s+la\s+recta)?)\s*(.+)$/i.exec(t))) {
+      var A = leerTuplaR(m[1]), orto = /⊥|^perp/i.test(m[2]), otra = m[3].trim(), nom = /^([A-Za-zα-ω][\d₀-₉_]*)\s*:\s*/.exec(otra);
+      if (!A || A.vector) fallaM("Antes de «" + m[2] + "» va el punto: P(1; 2; 3) " + m[2] + (orto ? " x = 1 + t; y = 2t; z = 3" : " 2x + y − z = 4"));
+      A = pto(A, 0);
+      r.p = A.vec; r.np = A.n;
+      if (orto) {
+        if (!/[;=].*=|\(.*\(/.test(otra)) fallaM("Hay infinitos planos perpendiculares a otro que pasan por un punto. Con ⊥ va una recta: P(1; 2; 3) ⊥ x = 1 + t; y = 2t; z = 3");
+        var s = leerEcuacionR(otra);
+        if (!s || s.inc || s.dim !== 3) fallaM("Después de «⊥» va una recta del espacio: x = 1 + t; y = 2t; z = 3");
+        if (nuloR(s.v)) fallaM("El vector director de la recta no puede ser nulo");
+        s.nombre = s.nombre || "L";
+        r.que = "perpendicular"; r.s = s; r.n = s.v;
+        return;
+      }
+      if (nom) otra = otra.slice(nom[0].length);
+      if (/=.*=|[tλ]/.test(otra)) fallaM("Hay infinitos planos paralelos a una recta que pasan por un punto. Con ∥ va otro plano: P(1; 2; 3) ∥ 2x + y − z = 4");
+      r.que = "paralelo"; r.s = leerEcuacionPL(otra); r.n = r.s.n;
+      r.s.nombre = nom ? normNombreM(nom[1]) : r.nombre === "α" ? "β" : "α";
+      return;
+    }
+    t = t.replace(/\)\s+y\s+(?=.)/g, "), ").replace(/(^|[\s,])(O|origen)\s+y\s+/g, "$1$2, ");
+    var ds = partirDatosR(t), T = /\([^()]*[;,].*\)|^O\b|origen/i.test(t) ? ds.map(leerTuplaR) : null;
+    if (!T) {
+      if (t.indexOf("=") < 0) fallaM("No entiendo los datos: tres puntos; P(3; −4; 2), n = (1; 1; 1); P(1; 2; 3) ∥ 2x + y − z = 4; o una ecuación");
+      r.que = "ecuacion"; r.E = leerEcuacionPL(t);
+      r.n = r.E.n; r.np = "P";
+      r.p = puntoPL(r.n, r.E.d, []).p;
+      return;
+    }
+    T.forEach(function (x, i) { if (!x) fallaM("No entiendo «" + ds[i] + "»: va un punto, P(1; 2; 3), o un vector, n = (1; 1; 1)"); });
+    if (T[0].vector) fallaM("Primero va el punto: P(3; −4; 2), n = (1; 1; 1)");
+    if (T.length < 2) fallaM("Falta otro dato: un vector normal, otros dos puntos, dos vectores o un plano paralelo");
+    if (T.length > 3) fallaM("Alcanza con tres datos: tres puntos, o un punto y dos vectores");
+    var P = pto(T[0], 0);
+    r.p = P.vec; r.np = P.n;
+    if (T.length === 2) {
+      if (T[1].n && !T[1].vector) fallaM("Con dos puntos hay infinitos planos: falta un tercero");
+      r.que = "normal"; r.n = de3(T[1].vec, "El vector normal"); r.nn = T[1].n || "n";
+      if (nuloR(r.n)) fallaM("El vector normal no puede ser el vector nulo");
+      return;
+    }
+    if (T[1].vector !== T[2].vector) fallaM("Van tres puntos, o un punto y dos vectores");
+    if (T[1].vector) {
+      r.que = "vectores"; r.u = de3(T[1].vec, "El vector"); r.w = de3(T[2].vec, "El vector");
+      r.nu = T[1].n || "u"; r.nw = T[2].n || "v";
+      if (nuloR(cruzPL(r.u, r.w))) fallaM("Los dos vectores son paralelos: no determinan un plano");
+    } else {
+      var Q = pto(T[1], 1), S = pto(T[2], 2);
+      if (P.n === Q.n || P.n === S.n || Q.n === S.n) fallaM("Dos puntos tienen el mismo nombre");
+      r.que = "puntos"; r.q = Q.vec; r.nq = Q.n; r.s3 = S.vec; r.ns = S.n;
+      r.u = r.q.map(function (x, i) { return menosR(x, r.p[i]); }); r.w = r.s3.map(function (x, i) { return menosR(x, r.q[i]); });
+      r.nu = r.np + r.nq; r.nw = r.nq + r.ns;
+      if (nuloR(cruzPL(r.u, r.w))) fallaM("Los tres puntos están alineados: no determinan un plano");
+    }
+    r.n0 = cruzPL(r.u, r.w);
+    r.simp = simplificarPL(r.n0);
+    r.n = r.simp ? r.simp.v : r.n0;
+  }
+
+  function flechaPL(n) { var m = /^(.*?)([₀-₉]*)$/.exec(n); return conFlechaV(m[1]) + m[2]; }
+  function piezasPlanos(op) {
+    var P = piezasV(op), H = piezasHallarV(op), R = piezasRectas(op), num = P.num, nota = P.nota, UNO = nuV(fr(1));
+    var ts = R.ts, ren = R.ren, pasar = R.pasar, suelta = R.suelta, sec = R.sec, sinCeros = R.sinCeros, juntar = R.juntar, dif = R.dif;
+    var cP = COLOR_PRODUCTO, sep = op.separador === "coma" ? ", " : "; ", val = function (x) { return { k: "val", v: { vec: x } }; };
+    // (el subíndice de n₁ no lleva flecha)
+    function flecha(n) { return [TF(flechaPL(n))]; }
+    function negativo(c) { return c.length === 1 && c[0].c.n < 0; }
+    function ordenar(l) { return ["x", "y", "z", ""].map(function (v) { return l.filter(function (t) { return t.v === v; })[0]; }).filter(Boolean); }
+    function varTs(n) { return sinCeros(EJES_R.map(function (e, i) { return { v: e, c: n[i] }; })); }
+    function itsCart(n, d) {
+      return op.forma === "cero" ? ts(varTs(n).concat(sinCeros([{ v: "", c: nuNegV(d) }]))).concat([TF(" = 0")]) : ts(varTs(n)).concat([TF(" = ")], num(d));
+    }
+    function itsEc(E) { return ts(E.A).concat([TF(" = ")], ts(E.B)); }
+    function pt(n, v) { return [TF(n)].concat(P.vector(v)); }
+    function ptoPol(q) { return [TF(q.n || "")].concat(P.tupla(q.vec.map(function (x) { return H.polIts(x, q.inc); }))); }
+
+    function resolucion(r) {
+      var L = [], color = op.colorResultado ? r.color : null, nom = r.nombre + ": ", hayN = false, hayC = false, nn = r.nn || "n", n = r.n, d = r.d;
+      function frase(t) { L.push(suelta([TF(t)])); }
+      function titulo(t) { L.push(suelta([TF(t, GUIA)])); }
+      function fin(its, sinNombre) {
+        var l = suelta((sinNombre ? [] : [TF(nom, color)]).concat(color ? P.pintar(its, color) : its));
+        l.caja = color || TINTA;
+        L.push(l);
+      }
+      function agregar(D) { sec(D[0]); L = L.concat(D); }
+
+      // --- un vector normal
+      function normal() {
+        if (hayN) return;
+        hayN = true;
+        if (r.que === "normal") { L.push(suelta(pt(r.np, r.p).concat([TF(",   ")], flecha(nn), [TF(" = ")], P.vector(n)))); return; }
+        if (r.que === "ecuacion" || r.que === "paralelo") {
+          var de = r.que === "ecuacion" ? "" : " de " + r.s.nombre;
+          if (r.que === "paralelo") L.push(suelta([TF(r.s.nombre + ": ")].concat(itsEc(r.s))));
+          frase("Los coeficientes de x, y, z son las componentes de un vector normal" + de + ":");
+          L.push(sec(LnF(flecha(nn), "=", P.vector(n))));
+          if (de) L.push(suelta([TF("Los planos paralelos tienen la misma dirección normal: ")].concat(flecha(nn), [TF(" también es normal a " + r.nombre + ".")])));
+          return;
+        }
+        if (r.que === "perpendicular") {
+          L.push(suelta([TF(r.s.nombre + ": ")].concat(R.itsEcuacion(r.s))));
+          R.extraer(L, r.s, "", "v", true, " de " + r.s.nombre);
+          frase("El plano es perpendicular a la recta, así que ese vector es normal al plano:");
+          L.push(sec(LnF(flecha(nn), "=", flecha("v").concat([TF(" = ")], P.vector(n)))));
+          return;
+        }
+        if (r.que === "puntos") {
+          frase("Dos vectores del plano:");
+          [[r.np, r.nq, r.p, r.q], [r.nq, r.ns, r.q, r.s3]].forEach(function (x) {
+            agregar(P.desarrollo([TF(conFlechaV(x[0] + x[1]))], { arbol: { k: "entre", p: x[0], q: x[1], vp: x[2], vq: x[3] }, conValores: { k: "par", a: { k: "suma", s: "−", a: val(x[3]), b: val(x[2]) } } }));
+          });
+        } else {
+          L.push(suelta(pt(r.np, r.p).concat([TF(",   ")], flecha(r.nu), [TF(" = ")], P.vector(r.u), [TF(",   ")], flecha(r.nw), [TF(" = ")], P.vector(r.w))));
+        }
+        frase("Su producto vectorial es ortogonal a los dos: es un vector normal al plano.");
+        agregar(P.desarrollo(flecha(nn).concat([TF(" = ")], flecha(r.nu), [TF(" × ")], flecha(r.nw)), { arbol: { k: "nom", n: nn, v: { vec: r.n0 } }, conValores: { k: "prod", s: "×", a: val(r.u), b: val(r.w) } }));
+        if (r.simp) {
+          frase("Cualquier múltiplo no nulo también es normal. Con números más simples:");
+          L.push(sec(LnF(flecha("n₁"), "=", num(nuV(r.simp.f), cP, true).concat([TF(" · ", cP)], flecha(nn)))));
+          L.push(LnF(null, "=", P.vector(n), nota("Resolver", TINTA)));
+          nn = "n₁";
+        }
+      }
+      // a·x + b·y + c·z = d, sin fracciones
+      function enteros(A, B) {
+        var s = simplificarPL(A.concat(B).map(function (x) { return x.c; }));
+        if (!s) return [A, B];
+        var F = nuV(s.f), inv = nuV(frDiv(fr(1), s.f)), por = function (l) { return l.map(function (x) { return { v: x.v, c: nuMulV(x.c, F) }; }); };
+        if (Math.abs(s.f.n) === 1 && s.f.d > 1) {
+          ren(L, [FrDivF(ts(A), num(inv, cP), cP)], [FrDivF(ts(B), num(inv, cP), cP)], nota(notaItsF(["Dividir ambos miembros por "].concat(num(inv))), cP));
+        } else {
+          var lado = function (l) { return num(F, cP, true).concat([TF(" · ", cP)], l.length > 1 || l.length && negativo(l[0].c) ? P.enPar(ts(l)) : ts(l)); };
+          ren(L, lado(A), lado(B), nota(notaItsF(["Multiplicar ambos miembros por "].concat(num(F))), cP));
+        }
+        return [por(A), por(B)];
+      }
+      function cartesiana() {
+        if (hayC) return;
+        hayC = true;
+        var A, B, q;
+        if (r.que === "ecuacion") {
+          L.push(suelta([TF(nom)].concat(itsEc(r.E))));
+          titulo("Ecuación cartesiana:");
+          A = r.E.A; B = r.E.B;
+          L.push(sec(LnF(ts(A), "=", ts(B))));
+          q = B.filter(function (x) { return x.v; });
+          if (q.length) { q = pasar(L, A, B, q); A = q[0]; B = q[1]; }
+        } else {
+          normal();
+          titulo("Ecuación cartesiana:");
+          if (op.formulas) {
+            L.push(suelta([TF("X(x" + sep + "y" + sep + "z) está en el plano si el vector de " + r.np + " a X es ortogonal al normal:")]));
+            L.push(suelta(flecha(nn).concat([TF(" · " + conFlechaV(r.np + "X") + " = 0")])));
+            L.push(suelta([TF("a · (x − x₀) + b · (y − y₀) + c · (z − z₀) = 0")]));
+          }
+          var its = [], hayDist = false;
+          A = []; B = [];
+          EJES_R.forEach(function (e, i) {
+            if (!n[i].length) return;
+            var neg = its.length && negativo(n[i]), c = neg ? nuNegV(n[i]) : n[i], D = dif(e, r.p[i]);
+            if (its.length) its.push(TF(neg ? " − " : " + "));
+            its = its.concat(num(c, cP, true), [TF(" · ", cP)], D.length > 1 ? P.enPar(ts(D)) : ts(D));
+            hayDist = hayDist || D.length > 1;
+            D.forEach(function (x) { A.push({ v: x.v, c: nuMulV(x.c, n[i]) }); });
+          });
+          L.push(sec(LnF(its, "=", [TF("0")], op.formulas ? null : nota("Reemplazar el punto y el vector normal", TINTA))));
+          ren(L, ts(A), [TF("0")], nota(hayDist ? "Aplicar la distributiva" : "Resolver", hayDist ? COLOR_ESCALAR_M : TINTA));
+        }
+        A = ordenar(juntar(A)); B = juntar(B);
+        ren(L, ts(A), ts(B), nota("Reducir los términos semejantes", TINTA));
+        q = op.forma === "cero" ? B : A.filter(function (x) { return !x.v; });
+        if (q.length) { q = pasar(L, A, B, q); A = ordenar(q[0]); B = q[1]; }
+        if (r.que === "ecuacion") {
+          q = enteros(A, B); A = q[0]; B = q[1];
+          n = EJES_R.map(function (e) { var x = A.filter(function (y) { return y.v === e; })[0]; return x ? x.c : []; });
+          var ind = function (l) { var x = l.filter(function (y) { return !y.v; })[0]; return x ? x.c : []; };
+          d = menosR(ind(B), ind(A));
+        }
+        fin(ts(A).concat([TF(" = ")], ts(B)));
+      }
+      // la ecuación, para las otras formas
+      function conEc() {
+        if (hayC) return;
+        if (r.que !== "ecuacion") { cartesiana(); return; }
+        hayC = true;
+        L.push(suelta([TF(nom)].concat(itsEc(r.E))));
+      }
+      // ax + by + cz = d, de donde salen las cuentas que siguen
+      function base1() { return LnF(ts(varTs(n)), "=", num(d)); }
+
+      function segmentaria() {
+        conEc();
+        titulo("Ecuación segmentaria:");
+        if (!d.length) { frase("El plano pasa por el origen (el término independiente es 0): no tiene ecuación segmentaria."); return; }
+        L.push(sec(base1()));
+        var vivos = [0, 1, 2].filter(function (i) { return n[i].length; }), cada = function (f) {
+          var l = [];
+          vivos.forEach(function (i, k) {
+            var neg = negativo(n[i]) && f === arriba;
+            if (k || neg) l.push(TF(k ? (neg ? " − " : " + ") : "−"));
+            l = l.concat(f(i, neg));
+          });
+          return l;
+        };
+        var arriba = function (i, neg) { return [FrDivF(ts([{ v: EJES_R[i], c: neg ? nuNegV(n[i]) : n[i] }]), num(d, cP), cP)]; };
+        if (!nuIgualV(d, UNO)) ren(L, cada(arriba), [FrDivF(tacharH(num(d)), tacharH(num(d, cP)), cP)], nota(notaItsF(["Dividir ambos miembros por "].concat(num(d))), cP));
+        var seg = function () { return cada(function (i) { return [FrF([TF(EJES_R[i])], num(divR(d, n[i])))]; }); };
+        ren(L, seg(), [TF("1")], nota(["Dejar cada incógnita sola", "en el numerador"], TINTA));
+        fin(seg().concat([TF(" = 1")]));
+        frase("Los denominadores son los puntos donde corta a los ejes.");
+      }
+      function cortes() {
+        conEc();
+        titulo("Cortes con los ejes:");
+        if (!d.length) { frase("El plano pasa por el origen: ahí corta a los tres ejes" + (n.every(function (x) { return x.length; }) ? "." : ", o contiene a alguno.")); return; }
+        EJES_R.forEach(function (e, i) {
+          var otros = EJES_R.filter(function (x) { return x !== e; });
+          if (!n[i].length) { frase("En el eje " + e + " (" + otros.join(" = ") + " = 0) queda 0 = " + P.plano(num(d)) + ": no lo corta, es paralelo."); return; }
+          var k = divR(d, n[i]), p = cerosR(3);
+          p[i] = k;
+          L.push(suelta([TF("Eje " + e + " (" + otros.join(" = ") + " = 0):   ")].concat(nuIgualV(n[i], UNO) ? [] : ts([{ v: e, c: n[i] }]).concat([TF(" = ")], num(d), [{ flecha: 2.2 }]), [TF(e + " = ")], num(k), [{ flecha: 2.2 }], P.vector(p))));
+        });
+      }
+      // dos vectores del plano que no sean paralelos, y un punto
+      var dir = null;
+      function directores() {
+        if (dir) return;
+        if (r.que === "vectores" || r.que === "puntos") {
+          if (!hayN && r.que === "puntos") {
+            frase("Dos vectores del plano:");
+            [[r.np, r.nq, r.p, r.q], [r.nq, r.ns, r.q, r.s3]].forEach(function (x) {
+              agregar(P.desarrollo([TF(conFlechaV(x[0] + x[1]))], { arbol: { k: "entre", p: x[0], q: x[1], vp: x[2], vq: x[3] }, conValores: { k: "par", a: { k: "suma", s: "−", a: val(x[3]), b: val(x[2]) } } }));
+            });
+          } else if (!hayN) L.push(suelta(pt(r.np, r.p).concat([TF(",   ")], flecha(r.nu), [TF(" = ")], P.vector(r.u), [TF(",   ")], flecha(r.nw), [TF(" = ")], P.vector(r.w))));
+          dir = { u: r.u, w: r.w, nu: r.nu, nw: r.nw };
+          return;
+        }
+        if (r.que === "ecuacion") conEc();
+        normal();
+        var men = nuNegV, a = n[0], b = n[1], c = n[2], u, w;
+        if (!a.length && !b.length) { u = [UNO, [], []]; w = [[], UNO, []]; }
+        else { u = [men(b), a, []]; w = a.length ? [men(c), [], a] : [[], men(c), b]; }
+        var simple = function (x) { var s = simplificarPL(x); return s ? s.v : x; };
+        dir = { u: simple(u), w: simple(w), nu: "u", nw: r.que === "perpendicular" ? "w" : "v" };
+        frase("Hacen falta dos vectores del plano no paralelos, es decir, ortogonales a " + flechaPL(nn) + ". Por ejemplo:");
+        L.push(suelta(flecha(dir.nu).concat([TF(" = ")], P.vector(dir.u), [TF(",   ")], flecha(dir.nw), [TF(" = ")], P.vector(dir.w))));
+        frase("(una componente 0 y las otras dos de la normal, intercambiadas y con un signo cambiado: el producto escalar da 0)");
+        if (r.que === "ecuacion") L.push(suelta([TF("Un punto del plano, que cumple la ecuación:  ")].concat(pt(r.np, r.p))));
+      }
+      function xyz() { return [TF("(" + EJES_R.join(sep) + ")")]; }
+      function vectorial() {
+        directores();
+        titulo("Ecuación vectorial:");
+        if (op.formulas) L.push(suelta(xyz().concat([TF(" = " + r.np + " + t · ")], flecha(dir.nu), [TF(" + s · ")], flecha(dir.nw), [TF(",   t, s ∈ ℝ")])));
+        fin(xyz().concat([TF(" = ")], P.vector(r.p), [TF(" + t ")], P.vector(dir.u), [TF(" + s ")], P.vector(dir.w)));
+      }
+      function parametrica() {
+        directores();
+        titulo("Ecuaciones paramétricas:");
+        var l = suelta([TF(nom + " ", color), llaveSisM(EJES_R.map(function (e, i) {
+          return [[TF(e, color)], [TF(" = ", color)], ts(sinCeros([{ v: "", c: r.p[i] }, { v: "t", c: dir.u[i] }, { v: "s", c: dir.w[i] }]), color)];
+        }), ["d", "c", "i"])]);
+        l.caja = color || TINTA;
+        L.push(l);
+      }
+      // los productos con las coordenadas (polinomios en `inc`) en lugar de x, y, z
+      function reemplazar(v, inc) {
+        var l = [], T = [];
+        n.forEach(function (c, i) {
+          if (!c.length) return;
+          var neg = negativo(c) && l.length > 0, k = neg ? nuNegV(c) : c, sola = v[i].length === 2 && !v[i][0].length && nuIgualV(v[i][1], UNO), uno = nuIgualV(k, UNO);
+          if (l.length) l.push(TF(neg ? " − " : " + "));
+          if (!uno) l = l.concat(num(k), sola ? [] : [TF(" · ")]);
+          l = l.concat(P.pintar(H.factor(v[i], inc, uno && l.length === 0), cP));
+          T = T.concat(H.terminos(polMulH(polNumH(c), v[i])));
+        });
+        L.push(sec(LnF(l, "=", num(d))));
+        ren(L, H.tsIts(T, inc), num(d), nota("Resolver los productos", TINTA));
+        return H.resolver(L, T, d.length ? [{ g: 0, c: d }] : [], inc);
+      }
+      function punto() {
+        conEc();
+        var no = r.que === "ecuacion" ? [] : [r.p].concat(r.que === "puntos" ? [r.q, r.s3] : []), q = puntoPL(n, d, no), j = q.j, o = [0, 1, 2].filter(function (i) { return i !== j; });
+        titulo(no.length ? "Otro punto del plano:" : "Un punto del plano:");
+        L.push(suelta([TF("Se eligen dos coordenadas, " + EJES_R[o[0]] + " = ")].concat(num(q.p[o[0]]), [TF(", " + EJES_R[o[1]] + " = ")], num(q.p[o[1]]), [TF(", y se despeja " + EJES_R[j] + ":")])));
+        reemplazar(q.p.map(function (x, i) { return i === j ? [[], UNO] : polNumH(x); }), EJES_R[j]);
+        fin(P.vector(q.p), true);
+      }
+      function prueba(q) {
+        conEc();
+        var quien = q.n || "el punto", its = ptoPol(q);
+        if (!q.inc) {
+          titulo("¿" + (q.n || "El punto") + " pertenece al plano?");
+          L.push(suelta(its.concat([TF(" pertenece al plano si sus coordenadas cumplen la ecuación:")])));
+          reemplazar(q.vec, "x");
+          var si = estaPL(r, q);
+          fin([TF((q.n || "El punto") + (si ? " pertenece a " : " no pertenece a ") + r.nombre)], true);
+          return;
+        }
+        titulo("Valor de " + q.inc + ":");
+        L.push(suelta([TF("Para que ")].concat(its, [TF(" pertenezca al plano, sus coordenadas tienen que cumplir la ecuación:")])));
+        var s = reemplazar(q.vec, q.inc);
+        if (s === null) fin([TF("Sirve cualquier valor de " + q.inc)], true);
+        else if (!s.length) fin([TF("Ningún valor de " + q.inc + " hace que " + quien + " pertenezca al plano")], true);
+        else fin([TF(q.inc + " = ")].concat(num(s[0])), true);
+      }
+
+      if (r.que === "ecuacion" && r.pide[0] !== "cartesiana") conEc();
+      var F = { cartesiana: cartesiana, segmentaria: segmentaria, vectorial: vectorial, parametrica: parametrica, cortes: cortes, punto: punto,
+        normal: function () { normal(); fin(flecha(nn).concat([TF(" = ")], P.vector(n)), true); } };
+      r.pide.forEach(function (f) { F[f](); });
+      r.pruebas.forEach(prueba);
+      return L;
+    }
+
+    // lo que pide la fila, como en un enunciado
+    function pedido(r) {
+      var nombres = function (ecu) {
+        return FORMAS_PL.filter(function (x, i) { return i < 4 === ecu && r.pide.indexOf(x[0]) >= 0; }).map(function (x) { return x[0] === "punto" && r.que === "ecuacion" ? "un punto" : x[1]; });
+      };
+      var ecs = nombres(true), piezas = (ecs.length ? [(ecs.length > 1 ? "las ecuaciones " : "la ecuación ") + listaM(ecs)] : []).concat(nombres(false));
+      var l = [], plano = function () {
+        var por = [TF(" que pasa por ")].concat(pt(r.np, r.p));
+        switch (r.que) {
+          case "puntos": return [TF(" que pasa por ")].concat(pt(r.np, r.p), [TF(", ")], pt(r.nq, r.q), [TF(" y ")], pt(r.ns, r.s3));
+          case "normal": return por.concat([TF(" y tiene vector normal ")], flecha(r.nn), [TF(" = ")], P.vector(r.n));
+          case "vectores": return por.concat([TF(" y contiene las direcciones ")], flecha(r.nu), [TF(" = ")], P.vector(r.u), [TF(" y ")], flecha(r.nw), [TF(" = ")], P.vector(r.w));
+          case "paralelo": return por.concat([TF(" y es paralelo a " + r.s.nombre + ": ")], itsEc(r.s));
+          case "perpendicular": return por.concat([TF(" y es perpendicular a la recta " + r.s.nombre + ": ")], R.itsEcuacion(r.s));
+        }
+        return [TF(": ")].concat(itsEc(r.E));
+      }, ya = false;
+      if (piezas.length) {
+        l = [TF("Hallar " + listaM(piezas) + " del plano " + r.nombre)].concat(plano());
+        ya = true;
+      }
+      r.pruebas.forEach(function (q) {
+        var quien = (q.n ? [] : [TF("el punto ")]).concat(ptoPol(q));
+        if (l.length) l.push(TF(". "));
+        l = l.concat(q.inc ? [TF("Hallar " + q.inc + " para que ")].concat(quien, [TF(" pertenezca a")]) : [TF("Determinar si ")].concat(quien, [TF(" pertenece a")]));
+        l.push(TF(ya ? " " + r.nombre : "l plano " + r.nombre));
+        if (!ya) l = l.concat(plano());
+        ya = true;
+      });
+      return l;
+    }
+    return { resolucion: resolucion, pedido: pedido, dato: function () { return []; } };
+  }
+  function estaPL(r, q) {
+    return nuIgualV(q.val.reduce(function (s, x, i) { return nuSumaV(s, nuMulV(x, r.n[i])); }, []), r.d);
+  }
+
+  // Lo que se dibuja de un plano (ver graficoRecta): el plano translúcido lo dibuja
+  // dibujarSis, como los de los sistemas de ecuaciones
+  function graficoPlano(op, r) {
+    var N = function (v) { return v.map(nuValorV); }, p = N(r.p), n = N(r.n), ln = normaS(n), d = prodS(n, p) / ln, un = n.map(function (x) { return x / ln; });
+    var G = [], otros = COLORES.filter(function (c) { return c !== r.color; }), cN = otros[0], cV = otros[2], cM = otros[3];
+    G.dim = 3; G.ajustado = true; G.versores = []; G.arcos = []; G.lineas = []; G.marcas = []; G.rectas = [];
+    function punto(nombre, x, color) { G.push({ tipo: "def", punto: true, nombre: nombre, color: color || r.color, errores: [], v: { vec: x }, dib: { v: x, o: cerosR(3) } }); }
+    var dados = r.que === "ecuacion" ? [] : [p];
+    if (r.que !== "ecuacion") punto(r.np, r.p);
+    if (r.que === "puntos") { punto(r.nq, r.q); punto(r.ns, r.s3); dados.push(N(r.q), N(r.s3)); }
+    if (r.que === "vectores") dados.push(masS(p, N(r.u)), masS(p, N(r.w)));
+    if (r.u && op.vectoresPlano) {
+      G.versores.push({ o: p, v: N(r.u), its: [TF(flechaPL(r.nu))], color: cV, comun: true });
+      G.versores.push({ o: r.que === "puntos" ? N(r.q) : p, v: N(r.w), its: [TF(flechaPL(r.nw))], color: cV, comun: true });
+    }
+    r.pruebas.forEach(function (q) {
+      if (!q.val) return;
+      var x = N(q.val), dx = prodS(un, x) - d;
+      punto(q.n, q.val, cM);
+      dados.push(x);
+      // el que no pertenece, con la perpendicular hasta el plano
+      if (Math.abs(dx) > 1e-9) {
+        var pie = masS(x, un, -dx);
+        G.lineas.push([x, pie]);
+        G.arcos.push({ o: pie, a: un.map(function (y) { return y * dx; }), b: masS(masS(p, pie, -1), un, 1e-9), color: GUIA, recto: true });
+        dados.push(pie);
+      }
+    });
+    var ecs = [{ n: un, d: d, color: r.color, nula: false, igual: 0, nombre: r.nombre, its: [] }];
+    if (r.que === "paralelo") {
+      var ls = normaS(N(r.s.n));
+      ecs.push({ n: un, d: nuValorV(r.s.d) / ls, color: otros[1], nula: false, igual: 1, nombre: r.s.nombre, its: [] });
+      if (Math.abs(ecs[1].d - d) < 1e-9) ecs[1].igual = 0;
+    }
+    var todos = dados.length > 1 ? dados.slice() : dados.concat(interesSis(ecs, {}, 3));
+    var R = Math.max.apply(null, [2].concat([].concat.apply([], todos).map(Math.abs))), cortes = [];
+    // donde corta a los ejes, si no queda lejos
+    [0, 1, 2].forEach(function (i) {
+      if (Math.abs(un[i]) < 1e-9 || Math.abs(d / un[i]) > 2 * R) return;
+      var c = [0, 0, 0];
+      c[i] = d / un[i];
+      cortes.push(c);
+      if (op.cortesEjes && d && !dados.some(function (q) { return normaS(masS(q, c, -1)) < 1e-9; })) {
+        var x = cerosR(3);
+        x[i] = divR(r.d, r.n[i]);
+        G.marcas.push({ p: c, its: piezasV(op).vector(x), color: r.color, punto: true });
+      }
+    });
+    if (op.cortesEjes && d) cortes.forEach(function (a, i) { cortes.slice(0, i).forEach(function (b) { G.lineas.push([a, b]); }); });
+    todos = todos.concat(op.cortesEjes ? cortes : []);
+    if (r.que === "perpendicular") G.rectas.push({ p: N(r.s.p), u: N(r.s.v), color: otros[1], its: [TF(r.s.nombre, otros[1])] });
+    // la normal, desde P; si es muy larga o muy corta, un múltiplo
+    if (op.verNormal) {
+      var span = Math.max.apply(null, [0, 1, 2].map(function (i) { var l = todos.concat([[0, 0, 0]]).map(function (q) { return q[i]; }); return Math.max.apply(null, l) - Math.min.apply(null, l); }).concat([3]));
+      var den = ln > span * 0.9 ? Math.ceil(ln / (span * 0.6)) : 1, por = ln < span * 0.2 ? Math.round(span * 0.4 / ln) : 1, v = n.map(function (x) { return x * por / den; });
+      var nombre = r.simp ? "n₁" : r.nn || "n", o = r.que === "ecuacion" && cortes.length === 3 && d ? cortes.reduce(function (s, c) { return masS(s, c, 1 / 3); }, [0, 0, 0]) : p;
+      G.versores.push({ o: o, v: v, its: [TF((por > 1 ? por : "") + flechaPL(nombre) + (den > 1 ? "/" + den : ""))], color: cN });
+      // la escuadra, con un vector del plano
+      var b = r.u ? N(r.u) : cruzS(un, Math.abs(un[2]) < 0.9 ? [0, 0, 1] : [0, 1, 0]);
+      G.arcos.push({ o: o, a: v, b: b, color: GUIA, recto: true });
+    }
+    G.sis = { dim: 3, ecs: ecs, sol: { que: "nada" }, color: r.color, cortes: false, interes: todos };
+    return G;
+  }
+  // la cámara libre empieza donde el plano no se ve de canto ni la normal de punta, lo
+  // más cerca posible de la vista de siempre
+  function vistaPlano(r) {
+    var n = r.n.map(nuValorV), l = normaS(n), mejor = null;
+    [22, 16, 30, 38].forEach(function (alto, i) {
+      for (var giro = 14; giro <= 76; giro += 2) {
+        var a = alto * Math.PI / 180, g = giro * Math.PI / 180, c = Math.abs(prodS(n, [Math.cos(a) * Math.cos(g), Math.cos(a) * Math.sin(g), Math.sin(a)])) / l;
+        var pena = Math.abs(giro - CAMARA_V.giro) * 0.01 + i * 0.08 + Math.max(0, 0.5 - c) * 4 + Math.max(0, c - 0.85) * 4;
+        if (!mejor || pena < mejor.pena) mejor = { pena: pena, giro: giro, alto: alto };
+      }
+    });
+    return { giro: mejor.giro, alto: mejor.alto };
+  }
+  function opGraficoPlano(op) {
+    return Object.assign({}, op, { coordenadas: op.coordenadasPuntos, componentes: false, fijos: false, guias: op.guiasPuntos ? "camino" : "no", guiasVectores: false, suma: "no", sombra: false });
+  }
+  function generarPlanos(op, ox, oy, agregar) {
+    var filas = analizarPlanos(op), P = piezasPlanos(op), bien = filas.filter(function (r) { return !r.errores.length; });
+    if (op.grafico) P.despues = function (r, x, y, ag, y0, x1) {
+      // al lado de las cuentas; en una hoja A4, debajo
+      var tam = TAMANOS[op.tamTexto] || 20, abajo = !!op.anchoHoja;
+      nuevoPaso();
+      var b = dibujarGraficoV(opCamara("ecPlano", op, bien.indexOf(r)), graficoPlano(op, r), piezasV(op), abajo ? x : x1 + tam * 3, abajo ? y : y0, ag);
+      return Math.max(y, b.y1 + tam * 2);
+    };
+    dibujarPedidosV("ecPlano", op, filas, P, function () { return ""; }, ox, oy, agregar);
+  }
+
+  // fácil: por un punto y la normal, y de la ecuación a la normal y un punto; media: por
+  // tres puntos, y si un punto pertenece; difícil: otras formas, paralelo y perpendicular
+  function aleatorioPlanos(azar, dificultad) {
+    var t = function (v) { return String(v).replace("-", "−"); }, tup = function (l) { return "(" + l.map(t).join("; ") + ")"; };
+    var ent = function (m) { return azar.elegir([-1, 1]) * azar.entero(1, m); }, i = 0, tres = function (m) { return [ent(m), ent(m), ent(m)]; };
+    var f = function (x) { return { nombre: "", texto: x, color: COLORES[[0, 2, 4, 5][i++ % 4]] }; };
+    var ec = function (n, d) {
+      return n.map(function (k, j) { return (j ? (k < 0 ? " − " : " + ") : k < 0 ? "−" : "") + (Math.abs(k) === 1 ? "" : Math.abs(k)) + "xyz"[j]; }).join("") + " = " + t(d);
+    };
+    var mas = function (a, b) { return a.map(function (x, j) { return x + b[j]; }); };
+    // tres puntos que no estén alineados
+    var puntos = function () {
+      var p = tres(4), u, w;
+      do { u = tres(3); w = tres(3); } while (cruzS(u, w).filter(Boolean).length < 3);
+      return { p: p, q: mas(p, u), r: mas(mas(p, u), w), u: u, w: w };
+    };
+    var n = tres(4), p = tres(4);
+    if (dificultad === "facil") {
+      var m = tres(3), q = tres(3);
+      return [f("P" + tup(p) + ", n = " + tup(n) + " → cartesiana"), f(ec(m, prodS(m, q)) + " → normal, punto"),
+        f("A" + tup([ent(5), 0, 0]) + ", B" + tup([0, ent(5), 0]) + ", C" + tup([0, 0, ent(5)]) + " → cartesiana")];
+    }
+    var T = puntos(), N = cruzS(T.u, T.w), M = azar.elegir([mas(T.p, T.w), tres(5)]);
+    if (dificultad === "media") {
+      var a = ent(4), b = ent(4);
+      return [f("P" + tup(T.p) + ", Q" + tup(T.q) + ", R" + tup(T.r) + " → cartesiana, A(" + t(a) + "; " + t(b) + "; k), M" + tup(M)),
+        f("P" + tup(p) + " ∥ " + ec(n, ent(6)) + " → cartesiana")];
+    }
+    return [f("P" + tup(T.p) + ", Q" + tup(T.q) + ", R" + tup(T.r) + " → cartesiana, segmentaria, otro punto"),
+      f("P" + tup(p) + " ⊥ (x; y; z) = " + tup(tres(4)) + " + t" + tup(n) + " → cartesiana, cortes"),
+      f("P" + tup(tres(4)) + ", u = " + tup(N[0] ? T.u : T.w) + ", v = " + tup(T.w) + " → vectorial, paramétrica, cartesiana")];
+  }
+
+  // ======================================================= posición relativa de dos rectas
+  // (Álgebra lineal) Cada fila tiene dos rectas del plano o del espacio, separadas con |:
+  //   P₁(1; 2; 3), v = (2; −1; 4) | P₂(3; 0; 11), w = (4; −2; 8)
+  //   (x − 1)/1 = (y + 3)/2 = (z + 3)/3 | (x − 3)/3 = (y − 1)/6 = (z − 8)/9
+  // y, si se quiere, lo que se pide: → paralelas, ortogonales, intersección o posición (todo).
+  // Se comparan los directores; si son paralelos, se ve si un punto de una está en la otra;
+  // si no, se igualan las paramétricas. Las rectas se leen como en «Ecuaciones de una recta».
+  var PEDIDOS_PR = [["posicion", /^(?:la\s+)?(?:posici[oó]n(?:\s+relativa)?|todo)$/], ["paralelas", /^(?:son\s+)?paralelas$/],
+    ["ortogonales", /^(?:son\s+)?(?:ortogonales|perpendiculares)$/], ["interseccion", /^(?:la\s+|el\s+)?(?:intersecci[oó]n|punto\s+(?:de\s+)?(?:intersecci[oó]n|corte|com[uú]n)|corte)$/]];
+
+  function analizarPosRectas(op) {
+    var letra = 0;
+    return op.filas.map(function (f) {
+      var r = { color: f.color, errores: [], nombre: "", tipo: "op" };
+      try {
+        leerParPR(r, String(f.texto || "").trim());
+        r.etiqueta = "abcdefghijklmnopqrstuvwxyz".charAt(letra++ % 26) + ")";
+      } catch (e) {
+        if (!e || !e.errorM) throw e;
+        r.errores.push(e.errorM);
+      }
+      return r;
+    });
+  }
+  function erroresPosRectas(t, op, i) {
+    var f = analizarPosRectas(op)[i];
+    return f ? f.errores : [];
+  }
+  function leerParPR(r, t) {
+    var partes = t.split(/→|⇒|->|=>/);
+    if (partes.length > 2) fallaM("Una sola flecha: las rectas → lo que se pide");
+    r.pide = [];
+    if (partes.length > 1) {
+      partes[1].trim().toLowerCase().replace(/[¿?]/g, "").split(/\s*[,;]\s*|\s+[ye]\s+/).filter(Boolean).forEach(function (x) {
+        var p = PEDIDOS_PR.filter(function (q) { return q[1].test(x.trim()); })[0];
+        if (!p) fallaM("No entiendo «" + x.trim() + "»: se puede pedir posición, paralelas, ortogonales o intersección");
+        if (r.pide.indexOf(p[0]) < 0) r.pide.push(p[0]);
+      });
+      if (!r.pide.length) fallaM("Después de la flecha va lo que se pide: → ortogonales, intersección");
+    }
+    if (!r.pide.length || r.pide.indexOf("posicion") >= 0) r.pide = ["posicion"];
+    var dos = partes[0].split(/\s*[|‖]\s*|\s+y\s+(?=[A-Za-z][\d₀-₉_]*\s*:)/).map(function (x) { return x.trim(); }).filter(Boolean);
+    if (dos.length !== 2) fallaM(dos.length < 2 ? "Van dos rectas, separadas con una barra: P(1; 2; 3), v = (2; −1; 4) | Q(3; 0; 11), w = (4; −2; 8)" : "Solo se comparan dos rectas por fila");
+    r.L = dos.map(function (x, i) {
+      var l = {}, m = /^([A-Za-z][\d₀-₉_]*)\s*:\s*(?=.)/.exec(x);
+      if (m) { l.nombre = normNombreM(m[1]); x = x.slice(m[0].length); }
+      l.nombre = l.nombre || "L" + "₁₂"[i];
+      datosRectaR(l, x);
+      if (["vector", "puntos", "ecuacion"].indexOf(l.que) < 0) fallaM("Acá cada recta se da con un punto y un vector, con dos puntos o con su ecuación");
+      if (nuloR(l.v)) fallaM("El vector director de " + l.nombre + " no puede ser el vector nulo");
+      if (l.que === "ecuacion") l.np = "P" + "₁₂"[i];
+      if (l.que !== "vector") l.nv = "vw"[i];
+      return l;
+    });
+    var a = r.L[0], b = r.L[1];
+    if (a.dim !== b.dim) fallaM("Una recta es del plano y la otra, del espacio");
+    if (a.nombre === b.nombre) fallaM("Las dos rectas tienen el mismo nombre");
+    if (a.np === b.np && a.np !== "O") { a.np += "₁"; b.np += "₂"; }
+    if (a.nv === b.nv) { if (a.nv === "w") a.nv = "v"; else b.nv = "w"; }
+    r.dim = a.dim;
+    clasificarPR(r);
+  }
+  // completa r con { par, orto, que: coincidentes|paralelas|secantes|alabeadas, t, s, I }
+  function clasificarPR(r) {
+    var a = r.L[0], b = r.L[1], n = r.dim, det = function (u, w, i, j) { return menosR(nuMulV(u[i], w[j]), nuMulV(u[j], w[i])); };
+    var D = a.p.map(function (x, i) { return menosR(b.p[i], x); }), pares = [];
+    for (var i = 0; i < n; i++) for (var j = i + 1; j < n; j++) pares.push([i, j]);
+    r.orto = !a.v.reduce(function (s, x, i) { return nuSumaV(s, nuMulV(x, b.v[i])); }, []).length;
+    r.par = pares.every(function (q) { return !det(a.v, b.v, q[0], q[1]).length; });
+    if (r.par) { r.que = pares.every(function (q) { return !det(a.v, D, q[0], q[1]).length; }) ? "coincidentes" : "paralelas"; return; }
+    // p₁ + t·v = p₂ + s·w, con dos ecuaciones que no sean proporcionales. Primero la más
+    // fácil de despejar: con una sola incógnita, o con un coeficiente 1 o −1
+    var uno = function (x) { var q = nuRacV(x); return !!q && q.d === 1 && Math.abs(q.n) === 1; };
+    var peso = function (i) {
+      if (!a.v[i].length || !b.v[i].length) return 0;
+      return uno(a.v[i]) ? 1 : uno(b.v[i]) ? 2 : 3;
+    };
+    var mejor = null;
+    pares.forEach(function (q) {
+      if (!det(a.v, b.v, q[0], q[1]).length) return;
+      [[q[0], q[1]], [q[1], q[0]]].forEach(function (o) { var c = peso(o[0]) * 10 + peso(o[1]); if (!mejor || c < mejor.c) mejor = { c: c, i: o[0], j: o[1] }; });
+    });
+    r.i = mejor.i; r.j = mejor.j;
+    var d = nuNegV(det(a.v, b.v, r.i, r.j));
+    r.t = divR(nuNegV(det(D, b.v, r.i, r.j)), d);
+    r.s = divR(menosR(nuMulV(a.v[r.i], D[r.j]), nuMulV(a.v[r.j], D[r.i])), d);
+    r.I = a.p.map(function (x, i) { return nuSumaV(x, nuMulV(r.t, a.v[i])); });
+    r.que = r.I.every(function (x, i) { return nuIgualV(x, nuSumaV(b.p[i], nuMulV(r.s, b.v[i]))); }) ? "secantes" : "alabeadas";
+  }
+
+  function piezasPosRectas(op) {
+    var P = piezasV(op), H = piezasHallarV(op), R = piezasRectas(op), num = P.num, nota = P.nota, UNO = nuV(fr(1));
+    var ts = R.ts, ren = R.ren, pasar = R.pasar, suelta = R.suelta, sec = R.sec, sinCeros = R.sinCeros, juntar = R.juntar, cP = COLOR_PRODUCTO;
+    function negativo(c) { return c.length === 1 && c[0].c.n < 0; }
+    function flecha(n) { return [TF(flechaPL(n))]; }
+    function val(x) { return { k: "val", v: { vec: x } }; }
+    // términos de una letra, como los espera H.resolver
+    function enG(l, u) { return l.map(function (t) { return { g: t.v === u ? 1 : 0, c: t.c }; }); }
+    // p + c · x, con el valor (o los términos) de x en el color del reemplazo
+    function sustIts(p, c, xIts, uno) {
+      var l = p.length ? num(p) : [], neg = negativo(c), k = neg ? nuNegV(c) : c;
+      if (!c.length) return l.length ? l : [TF("0")];
+      if (l.length || neg) l.push(TF(l.length ? (neg ? " − " : " + ") : "−"));
+      return l.concat(nuIgualV(k, UNO) && uno ? [] : num(k, null, k.length > 1).concat([TF(" · ")]), xIts);
+    }
+
+    function resolucion(r) {
+      var L = [], a = r.L[0], b = r.L[1], color = op.colorResultado ? r.color : null, todo = r.pide[0] === "posicion", pide = function (x) { return r.pide.indexOf(x) >= 0; };
+      function frase(t) { L.push(suelta([TF(t)])); }
+      function titulo(t) { L.push(suelta([TF(t, GUIA)])); }
+      function fin(its) {
+        var l = suelta(color ? P.pintar(its, color) : its);
+        l.caja = color || TINTA;
+        L.push(l);
+      }
+      var lasDos = a.nombre + " y " + b.nombre;
+
+      // --- de cada recta, un punto y el director
+      r.L.forEach(function (l) {
+        if (l.que === "vector") { L.push(suelta([TF(l.nombre + ":   " + l.np)].concat(P.vector(l.p), [TF(",   ")], flecha(l.nv), [TF(" = ")], P.vector(l.v)))); return; }
+        if (l.que === "ecuacion") {
+          L.push(suelta([TF(l.nombre + ":  ")].concat(R.itsEcuacion(l.E))));
+          R.extraer(L, l.E, l.np, l.nv, false, "");
+          return;
+        }
+        L.push(suelta([TF(l.nombre + " pasa por " + l.np)].concat(P.vector(l.p), [TF(" y por " + l.nq)], P.vector(l.q), [TF(". Un vector director:")])));
+        var D = P.desarrollo([TF(flechaPL(l.nv) + " = " + conFlechaV(l.np.charAt(0) + l.nq.charAt(0)))], { arbol: { k: "entre", p: l.np, q: l.nq, vp: l.p, vq: l.q }, conValores: { k: "par", a: { k: "suma", s: "−", a: val(l.q), b: val(l.p) } } });
+        if (l.np.length + l.nq.length > 2) D[0].izq = [TF(flechaPL(l.nv))];
+        sec(D[0]);
+        L = L.concat(D);
+      });
+
+      // cada componente: izq = p + k·c, de donde sale k; true si es siempre el mismo
+      function comparar(letra, izq, p, c) {
+        var valor = null, bien = true;
+        izq.forEach(function (x, i) {
+          var l = LnF(num(x), "=", p ? ts(sinCeros([{ v: "", c: p[i] }, { v: letra, c: c[i] }])) : [TF(letra + " · ")].concat(num(c[i], null, true)));
+          if (!i) l.sub = true;
+          var falta = p ? menosR(x, p[i]) : x;
+          if (!c[i].length) {
+            l.der = l.der.concat([TF("  "), MarcaF(!falta.length)]);
+            if (falta.length) bien = false;
+          } else {
+            var k = divR(falta, c[i]);
+            l.der = l.der.concat([{ flecha: 2.2 }, TF(letra + " = ")], num(k));
+            if (valor && !nuIgualV(valor, k)) bien = false;
+            valor = valor || k;
+          }
+          L.push(l);
+        });
+        return bien ? valor : null;
+      }
+      function paralelas() {
+        titulo("¿Son paralelas?");
+        L.push(suelta([TF("Son paralelas si sus vectores directores lo son, es decir, si hay un número k con ")].concat(flecha(b.nv), [TF(" = k · ")], flecha(a.nv), [TF(":")])));
+        var k = comparar("k", b.v, null, a.v);
+        if (k) L.push(suelta([TF("∴ ")].concat(flecha(b.nv), [TF(" = ")], num(k, null, true), [TF(" · ")], flecha(a.nv), [TF(": los directores son paralelos, y las rectas también.")])));
+        else frase("∴ Ningún k sirve para todas las componentes: las rectas no son paralelas.");
+      }
+      function ortogonales() {
+        titulo("¿Son ortogonales?");
+        frase("Son ortogonales si el producto escalar de sus vectores directores es 0:");
+        var D = P.desarrollo(flecha(a.nv).concat([TF(" · ")], flecha(b.nv)), { arbol: { k: "nom", n: "v", v: {} }, conValores: { k: "prod", s: "·", a: val(a.v), b: val(b.v) } });
+        sec(D[0]);
+        L = L.concat(D);
+        frase(r.orto ? "∴ El producto escalar es 0: los directores son ortogonales, y las rectas también." : "∴ El producto escalar no es 0: las rectas no son ortogonales.");
+      }
+      function coinciden() {
+        titulo("¿Son la misma recta?");
+        L.push(suelta([TF("Como son paralelas, coinciden si un punto de una está en la otra. Se reemplaza " + b.np)].concat(P.vector(b.p), [TF(" en las paramétricas de " + a.nombre + ":")])));
+        comparar("t", b.p, a.p, a.v);
+        frase(r.que === "coincidentes" ? "∴ Con el mismo t se cumplen todas: " + b.np + " está en " + a.nombre + "." : "∴ Ningún t cumple todas: " + b.np + " no está en " + a.nombre + ".");
+      }
+
+      // --- el punto común
+      function lado(l, k) { return sinCeros([{ v: "", c: l.p[k] }, { v: l === a ? "t" : "s", c: l.v[k] }]); }
+      function dividir(A, B) {
+        var c = A[0].c;
+        if (nuIgualV(c, UNO)) return B;
+        if (nuIgualV(c, nuV(fr(-1)))) {
+          var menos = function () { return [TF("(−1) · ", cP)]; };
+          ren(L, menos().concat(P.enPar(ts(A))), menos().concat(B.length > 1 || B.length && negativo(B[0].c) ? P.enPar(ts(B)) : ts(B)), nota("Multiplicar ambos miembros por −1", cP));
+        } else ren(L, [FrDivF(tacharH(num(c)).concat([TF(A[0].v)]), tacharH(num(c, cP)), cP)], [FrDivF(ts(B), num(c, cP), cP)], nota(notaItsF(["Dividir ambos miembros por "].concat(num(c))), cP));
+        B = B.map(function (x) { return { v: x.v, c: divR(x.c, c) }; });
+        ren(L, [TF(A[0].v)], ts(B), nota("Resolver", TINTA));
+        return B;
+      }
+      function interseccion() {
+        titulo("Punto de intersección:");
+        frase("Un punto común cumple las dos ecuaciones, cada una con su parámetro (t en " + a.nombre + ", s en " + b.nombre + "):");
+        L.push(suelta([llaveSisM(a.p.map(function (x, k) { return [ts(lado(a, k)), [TF(" = ")], ts(lado(b, k))]; }), ["d", "c", "i"])]));
+        var i = r.i, j = r.j, e = function (k) { return "De la ecuación de " + EJES_R[k]; }, otra = { t: b, s: a };
+        var V = { t: r.t, s: r.s }, solo = !a.v[i].length ? "s" : !b.v[i].length ? "t" : null;
+        if (solo) {
+          frase(e(i) + ", que solo tiene " + solo + ":");
+          L.push(sec(LnF(ts(lado(a, i)), "=", ts(lado(b, i)))));
+          H.resolver(L, enG(lado(a, i), solo), enG(lado(b, i), solo), solo);
+          var u = solo === "t" ? "s" : "t", X = solo === "t" ? a : b, Y = otra[solo];
+          if (!X.v[j].length) {
+            frase(e(j) + ", que solo tiene " + u + ":");
+            L.push(sec(LnF(ts(lado(a, j)), "=", ts(lado(b, j)))));
+            H.resolver(L, enG(lado(a, j), u), enG(lado(b, j), u), u);
+          } else {
+            L.push(suelta([TF(e(j) + ", reemplazando " + solo + " = ")].concat(num(V[solo]), [TF(":")])));
+            L.push(sec(LnF(sustIts(X.p[j], X.v[j], num(V[solo], cP, true)), "=", ts(lado(Y, j)))));
+            var T = sinCeros([{ v: "", c: X.p[j] }, { v: "", c: nuMulV(X.v[j], V[solo]) }]);
+            ren(L, ts(T), ts(lado(Y, j)), nota("Resolver los productos", TINTA));
+            H.resolver(L, enG(T, u), enG(lado(Y, j), u), u);
+          }
+        } else {
+          // se despeja una incógnita y se reemplaza en otra ecuación
+          var esUno = function (c) { return nuIgualV(c, UNO) || nuIgualV(c, nuV(fr(-1))); };
+          var d = !esUno(a.v[i]) && esUno(b.v[i]) ? "s" : "t", D = d === "t" ? a : b, O = otra[d], w = d === "t" ? "s" : "t", A = lado(D, i), B = lado(O, i), q;
+          frase(e(i) + " se despeja " + d + ":");
+          L.push(sec(LnF(ts(A), "=", ts(B))));
+          q = A.filter(function (x) { return !x.v; });
+          if (q.length) { q = pasar(L, A, B, q); A = q[0]; B = q[1]; }
+          B = dividir(A, B);
+          B = ["", w].map(function (v) { return B.filter(function (x) { return x.v === v; })[0]; }).filter(Boolean);
+          frase("Se reemplaza en la ecuación de " + EJES_R[j] + ":");
+          L.push(sec(LnF(sustIts(D.p[j], D.v[j], B.length > 1 || B.length && negativo(B[0].c) ? P.enPar(ts(B, cP), cP) : ts(B, cP), B.length > 1), "=", ts(lado(O, j)))));
+          var T2 = sinCeros([{ v: "", c: D.p[j] }].concat(B.map(function (x) { return { v: x.v, c: nuMulV(x.c, D.v[j]) }; })));
+          ren(L, ts(T2), ts(lado(O, j)), B.length < 2 ? nota("Resolver los productos", TINTA) : esUno(D.v[j]) ? nota("Quitar los paréntesis", TINTA) : nota("Aplicar la distributiva", COLOR_ESCALAR_M));
+          H.resolver(L, enG(T2, w), enG(lado(O, j), w), w);
+          L.push(suelta([TF("Con " + w + " = ")].concat(num(V[w]), [TF(" se calcula " + d + ":")])));
+          var c0 = B.filter(function (x) { return !x.v; })[0], c1 = B.filter(function (x) { return x.v; })[0];
+          L.push(sec(LnF([TF(d)], "=", sustIts(c0 ? c0.c : [], c1.c, num(V[w], cP, true), true))));
+          ren(L, [TF(d)], num(V[d]), nota("Resolver", TINTA));
+        }
+        // la tercera ecuación decide
+        var resto = rangoM(r.dim).filter(function (k) { return k !== i && k !== j; });
+        resto.forEach(function (k) {
+          L.push(suelta([TF("Falta verificar la ecuación de " + EJES_R[k] + ", con t = ")].concat(num(V.t), [TF(" y s = ")], num(V.s), [TF(":")])));
+          L.push(sec(LnF(sustIts(a.p[k], a.v[k], num(V.t, cP, true)), "=", sustIts(b.p[k], b.v[k], num(V.s, cP, true)))));
+          var x = r.I[k], y = nuSumaV(b.p[k], nuMulV(V.s, b.v[k])), l = ren(L, num(x), num(y), nota("Resolver", TINTA));
+          l.der = l.der.concat([TF(" "), MarcaF(nuIgualV(x, y))]);
+        });
+        if (r.que === "alabeadas") { frase("∴ No se cumple: las rectas no tienen ningún punto en común."); return; }
+        L.push(suelta([TF("Con t = ")].concat(num(V.t), [TF(" en " + a.nombre + " se obtiene el punto" + (resto.length ? " común:" : ":"))])));
+        L.push(sec(LnF([TF("I")], "=", P.tupla(a.p.map(function (x, k) { return sustIts(x, a.v[k], num(V.t, cP, true)); })))));
+        ren(L, [TF("I")], P.vector(r.I), nota("Resolver", TINTA));
+      }
+
+      var corte = todo || pide("interseccion");
+      if (todo || pide("paralelas") || corte) paralelas();
+      if (r.par && corte) coinciden();
+      if (pide("ortogonales") || todo && !r.par) ortogonales();
+      if (!r.par && corte) interseccion();
+
+      // --- la conclusión
+      var I = r.que === "secantes" ? [TF("I")].concat(P.vector(r.I)) : null;
+      if (corte) {
+        if (r.que === "coincidentes") fin([TF(lasDos + " son coincidentes: son la misma recta")]);
+        else if (r.que === "paralelas") fin([TF(lasDos + " son paralelas distintas: no se cortan")]);
+        else if (r.que === "secantes") fin([TF(lasDos + (r.orto && (todo || pide("ortogonales")) ? " son perpendiculares" : " son secantes") + ": se cortan en ")].concat(I));
+        else fin([TF(lasDos + " son alabeadas" + (r.orto && (todo || pide("ortogonales")) ? " y ortogonales" : "") + ": no son paralelas ni se cortan")]);
+      } else {
+        var l = [];
+        if (pide("paralelas")) l.push((r.par ? "" : "no ") + "son paralelas");
+        if (pide("ortogonales")) l.push((r.orto ? "" : "no ") + "son ortogonales");
+        fin([TF(lasDos + " " + l.join(" y "))]);
+      }
+      return L;
+    }
+
+    function pedido(r) {
+      var l, ser = r.pide.filter(function (x) { return x === "paralelas" || x === "ortogonales"; });
+      if (r.pide[0] === "posicion") l = "Determinar la posición relativa de las rectas ";
+      else if (!ser.length) l = "Hallar, si existe, el punto de intersección de las rectas ";
+      else l = "Determinar si son " + ser.join(" u ") + (r.pide.length > ser.length ? ", y en qué punto se cortan," : "") + " las rectas ";
+      var una = function (q) {
+        if (q.que === "ecuacion") return [TF(q.nombre + ": ")].concat(R.itsEcuacion(q.E));
+        var its = [TF(q.nombre + ", que pasa por " + q.np)].concat(P.vector(q.p));
+        return q.que === "puntos" ? its.concat([TF(" y por " + q.nq)], P.vector(q.q)) : its.concat([TF(" con vector director ")], flecha(q.nv), [TF(" = ")], P.vector(q.v));
+      };
+      return [TF(l)].concat(una(r.L[0]), [TF(r.L[0].que === "ecuacion" ? "  y  " : ", y ")], una(r.L[1]));
+    }
+    return { resolucion: resolucion, pedido: pedido, dato: function () { return []; } };
+  }
+
+  // Lo que se dibuja (ver graficoRecta): las dos rectas con su punto y su director, dónde
+  // se cortan y la escuadra; si son alabeadas, el segmento más corto entre las dos
+  function graficoPosRectas(op, r) {
+    var N = function (v) { return v.map(nuValorV); }, a = r.L[0], b = r.L[1], otros = COLORES.filter(function (c) { return c !== r.color; });
+    var cB = otros[1], cI = otros[0], p = N(a.p), q = N(b.p), v = N(a.v), w = N(b.v), G = [];
+    G.dim = r.dim; G.ajustado = r.dim === 3; G.versores = []; G.arcos = []; G.lineas = []; G.marcas = [];
+    function punto(nombre, x, color) { G.push({ tipo: "def", punto: true, nombre: nombre, color: color, errores: [], v: { vec: x }, dib: { v: x, o: cerosR(r.dim) } }); }
+    if (r.que === "coincidentes") G.rectas = [{ p: p, u: v, color: r.color, its: [TF(a.nombre + " = " + b.nombre, r.color)] }];
+    else G.rectas = [{ p: p, u: v, color: r.color, its: [TF(a.nombre, r.color)] }, { p: q, u: w, color: cB, its: [TF(b.nombre, cB)] }];
+    var igual = function (x, y) { return normaS(masS(x, y, -1)) < 1e-9; }, I = r.I ? N(r.I) : null, corta = r.que === "secantes";
+    if (!(corta && igual(p, I))) punto(a.np, a.p, r.color);
+    if (!(corta && igual(q, I)) && !igual(p, q)) punto(b.np, b.p, cB);
+    if (op.verDirectores) {
+      G.versores.push({ o: p, v: v, its: [TF(flechaPL(a.nv))], color: r.color });
+      G.versores.push({ o: q, v: w, its: [TF(flechaPL(b.nv))], color: cB });
+    }
+    if (corta) {
+      punto("I", r.I, cI);
+      if (r.orto) G.arcos.push({ o: I, a: v, b: w, color: GUIA, recto: true });
+    }
+    if (r.que === "alabeadas" && op.perpComun) {
+      // los puntos más cercanos de cada una, si no quedan lejos
+      var n = cruzS(v, w), n2 = prodS(n, n), D = masS(q, p, -1), x = masS(p, v, prodS(cruzS(D, w), n) / n2), y = masS(q, w, prodS(cruzS(D, v), n) / n2);
+      var R = Math.max.apply(null, [3].concat(p, q, masS(p, v), masS(q, w)).map(Math.abs));
+      if (Math.max.apply(null, x.concat(y).map(Math.abs)) <= 2 * R) {
+        G.lineas.push([x, y]);
+        G.arcos.push({ o: x, a: masS(y, x, -1), b: v, color: GUIA, recto: true }, { o: y, a: masS(x, y, -1), b: w, color: GUIA, recto: true });
+        // la dirección de la segunda, llevada a la primera: ahí se ve el ángulo
+        if (r.orto) { G.versores.push({ o: x, v: w, its: [TF(flechaPL(b.nv))], color: cB, punteado: true }); G.arcos.push({ o: x, a: v, b: w, color: GUIA, recto: true }); }
+      }
+    }
+    return G;
+  }
+  // la primera vista: de frente al plano de las dos direcciones (o al de las paralelas)
+  function vistaPosRectas(r) {
+    var a = r.L[0], b = r.L[1], n = cruzPL(a.v, r.par ? b.p.map(function (x, i) { return menosR(x, a.p[i]); }) : b.v);
+    return nuloR(n) ? null : vistaPlano({ n: n });
+  }
+  function generarPosRectas(op, ox, oy, agregar) {
+    var filas = analizarPosRectas(op), P = piezasPosRectas(op), esp = filas.filter(function (r) { return !r.errores.length && r.dim === 3; });
+    if (op.grafico) P.despues = function (r, x, y, ag, y0, x1) {
+      // al lado de las cuentas; en una hoja A4, debajo
+      var tam = TAMANOS[op.tamTexto] || 20, abajo = !!op.anchoHoja;
+      nuevoPaso();
+      var b = dibujarGraficoV(r.dim === 3 ? opCamara("posRectas", op, esp.indexOf(r)) : opGraficoRecta(op), graficoPosRectas(op, r), piezasV(op), abajo ? x : x1 + tam * 3, abajo ? y : y0, ag);
+      return Math.max(y, b.y1 + tam * 2);
+    };
+    dibujarPedidosV("posRectas", op, filas, P, function () { return ""; }, ox, oy, agregar);
+  }
+
+  // fácil: en el plano; media: en el espacio, paralelas (o coincidentes) y secantes;
+  // difícil: secantes y alabeadas, dadas por sus ecuaciones
+  function aleatorioPosRectas(azar, dificultad) {
+    var t = function (v) { return String(v).replace("-", "−"); }, tup = function (l) { return "(" + l.map(t).join("; ") + ")"; };
+    var ent = function (m) { return azar.elegir([-1, 1]) * azar.entero(1, m); }, varios = function (n, m) { return rangoM(n).map(function () { return ent(m); }); }, i = 0;
+    var f = function (x) { return { nombre: "", texto: x, color: COLORES[[0, 2, 4, 5][i++ % 4]] }; };
+    var mas = function (a, b, k) { return a.map(function (x, j) { return x + k * b[j]; }); };
+    var pv = function (p, v, n) { return "P" + n + tup(p) + ", " + "vw"[n - 1] + " = " + tup(v); };
+    var sim = function (p, v) {
+      return p.map(function (x, j) { return "(" + "xyz"[j] + (x < 0 ? " + " : " − ") + Math.abs(x) + ")/" + (v[j] < 0 ? "(" + t(v[j]) + ")" : v[j]); }).join(" = ");
+    };
+    var dos = function (n) {
+      var v = varios(n, 3), w;
+      do { w = varios(n, 3); } while (v[0] * w[1] === v[1] * w[0]);
+      return [v, w];
+    };
+    var D, I, p, v, k;
+    if (dificultad === "facil") {
+      D = dos(2); I = varios(2, 3); v = varios(2, 3); p = varios(2, 4); k = azar.elegir([-2, 2, 3]);
+      return [f(pv(mas(I, D[0], ent(2)), D[0], 1) + " | " + pv(mas(I, D[1], ent(2)), D[1], 2)),
+        f(pv(p, v, 1) + " | " + pv(azar.elegir([mas(p, v, ent(2)), mas(p, [1, 0], ent(3))]), v.map(function (x) { return x * k; }), 2))];
+    }
+    D = dos(3); I = varios(3, 3); v = varios(3, 3); p = varios(3, 4); k = azar.elegir([-2, 2, 3]);
+    if (dificultad === "media") {
+      return [f(pv(p, v, 1) + " | " + pv(azar.elegir([mas(p, v, ent(2)), mas(p, [1, 0, 0], ent(3))]), v.map(function (x) { return x * k; }), 2)),
+        f(pv(mas(I, D[0], ent(2)), D[0], 1) + " | " + pv(mas(I, D[1], ent(2)), D[1], 2))];
+    }
+    var sinCero = function (q) { return q.map(function (x) { return x || 0; }); }, E = dos(3), J = varios(3, 3);
+    return [f(sim(sinCero(mas(I, D[0], ent(2))), D[0]) + " | " + sim(sinCero(mas(I, D[1], ent(2))), D[1])),
+      f(pv(mas(J, E[0], ent(2)), E[0], 1) + " | " + pv(mas(mas(J, [0, 0, 1], ent(3)), E[1], ent(2)), E[1], 2))];
   }
 
   // ============================================ ECUACIONES MATRICIALES
@@ -27944,10 +29785,25 @@
   // gráfico) y a dibujarSis. Los planos son translúcidos: se parten por donde se cortan
   // y los pedazos se dibujan de atrás para adelante.
   function esSistemaG(tipo) { return tipo === "sistemas" || tipo === "cramer"; }
+  // los que pueden tener varios gráficos en el espacio, cada uno con su cámara
+  function variasCamaras(tipo) { return esSistemaG(tipo) || !!GRAFICOS_FILA[tipo]; }
+  // los que dibujan un gráfico por fila: cómo se leen, qué se dibuja, con qué opciones y,
+  // si la eligen, la primera vista de la cámara libre
+  var GRAFICOS_FILA = {
+    ecRectas: { leer: analizarRectas, grafico: graficoRecta, op: opGraficoRecta },
+    ecPlano: { leer: analizarPlanos, grafico: graficoPlano, op: opGraficoPlano, vista: vistaPlano },
+    posRectas: { leer: analizarPosRectas, grafico: graficoPosRectas, op: opGraficoRecta, vista: vistaPosRectas },
+  };
   // cada sistema en el espacio tiene su cámara: op.vistas = { n.º de gráfico: vista }.
   // Devuelve las opciones con la del gráfico `cual` en `vista`, como las espera camaraDe
   function opCamara(tipo, op, cual) {
-    if (!esSistemaG(tipo)) return op;
+    if (!variasCamaras(tipo)) return op;
+    var gf = GRAFICOS_FILA[tipo];
+    if (gf) {
+      var l = gf.leer(op), m = -1, j = 0;
+      for (; j < l.length; j++) if (!l[j].errores.length && l[j].dim === 3 && ++m === (cual || 0)) break;
+      return Object.assign(gf.op(op), { filas: op.filas.slice(j, j + 1), vista: op.vistas && op.vistas[cual || 0] || null }, gf.vista && l[j] ? { vistaInicial: gf.vista(l[j]) } : null);
+    }
     var f = analizarSistemas(op, tipo === "cramer" ? MAX_CRAMER : 0), n = -1, i = 0;
     for (; i < f.length; i++) if (f[i].ok && f[i].vars.length === 3 && ++n === (cual || 0)) break;
     return Object.assign(opGraficoSis(op), { filas: op.filas.slice(i, i + 1), vista: op.vistas && op.vistas[cual || 0] || null });
@@ -31411,6 +33267,221 @@
       },
     },
 
+    ecRectas: {
+      titulo: "Ecuaciones de una recta",
+      dibujo: "cálculo", femenino: false,
+      clave: "pizarra-generador-ecuaciones-recta",
+      enunciadoDibujado: true,
+      defecto: {
+        enunciado: true,
+        filas: [
+          { nombre: "L", texto: "M(−2; 3), v = (−1; 5)", color: COLORES[0] },
+        ],
+        f_vectorial: true, f_parametrica: true, f_simetrica: true, f_general: true, f_explicita: false, f_pendiente: false, f_punto: false, f_directores: false,
+        numerar: true, formulas: true, detallar: true, notas: true, separador: "punto", aprox: false,
+        grafico: true, tamGrafico: "medio", directorOrigen: true, valoresT: true, triangulo: false, sombra: true,
+        perspectiva: "caballera", cuadricula: true, piso: false, numeros: true,
+        colorResultado: true, tamTexto: "M", fuente: "normal",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
+      },
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioRectas,
+      agregarFila: "+ Recta",
+      placeholder: "Ej: P(1; 2), v = (3; 1)   o   y = 3x − 3 → directores",
+      nombreFila: { porDefecto: function () { return "L"; }, titulo: "Nombre de la recta: L, r, L₁..." },
+      simbolos: [["( ; )", "(; )", "Punto o vector: componentes separadas con punto y coma"], ["v =", ", v = (; )", "Vector director: P(1; 2), v = (3; 1)"],
+        ["P, Q", "P(; ), Q(; )", "Dos puntos"], ["∥", " ∥ ", "Paralela a otra recta: A(1; 5) ∥ 2x + y + 2 = 0"], ["⊥", " ⊥ ", "Perpendicular a otra recta del plano"], ["°", "°", "Ángulo con el semieje positivo x: O, 60°"],
+        ["pendiente", ", pendiente ", "Pendiente dada: 4x − ky − 7 = 0, pendiente 3"], ["pasa por", ", pasa por (; )", "Punto dado: 4x − ky − 7 = 0, pasa por (−1; 2)"],
+        ["→", " → ", "Lo que se pide en esta fila: → explícita, general"]],
+      ayuda: "Cada fila es una recta, del plano o del espacio. Se puede dar por un punto y un vector, M(−2; 3), v = (−1; 5); dos puntos, Q(−1; 4), R(3; 1) " +
+        "(O es el origen); un punto y el ángulo con el semieje x, O, 60°; un punto y la pendiente, A(1; 5), pendiente 3; un punto y una recta paralela o " +
+        "perpendicular, A(1; 5) ∥ 2x + y + 2 = 0; o por una ecuación: (x; y; z) = (−1; 2; 3) + t(2; 2; −5), x = 2 − 3t; y = 2t, " +
+        "(x + 3)/(−2) = (y − 1)/2, 3x + 2y − 7 = 0, y = 3x − 3. Si un denominador es 0: (x + 1)/3 = (y − 1)/(−1); z = 3. Se escriben las ecuaciones marcadas en las opciones; para pedir " +
+        "otra cosa en una fila se agrega una flecha: → explícita, general (también vectorial, paramétrica, simétrica, pendiente, punto, directores o todas). " +
+        "Con una letra en los coeficientes se halla su valor: 4x − ky − 7 = 0, pendiente 3, o pasa por (−1; 2). Seleccioná un cálculo ya insertado para editarlo.",
+      erroresFila: erroresRectas,
+      posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 250 }; },
+      generar: generarRectas,
+      opciones: function (ui, op) {
+        var tam = Object.keys(TAMANOS).map(function (k) { return [k, k]; });
+        // (al practicar, cada fila ya dice qué se pide)
+        if (!op.practica) ui.arriba(function () {
+          ui.nota("Qué se escribe de cada recta (en las filas sin flecha):");
+          ui.chk("Ecuación vectorial", "f_vectorial");
+          ui.chk("Ecuaciones paramétricas", "f_parametrica");
+          ui.chk("Ecuación simétrica", "f_simetrica");
+          ui.chk("Ecuación general (en el plano)", "f_general");
+          ui.chk("Ecuación explícita (en el plano)", "f_explicita");
+          ui.chk("Pendiente y ordenada al origen (en el plano)", "f_pendiente");
+          ui.chk("Un punto y un vector director", "f_punto");
+          ui.chk("Dos vectores directores", "f_directores");
+        });
+        ui.chk("Dibujar el gráfico", "grafico", true);
+        if (op.grafico) {
+          ui.chk("Vector director también desde el origen", "directorOrigen");
+          ui.chk("Marcar los puntos con t = −1, 1 y 2", "valoresT");
+          ui.chk("Triángulo de la pendiente (en el plano)", "triangulo");
+          ui.chk("Proyección de la recta sobre el plano xy (en el espacio)", "sombra");
+          ui.seg("Tamaño del gráfico", "tamGrafico", [["chico", "Chico"], ["medio", "Medio"], ["grande", "Grande"]]);
+          ui.seg("Espacio", "perspectiva", [["caballera", "Caballera", "El eje x hacia adelante, en diagonal"], ["axonometrica", "Axonométrica", "Vista desde un costado, con los ejes x e y en diagonal"],
+            ["libre", "Cámara libre", "Se gira, se acerca y se aleja con la barra que aparece al seleccionar el dibujo"]], true);
+          if (op.perspectiva === "libre") {
+            ui.nota("Con el dibujo seleccionado aparece una barra al costado del gráfico del espacio: con la mano, arrastrar gira la cámara, " +
+              "la rueda acerca o aleja, y arrastrar con Mayús (o el botón derecho) desplaza. Si hay varios, cada gráfico tiene su cámara.");
+            ui.camaraMovida();
+          }
+          ui.chk("Cuadrícula (en el plano)", "cuadricula");
+          ui.chk("Cuadrícula del plano xy (en el espacio)", "piso");
+          ui.chk("Numerar los ejes", "numeros");
+        }
+        ui.chk("Numerar las rectas (a), b), c)...)", "numerar");
+        ui.chk("Escribir las fórmulas", "formulas");
+        ui.chk("Escribir las cuentas intermedias", "detallar");
+        ui.chk("Escribir qué se hace en cada paso", "notas");
+        ui.seg("Componentes", "separador", [["punto", "(a; b)"], ["coma", "(a, b)"]]);
+        ui.seg("Texto", "tamTexto", tam);
+        ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
+        ui.chk("Resultado en el color de la fila", "colorResultado");
+      },
+    },
+
+    posRectas: {
+      titulo: "Posición relativa de dos rectas",
+      dibujo: "cálculo", femenino: false,
+      clave: "pizarra-generador-posicion-rectas",
+      enunciadoDibujado: true,
+      defecto: {
+        enunciado: true,
+        filas: [
+          { texto: "A(1; 1; 1), v = (1; 0; 0) | B(2; 1; 1), w = (0; 1; 0)", color: COLORES[0] },
+        ],
+        numerar: true, formulas: true, detallar: true, notas: true, separador: "punto", aprox: false,
+        grafico: true, tamGrafico: "medio", verDirectores: true, perpComun: true, sombra: true,
+        perspectiva: "libre", cuadricula: true, piso: false, numeros: true,
+        colorResultado: true, tamTexto: "M", fuente: "normal",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
+      },
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioPosRectas,
+      agregarFila: "+ Par de rectas",
+      placeholder: "Ej: P(1; 2; 3), v = (2; −1; 4) | Q(3; 0; 11), w = (4; −2; 8)",
+      simbolos: [["|", " | ", "Separa las dos rectas"], ["( ; ; )", "(; ; )", "Punto o vector: componentes separadas con punto y coma"],
+        ["P, v", "P(; ; ), v = (; ; )", "Una recta por un punto y su vector director"],
+        ["x = …", "x = ; y = ; z = ", "Ecuaciones paramétricas: x = 1 + t; y = 2t; z = 3"], ["(x−a)/b", "(x − )/ = (y − )/ = (z − )/", "Ecuación simétrica: (x − 3)/2 = (y + 1)/4 = (z − 2)/(−1)"],
+        ["→", " → ", "Lo que se pide en esta fila: → ortogonales, intersección"]],
+      ayuda: "Cada fila compara dos rectas, del plano o del espacio, separadas con una barra |. Cada una se da con un punto y un vector, A(1; 1; 1), v = (1; 0; 0); con dos puntos, " +
+        "A(1; 0; 2), B(3; 1; 1); o con su ecuación: (x − 3)/2 = (y + 1)/4 = (z − 2)/(−1), x = 1 + t; y = 2t; z = 3, (x; y; z) = (1; 0; 3) + t(1; 2; 0) o, en el plano, 2x + y = 3. " +
+        "Si se quiere, con su nombre adelante: r: 2x + y = 3 | s: x − y = 0. Se averigua si son paralelas, coincidentes, secantes (y en qué punto se cortan) o alabeadas, y si son ortogonales. " +
+        "Para pedir solo una parte se agrega una flecha: → paralelas, → ortogonales, → intersección. Seleccioná un cálculo ya insertado para editarlo.",
+      erroresFila: erroresPosRectas,
+      posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 250 }; },
+      generar: generarPosRectas,
+      opciones: function (ui, op) {
+        var tam = Object.keys(TAMANOS).map(function (k) { return [k, k]; });
+        ui.chk("Dibujar el gráfico", "grafico", true);
+        if (op.grafico) {
+          ui.chk("Vectores directores", "verDirectores");
+          ui.chk("Segmento más corto entre las alabeadas", "perpComun");
+          ui.chk("Proyección de las rectas sobre el plano xy (en el espacio)", "sombra");
+          ui.seg("Tamaño del gráfico", "tamGrafico", [["chico", "Chico"], ["medio", "Medio"], ["grande", "Grande"]]);
+          ui.seg("Espacio", "perspectiva", [["caballera", "Caballera", "El eje x hacia adelante, en diagonal"], ["axonometrica", "Axonométrica", "Vista desde un costado, con los ejes x e y en diagonal"],
+            ["libre", "Cámara libre", "Se gira, se acerca y se aleja con la barra que aparece al seleccionar el dibujo"]], true);
+          if (op.perspectiva === "libre") {
+            ui.nota("Con el dibujo seleccionado aparece una barra al costado del gráfico del espacio: con la mano, arrastrar gira la cámara, " +
+              "la rueda acerca o aleja, y arrastrar con Mayús (o el botón derecho) desplaza. Si hay varios, cada gráfico tiene su cámara.");
+            ui.camaraMovida();
+          }
+          ui.chk("Cuadrícula (en el plano)", "cuadricula");
+          ui.chk("Cuadrícula del plano xy (en el espacio)", "piso");
+          ui.chk("Numerar los ejes", "numeros");
+        }
+        ui.chk("Numerar los pares (a), b), c)...)", "numerar");
+        ui.chk("Escribir las cuentas intermedias", "detallar");
+        ui.chk("Escribir qué se hace en cada paso", "notas");
+        ui.seg("Componentes", "separador", [["punto", "(a; b; c)"], ["coma", "(a, b, c)"]]);
+        ui.seg("Texto", "tamTexto", tam);
+        ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
+        ui.chk("Resultado en el color de la fila", "colorResultado");
+      },
+    },
+
+    ecPlano: {
+      titulo: "Ecuación del plano",
+      dibujo: "cálculo", femenino: false,
+      clave: "pizarra-generador-ecuacion-plano",
+      enunciadoDibujado: true,
+      defecto: {
+        enunciado: true,
+        filas: [
+          { nombre: "π", texto: "A(2; 0; 0), B(0; −1; 0), C(0; 0; 7)", color: COLORES[0] },
+        ],
+        f_cartesiana: true, f_segmentaria: false, f_vectorial: false, f_parametrica: false, f_normal: false, f_cortes: false, f_punto: false, forma: "d",
+        numerar: true, formulas: true, detallar: true, notas: true, separador: "punto", aprox: false,
+        grafico: true, tamGrafico: "medio", verNormal: true, vectoresPlano: true, cortesEjes: true, guiasPuntos: true, coordenadasPuntos: true,
+        perspectiva: "libre", piso: false, numeros: true,
+        colorResultado: true, tamTexto: "M", fuente: "normal",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
+      },
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioPlanos,
+      agregarFila: "+ Plano",
+      placeholder: "Ej: P(3; −4; 2), n = (1; 1; 1)   o   2x + y − z = 4 → punto",
+      nombreFila: { porDefecto: function () { return "π"; }, titulo: "Nombre del plano: π, α, π₁..." },
+      simbolos: [["( ; ; )", "(; ; )", "Punto o vector: componentes separadas con punto y coma"], ["P, Q, R", "P(; ; ), Q(; ; ), R(; ; )", "Tres puntos"],
+        ["n =", ", n = (; ; )", "Vector normal: P(3; −4; 2), n = (1; 1; 1)"], ["u, v =", ", u = (; ; ), v = (; ; )", "Dos vectores del plano"],
+        ["∥", " ∥ ", "Paralelo a otro plano: P(1; 2; 3) ∥ 2x + y − z = 4"], ["⊥", " ⊥ ", "Perpendicular a una recta: P(1; 2; 3) ⊥ x = 1 + t; y = 2t; z = 3"],
+        ["→", " → ", "Lo que se pide en esta fila: → cartesiana, otro punto, M(2; −6; −1)"]],
+      ayuda: "Cada fila es un plano. Se puede dar por tres puntos, A(2; 0; 0), B(0; −1; 0), C(0; 0; 7) (O es el origen); un punto y un vector normal, " +
+        "P(3; −4; 2), n = (1; 1; 1); un punto y dos vectores, P(1; 0; 2), u = (1; 2; 0), v = (0; 1; 3); un punto y un plano paralelo, P(1; 2; 3) ∥ 2x + y − z = 4, " +
+        "o una recta perpendicular, P(1; 2; 3) ⊥ x = 1 + t; y = 2t; z = 3; o por una ecuación, 2x + 12y + 9z = 68. Se escribe lo marcado en las opciones; para pedir " +
+        "otra cosa en una fila se agrega una flecha: → cartesiana, otro punto (también segmentaria, vectorial, paramétrica, normal, cortes o todas). Después de la flecha, " +
+        "un punto con una letra pide el valor para que pertenezca al plano, A(−5; 3; n), y sin letras, ver si pertenece, M(2; −6; −1). Seleccioná un cálculo ya insertado para editarlo.",
+      erroresFila: erroresPlanos,
+      posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 250 }; },
+      generar: generarPlanos,
+      opciones: function (ui, op) {
+        var tam = Object.keys(TAMANOS).map(function (k) { return [k, k]; });
+        // (al practicar, cada fila ya dice qué se pide)
+        if (!op.practica) ui.arriba(function () {
+          ui.nota("Qué se escribe de cada plano (en las filas sin flecha):");
+          ui.chk("Ecuación cartesiana (general)", "f_cartesiana");
+          ui.chk("Ecuación segmentaria", "f_segmentaria");
+          ui.chk("Ecuación vectorial", "f_vectorial");
+          ui.chk("Ecuaciones paramétricas", "f_parametrica");
+          ui.chk("Un vector normal", "f_normal");
+          ui.chk("Cortes con los ejes", "f_cortes");
+          ui.chk("Otro punto del plano", "f_punto");
+        });
+        ui.seg("Cartesiana", "forma", [["d", "ax + by + cz = d"], ["cero", "ax + by + cz + d = 0"]]);
+        ui.chk("Dibujar el gráfico", "grafico", true);
+        if (op.grafico) {
+          ui.chk("Vector normal", "verNormal");
+          ui.chk("Los dos vectores del plano", "vectoresPlano");
+          ui.chk("Cortes con los ejes y las rectas que los unen", "cortesEjes");
+          ui.chk("Líneas de trazos hasta los puntos", "guiasPuntos");
+          ui.chk("Coordenadas de los puntos", "coordenadasPuntos");
+          ui.seg("Tamaño del gráfico", "tamGrafico", [["chico", "Chico"], ["medio", "Medio"], ["grande", "Grande"]]);
+          ui.seg("Espacio", "perspectiva", [["caballera", "Caballera", "El eje x hacia adelante, en diagonal"], ["axonometrica", "Axonométrica", "Vista desde un costado, con los ejes x e y en diagonal"],
+            ["libre", "Cámara libre", "Se gira, se acerca y se aleja con la barra que aparece al seleccionar el dibujo"]], true);
+          if (op.perspectiva === "libre") {
+            ui.nota("Con el dibujo seleccionado aparece una barra al costado del gráfico: con la mano, arrastrar gira la cámara, " +
+              "la rueda acerca o aleja, y arrastrar con Mayús (o el botón derecho) desplaza. Si hay varios, cada gráfico tiene su cámara.");
+            ui.camaraMovida();
+          }
+          ui.chk("Cuadrícula del plano xy", "piso");
+          ui.chk("Numerar los ejes", "numeros");
+        }
+        ui.chk("Numerar los planos (a), b), c)...)", "numerar");
+        ui.chk("Escribir las fórmulas", "formulas");
+        ui.chk("Escribir las cuentas intermedias", "detallar");
+        ui.chk("Escribir qué se hace en cada paso", "notas");
+        ui.seg("Componentes", "separador", [["punto", "(a; b; c)"], ["coma", "(a, b, c)"]]);
+        ui.seg("Texto", "tamTexto", tam);
+        ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
+        ui.chk("Resultado en el color de la fila", "colorResultado");
+      },
+    },
+
     ecMatriciales: {
       titulo: "Ecuaciones matriciales",
       dibujo: "ecuación", femenino: true,
@@ -32037,6 +34108,58 @@
       return r;
     });
   }
+  // Dónde están los datos de un ejemplo, para aclararlo en el menú: «ℝ²», «ℝ² y ℝ³» o, con
+  // matrices, sus órdenes («2×3 y 3×2»). Sale de leer sus filas, así no hay que escribirlo
+  // en cada uno; "" en los generadores donde no hay una dimensión (o si no se pudo leer)
+  var DIMENSION_EJ = (function () {
+    function enR(dims) {
+      return dims.filter(function (d, i) { return d && dims.indexOf(d) === i; }).sort(function (a, b) { return a - b; })
+        .map(function (d) { return "ℝ" + (d > 1 ? String(d).replace(/\d/g, function (c) { return "⁰¹²³⁴⁵⁶⁷⁸⁹"[c]; }) : ""); });
+    }
+    var conDim = function (leer) { return function (op) { return enR(leer(op).map(function (r) { return r.errores.length ? 0 : r.dim; })); }; };
+    // los escritos con versores se completan con ceros (2i + j también es del espacio)
+    var vectores = function (leer) {
+      return function (op) {
+        var fijos = [], vers = [];
+        leer(op).forEach(function (r) { if (r.tipo === "def" && r.v && r.v.vec) (r.v.versores ? vers : fijos).push(r.v.vec.length); });
+        var mayor = Math.max.apply(null, [0].concat(fijos, vers));
+        return enR(fijos.concat(vers.length ? [mayor] : []));
+      };
+    };
+    // un sistema, según sus incógnitas
+    var sistemas = function (op) { return enR(analizarSistemas(op).map(function (r) { return r.vars ? r.vars.length : 0; })); };
+    var matrices = function (leer) {
+      return function (op) {
+        var l = [];
+        leer(op).forEach(function (r) {
+          if (r.mat && r.tipo !== "op") l.push(ordenM(r.mat));
+          else if (r.eqs && !(r.usa || []).length && r.eqs.length) { var u = r.eqs[r.eqs.length - 1]; l.push((u.i + 1) + "×" + (u.j + 1)); }
+        });
+        return l.filter(function (o, i) { return l.indexOf(o) === i; });
+      };
+    };
+    return {
+      vectores: vectores(analizarVectores), moduloVectores: vectores(analizarModulo), graficoVectores: vectores(analizarGraficoV),
+      // (por su módulo y su dirección, sin ningún dato: es un vector del plano)
+      hallarVectores: function (op) { var l = vectores(analizarHallar)(op); return l.length ? l : ["ℝ²"]; },
+      ecRectas: conDim(analizarRectas), posRectas: conDim(analizarPosRectas), ecPlano: conDim(analizarPlanos),
+      sistemas: sistemas, cramer: sistemas,
+      matrices: matrices(analizarMatrices), cofactores: matrices(analizarCofactores), determinantes: matrices(analizarDeterminantes),
+      propDeterminantes: matrices(analizarPropDet), rango: matrices(analizarRango), invertibles: matrices(analizarParametro),
+      igualdadMatrices: matrices(analizarIgualdad), ecMatriciales: matrices(analizarEcMat),
+    };
+  })();
+  function dimensionEj(tipo, x) {
+    if (!DIMENSION_EJ[tipo]) return "";
+    if (x.dimension === undefined) {
+      try {
+        var l = DIMENSION_EJ[tipo](Object.assign({}, GEN[tipo].defecto, x.op));
+        x.dimension = l.length > 1 ? l.slice(0, -1).join(", ") + " y " + l[l.length - 1] : l[0] || "";
+      } catch (e) { x.dimension = ""; }
+    }
+    return x.dimension;
+  }
+
   function ej(nombre, descripcion, op) { return { nombre: nombre, descripcion: descripcion, op: op }; }
   var ROSA = "#e64980";
 
@@ -32388,6 +34511,66 @@
         ej("Paralelos en el espacio", "Uno tiene solución y el otro no", fh([["a", "(1; −2; 3)"], ["b", "(2; r; 6)"], ["c", "(2; r; 5)"], ["", "a ∥ b"], ["", "a ∥ c"]])),
         ej("Producto escalar dado", "u · v = 5", fh([["u", "(3; −1)"], ["v", "(m; 2m)"], ["", "u · v = 5"]])),
         ej("Sin solución", "Un versor no puede tener una componente mayor que 1", fh([["v", "(2; y)"], ["", "unitario v"]])),
+      ];
+    })(),
+    ecRectas: (function () {
+      function fr1(filas, mas) {
+        return Object.assign({ filas: filas.map(function (t, i) { return { nombre: "L", texto: t, color: COLORES[[0, 2, 4, 5][i % 4]] }; }) }, mas || {});
+      }
+      return [
+        ej("Por un punto y un vector", "Vectorial, paramétrica, simétrica y general", fr1(["M(−2; 3), v = (−1; 5)"])),
+        ej("Por dos puntos", "El vector director va de uno al otro", fr1(["Q(−1; 4), R(3; 1)"])),
+        ej("Por un punto y un ángulo", "Pasa por el origen y forma 60° con el eje x", fr1(["O, 60°"])),
+        ej("De la simétrica a la general", "Y después a la explícita", fr1(["(x + 3)/(−2) = (y − 1)/2 → general, explícita"])),
+        ej("Un coeficiente desconocido", "Con la pendiente o con un punto de la recta", fr1(["4x − ky − 7 = 0, pendiente 3", "4x − ky − 7 = 0, pasa por (−1; 2)"])),
+        ej("De la paramétrica a la explícita", "Con la pendiente del vector director", fr1(["x = 2 − 3t; y = 2t → explícita"], { triangulo: true })),
+        ej("Explícita por un punto y un vector", "La pendiente es v₂/v₁", fr1(["P(0; −4), v = (1; 7) → explícita"], { triangulo: true })),
+        ej("Vectores directores", "A partir de la pendiente", fr1(["y = 3x − 3 → pendiente, directores"], { triangulo: true })),
+        ej("Pendiente y ordenada al origen", "Despejando y en la general", fr1(["3x + 2y − 7 = 0 → pendiente"], { triangulo: true })),
+        ej("Paralela a otra recta", "El mismo vector director", fr1(["A(1; 5) ∥ 2x + y + 2 = 0 → general, explícita", "P(3; −1) ∥ x = 2 − 3t; y = 4 + t → paramétrica"])),
+        ej("Perpendicular a otra recta", "Un director ortogonal", fr1(["A(1; 5) ⊥ 2x + y + 2 = 0 → general, explícita"])),
+        ej("Recta del espacio", "Por un punto y un vector", fr1(["P(2; −3; 1), v = (4; −3; 7)"])),
+        ej("Por dos puntos del espacio", "Uno de ellos, el origen", fr1(["R(−2; 4; 3), O", "P(−5; 3; 7), Q(2; −3; 3)"])),
+        ej("Un punto y el vector director", "Leídos de tres formas de la ecuación", fr1(["x = −1 + 3t; y = 1 − t; z = 3 → punto", "x/(−3) = (y + 2)/2 = z + 1 → punto", "(x; y; z) = (−1; 2; 3) + t(2; 2; −5) → punto"])),
+        ej("Con una componente nula", "La simétrica con una coordenada constante", fr1(["P(−1; 1; 3), v = (3; −1; 0)"])),
+        ej("Recta vertical", "Sin pendiente ni ecuación explícita", fr1(["A(2; 1), B(2; 4) → todas"])),
+        ej("Cámara libre", "Para girar la recta con la mano", fr1(["P(1; 3; 2), Q(2; 1; 4) → vectorial"], { perspectiva: "libre", piso: true })),
+      ];
+    })(),
+    posRectas: (function () {
+      function fq(filas, mas) {
+        return Object.assign({ filas: filas.map(function (t, i) { return { texto: t, color: COLORES[[0, 2, 4, 5][i % 4]] }; }) }, mas || {});
+      }
+      return [
+        ej("Perpendiculares que se cortan", "Con su punto de intersección", fq(["A(1; 1; 1), v = (1; 0; 0) | B(2; 1; 1), w = (0; 1; 0)"])),
+        ej("¿Son ortogonales?", "Dos rectas en forma simétrica", fq(["(x − 3)/2 = (y + 1)/4 = (z − 2)/(−1) | (x − 3)/5 = (y + 1)/5 = (z − 3)/2 → ortogonales"])),
+        ej("¿Son paralelas?", "Comparar los vectores directores", fq(["(x − 1)/1 = (y + 3)/2 = (z + 3)/3 | (x − 3)/3 = (y − 1)/6 = (z − 8)/9 → paralelas"])),
+        ej("Paralelas o coincidentes", "Si un punto de una está en la otra", fq(["P₁(1; 2; 3), v = (2; −1; 4) | P₂(3; 0; 11), w = (4; −2; 8)"])),
+        ej("Coincidentes", "La misma recta con otro punto y otro director", fq(["x = 1 + t; y = 2 − t; z = 3t | x = 3 − 2t; y = 2t; z = 6 − 6t"])),
+        ej("Secantes en el espacio", "Igualar las paramétricas, con t y s", fq(["P₁(0; 0; 1), v = (1; 2; 1) | P₂(5; 0; 0), w = (−2; 1; 1)"])),
+        ej("Alabeadas", "No son paralelas ni se cortan", fq(["P₁(0; 0; 0), v = (1; 1; 0) | P₂(0; 2; 3), w = (1; −1; 1)"])),
+        ej("Alabeadas y ortogonales", "Sin cortarse, con directores ortogonales", fq(["P₁(0; 0; 0), v = (3; 0; 0) | P₂(1; 1; 2), w = (0; 3; 0)"])),
+        ej("Dos rectas del plano", "Dadas por sus ecuaciones generales", fq(["r: 2x + y = 5 | s: x − y = 1"])),
+        ej("Perpendiculares en el plano", "Explícita y paramétrica", fq(["r: y = 2x − 1 | s: x = 4 + 2t; y = 2 − t"])),
+      ];
+    })(),
+    ecPlano: (function () {
+      function fp(filas, mas) {
+        return Object.assign({ filas: filas.map(function (t, i) { return { nombre: "π", texto: t, color: COLORES[[0, 2, 4, 5][i % 4]] }; }) }, mas || {});
+      }
+      return [
+        ej("Por tres puntos de los ejes", "Con producto vectorial, y la segmentaria", fp(["A(2; 0; 0), B(0; −1; 0), C(0; 0; 7) → cartesiana, segmentaria"])),
+        ej("Por tres puntos", "Cartesiana, con un corte en cada eje", fp(["A(4; 0; 0), B(0; 3; 0), C(0; 0; −2)"])),
+        ej("Por un punto y un vector normal", "Dos planos que pasan por el mismo punto", fp(["P(3; −4; 2), n = (1; 1; 1)", "P(3; −4; 2), n = (2; 3; 1)"])),
+        ej("Puntos que pertenecen a un plano", "Otro punto, una coordenada desconocida y una verificación", fp(["P(1; 7; −2), Q(4; 5; 0), R(−2; 3; 4) → cartesiana, otro punto, A(−5; 3; n), M(2; −6; −1)"])),
+        ej("Por un punto y dos vectores", "Vectorial, paramétrica y cartesiana", fp(["P(1; 0; 2), u = (1; 2; 0), v = (0; 1; 3) → vectorial, paramétrica, cartesiana"])),
+        ej("Paralelo a otro plano", "La misma normal", fp(["P(1; 2; 3) ∥ 2x + y − z = −3 → cartesiana"])),
+        ej("Perpendicular a una recta", "El director de la recta es normal al plano", fp(["P(1; 2; 3) ⊥ x = 1 + t; y = 2t; z = 3 − t → cartesiana"])),
+        ej("De la ecuación a sus elementos", "Normal, cortes con los ejes y un punto", fp(["3x + 2y + 4z = 12 → normal, cortes, punto"])),
+        ej("De la segmentaria a la cartesiana", "Sin denominadores", fp(["x/2 − y/3 + z/4 = 1 → cartesiana"])),
+        ej("De la cartesiana a la vectorial", "Dos vectores ortogonales a la normal", fp(["x + 2y + 3z = 6 → vectorial, paramétrica"])),
+        ej("Plano paralelo a un eje", "Falta una incógnita en la ecuación", fp(["2x + 3y = 6 → normal, cortes, segmentaria"])),
+        ej("Solo el plano y su normal", "Sin los cortes con los ejes, para girarlo con la mano", fp(["A(3; 0; 1), B(0; 3; 1), C(1; 1; 3)"], { piso: true, cortesEjes: false })),
       ];
     })(),
     ecMatriciales: (function () {
@@ -32794,7 +34977,7 @@
   Object.keys(EJEMPLOS).forEach(function (k) { GEN[k].ejemplos = EJEMPLOS[k]; });
 
   // orden de las pestanas del panel (la primera es la que se abre por defecto)
-  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "sistemas", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias"];
+  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "sistemas", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias"];
   // nombre e icono (un simbolo) de cada generador en el menu desplegable
   // panel: titulo del panel cuando no es el nombre del item (los items solos
   // en su seccion no repiten el nombre de la seccion)
@@ -32841,6 +35024,9 @@
     moduloVectores: { nombre: "Módulo, versor y ángulos", icono: "|v|" },
     graficoVectores: { nombre: "Puntos y vectores (gráfico)", icono: "↗" },
     hallarVectores: { nombre: "Hallar un vector o una componente", icono: "u ⊥" },
+    ecRectas: { nombre: "Ecuaciones de una recta", icono: "P+tv" },
+    posRectas: { nombre: "Posición relativa de dos rectas", icono: "L₁L₂" },
+    ecPlano: { nombre: "Ecuación del plano", icono: "π" },
     grafos: { nombre: "Representación y grados", panel: "Grafos: representación y grados", icono: "G" },
     grafoMatrices: { nombre: "Matrices de adyacencia e incidencia", panel: "Matrices de un grafo", icono: "[01]" },
     grafoComplemento: { nombre: "Grafo completo y complemento", icono: "Kₙ" },
@@ -32865,6 +35051,7 @@
     { grupo: "Matrices", seccion: true, items: ["matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales"] },
     { grupo: "Sistemas de ecuaciones", seccion: true, items: ["sistemas", "cramer"] },
     { grupo: "Vectores", seccion: true, items: ["vectores", "moduloVectores", "hallarVectores", "graficoVectores"] },
+    { grupo: "Rectas y planos", seccion: true, items: ["ecRectas", "posRectas", "ecPlano"] },
     { grupo: "Teoría de grafos", seccion: true, items: ["grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias"] },
     MENU_OTROS,
   ];
@@ -33634,6 +35821,8 @@
     ".pz-ejemplos button:hover,.pz-ejemplos button:focus-visible{background:rgba(127,127,127,.14);outline:0}",
     ".pz-ejemplos b{font-weight:600}",
     ".pz-ejemplos small{font-size:12px;opacity:.7}",
+    ".pz-ejemplos .cab{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;width:100%}",
+    ".pz-ejemplos .dim{flex:none;max-width:45%;text-align:right;font-size:12px;padding:0 6px;border-radius:5px;background:rgba(105,101,219,.14)}",
     ".pz-ejemplos button.grupo{flex-direction:row;align-items:center;gap:6px;font-weight:600}",
     ".pz-ejemplos button.grupo .flecha{display:inline-block;width:10px;transition:transform .15s}",
     ".pz-ejemplos button.grupo[aria-expanded=true] .flecha{transform:rotate(90deg)}",
@@ -33773,7 +35962,7 @@
   // Escape, al tocar fuera o al volver a tocar el boton.
   var menuEjemplos = {
     el: null, boton: null, abiertos: {},
-    abrir: function (boton, lista, oscuro, alElegir, conTeclado) {
+    abrir: function (boton, tipo, lista, oscuro, alElegir, conTeclado) {
       if (this.el && this.boton === boton) { this.cerrar(); return; }
       this.cerrar();
       var self = this, el = this.el = document.createElement("div");
@@ -33791,7 +35980,17 @@
         var n = document.createElement("b"), d = document.createElement("small");
         n.textContent = x.nombre;
         d.textContent = x.descripcion;
-        b.appendChild(n);
+        var dim = dimensionEj(tipo, x);
+        if (dim) {
+          var cab = document.createElement("span"), m = document.createElement("span");
+          cab.className = "cab";
+          m.className = "dim";
+          m.textContent = dim;
+          m.title = dim.charAt(0) === "ℝ" ? (tipo === "sistemas" || tipo === "cramer" ? "Espacio de las incógnitas" : "Espacio de los vectores y puntos") : "Orden de las matrices dadas";
+          cab.appendChild(n);
+          cab.appendChild(m);
+          b.appendChild(cab);
+        } else b.appendChild(n);
         b.appendChild(d);
         b.onclick = function () { self.cerrar(); alElegir(x); };
         padre.appendChild(b);
@@ -33982,7 +36181,7 @@
       // el centro. No toca el dibujo que este seleccionado; el aspecto se mantiene.
       el.querySelector(".ejemplo").onclick = function (e) {
         var gen = self.gen();
-        menuEjemplos.abrir(this, gen.ejemplos || [], el.classList.contains("oscuro"), function (x) {
+        menuEjemplos.abrir(this, self.tipo, gen.ejemplos || [], el.classList.contains("oscuro"), function (x) {
           clearTimeout(self.temporizador);
           var d = copiar(gen.defecto);
           gen.contenido.forEach(function (k) { if (k in d) self.op[k] = d[k]; });
@@ -34246,7 +36445,7 @@
         },
         // lo mismo, para la cámara libre de los vectores
         camaraMovida: function () {
-          var cuales = (esSistemaG(self.tipo) ? Object.keys(op.vistas || {}).map(Number) : [0]).filter(function (k) { return vistaMovidaDe(self.tipo, op, k); });
+          var cuales = (variasCamaras(self.tipo) ? Object.keys(op.vistas || {}).map(Number) : [0]).filter(function (k) { return vistaMovidaDe(self.tipo, op, k); });
           if (!cuales.length) return;
           var v = camaraDe(opCamara(self.tipo, op, cuales[0])), n = document.createElement("div");
           n.className = "nota vista-movida";
@@ -34600,20 +36799,20 @@
     graficoVectores: "Mano: arrastrar gira la cámara, la rueda acerca o aleja y con Mayús se desplaza (Escape: salir)",
     moduloVectores: "Mano: arrastrar gira la cámara, la rueda acerca o aleja y con Mayús se desplaza (Escape: salir)",
   };
-  TITULO_MANO.sistemas = TITULO_MANO.cramer = TITULO_MANO.graficoVectores;
-  function conCamara(tipo) { return tipo === "graficoVectores" || tipo === "moduloVectores" || esSistemaG(tipo); }
+  TITULO_MANO.sistemas = TITULO_MANO.cramer = TITULO_MANO.ecRectas = TITULO_MANO.ecPlano = TITULO_MANO.posRectas = TITULO_MANO.graficoVectores;
+  function conCamara(tipo) { return tipo === "graficoVectores" || tipo === "moduloVectores" || variasCamaras(tipo); }
   function camaraLibre(tipo, op) { return op.perspectiva === "libre" && (tipo === "graficoVectores" || !!op.grafico); }
   // cual: el n.º de gráfico, en los que pueden tener varios (sin él, alguno)
   function vistaMovidaDe(tipo, op, cual) {
     if (!conCamara(tipo)) return !!vistaDe(op);
     if (!camaraLibre(tipo, op)) return false;
-    if (!esSistemaG(tipo)) return sirveCamara(op.vista);
+    if (!variasCamaras(tipo)) return sirveCamara(op.vista);
     var vs = op.vistas || {};
     return (cual === undefined ? Object.keys(vs) : [cual]).some(function (k) { return sirveCamara(vs[k]); });
   }
   // pone en op la vista v (sin ella, la original)
   function ponerVista(tipo, op, v) {
-    if (esSistemaG(tipo)) {
+    if (variasCamaras(tipo)) {
       var cual = v && v.cual || 0, vs = Object.assign({}, op.vistas);
       delete vs[cual];
       if (v && !v.base) {
@@ -35520,7 +37719,7 @@
       suma: COLOR_SUMA, producto: COLOR_PRODUCTO, condicion: COLOR_CONDICION, caso: COLOR_CASO,
       a: COLOR_A, b: COLOR_B, c: COLOR_C, mal: COLOR_MAL, tinta: TINTA, tachado: COLOR_TACHADO,
     },
-    GEN: GEN, ENUNCIADOS: ENUNCIADOS, dibujarEnunciado: dibujarEnunciado, tamTitulo: tamTitulo,
+    dimensionEj: dimensionEj, GEN: GEN, ENUNCIADOS: ENUNCIADOS, dibujarEnunciado: dibujarEnunciado, tamTitulo: tamTitulo,
     medir: medir, base: base, texto: texto, trazo: trazo, expandirRaices: expandirRaices,
     dibujarBloqueF: dibujarBloqueF, medirItsF: medirItsF, dibujarItsF: dibujarItsF, caja: caja, cajaDe: cajaDe,
     generarConEnunciado: generarConEnunciado, acomodarEnHoja: acomodarEnHoja, achicarCircuitos: achicarCircuitos, APRETAR: APRETAR, nuevoId: nuevoId, copiar: copiar, corteDe: corteDe, unidoDe: unidoDe,

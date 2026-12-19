@@ -155,7 +155,7 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   (Unidad 7)» (Formas y operaciones, Raíces n-ésimas). Al elegir uno se abre el panel
   con ese generador. Arriba del menú, un botón muestra la materia («Matemática discreta») y
   ofrece cambiar a la otra («Álgebra lineal»); cada materia tiene sus secciones (en
-  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Vectores» → Operaciones con vectores, Módulo, versor y ángulos, Hallar un vector o una componente, y Puntos y vectores (gráfico); «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud) y «Otros» está en las
+  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Vectores» → Operaciones con vectores, Módulo, versor y ángulos, Hallar un vector o una componente, y Puntos y vectores (gráfico); «Rectas y planos» → Ecuaciones de una recta, Posición relativa de dos rectas y Ecuación del plano; «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud) y «Otros» está en las
   dos. La materia elegida se recuerda (`localStorage`, `pizarra-materia`).
   **Operaciones con matrices**: cada fila es una matriz con su nombre (`1 0; 2 −1`: filas
   con «;», elementos con espacios; enteros, fracciones o decimales) o una operación con
@@ -324,6 +324,42 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   abajo no se corre. La cámara se guarda en `opciones.vista` (`giro`, `alto`, `zoom`, `centro`; ver
   `camaraDe`) y se ve en vivo en la sala. Las etiquetas se acomodan
   solas donde tapan menos (`acomodar`). Sin las coordenadas escritas, sirve para leerlas del gráfico.
+  **Ecuaciones de una recta**: cada fila es una recta, del plano o del espacio, dada por un punto y un
+  vector (`M(−2; 3), v = (−1; 5)`), dos puntos (`Q(−1; 4), R(3; 1)`; `O` es el origen), un punto y el
+  ángulo con el semieje x (`O, 60°`, ángulos notables), un punto y la pendiente, un punto y una recta
+  paralela o perpendicular (`A(1; 5) ∥ 2x + y + 2 = 0`; perpendicular, solo en el plano), o una ecuación
+  en cualquiera de sus formas: vectorial, paramétrica (`x = 2 − 3t; y = 2t`), simétrica
+  (`(x + 1)/3 = (y − 1)/(−1); z = 3`), general o explícita. De cada una se escriben las formas marcadas en
+  las opciones o, si la fila lleva flecha, lo que pide: `→ explícita, general` (también `pendiente`,
+  `punto`, `directores` o `todas`). Con una letra en los coeficientes se halla su valor para que la recta
+  tenga una pendiente o pase por un punto: `4x − ky − 7 = 0, pendiente 3`. Todo se lleva a un punto y un
+  director exactos (`leerRectaR`, `leerEcuacionR`) y `piezasRectas` escribe el pasaje de una forma a otra;
+  si una componente del director es 0, la coordenada queda constante, y si la recta es vertical dice que no
+  tiene pendiente. Al lado de las cuentas de cada recta (debajo, en una hoja A4) va su gráfico
+  (`graficoRecta`, con `dibujarGraficoV`): el punto, el director sobre la recta y desde el origen, los
+  puntos con t = −1, 1 y 2, el triángulo de la pendiente, el ángulo, la otra recta y, en el espacio, la
+  proyección sobre el plano xy. Admite la cámara libre, una por gráfico (`opciones.vistas`, `variasCamaras`).
+  **Posición relativa de dos rectas**: cada fila compara dos rectas, del plano o del espacio, separadas con
+  `|` (`P₁(1; 2; 3), v = (2; −1; 4) | P₂(3; 0; 11), w = (4; −2; 8)`); cada una se da con un punto y un vector,
+  dos puntos o su ecuación en cualquier forma. Busca k con w = k · v; si son paralelas, reemplaza un punto de
+  una en la otra (coincidentes o distintas); si no, calcula v · w e iguala las paramétricas con parámetros t y
+  s: despeja con dos ecuaciones y la tercera dice si son secantes (y en qué punto) o alabeadas
+  (`clasificarPR`, `piezasPosRectas`). Con una flecha se pide solo una parte: `→ paralelas`, `→ ortogonales`,
+  `→ intersección`. El gráfico (`graficoPosRectas`) muestra las dos rectas con sus directores, el punto común
+  con la escuadra si son perpendiculares y, en las alabeadas, el segmento más corto entre las dos. Los
+  generadores con un gráfico por fila se anotan en `GRAFICOS_FILA`, de donde los toma la cámara libre.
+  **Ecuación del plano**: cada fila es un plano, dado por tres puntos (`A(2; 0; 0), B(0; −1; 0), C(0; 0; 7)`),
+  un punto y un vector normal (`P(3; −4; 2), n = (1; 1; 1)`), un punto y dos vectores, un punto y un plano
+  paralelo (`P(1; 2; 3) ∥ 2x + y − z = 4`) o una recta perpendicular (`⊥`, con la recta en cualquiera de sus
+  formas), o una ecuación. Se escriben las formas marcadas (cartesiana, segmentaria, vectorial,
+  paramétricas), un vector normal, los cortes con los ejes u otro punto del plano; o, con una flecha, lo que
+  pide la fila. Después de la flecha también van puntos: `A(−5; 3; n)` halla n para que pertenezca al plano y
+  `M(2; −6; −1)` verifica si pertenece. Por tres puntos P, Q, R la normal es PQ × QR, desarrollado, y se
+  simplifica si tiene un factor común; la ecuación sale de n · PX = 0, y termina como ax + by + cz = d o
+  igualada a 0 (`forma`). El gráfico (`graficoPlano`) usa los planos translúcidos de los sistemas
+  (`dibujarSis`) con la normal y su escuadra (si es muy larga, n/2, n/3...), los vectores, los cortes con los
+  ejes y, para un punto que no pertenece, la perpendicular hasta el plano. Con la cámara libre, la primera
+  vista se elige para que el plano no se vea de canto (`vistaPlano`).
   **Teoría de grafos**: seis generadores con el mismo motor (`ESPEC_G` tiene lo que resuelve cada
   uno). El grafo (hasta 12 vértices, dirigido o no) se escribe con sus conjuntos (`V = {A, B, C}; E =
   {AB, {B, C}}`; con paréntesis, `(1, 2)`, las aristas tienen sentido), solo con las aristas
@@ -661,6 +697,10 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   filas del ejemplo anterior), se mantiene el aspecto elegido y se inserta como
   dibujo nuevo. Se maneja también con el teclado (flechas, Enter, Escape). Los
   conjuntos están en `EJEMPLOS` (`{ nombre, descripcion, op }` por generador).
+  En Álgebra lineal (salvo los grafos) cada ejemplo dice además en qué dimensión
+  es: ℝ², ℝ³ o ℝⁿ en los vectores, rectas, planos y sistemas (según sus
+  incógnitas) y el orden de las matrices dadas (2×3). No se escribe a mano: sale
+  de leer las filas del ejemplo (`DIMENSION_EJ`, `dimensionEj`).
   Modo «Practicar»: todos los generadores salvo Plantillas tienen arriba dos
   pestañas, «Resolver» (se escribe lo que se resuelve) y «Practicar» (un ejercicio
   al azar). Al practicar se elige una semilla (cinco letras y números; vacía = una
