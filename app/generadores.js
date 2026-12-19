@@ -5509,6 +5509,7 @@
       if (typeof p === "string") r = r.concat(itemsRaizAn(p, color));
       else if (p.frac) r.push(FrF(itemsPiezasAn(p.frac[0], color), itemsPiezasAn(p.frac[1], color)));
       else if (p.raiz) { var z = RzF(itemsPiezasAn(p.raiz, color)); if (p.indice) z.indice = p.indice; r.push(z); }
+      else if (p.sup) r.push(SupF(itemsPiezasAn(p.sup, color)));
       else r = r.concat(itemsValorAn(p));
     });
     return r;
@@ -5517,6 +5518,12 @@
   function llaveTramosAn(R) {
     return { matriz: R.ramas.map(function (q) { return [itemsPiezasAn(q.formula), [TF("si ")].concat(itemsPiezasAn(q.cond))]; }),
       delim: "{", alinear: ["i", "i"] };
+  }
+  // la formula en una linea, para los enunciados: (2x + 1)/(x − 3), x²/2
+  function textoFormulaAn(P) {
+    return analisisAPI().textoPiezas(P).replace(/\(([^()]+)\)\/\(([^()]+)\)/g, function (m, a, b) {
+      return (/^[\w²]+$/.test(a) ? a : "(" + a + ")") + "/" + (/^[\w²]+$/.test(b) ? b : "(" + b + ")");
+    });
   }
   function nombreAn(R, fila, i) {
     var nom = R.nombre || String(fila.nombre || "").trim() || nombrePorDefecto(i);
@@ -6516,6 +6523,359 @@
         return g;
       }
     });
+  }
+
+  // ============================ OPERACIONES CON FUNCIONES
+  // Las filas son las funciones (nombre, formula y, si hace falta, dominio) y
+  // `operaciones` las cuentas, separadas con «;»: f(2), 3f(−1) + 5h(2), f ∘ g,
+  // 2f(x) + g(x), f⁻¹, f(x) = 11, f⁻¹({4, 5}). Las hace analisis.js (operar); aca se
+  // escriben los renglones, con una operacion por renglon y su nota.
+  function operarFn(op) {
+    var A = analisisAPI();
+    if (!A) return { funciones: [], ops: [], errores: ["No se cargó el módulo de análisis (analisis.js)"] };
+    return A.operar((op.filas || []).map(function (f, i) {
+      return { nombre: String(f.nombre || "").trim() || nombrePorDefecto(i), texto: f.texto, dominio: f.dominio };
+    }), op.operaciones);
+  }
+  function lineasOperacion(o, op, letra) {
+    var A = analisisAPI(), L = [];
+    var AZ = COLOR_AN.dom, CS = COLOR_SUMA, CP = COLOR_PRODUCTO, CR = COLOR_PROP, GR = COLOR_AN.gris, V = COLOR_AN.signo;
+    function T(t, c) { return [TF(t, c)]; }
+    function pz(P) { return itemsPiezasAn(P); }
+    function val(v) { return itemsValorAn(v); }
+    function de(n, v) { return T(n + "(").concat(val(v), T(")")); }
+    function conj(C) { return itemsPiezasAn(A.piezasConj(C)); }
+    function fila(izq, der, nota, color) { var l = LnF(izq, "=", der, nota ? notaF(nota, color || CP) : null); L.push(l); return l; }
+    function suelta(its) { var l = libreF(LnF(null, null, its)); L.push(l); return l; }
+    function nuevo(l) { l.corte = true; return l; }
+    function aca(l) { l.notaAca = true; return l; }
+    function caja(l, color) { l.caja = color || V; if (l.rel) l.sepCaja = true; return l; }
+    function titulo(its) { var l = LnF(null, null, T(letra).concat(its)); l.sub = true; L.push(l); return l; }
+    function cambiaHueco(P, por) { return P.map(function (p) { return typeof p === "string" ? p.replace(/§/g, por) : p; }); }
+    function colorNota(t) {
+      return /^(Sumar|Restar) |^Cancelar|semejantes/.test(t) ? CS : /^(Multiplicar|Dividir|Simplificar el factor|Simplificar la|Raíz|Elevar al|Elevar a la|La raíz|√)/.test(t) ? CP
+        : /logaritmo|log|ln|potencias de base/.test(t) ? COLOR_LOG : /dominio/.test(t) ? CR : GR;
+    }
+    function pasosDe(R) {
+      R.forEach(function (p, i) { if (i) fila(null, pz(p.P), p.nota, colorNota(p.nota || "")); });
+    }
+    // notas largas en dos renglones
+    function nota2(t) {
+      if (t.length < 44) return t;
+      var k = t.lastIndexOf(" ", Math.ceil(t.length / 2) + 4);
+      return [t.slice(0, k), t.slice(k + 1)];
+    }
+    // renglones de una ecuacion: a = b o, al reves, b = a (la inversa: x = …y…)
+    function ecuaciones(R, alReves) {
+      R.forEach(function (p) {
+        if (alReves && /^Intercambiar/.test(p.nota)) return;
+        var a = pz(p.a), b = pz(p.b), dv = alReves && !p.vuelta;
+        fila(dv ? b : a, dv ? a : b, nota2(p.nota), colorNota(p.nota));
+      });
+    }
+
+    var f = o.f && o.f.nombre, R = o.f && o.f.R;
+    if (o.tipo === "valor") valor();
+    else if (o.tipo === "comp") compuesta();
+    else if (o.tipo === "formula") formula();
+    else if (o.tipo === "inversa") inversa();
+    else preimagen();
+    return L;
+
+    // ------------------------------------------------------------- valores
+    function cuenta(c) {
+      nuevo(fila(T(c.nombre + "(" + c.vari + ")"), pz(c.formula)));
+      var n = ["Reemplazar " + c.vari + " por " + A.vTexto(c.x)];
+      if (c.cond) n.unshift("Como " + A.textoPiezas(cambiaHueco(c.cond, A.vTexto(c.x))) + ", va este tramo");
+      fila(de(c.nombre, c.x), pz(c.pasos[0]), n, AZ);
+      c.pasos.slice(1).forEach(function (p) { fila(null, pz(p)); });
+    }
+    function valor() {
+      var t = pz(o.expr);
+      titulo(T("Calcular ").concat(t));
+      if (o.cadena) {
+        // (f ∘ g)(2) = f(g(2)): primero la de adentro
+        var cad = o.cadena, dentro = function (i) {
+          return i === cad.length ? pz(o.arg) : T(cad[i] + "(").concat(dentro(i + 1), T(")"));
+        };
+        if (o.escrita) aca(nuevo(fila(t, dentro(0), "Definición de la compuesta: primero " + cad[cad.length - 1], AZ)));
+        // los valores, de adentro hacia afuera
+        var x = o.cuentas[0].x;
+        for (var i = cad.length - 1; i >= 0; i--) {
+          var c = o.cuentas.filter(function (q) { return q.nombre === cad[i] && A.vIgual(q.x, x); })[0];
+          if (i < cad.length - 1) aca(nuevo(fila(dentro(i), de(cad[i], x), "Reemplazar el valor hallado", AZ)));
+          cuenta(c);
+          x = c.valor;
+        }
+      } else {
+        o.cuentas.forEach(cuenta);
+        if (o.pasos) {
+          aca(nuevo(fila(t, pz(o.pasos[0]), "Reemplazar los valores hallados", AZ)));
+          o.pasos.slice(1).forEach(function (p) { fila(null, pz(p)); });
+        }
+      }
+      // con una sola cuenta, el resultado ya es el ultimo renglon
+      if (!o.cadena && !o.pasos) caja(L[L.length - 1]);
+      else caja(nuevo(fila(t, val(o.valor))));
+    }
+
+    // ----------------------------------------------------------- compuesta
+    function compuesta() {
+      var v = o.vari, n = o.nombre, g = o.gNombre, fn = o.f.nombre, gx = g + "(" + v + ")", G = o.g.R;
+      titulo(T("Hallar " + n + "(" + v + ") y su dominio"));
+      if (!o.vacia) {
+        aca(nuevo(fila(T(n + "(" + v + ")"), T(fn + "(" + gx + ")"), "Definición de la compuesta", AZ)));
+        if (!o.porTramos) {
+          // con una por tramos puede quedar un solo tramo dentro del dominio
+          if (G.porTramos || o.f.R.porTramos) fila(null, pz(o.pasos[0].P), ["Reemplazar " + gx + " en " + fn + ":", "en el dominio va un solo tramo"], AZ);
+          else {
+            fila(null, T(fn + "(").concat(pz(G.formulaCon(v)), T(")")), "Reemplazar " + gx, AZ);
+            fila(null, pz(o.pasos[0].P), "Reemplazar en " + fn, AZ);
+          }
+          pasosDe(o.pasos);
+        } else {
+          var mat = function (Q) { return [{ matriz: Q.map(function (q) { return [pz(q.formula), T("si ").concat(pz(q.cond))]; }), delim: "{", alinear: ["i", "i"] }]; };
+          var tx = function (Q) { return Q.map(function (q) { return A.textoPiezas(q.formula); }).join("|"); };
+          fila(null, mat(o.ramasCrudas), ["Reemplazar " + gx + " en " + fn + ",", "tramo por tramo"], AZ);
+          if (o.R && o.R.ramas && tx(o.ramasCrudas) !== tx(o.R.ramas))
+            fila(null, mat(o.R.ramas), ["Simplificar cada tramo", "(los que quedan iguales se juntan)"], GR);
+        }
+        caja(L[L.length - 1]);
+      }
+      // dominio: lo que g toma y f acepta
+      nuevo(fila(T("Dom " + n), T("{ " + v + " ∈ Dom " + g + " : " + gx + " ∈ Dom " + fn + " }")));
+      nuevo(suelta(T("Dom " + g + " = ").concat(conj(G.dom), g === fn ? [] : T(",   Dom " + fn + " = ").concat(conj(o.f.R.dom)))));
+      if (!o.condicion) suelta(T("Dom " + fn + " = ℝ: " + gx + " siempre se puede reemplazar en " + fn + "."));
+      else {
+        var c = T(gx + " ∈ Dom " + fn + ":   ").concat(pz(cambiaHueco(o.condicion, gx)));
+        if (!G.porTramos && o.condicion.filter(function (p) { return /§/.test(p); }).length === 1) {
+          var m = [];
+          o.condicion.forEach(function (p) {
+            if (typeof p !== "string" || p.indexOf("§") < 0) { m.push(p); return; }
+            var u = p.split("§");
+            if (u[0]) m.push(u[0]);
+            m = m.concat(G.formulaCon(v));
+            if (u[1]) m.push(u[1]);
+          });
+          c = c.concat(T("   →   "), pz(m));
+        }
+        suelta(c);
+        if (o.vacia) suelta(T("Ningún " + v + " de Dom " + g + " lo cumple: la compuesta no existe."));
+        else if (o.siempre) suelta(T("Lo cumplen todos los " + v + " de Dom " + g + "."));
+        else suelta(T("En Dom " + g + " se cumple si   ").concat(pz(A.piezasCondicion(o.dom, v))));
+      }
+      caja(nuevo(fila(T("Dom " + n), conj(o.dom))), o.vacia ? COLOR_MAL : V);
+      if (o.masGrande && !o.vacia) {
+        suelta(T("(La fórmula final se puede calcular en más valores,", GR));
+        suelta(T("pero la compuesta solo existe en su dominio.)", GR));
+      }
+      if (op.imagen && o.R) caja(nuevo(fila(T("Im " + n), conj(o.R.im))));
+    }
+
+    // --------------------------------------------------- cuentas con formulas
+    function formula() {
+      titulo(T("Hallar ").concat(pz(o.expr)));
+      if (!o.vacia) {
+        aca(nuevo(fila(pz(o.expr), pz(o.pasos[0].P), "Reemplazar las fórmulas", AZ)));
+        pasosDe(o.pasos);
+        caja(L[L.length - 1]);
+      }
+      nuevo(suelta(T("Dominio: ").concat(conj(o.dom)))).caja = o.vacia ? COLOR_MAL : V;
+    }
+
+    // ------------------------------------------------------------- inversa
+    function inversa() {
+      var v = R.vari, fi = f + "⁻¹";
+      titulo(T("Hallar " + fi));
+      if (!R.inyectiva) {
+        var c = R.contraejemplo;
+        if (c) nuevo(suelta(de(f, c.x1).concat(T(" = "), val(R.valor(c.x1)), T("   y   "), de(f, c.x2), T(" = "), val(R.valor(c.x2)))));
+        suelta(T("Dos valores distintos de " + v + " tienen la misma imagen: " + f + " no es inyectiva."));
+        nuevo(suelta(T(f + " no tiene función inversa en Dom " + f + " = ").concat(conj(R.dom)))).caja = COLOR_MAL;
+        return;
+      }
+      if (o.sinFormula) {
+        nuevo(suelta(T(f + " es inyectiva, así que tiene inversa, pero " + v + " no se puede despejar con estas operaciones.")));
+        caja(nuevo(suelta(T("Dom " + fi + " = Im " + f + " = ").concat(conj(R.im)))));
+        return;
+      }
+      var varias = o.partes.length > 1;
+      nuevo(suelta(T(f + " es inyectiva en su dominio: tiene inversa sobre Im " + f + " = ").concat(conj(R.im), T("."))));
+      o.partes.forEach(function (p) {
+        if (varias) nuevo(suelta(T("Tramo ").concat(pz(p.q.cond), T(":  su imagen es "), conj(p.img))));
+        aca(nuevo(fila(T("y"), pz(p.q.formulaCon(v)), "Escribir y = " + f + "(" + v + ")", AZ)));
+        fila(T("x"), pz(p.enY), "Intercambiar las variables", AZ);
+        if (p.canonica) fila(T("x"), pz(p.canonica), notaCanonica(p.datos), CR);
+        ecuaciones(p.pasos, true);
+        var u = fila(T(fi + "(x)"), pz(p.formula), "La y despejada es " + fi + "(x)", AZ);
+        if (p.simple) u = fila(null, pz(p.simple), "Hacer las cuentas", GR);
+        if (!varias) caja(u);
+      });
+      if (varias) caja(nuevo(fila(T(fi + "(x)"), [{ matriz: o.partes.map(function (p) { return [pz(p.simple || p.formula), T("si ").concat(pz(p.cond))]; }), delim: "{", alinear: ["i", "i"] }])));
+      caja(nuevo(suelta(T("Dom " + fi + " = Im " + f + " = ").concat(conj(o.dom), T(",   Im " + fi + " = Dom " + f + " = "), conj(o.im)))));
+      if (op.verificar === false) return;
+      o.partes.forEach(function (p) {
+        nuevo(suelta(T("Verificación" + (varias ? " en el tramo " : ""), AZ).concat(varias ? pz(p.q.cond) : [])));
+        [["(" + f + " ∘ " + fi + ")(x)", f + "(" + fi + "(x))", p.inv.ida, f], ["(" + fi + " ∘ " + f + ")(x)", fi + "(" + f + "(x))", p.inv.vuelta, fi]].forEach(function (q) {
+          aca(nuevo(fila(T(q[0]), T(q[1]), "Definición de la compuesta", AZ)));
+          q[2].forEach(function (s, i) { fila(null, pz(s.P), i ? nota2(s.nota) : "Reemplazar en " + q[3], i ? colorNota(s.nota) : AZ); });
+          var u = L[L.length - 1];
+          u.der = u.der.concat(T("  "), [MarcaF(true)]);
+        });
+      });
+    }
+    function notaCanonica(D) {
+      return D.tipo === "poli" && D.P.length === 3 ? "Completar cuadrados" : D.tipo === "homo" ? ["Dividir el numerador", "por el denominador"] : "Ordenar los términos";
+    }
+
+    // ----------------------------------------------------------- preimagen
+    function preimagen() {
+      var v = o.vari, B = conj(o.B), varias = o.ramas.length > 1, simple = o.ecuacion;
+      var y0 = o.B[0].a, izq = simple ? T(f + "⁻¹(").concat(val(y0), T(")")) : T(f + "⁻¹(").concat(B, T(")"));
+      titulo(o.igual ? T("Resolver " + f + "(" + v + ") = ").concat(val(y0)) : T("Hallar ").concat(izq));
+      if (!o.igual) nuevo(suelta(izq.concat(T(" = { " + v + " ∈ Dom " + f + " : " + f + "(" + v + ") " + (simple ? "= " : "∈ ")), simple ? val(y0) : B, T(" }"))));
+      o.ramas.forEach(function (r) {
+        if (varias) nuevo(suelta(T("Tramo ", AZ).concat(pz(r.formula), T(",  con "), pz(r.cond))));
+        (r.ecuaciones || []).forEach(function (e) { ecuacion(r, e); });
+        (r.partes || []).forEach(function (p) {
+          var l = suelta((p.dir || r.partes.length > 1 ? T("Si " + v + " ∈ ").concat(conj([p.I]), T(", " + f + "(" + v + ") " + (p.dir > 0 ? "crece" : p.dir < 0 ? "decrece" : "es constante") + " y toma los valores de ")) : T("Toma el valor de ")).concat(conj(p.img)));
+          if (!varias) nuevo(l);
+          suelta(conj(p.img).concat(T(" ∩ "), o.B.length > 1 ? T("(").concat(B, T(")")) : B, T(" = "), conj(p.comun), T("   →   "), p.pre.length ? T(v + " ∈ ").concat(conj(p.pre)) : T("ningún " + v)));
+        });
+      });
+      function punto(I) { return I.a && I.b && A.vIgual(I.a, I.b); }
+      if (!o.igual) caja(nuevo(fila(izq, conj(o.resultado))));
+      else if (!o.resultado.length) nuevo(suelta(T("La ecuación no tiene solución: ").concat(val(y0), T(" ∉ Im " + f)))).caja = COLOR_MAL;
+      else if (!varias && L[L.length - 1].nota && o.resultado.every(punto)) caja(L[L.length - 1]);
+      else if (o.resultado.every(punto)) {
+        var s = [];
+        o.resultado.forEach(function (I, i) { s = s.concat(T((i ? "   o   " : "") + v + " = "), val(I.a)); });
+        caja(nuevo(suelta(s)));
+      } else caja(nuevo(suelta(T(v + " ∈ ").concat(conj(o.resultado)))));
+      var primera = true;
+      if (op.verificar !== false && o.soloPuntos) o.resultado.forEach(function (I) {
+        if (!punto(I) || !I.a.q) return;
+        var l = fila(de(f, I.a), pz(R.formulaCon(I.a)).concat(T(" = "), val(R.valor(I.a)), T("  "), [MarcaF(true)]));
+        if (primera) { nuevo(l); l.nota = notaF("Verificación", AZ); aca(l); }
+        primera = false;
+      });
+    }
+    function ecuacion(r, e) {
+      var v = o.vari, izq = pz(r.formula), sol = e.soluciones, no = null;
+      nuevo(fila(izq, val(e.y)));
+      if (e.modo === "constante") {
+        suelta(T(sol === "todos" ? "Es verdadero para todo " + v + (o.ramas.length > 1 ? " del tramo:  " : ":  ") : "Es falso: ningún " + v + " lo cumple.").concat(sol === "todos" ? pz(A.piezasCondicion(r.dom, v)) : []));
+        return;
+      }
+      if (e.modo === "cadena") {
+        if (e.canonica) fila(pz(e.canonica), val(e.y), notaCanonica(r.datos), CR);
+        ecuaciones(e.filas, false);
+        if (e.imposible) no = "No tiene solución: " + e.imposible + ".";
+        else if (e.doble) // |A| = w
+          L.push(LnF(null, null, T(v + " = ").concat(val(sol[0]), T("   o   " + v + " = "), val(sol[1])), notaF("Dos números tienen ese valor absoluto", CR)));
+      } else {
+        var porDen = e.conDen && (e.y.n === 1 ? T(e.den) : val(e.y).concat(T("·(" + e.den + ")")));
+        if (e.conDen) fila(T(e.num), porDen, nota2("Multiplicar por " + e.den + " en los dos miembros (no es 0)"), CP);
+        if (e.P && e.conDen && e.y.n) fila(T(e.polinomio.replace(/ = 0$/, "")), T("0"), nota2("Restar " + (e.y.n === 1 ? e.den : A.vTexto(e.y) + "·(" + e.den + ")") + " en los dos miembros"), CS);
+        else if (e.P && e.y.n) {
+          var yq = e.y.q, m = { n: Math.abs(yq.n), d: yq.d }, menos = T(yq.n > 0 ? " − " : " + ").concat(val(valQAn(m)));
+          fila(izq.concat(menos), val(e.y).concat(menos), (yq.n > 0 ? "Restar " : "Sumar ") + A.vTexto(valQAn(m)) + " en los dos miembros", CS);
+          fila(T(e.polinomio.replace(/ = 0$/, "")), T("0"), "Simplificar", GR);
+        }
+        if (e.entero) fila(T(e.entero.replace(/ = 0$/, "")), T("0"), "Multiplicar para tener coeficientes enteros", CP);
+        if (e.modo === "cuadratica") {
+          var p = function (n) { return n < 0 ? "(−" + -n + ")" : String(n); };
+          fila(T(v), [FrF([TF("−" + p(e.b) + " ± "), RzF(p(e.b) + "² − 4·" + p(e.a) + "·" + p(e.c))], "2·" + p(e.a))], "Fórmula cuadrática", CR);
+          fila(T(v), [FrF([TF((e.b ? (e.b > 0 ? "−" + e.b : String(-e.b)) + " " : "") + "± "), RzF((e.delta < 0 ? "−" : "") + Math.abs(e.delta))], (e.a < 0 ? "−" : "") + Math.abs(2 * e.a))]);
+          if (e.delta < 0) no = "No tiene solución: el discriminante es negativo.";
+        }
+        if (!no && !sol.length) no = "No tiene solución.";
+        if (!no) {
+          var s = [];
+          sol.forEach(function (x, i) { s = s.concat(T((i ? "   o   " : "") + v + " = "), val(x)); });
+          L.push(LnF(null, null, s, notaF(e.modo !== "cuadratica" ? "Hallar las raíces" : sol.length === 1 ? "Raíz doble" : "Las dos raíces (con + y con −)", CR)));
+        }
+      }
+      if (no) { suelta(T(no, COLOR_MAL)); return; }
+      // las soluciones tienen que estar en el dominio (o en el tramo)
+      var fuera = e.dentro.indexOf(false) >= 0;
+      if (fuera || r.cond) sol.forEach(function (x, i) {
+        suelta(T(v + " = ").concat(val(x), T(e.dentro[i] ? " cumple " : " no cumple "), pz(A.piezasCondicion(r.dom, v)), T("  "), [MarcaF(e.dentro[i])]));
+      });
+    }
+  }
+
+  function generarOperaciones(op, ox, oy, agregar) {
+    var A = analisisAPI(), res = operarFn(op);
+    if (!A) return;
+    var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20, lh = tam * fuente.lh, y = oy;
+    var ops = res.ops.filter(function (o) { return !o.error; });
+    if (op.datos !== false && res.funciones.length) {
+      var D = res.funciones.map(function (F) {
+        var R = F.R, l = LnF(F.nombre + "(" + R.vari + ")", "=", R.porTramos ? [llaveTramosAn(R)] : itemsPiezasAn(R.formula));
+        if (R.restringido) l.der = l.der.concat([TF(",   Dom " + F.nombre + " = ")], itemsPiezasAn(A.piezasConj(R.dom)));
+        return l;
+      });
+      y = dibujarBloqueF(D, ox, y, op, agregar) + lh * 0.9;
+    }
+    ops.forEach(function (o, i) {
+      var tmp = [], L = lineasOperacion(o, op, ops.length > 1 ? String.fromCharCode(97 + i % 26) + ")  " : "");
+      if (op.notasMax) L = cortarLibresF(L, op.notasMax - ox, tam, fuente);
+      // el titulo va con el primer renglon
+      var yFin = dibujarBloqueF(L, ox, y, op, function (e) { if (e.y < y + lh * 0.5) unirConSiguiente(e); tmp.push(e); return e; });
+      tmp.forEach(agregar);
+      if (op.grafico && o.tipo === "inversa" && o.partes) {
+        var g = graficoInversa(o);
+        if (g.length) {
+          var b = cajaDe(tmp), bg = cajaDe(g), deb = op.posGrafico === "debajo";
+          // en una hoja, si no entra al lado va debajo
+          if (op.notasMax && b.x1 + tam * 3 + bg.x1 - bg.x0 > op.notasMax) deb = true;
+          var dx = (deb ? ox : b.x1 + tam * 3) - bg.x0, dy = (deb ? yFin + lh * 0.8 : y) - bg.y0;
+          g.forEach(function (e) { e.x += dx; e.y += dy; agregar(e); });
+          yFin = deb ? bg.y1 + dy : Math.max(yFin, bg.y1 + dy);
+        }
+      }
+      y = yFin + lh * 1.6;
+    });
+
+    // f, f⁻¹ y la recta y = x, con puntos simetricos
+    function graficoInversa(o) {
+      var R = o.f.R, g = [], G = R.grafico, f = o.nombre;
+      function borde(p) { return p.q ? A.vTexto(p) : String(p.n); }
+      function dom(S) {
+        return S.length === 1 && !S[0].a && !S[0].b ? "" : S.map(function (I) {
+          return (I.ca ? "[" : "(") + (I.a ? borde(I.a) : "−∞") + ", " + (I.b ? borde(I.b) : "∞") + (I.cb ? "]" : ")");
+        }).join(" ∪ ");
+      }
+      var lo = Math.max(Math.min(G.xMin, G.yMin), -10), hi = Math.min(Math.max(G.xMax, G.yMax), 10);
+      if (hi - lo < 8) { lo = Math.min(lo, -4); hi = Math.max(hi, 4); }
+      // dos puntos enteros de f: en f⁻¹ quedan con las coordenadas cambiadas
+      var pts = [];
+      [0, 1, 2, -1, 3, 4, -2, 5, 6, -3].forEach(function (n) {
+        var x = { q: { n: n, d: 1 }, n: n };
+        if (pts.length > 1 || !A.enConj(R.dom, x)) return;
+        var y = R.valor(x);
+        if (y.q && y.q.d === 1 && y.n >= lo && y.n <= hi && n >= lo && n <= hi) pts.push([x, y]);
+      });
+      function puntos(k, D) { return pts.filter(function (p) { return A.enConj(D, p[k]); }).map(function (p) { return A.vTexto(p[k]); }).join(", "); }
+      var filas = [];
+      (R.graficos || [{ js: R.js, dom: R.dom }]).forEach(function (c) { filas.push({ nombre: f, texto: c.js, color: COLORES[0], puntos: puntos(0, c.dom), dominio: dom(c.dom) }); });
+      o.partes.forEach(function (p) { filas.push({ nombre: f + "⁻¹", texto: p.js, color: COLORES[1], puntos: puntos(1, p.img), dominio: dom(p.img) }); });
+      filas.push({ nombre: "y", texto: "x => x", color: COLOR_AN.gris, puntos: "", dominio: "" });
+      generarFunciones({
+        filas: filas, xMin: String(lo), xMax: String(hi), yAuto: false, yMin: String(lo), yMax: String(hi), asintotas: [],
+        tamano: op.tamGrafico || "chico", escalaIgual: true, tamNumeros: "S", fuente: op.fuente, grosor: "normal",
+        cuadricula: true, cuadrada: true, soloEnteros: false, ocultarNumeros: false,
+        referencia: false, posReferencia: "derecha", marcarExtremos: true, titulos: false,
+      }, 0, 0, function (e) { g.push(e); return e; });
+      // que curva es cada una, arriba del grafico
+      if (g.length) {
+        var c = cajaDe(g);
+        dibujarBloqueF([LnF(null, null, [TF(f, COLORES[0]), TF("     "), TF(f + "⁻¹", COLORES[1]), TF("     "), TF("y = x", COLOR_AN.gris)])],
+          c.x0, c.y0 - lh * 1.3, Object.assign({}, op, { notas: false }), function (e) { g.push(e); return e; });
+      }
+      return g;
+    }
   }
 
   // ============================ FACTORIZACION DE POLINOMIOS DE 2.º GRADO
@@ -19624,9 +19984,7 @@
         if (!String(f.texto || "").trim()) return;
         var R = analizarFila(f);
         if (R.error) return;
-        var N = nombreAn(R, f, i), t = N.fx + " = " + A.textoPiezas(R.formula).replace(/\(([^()]+)\)\/\(([^()]+)\)/g, function (m, a, b) {
-          return (/^[\w²]+$/.test(a) ? a : "(" + a + ")") + "/" + (/^[\w²]+$/.test(b) ? b : "(" + b + ")");
-        });
+        var N = nombreAn(R, f, i), t = N.fx + " = " + textoFormulaAn(R.formula);
         if (R.restringido || R.codominioDado) t = N.f + ": " + A.textoConj(R.dom) + " → " + A.textoConj(R.codominio) + ", " + t;
         F.push(t);
       });
@@ -19637,6 +19995,22 @@
       if (op.inySobre) tareas.push("analizar si es inyectiva, sobreyectiva y biyectiva");
       if (op.grafico) tareas.push("graficarla");
       return variasEn("Dada la función", "Dadas las funciones", F, tareas, "Para cada una");
+    },
+
+    operaciones: function (op) {
+      var A = analisisAPI(), R = operarFn(op);
+      if (!A) return [];
+      var F = R.funciones.map(function (q) {
+        return (q.R.restringido ? q.nombre + ": " + A.textoConj(q.R.dom) + " → ℝ, " : "") + q.nombre + "(" + q.R.vari + ") = " + textoFormulaAn(q.R.formula);
+      });
+      var E = R.ops.filter(function (o) { return !o.error; }).map(function (o) {
+        var t = legibleEn(o.texto).replace(/\^\(?−1\)?/g, "⁻¹"), n = o.nombre;
+        return o.tipo === "valor" ? "calcular " + t : o.tipo === "comp" ? "hallar " + n + "(" + o.vari + ")" + (op.imagen ? ", su dominio y su imagen" : " y su dominio")
+          : o.tipo === "formula" ? "hallar " + t + " y su dominio" : o.tipo === "inversa" ? "hallar, si existe, " + n + "⁻¹" + (op.verificar !== false ? " y verificarla" : "")
+            : o.igual ? "resolver " + t : "hallar " + t;
+      });
+      if (!F.length || !E.length) return [];
+      return tareasEn((F.length > 1 ? "Dadas las funciones " : "Dada la función ") + (F.some(function (t) { return /;/.test(t); }) ? F.join("  y  ") : unirY(F)), E);
     },
 
     // el de cada sucesión, el mismo que redacta el generador (enunciadoSuc)
@@ -21318,6 +21692,28 @@
     }
     var hv = azar.entero(-3, 3), kv = azar.entero(-5, 3);
     return fila(textoCuadratica(1, -2 * hv, hv * hv + kv), "[" + num(hv) + ", ∞)", "[" + num(kv) + ", ∞)");
+  }
+
+  // operaciones con funciones al azar. Fácil: evaluar y la inversa de una lineal.
+  // Media: componer (con dominio) y la inversa de una lineal o una cúbica. Difícil:
+  // componer con raíz o fracción, la inversa y una ecuación.
+  function aleatorioOperaciones(azar, dificultad) {
+    function sinCero(min, max) { var n = 0; while (!n) n = azar.entero(min, max); return n; }
+    function mas(n) { return n ? (n < 0 ? " − " + -n : " + " + n) : ""; }
+    function num(n) { return n < 0 ? "−" + -n : String(n); }
+    function fila(n, t) { return { nombre: n, texto: t, dominio: "" }; }
+    var L = num(azar.elegir([2, 3, 4, 5, -2, -3, -4])) + "x" + mas(sinCero(-6, 6));
+    if (dificultad === "facil")
+      return { filas: [fila("f", L), fila("g", "x²" + mas(sinCero(-5, 5)))],
+        operaciones: azar.elegir(["2", "3"]) + "f(" + num(azar.entero(-3, 3)) + ") + g(" + num(azar.entero(-3, 3)) + "); (f ∘ g)(" + num(azar.entero(-2, 3)) + "); f⁻¹" };
+    if (dificultad === "dificil") {
+      var h = azar.entero(-4, 4), k = sinCero(-5, 5), m = azar.entero(1, 4);
+      if (azar.entero(0, 1)) return { filas: [fila("f", "√(x" + mas(-h) + ")"), fila("g", "x²" + mas(h - m * m))], operaciones: "f ∘ g; g ∘ f; f⁻¹" };
+      var a = azar.entero(2, 4), x0 = azar.elegir([1, -1]);
+      return { filas: [fila("f", "(" + a + "x" + mas(k - a * h) + ")/(x" + mas(-h) + ")"), fila("g", "x" + mas(sinCero(-4, 4)))],
+        operaciones: "f ∘ g; f⁻¹; f(x) = " + num(a + k * x0) };
+    }
+    return { filas: [fila("f", azar.elegir([L, "x³" + mas(sinCero(-8, 8))])), fila("g", "√(x" + mas(azar.entero(-5, 5)) + ")")], operaciones: "f ∘ g; f⁻¹" };
   }
 
   // recta real al azar: dos filas de intervalos y la operación (unión o intersección).
@@ -35447,6 +35843,64 @@
       },
     },
 
+    operaciones: {
+      titulo: "Operaciones con funciones",
+      dibujo: "desarrollo", femenino: false,
+      clave: "pizarra-generador-operaciones",
+      defecto: {
+        filas: [{ nombre: "f", texto: "√x", color: COLORES[0], dominio: "" }, { nombre: "g", texto: "x² − 5", color: COLORES[1], dominio: "" }],
+        operaciones: "g ∘ f; f ∘ g", datos: true, notas: true, verificar: true, imagen: false, grafico: true, posGrafico: "derecha", tamGrafico: "chico",
+        tamTexto: "M", fuente: "normal",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
+      },
+      contenido: ["filas", "operaciones", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioOperaciones,
+      agregarFila: "+ Función",
+      placeholder: "Ej: −4x + 3  ·  √(x − 5)  ·  (2x + 1)/(x − 3)  ·  n + 2 si n ≤ 4; n − 2 si n > 4",
+      nombreFila: { porDefecto: nombrePorDefecto, titulo: "Nombre de la función: f, g, h..." },
+      extrasFila: [
+        { clave: "dominio", etiqueta: "Dominio",
+          placeholder: "Ej: [0, ∞) o x ≥ 0   (vacío = el más amplio)",
+          titulo: "Restricción del dominio: intervalo como [0, ∞), unión con ∪, desigualdad como x ≥ 0, ℝ⁺ o ℝ − {2}",
+          errores: function (fila) {
+            var A = analisisAPI();
+            if (!A || !String(fila.dominio || "").trim()) return [];
+            var r = A.analizar("x", { dominio: fila.dominio });
+            return r.error ? [r.error] : [];
+          } },
+      ],
+      simbolos: [["x²", "x²", "x al cuadrado (también x^2)"], ["−", " − ", "Resta"], ["/", "/", "Fracción: (2x + 1)/(x − 3)"],
+        ["^", "^", "Potencia: 2^(x − 1)"], ["log₂", "log₂(", "Logaritmo en base 2 (también log_3, log para base 10)"],
+        ["ln", "ln(", "Logaritmo natural"], ["e", "e^", "Exponencial de base e"], ["√", "√(", "Raíz cuadrada: √(x − 5) (cúbica: ∛)"],
+        ["| |", "|", "Valor absoluto: |x|"], ["si", " si x < 0; ", "Por tramos: x² si x < 0; x − 1 si x ≥ 0"]],
+      ayuda: "Cada fila es una función (polinómica, racional, con raíz, exponencial, logarítmica, con valor absoluto o por tramos) " +
+        "y en «Operaciones» van las cuentas, separadas con «;»: evaluar (f(2), 3f(−1) + 5h(2), (f ∘ g)(2)), componer con su dominio " +
+        "(f ∘ g; también con la letra o: f o g), operar con las fórmulas (2f(x) + g(x), f(−x)), hallar la inversa y verificarla (f⁻¹ o f^-1), " +
+        "resolver f(x) = 11 y hallar preimágenes (f⁻¹(3), f⁻¹({4, 5}), f⁻¹((0, 4] ∪ {5})). " +
+        "Si f no es inyectiva, restringí su dominio para que tenga inversa. Seleccioná un desarrollo ya insertado para editarlo.",
+      erroresFila: function (t) { var A = analisisAPI(), r = A ? A.analizar(t) : { error: "No se cargó analisis.js" }; return r.error ? [r.error] : []; },
+      posicion: function (op, cx, cy) { return { x: cx - 450, y: cy - 250 }; },
+      generar: generarOperaciones,
+      opciones: function (ui, op) {
+        ui.campos("Operaciones (con «;»)", [{ clave: "operaciones", prefijo: "", ancho: 245,
+          titulo: "Ej: f ∘ g; f⁻¹; 3f(−1) + 5g(2); 2f(x) + g(x); f(x) = 11; f⁻¹({4, 5})" }], function () {
+          if (!String(op.operaciones || "").trim()) return "Escribí qué hacer, por ejemplo: f ∘ g; f⁻¹; f(2)";
+          return operarFn(op).ops.filter(function (o) { return o.error; }).map(function (o) { return o.error; }).join(" · ");
+        });
+        ui.chk("Escribir las funciones dadas", "datos");
+        ui.chk("Explicar cada paso (notas)", "notas");
+        ui.chk("Verificar la inversa y las soluciones", "verificar");
+        ui.chk("Imagen de la compuesta", "imagen");
+        ui.chk("Gráfico de la inversa (con la recta y = x)", "grafico", true);
+        if (op.grafico) {
+          ui.seg("Lugar del gráfico", "posGrafico", [["derecha", "Al lado"], ["debajo", "Debajo"]]);
+          ui.seg("Tamaño del gráfico", "tamGrafico", [["mini", "Mini"], ["chico", "Chico"], ["medio", "Medio"]]);
+        }
+        ui.seg("Texto", "tamTexto", Object.keys(TAMANOS).map(function (k) { return [k, k]; }));
+        ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
+      },
+    },
+
     tabla: {
       titulo: "Lógica proposicional",
       dibujo: "tabla", femenino: true,
@@ -38193,6 +38647,24 @@
       ej("Con un número adelante", "2(x − 1)(x + 3) ≤ 0", { filas: filasEj(["2(x − 1)(x + 3) ≤ 0"], ROSA) }),
       ej("Raíces irracionales", "x² + 2x − 1 > 0", { filas: filasEj(["x² + 2x − 1 > 0"], ROSA) }),
     ],
+    operaciones: [
+      ej("Compuestas y dominio", "f = √x, g = x² − 5: g ∘ f y f ∘ g",
+        { filas: filasEj([{ nombre: "f", texto: "√x" }, { nombre: "g", texto: "x² − 5" }]), operaciones: "g ∘ f; f ∘ g" }),
+      ej("Inversa de una lineal", "f(x) = −4x + 3",
+        { filas: filasEj([{ nombre: "f", texto: "−4x + 3" }]), operaciones: "f⁻¹" }),
+      ej("Inversa de una homográfica", "f(x) = (2x + 1)/(x − 3)",
+        { filas: filasEj([{ nombre: "f", texto: "(2x + 1)/(x − 3)" }]), operaciones: "f⁻¹" }),
+      ej("Inversa con dominio restringido", "f: [1, ∞) → ℝ, f(x) = x² − 2x + 3",
+        { filas: filasEj([{ nombre: "f", texto: "x² − 2x + 3", dominio: "[1, ∞)" }]), operaciones: "f⁻¹" }),
+      ej("Evaluar y combinar", "3f(−1) + 5h(2); (f ∘ h)(1)",
+        { filas: filasEj([{ nombre: "f", texto: "x² − 3" }, { nombre: "h", texto: "x + 4" }]), operaciones: "3f(−1) + 5h(2); (f ∘ h)(1)" }),
+      ej("Cuentas con fórmulas", "2f(x) + g(x); f(x)·g(x); f(x)/g(x)",
+        { filas: filasEj([{ nombre: "f", texto: "x² − 2x" }, { nombre: "g", texto: "x + 3" }]), operaciones: "2f(x) + g(x); f(x)·g(x); f(x)/g(x)" }),
+      ej("Ecuaciones", "f(x) = 11; g(x) = 3",
+        { filas: filasEj([{ nombre: "f", texto: "x³ + 3" }, { nombre: "g", texto: "2x² − 3x + 1" }]), operaciones: "f(x) = 11; g(x) = 3" }),
+      ej("Preimágenes por tramos", "f⁻¹({4, 5}); f⁻¹((0, 4] ∪ {5})",
+        { filas: filasEj([{ nombre: "f", texto: "x si x ≤ 0; x² si 0 < x ≤ 2; 5 si x > 2" }]), operaciones: "f(2); f⁻¹({4, 5}); f⁻¹((0, 4] ∪ {5})" }),
+    ],
     analisis: [
       ej("Cuadrática", "f(x) = 2x² − 3x + 1", { filas: filasEj([{ nombre: "f", texto: "2x² − 3x + 1" }]) }),
       ej("Raíces irracionales", "f(x) = −x² + 2x + 2", { filas: filasEj([{ nombre: "f", texto: "−x² + 2x + 2" }]) }),
@@ -39001,7 +39473,7 @@
   Object.keys(EJEMPLOS).forEach(function (k) { GEN[k].ejemplos = EJEMPLOS[k]; });
 
   // orden de las pestanas del panel (la primera es la que se abre por defecto)
-  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "sistemas", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "baseDim", "espVectorial", "propEspacios", "subEspacios", "apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias"];
+  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "operaciones", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "sistemas", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "baseDim", "espVectorial", "propEspacios", "subEspacios", "apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias"];
   // nombre e icono (un simbolo) de cada generador en el menu desplegable
   // panel: titulo del panel cuando no es el nombre del item (los items solos
   // en su seccion no repiten el nombre de la seccion)
@@ -39014,6 +39486,7 @@
     recta: { nombre: "Recta real", icono: "ℝ" },
     funcion: { nombre: "Gráfico de funciones", icono: "ƒ" },
     analisis: { nombre: "Análisis de funciones", icono: "↗" },
+    operaciones: { nombre: "Operaciones con funciones", icono: "f∘g" },
     estructuras: { nombre: "Estructuras algebraicas", icono: "∘" },
     combinatoria: { nombre: "Combinatoria", icono: "n!" },
     combExpr: { nombre: "Expresiones combinatorias", panel: "Combinatoria: expresiones e igualdades", icono: "Cⁿₖ" },
@@ -39105,7 +39578,7 @@
     { grupo: "Teoría de conjuntos", unidad: 2, items: ["conjuntos", "venn", "relaciones", "estructuras", "simpConjuntos"] },
     { grupo: "Álgebra de Boole", unidad: 3, items: ["boole", "simpBoole"] },
     { grupo: "Sistemas numéricos", unidad: 5, items: ["recta", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion"] },
-    { grupo: "Funciones", unidad: 6, items: ["funcion", "analisis"] },
+    { grupo: "Funciones", unidad: 6, items: ["funcion", "analisis", "operaciones"] },
     { grupo: "Números complejos", unidad: 7, items: ["complejos", "raicesC"] },
     MENU_OTROS,
   ];
@@ -39145,7 +39618,7 @@
   // ------------------------------------------------ que entre en la hoja A4
   // Generadores que ponen partes una al lado de la otra (las cuentas y el gráfico, la
   // tabla y el mapa, los diagramas): lo que no entra a lo ancho va abajo.
-  var APILAR = ["funcion", "analisis", "boole", "venn", "relaciones", "complejos", "raicesC"];
+  var APILAR = ["funcion", "analisis", "operaciones", "boole", "venn", "relaciones", "complejos", "raicesC"];
   // Generadores con las notas arriba de cada renglón si no entran (`op.apretar`).
   var APRETAR = ["valorAbsoluto", "inecuaciones2", "racionales"];
   var ESCALA_MIN_HOJA = 0.4;

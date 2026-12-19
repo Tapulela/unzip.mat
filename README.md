@@ -1003,6 +1003,14 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   que no se pueden escribir así van aproximadas, con ≈. «Lugar del gráfico» lo pone al lado
   o debajo del resumen (para una hoja A4). Al repartir en hojas, el estudio se corta antes
   de un título, un intervalo, una demostración o un ejemplo.
+- **Operaciones con funciones** (`operar` en `app/analisis.js`; el dibujo, `generarOperaciones`
+  en `generadores.js`): las filas son las funciones y en «Operaciones» van las cuentas,
+  separadas con «;»: evaluar (`f(2)`, `3f(−1) + 5h(2)`, `(f ∘ g)(2)`), componer con su dominio
+  (`f ∘ g`), operar con las fórmulas (`2f(x) + g(x)`), la inversa con su verificación y el
+  gráfico con y = x (`f⁻¹`), ecuaciones (`f(x) = 11`) y preimágenes (`f⁻¹({4, 5})`,
+  `f⁻¹((0, 4] ∪ {5})`). También con funciones por tramos. Va una operación por renglón, en
+  los dos miembros. La inversa se despeja si x aparece una sola vez (después de completar
+  cuadrados o de dividir, si hace falta); con otras inyectivas (x³ + x) solo dice que existe.
 
 El detalle exacto del código fuente está en [`cambios-al-codigo.diff`](cambios-al-codigo.diff).
 

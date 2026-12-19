@@ -230,6 +230,7 @@
       if (typeof p === "string") return p;
       if (p.frac) return "(" + textoPiezas(p.frac[0]) + ")/(" + textoPiezas(p.frac[1]) + ")";
       if (p.raiz) return textoRaiz(p, textoPiezas(p.raiz));
+      if (p.sup) return "^(" + textoPlano(p.sup) + ")";
       return vTexto(p);
     }).join("");
   }
@@ -319,7 +320,9 @@
     });
     return normalizar(A);
   }
-  function leerFormula(texto) {
+  // funs: nombres de funciones que se pueden usar (f(2), (f ∘ g)(x)), como una
+  // alternativa de expresion regular: { k: "ap", nombres, a }
+  function leerFormula(texto, funs) {
     var s = String(texto || "").trim(), nombre = null, vari = null, m;
     if (!s) errar("Escribí una función, por ejemplo: f(x) = 2x² − 3x + 1");
     if ((m = /^([A-Za-z][\w']*)\s*\(\s*([A-Za-z])\s*\)\s*=/.exec(s))) { nombre = m[1]; vari = m[2]; s = s.slice(m[0].length); }
@@ -348,6 +351,10 @@
       if ((m = /^(\d+(?:\.\d+)?|\.\d+)/.exec(s.slice(i)))) {
         var dec = m[1].split(".");
         tk.push({ t: "num", q: Q(parseInt((dec[0] || "0") + (dec[1] || ""), 10), Math.pow(10, (dec[1] || "").length)) });
+        i += m[0].length; continue;
+      }
+      if (funs && (m = new RegExp("^(?:(" + funs + ")|\\(\\s*((?:" + funs + ")(?:\\s*∘\\s*(?:" + funs + "))+)\\s*\\))\\s*(?=\\()").exec(s.slice(i)))) {
+        tk.push({ t: "fun", f: "ap", nombres: (m[1] || m[2]).split("∘").map(function (x) { return x.trim(); }) });
         i += m[0].length; continue;
       }
       if ((m = /^log(?:_\{([^}]+)\}|_(\d+(?:\.\d+)?|e)|(\d+))?/.exec(s.slice(i)))) {
@@ -433,6 +440,7 @@
       if (t.t === "num") return { k: "num", q: t.q };
       if (t.t === "x") return { k: "x" };
       if (t.t === "e") return { k: "e" };
+      if (t.t === "fun" && t.f === "ap") return { k: "ap", nombres: t.nombres, a: atomo() };
       if (t.t === "fun" && (t.f === "raiz" || t.f === "abs")) {
         // √x, √(x + 1): la raíz toma solo lo que tiene al lado
         var ar = atomo();
@@ -690,7 +698,9 @@
     return "log_(" + qTexto(b) + ")";
   }
   function prec(n) {
-    return { suma: 1, resta: 1, neg: 2, mul: 2, div: 2, pot: 3 }[n.k] || 4;
+    // val: numero negativo ya calculado; se escribe entre parentesis salvo al principio
+    if (n.k === "vv") return /^−| /.test(vTexto(n.v)) ? 1 : 4;
+    return { suma: 1, resta: 1, val: 1, neg: 2, mul: 2, div: 2, pot: 3 }[n.k] || 4;
   }
   // vari: el nombre de la variable ("x", "x₁") o un valor para reemplazarla
   // (se escribe entre parentesis si es negativo, fraccion o con raiz)
@@ -708,17 +718,22 @@
       switch (x.k) {
         case "num": return x.q.d === 1 ? [qTexto(x.q)] : [{ frac: [[String(Math.abs(x.q.n))], [String(x.q.d)]] }];
         case "x": return xPz.slice();
+        case "letra": return [x.t];
+        case "val": return x.q.d === 1 ? [qTexto(x.q)] : ["−", { frac: [[String(-x.q.n)], [String(x.q.d)]] }];
+        case "vv": return [x.v];
+        case "ap": return [(x.nombres.length > 1 ? "(" + x.nombres.join(" ∘ ") + ")" : x.nombres[0]) + "("].concat(pz(sinPar(x.a)), [")"]);
         case "e": return ["e"];
         case "suma": return P(x.a, 1).concat([" + "], P(x.b, 2));
         case "resta": return P(x.a, 1).concat([" − "], P(x.b, 2));
-        case "neg": return ["−"].concat(P(x.a, 3));
+        case "neg": return ["−"].concat(P(x.a, sinPar(x.a).k === "div" ? 2 : 3)); // la raya ya agrupa
         case "mul": {
           var a = sinPar(x.a), b = sinPar(x.b);
-          var izq = P(a, 2), der = P(b, 3);
+          var izq = P(a, 2), der = P(b, b.k === "div" ? 2 : 3);
           // 2x, 3(x + 1), 2·3ˣ
-          var implic = a.k === "num" && ((b.k === "x" && !esValor) || b.k === "log" || b.k === "exp" || b.k === "raiz" || b.k === "abs" || prec(b) < 2 ||
+          var cf = a.k === "num" || (a.k === "neg" && sinPar(a.a).k === "num"); // 2x, −4x
+          var implic = b.k !== "val" && b.k !== "num" && cf && (b.k === "ap" || (b.k === "x" && !esValor) || b.k === "log" || b.k === "exp" || b.k === "raiz" || b.k === "abs" || prec(b) < 2 ||
             (b.k === "pot" && sinPar(b.a).k !== "num" && !(esValor && sinPar(b.a).k === "x"))) ||
-            (prec(b) < 2 && a.k !== "num");
+            (prec(b) < 2 && !cf && b.k !== "val" && a.k !== "val");
           return izq.concat(implic ? [] : ["·"], der);
         }
         case "div": return [{ frac: [pz(sinPar(x.a)), pz(sinPar(x.b))] }];
@@ -732,16 +747,17 @@
           var sup = aSuper(ex);
           if (ba.k === "raiz") base = ["("].concat(base, [")"]);
           if (sup !== null && (ba.k === "raiz" || ba.k === "abs")) return base.concat([sup]);
+          if (sup !== null && base[0] === "(" && base[base.length - 1] === ")") return base.concat([sup]);
           if (sup !== null && base.every(function (p) { return typeof p === "string" || p.n !== undefined; }))
             return base.concat([sup]);
-          return base.concat(["^(" + ex + ")"]);
+          return base.concat([{ sup: pz(sinPar(x.b)) }]);
         }
         case "raiz": { var rz = { raiz: pz(sinPar(x.a)) }; if (x.n !== 2) rz.indice = String(x.n); return [rz]; }
         case "abs": return ["|"].concat(pz(sinPar(x.a)), ["|"]);
         case "log": return [textoBaseLog(x.base), "("].concat(pz(sinPar(x.a)), [")"]);
         case "exp": {
           var e2 = aSuper(textoPlano(pz(sinPar(x.a))));
-          return e2 !== null ? ["e" + e2] : ["e^(" + textoPlano(pz(sinPar(x.a))) + ")"];
+          return e2 !== null ? ["e" + e2] : ["e", { sup: pz(sinPar(x.a)) }];
         }
       }
       return ["?"];
@@ -752,6 +768,7 @@
     return P.map(function (p) {
       if (typeof p === "string") return p;
       if (p.raiz) return textoRaiz(p, textoPlano(p.raiz));
+      if (p.sup) return "^(" + textoPlano(p.sup) + ")";
       if (!p.frac) return vTexto(p);
       return textoPlano(p.frac[0]) + "/" + textoPlano(p.frac[1]);
     }).join("");
@@ -1702,11 +1719,12 @@
   function analizar(texto, opciones) {
     opciones = opciones || {};
     try {
-      var L = leer(texto), vari = L.vari, S = familiaDe(L.arbol, vari);
+      // opciones.arbol, vari, conj: una formula ya armada y su dominio (operar)
+      var L = opciones.arbol ? { arbol: opciones.arbol, vari: opciones.vari, nombre: opciones.nombre || null } : leer(texto), vari = L.vari, S = familiaDe(L.arbol, vari);
       var F = S.F, Fm = S.Fm, huecos = S.huecos, original = S.original, datos = S.datos;
 
       var restr = leerConjunto(opciones.dominio, vari), codom = leerConjunto(opciones.codominio, vari) || REALES;
-      var domNat = S.dom, dom = restr ? interConj(domNat, restr) : domNat;
+      var domNat = S.dom, dom = opciones.conj ? interConj(domNat, opciones.conj) : restr ? interConj(domNat, restr) : domNat;
       if (!dom.length) errar("El dominio queda vacío: la restricción no tiene puntos donde f esté definida");
       if (restr && !subconj(restr, domNat)) {
         F.avisos = ["La restricción tiene puntos fuera del dominio natural: se usa la intersección"];
@@ -1795,7 +1813,7 @@
       var Lx = rangoGrafico(F, dom, c0, huecos);
       var porTramos = L.arbol.k === "tramos", ramas = F.ramas ? ramasDe(F, dom, piezas, vari) : null;
       return {
-        familia: F.familia, nombre: L.nombre, vari: vari,
+        familia: F.familia, nombre: L.nombre, vari: vari, arbol: L.arbol, S: S,
         // ramas: los tramos (o los casos del valor absoluto), cada uno con su
         // formula, su condicion (cond) y sus datos; porTramos: se escribio asi
         porTramos: porTramos, ramas: ramas,
@@ -2116,8 +2134,644 @@
     return { xMin: a, xMax: b, yMin: Math.floor(lo - pad), yMax: Math.ceil(hi + pad), asintotas: asin };
   }
 
+  // ===================================================== OPERACIONES CON FUNCIONES
+  // operar(filas, texto): filas = [{ nombre, texto, dominio }]; en el texto, una
+  // operacion por renglon (o separadas con «;»):
+  //   f(2), (f ∘ g)(2), 3f(−1) + 5h(2)   cuentas con valores      → tipo "valor"
+  //   f ∘ g, f(g(x))                     compuesta y su dominio   → tipo "comp"
+  //   2f(x) + g(x), f(−x), f(x)/g(x)     cuentas con formulas     → tipo "formula"
+  //   f⁻¹                                inversa y verificacion   → tipo "inversa"
+  //   f⁻¹(3), f⁻¹({4, 5}), f(x) = 11     preimagen                → tipo "preimagen"
+  // Los desarrollos son listas de renglones en piezas (ver textoPiezas).
+  function num(q) { // numero como nodo (los negativos se escriben entre parentesis)
+    return q.n < 0 ? { k: "val", q: q } : { k: "num", q: q };
+  }
+  function cambiarX(n, por) {
+    if (n.k === "x") return por;
+    var c = Object.assign({}, n);
+    if (n.a && n.a.k) c.a = cambiarX(n.a, por);
+    if (n.b && n.b.k) c.b = cambiarX(n.b, por);
+    return c;
+  }
+  function sinParN(n) { return n.k === "par" ? sinParN(n.a) : n; }
+  // piezas de la formula F(x) de una forma, simplificada (null: no hay otra)
+  function piezasForma(Fm, vari) {
+    if (!Fm) return null;
+    if (Fm.t === "rac") {
+      // coeficientes fraccionarios: un solo denominador, (−x + 3)/4
+      var m = Fm.num.reduce(function (a, c) { return a * c.d / mcd(a, c.d); }, 1);
+      if (pGrado(Fm.den) === 0 && m > 1 && pGrado(Fm.num) > 0) return [{ frac: [[textoPoli(pEsc(Fm.num, Q(m)), vari)], [String(m)]] }];
+      return piezasArbol(leerFormula(textoRac(Fm, vari)).arbol, vari);
+    }
+    if (Fm.t !== "raiz") return null;
+    var rz = { raiz: piezasForma(Fm.g, vari) }, k = qAbs(Fm.k), P;
+    if (Fm.n !== 2) rz.indice = String(Fm.n);
+    if (Fm.inv) P = [{ frac: [[String(k.n)], k.d === 1 ? [rz] : [k.d + "", rz]] }];
+    else P = k.n === 1 && k.d === 1 ? [rz] : k.d === 1 ? [String(k.n), rz] : [{ frac: [[String(k.n)], [String(k.d)]] }, rz];
+    if (Fm.k.n < 0) P.unshift("−");
+    if (!qCero(Fm.v)) P.push((Fm.v.n < 0 ? " − " : " + ") + qTexto(qAbs(Fm.v)));
+    return P;
+  }
+
+  // ---- evaluar paso a paso: cada renglon resuelve todo lo que ya se puede
+  function pasosValor(arbol) {
+    var R = [piezasArbol(arbol, "x")], guarda = 0;
+    function valorDe(n) { n = sinParN(n); return n.k === "num" || n.k === "val" ? n.q : n.k === "neg" && sinParN(n.a).k === "num" ? qNeg(sinParN(n.a).q) : null; }
+    var exacto = true;
+    function reducir(n) {
+      n = sinParN(n);
+      if (!n.a || valorDe(n)) return n;
+      var a = valorDe(n.a), b = n.b ? valorDe(n.b) : null, r = null;
+      if (a && (!n.b || b)) {
+        if (n.k === "suma") r = qSum(a, b);
+        else if (n.k === "resta") r = qRes(a, b);
+        else if (n.k === "mul") r = qMul(a, b);
+        else if (n.k === "div") r = qDiv(a, b);
+        else if (n.k === "neg") r = qNeg(a);
+        else if (n.k === "abs") r = qAbs(a);
+        else if (n.k === "pot" && qEntero(b) && Math.abs(b.n) < 30) r = qPot(a, b.n);
+        else {
+          var v = n.k === "pot" ? (a.n > 0 ? potencia(a, b) : null) : n.k === "raiz" ? (a.n >= 0 || n.n % 2 ? raizN(V(a), n.n) : null)
+            : n.k === "log" ? (a.n > 0 ? logaritmo(n.base, a) : null) : null;
+          if (v && v.q) r = v.q;
+        }
+        if (!r) { exacto = false; return n; }
+        return num(r);
+      }
+      var c = Object.assign({}, n);
+      c.a = reducir(n.a);
+      if (n.b) c.b = reducir(n.b);
+      return c;
+    }
+    var n = arbol;
+    while (!valorDe(n) && guarda++ < 20) {
+      var antes = textoPlano(piezasArbol(n, "x"));
+      n = reducir(n);
+      var P = piezasArbol(n, "x");
+      if (textoPlano(P) === antes) { if (!valorDe(n)) exacto = false; break; }
+      R.push(P);
+    }
+    var v = valorDe(n);
+    return { pasos: R, valor: exacto && v ? V(v) : null };
+  }
+
+  // ---- formulas: sacar parentesis y multiplicar, termino por termino
+  function desarrollar(arbol, vari) {
+    var T = [];
+    (function ver(n, sg) {
+      n = sinParN(n);
+      if (n.k === "suma") { ver(n.a, sg); ver(n.b, sg); return; }
+      if (n.k === "resta") { ver(n.a, sg); ver(n.b, -sg); return; }
+      if (n.k === "neg") { ver(n.a, -sg); return; }
+      var F = null, antes = condiciones;
+      condiciones = [];
+      if (n.k !== "raiz" && n.k !== "abs") {
+        try { F = forma(n); } catch (e) { if (!e.msjAnalisis) throw e; }
+      }
+      condiciones = antes;
+      if (!F || F.t !== "rac" || pGrado(F.den) > 0) { T.push({ sg: sg, P: piezasArbol(n, vari) }); return; }
+      var P = pEsc(F.num, qDiv(Q(sg), F.den[0]));
+      for (var g = P.length - 1; g >= 0; g--) if (!qCero(P[g]))
+        T.push({ sg: qSigno(P[g]), P: [textoPoli(P.map(function (c, i) { return i === g ? qAbs(c) : Q(0); }), vari)] });
+    })(arbol, 1);
+    var R = [];
+    T.forEach(function (t, i) { R = R.concat([i ? (t.sg < 0 ? " − " : " + ") : t.sg < 0 ? "−" : ""], t.P); });
+    return R.filter(function (p) { return p !== ""; });
+  }
+  // renglones de la cuenta con formulas: reemplazada, desarrollada, simplificada
+  function pasosFormula(arbol, vari, S) {
+    var R = [piezasArbol(arbol, vari)], nota = [null];
+    function poner(P, t) {
+      if (!P || !P.length) return;
+      var u = textoPlano(P).replace(/[\s()·]/g, "");
+      if (R.some(function (q) { return textoPlano(q).replace(/[\s()·]/g, "") === u; })) return;
+      R.push(P); nota.push(t);
+    }
+    if (arbol.k === "tramos") return null;
+    var fin = S && piezasForma(S.Fm, vari);
+    if (!fin && S && S.F.ramas) fin = null;
+    var des = desarrollar(arbol, vari);
+    var especial = S && S.condicionada ? "La potencia cancela la raíz (solo vale en el dominio)" : S && S.huecos.length ? "Simplificar (vale en el dominio)" : null;
+    var igual = fin && textoPlano(fin).replace(/[\s()·]/g, "") === textoPlano(des).replace(/[\s()·]/g, "");
+    if ((fin || !S) && !(igual && especial)) poner(des, "Hacer los productos y quitar los paréntesis");
+    poner(fin, especial || (R.length > 1 ? "Sumar los términos semejantes" : "Operar"));
+    return R.map(function (P, i) { return { P: P, nota: nota[i] }; });
+  }
+
+  // ---- preimagen exacta de un conjunto B: tramo por tramo de monotonia
+  function preimagenConj(R, B) {
+    var r = [];
+    R.piezas.forEach(function (p) {
+      interConj(p.img, B).forEach(function (K) {
+        if (p.dir === 0) { r.push(p.I); return; }
+        var M = p.img[0];
+        function x(y, cual) { // el x del extremo y (cual: "a" de abajo o "b" de arriba)
+          var lado = (cual === "a") === p.dir > 0 ? "a" : "b", cer = cual === "a" ? "ca" : "cb";
+          if (!y || (M[cual] && vIgual(y, M[cual]) && !(K[cer] && !M[cer]))) return { v: p.I[lado], c: !!(p.I[lado] && y && K[cer]) };
+          return { v: unaPreimagen(R, p, y), c: K[cer] };
+        }
+        var lo = x(K.a, "a"), hi = x(K.b, "b");
+        if (p.dir < 0) { var t = lo; lo = hi; hi = t; }
+        r.push(iv(lo.v, hi.v, lo.c, hi.c));
+      });
+    });
+    return normalizar(r);
+  }
+  function formaEn(R, p) {
+    var S = p.rama ? p.rama.S : R.S;
+    while (S && S.F.ramas) { // valor absoluto dentro de un tramo
+      var q = S.F.ramaDe(muestraV(p.I));
+      S = q && q.S;
+    }
+    return S && S.Fm;
+  }
+  function muestraV(I) { return esPunto(I) ? I.a : { n: muestra(I) }; }
+  function unaPreimagen(R, p, y) {
+    var Fm = formaEn(R, p);
+    if (y.q && Fm) {
+      var c = preimagenes(Fm, y.q).filter(function (v) { return contiene(iv(p.I.a, p.I.b, true, true), v); })[0];
+      if (c) return c;
+    }
+    // sin valor exacto: biseccion
+    var m = muestra(p.I), a = p.I.a ? p.I.a.n : null, b = p.I.b ? p.I.b.n : null, f = R.S.F.f, k;
+    if (esPunto(p.I)) return p.I.a;
+    if (a === null) for (a = m - 1, k = 0; k < 60 && (f(a) - y.n) * p.dir > 0; k++) a = m - (m - a) * 2;
+    if (b === null) for (b = m + 1, k = 0; k < 60 && (f(b) - y.n) * p.dir < 0; k++) b = m + (b - m) * 2;
+    for (k = 0; k < 200; k++) { var c0 = (a + b) / 2; if ((f(c0) - y.n) * p.dir > 0) b = c0; else a = c0; }
+    return aprox((a + b) / 2);
+  }
+
+  // ---- compuesta F ∘ G (cada una { arbol, R }): el arbol, con sus tramos
+  function ramasArbol(X) { return X.arbol.k === "tramos" ? X.arbol.ramas : [{ arbol: X.arbol, conj: REALES }]; }
+  function componer(F, G) {
+    var ramas = [];
+    var dom = preimagenConj(G.R, F.R.dom);
+    if (F.arbol.k !== "tramos" && G.arbol.k !== "tramos") return { arbol: cambiarX(F.arbol, { k: "par", a: G.arbol }), dom: dom };
+    ramasArbol(G).forEach(function (g) {
+      ramasArbol(F).forEach(function (f) {
+        var C = interConj(interConj(dom, g.conj), preimagenConj(G.R, f.conj));
+        if (C.length) ramas.push({ arbol: cambiarX(f.arbol, { k: "par", a: g.arbol }), conj: C });
+      });
+    });
+    return { arbol: ramas.length === 1 ? ramas[0].arbol : { k: "tramos", ramas: ramas }, dom: dom };
+  }
+  function funcionDe(arbol, vari, dom, nombre) {
+    if (!dom.length) return null;
+    var R = analizar("", { arbol: arbol, vari: vari, nombre: nombre, conj: dom });
+    return R.error ? { error: R.error } : R;
+  }
+
+  // ---- la funcion como cadena de pasos (los mismos que usan las
+  // demostraciones del dibujo) y cada paso aplicado o deshecho en un arbol
+  function cadenaDe(D) {
+    function poli(G) {
+      var P = G.P, g = P.length - 1;
+      if (g === 1) return [{ t: "mul", q: P[1] }, { t: "sum", q: P[0] }];
+      if (g === 2) return [{ t: "sum", q: qNeg(G.h) }, { t: "sq" }, { t: "mul", q: P[2] }, { t: "sum", q: G.k }];
+      if (g >= 3 && g <= 9 && P.slice(1, g).every(qCero)) return [{ t: "pot", n: g }, { t: "mul", q: P[g] }, { t: "sum", q: P[0] }];
+      return null;
+    }
+    function homo(G) { return [{ t: "sum", q: qNeg(G.h) }, { t: "inv", K: G.K }, { t: "sum", q: G.yh }]; }
+    var r = null;
+    if (D.tipo === "poli") r = poli(D);
+    else if (D.tipo === "racG" && pGrado(D.D) === 0) r = poli({ P: D.N });
+    else if (D.tipo === "homo") r = homo(D);
+    else if (D.tipo === "exp" || D.tipo === "log")
+      r = [{ t: "mul", q: D.al }, { t: "sum", q: D.be }, { t: D.tipo, b: D.b }, { t: "mul", q: D.k }, { t: "sum", q: D.v }];
+    else if (D.tipo === "raiz") {
+      r = D.g.tipo === "homo" ? homo(D.g) : D.g.tipo === "poli" || D.g.tipo === "racG" ? (D.g.D && pGrado(D.g.D) > 0 ? null : poli(D.g.P ? D.g : { P: D.g.N })) : null;
+      if (r) r = r.concat([{ t: "raiz", n: D.n }, D.inv ? { t: "inv", K: D.k } : { t: "mul", q: D.k }, { t: "sum", q: D.v }]);
+    }
+    return r && r.filter(function (p) { return !(p.t === "sum" && qCero(p.q)) && !(p.t === "mul" && p.q.n === 1 && p.q.d === 1); });
+  }
+  function porQ(q, t) {
+    var a = qAbs(q), r = a.n === 1 && a.d === 1 ? t : a.n === 1 ? { k: "div", a: t, b: num(Q(a.d)) }
+      : a.d === 1 ? { k: "mul", a: q.n < 0 ? { k: "neg", a: num(a) } : num(a), b: t } : { k: "div", a: { k: "mul", a: num(Q(a.n)), b: t }, b: num(Q(a.d)) };
+    return q.n < 0 && !(a.d === 1 && a.n !== 1) ? { k: "neg", a: r } : r;
+  }
+  function masQ(q, t) { return q.n < 0 ? { k: "resta", a: t, b: num(qAbs(q)) } : { k: "suma", a: t, b: num(q) }; }
+  function inversoQ(K, t) {
+    var r = { k: "div", a: num(Q(Math.abs(K.n))), b: K.d === 1 ? t : { k: "mul", a: num(Q(K.d)), b: t } };
+    return K.n < 0 ? { k: "neg", a: r } : r;
+  }
+  function baseN(b) { return b === "e" ? { k: "e" } : num(b); }
+  function aplicar(p, t) {
+    t = { k: "par", a: t };
+    return p.t === "sum" ? masQ(p.q, t) : p.t === "mul" ? porQ(p.q, t) : p.t === "sq" ? { k: "pot", a: t, b: num(Q(2)) }
+      : p.t === "pot" ? { k: "pot", a: t, b: num(Q(p.n)) } : p.t === "raiz" ? { k: "raiz", n: p.n, a: t }
+        : p.t === "exp" ? { k: "pot", a: baseN(p.b), b: t } : p.t === "log" ? { k: "log", base: p.b, a: t } : inversoQ(p.K, t);
+  }
+  // lado: de que lado de h queda x al deshacer un cuadrado (−1: la raiz negativa)
+  function deshacer(p, t, lado) {
+    t = { k: "par", a: t };
+    if (p.t === "sum") return masQ(qNeg(p.q), t);
+    if (p.t === "mul") return porQ(qDiv(Q(1), p.q), t);
+    if (p.t === "sq") { var r = { k: "raiz", n: 2, a: t }; return lado < 0 ? { k: "neg", a: r } : r; }
+    return p.t === "pot" ? { k: "raiz", n: p.n, a: t } : p.t === "raiz" ? { k: "pot", a: t, b: num(Q(p.n)) }
+      : p.t === "exp" ? { k: "log", base: p.b, a: t } : p.t === "log" ? { k: "pot", a: baseN(p.b), b: t } : inversoQ(p.K, t);
+  }
+  var X = { k: "x" };
+  function notaCancela(p, lado) {
+    return p.t === "sum" ? "Cancelar " + (p.q.n < 0 ? "−" : "+") + qTexto(qAbs(p.q)) + " y " + (p.q.n < 0 ? "+" : "−") + qTexto(qAbs(p.q))
+      : p.t === "mul" ? "Simplificar el factor " + qTexto(p.q)
+        : p.t === "inv" ? "Simplificar la división"
+          : p.t === "exp" || p.t === "log" ? "El logaritmo y la potencia de la misma base se cancelan"
+            : lado ? "√(a²) = |a|, y en el dominio es " + (lado < 0 ? "−a" : "a") : "La raíz y la potencia se cancelan";
+  }
+
+  // la inversa de una funcion (o de un tramo): { pasos, arbol, ida, vuelta } o null
+  function inversaCadena(datos, dom) {
+    var P = cadenaDe(datos), lado = 0;
+    if (!P) return null;
+    if (P.some(function (p) { return p.t === "sq"; })) {
+      var h = datos.h;
+      if (dom.every(function (I) { return I.a && I.a.n >= qVal(h) - 1e-12; })) lado = 1;
+      else if (dom.every(function (I) { return I.b && I.b.n <= qVal(h) + 1e-12; })) lado = -1;
+      else return null;
+    }
+    // una raiz par es ≥ 0: su cuadrado deshecho es ella misma
+    var n = P.length, inv = [X], i;
+    for (i = n; i > 0; i--) inv.push(deshacer(P[i - 1], inv[inv.length - 1], lado)); // inv[j]: deshechos los ultimos j
+    var dir = [X];
+    P.forEach(function (p) { dir.push(aplicar(p, dir[dir.length - 1])); }); // dir[j]: aplicados los primeros j
+    function pinta(t) { return piezasArbol(t, "x"); }
+    function notaPar(p, vuelta) { return p.t === "sq" && vuelta ? lado : p.t === "raiz" && p.n === 2 && !vuelta ? 1 : 0; }
+    var ida = [{ P: pinta(P.reduce(function (t, p) { return aplicar(p, t); }, inv[n])) }], vuelta = [];
+    for (i = 1; i <= n; i++)
+      ida.push({ P: pinta(P.slice(i).reduce(function (t, p) { return aplicar(p, t); }, inv[n - i])), nota: notaCancela(P[i - 1], notaPar(P[i - 1], false)) });
+    function atras(t, j) { for (; j > 0; j--) t = deshacer(P[j - 1], t, lado); return t; }
+    vuelta.push({ P: pinta(atras(dir[n], n)) });
+    for (i = n - 1; i >= 0; i--) vuelta.push({ P: pinta(atras(dir[i], i)), nota: notaCancela(P[i], notaPar(P[i], true)) });
+    return { pasos: P, lado: lado, arbol: inv[n], ida: ida, vuelta: vuelta, canonica: dir[n] };
+  }
+
+  // Deshace los pasos P de f(letra) = r, del ultimo al primero, con una operacion por
+  // renglon en los dos miembros. r: arbol del otro miembro; vals: lo que vale ese
+  // miembro despues de deshacer cada paso (ecuacion con numeros) o null (inversa).
+  // lado: de que lado del vertice esta el dominio (0: quedan las dos raices, |…|).
+  // Devuelve renglones { a, b, nota, t } (a = b, en piezas; t: tipo de paso).
+  function filasDeshacer(P, letra, r, vals, lado) {
+    var R = [], dir = [X], SI = "Simplificar";
+    P.forEach(function (p) { dir.push(aplicar(p, dir[dir.length - 1])); });
+    function valN(v) { return v.q ? num(v.q) : { k: "vv", v: v }; }
+    function pone(a, b, nota, t) { R.push({ a: piezasArbol(a, letra), b: piezasArbol(b, "x"), nota: nota, t: t }); }
+    for (var i = P.length; i > 0; i--) {
+      var p = P[i - 1], a = dir[i - 1], A = { k: "par", a: dir[i] }, B = { k: "par", a: r };
+      var par = p.t === "sq" || (p.t === "pot" && p.n % 2 === 0);
+      var sig = vals ? (vals[P.length - i] && valN(vals[P.length - i])) : deshacer(p, r, lado || 1);
+      if (!sig) break;
+      if (p.t === "sum") {
+        pone(masQ(qNeg(p.q), A), masQ(qNeg(p.q), B), (p.q.n > 0 ? "Restar " : "Sumar ") + qTexto(qAbs(p.q)) + " en los dos miembros", "sum");
+        pone(a, sig, SI, "");
+      } else if (p.t === "mul") {
+        var inv = qDiv(Q(1), p.q);
+        if (p.q.d === 1 && p.q.n !== -1) pone({ k: "div", a: A, b: num(p.q) }, { k: "div", a: B, b: num(p.q) }, "Dividir por " + qTexto(p.q) + " en los dos miembros", "mul");
+        else pone({ k: "mul", a: num(inv), b: A }, { k: "mul", a: num(inv), b: B }, "Multiplicar por " + (inv.n < 0 && inv.d > 1 ? "(" + qTexto(inv) + ")" : qTexto(inv)) + " en los dos miembros", "mul");
+        pone(a, sig, SI, "");
+      } else if (p.t === "inv") {
+        // K/A = r: multiplicar por A y dividir por r
+        var K = num(p.K);
+        pone(K, vals && r.q && r.q.n === r.q.d ? cambiarX(a, { k: "letra", t: letra }) : { k: "mul", a: B, b: { k: "par", a: cambiarX(a, { k: "letra", t: letra }) } }, "Multiplicar por " + textoPlano(piezasArbol(a, letra)) + " en los dos miembros (no es 0)", "mul");
+        if (!(vals && r.q && r.q.n === r.q.d)) pone({ k: "div", a: K, b: cambiarX(B, { k: "letra", t: "x" }) }, cambiarX(a, { k: "letra", t: letra }), "Dividir por " + textoPlano(piezasArbol(r, "x")) + " en los dos miembros" + (vals ? "" : " (no es 0)"), "mul");
+        R[R.length - 1].vuelta = true;
+        pone(a, sig, vals ? SI : "Intercambiar los miembros", "");
+        if (vals && textoPlano(R[R.length - 1].b) === textoPlano(R[R.length - 2].a)) R[R.length - 1].nota = "Intercambiar los miembros";
+      } else {
+        var nom = par ? (p.t === "sq" || p.n === 2 ? "Raíz cuadrada" : "Raíz de índice " + p.n) : p.t === "pot" ? (p.n === 3 ? "Raíz cúbica" : "Raíz de índice " + p.n)
+          : p.t === "raiz" ? (p.n === 2 ? "Elevar al cuadrado" : p.n === 3 ? "Elevar al cubo" : "Elevar a la " + p.n)
+            : p.t === "exp" ? "Aplicar " + textoBaseLog(p.b) : "Elevar: potencias de base " + textoBaseN(p.b);
+        var da = deshacer(p, dir[i], 1), db = deshacer(p, r, 1);
+        pone(da, db, nom + " en los dos miembros", p.t === "exp" || p.t === "log" ? "log" : "mul");
+        if (par) {
+          pone({ k: "abs", a: { k: "par", a: a } }, vals ? sig : db, "La raíz de una potencia par es el valor absoluto", "");
+          if (!vals && lado < 0) {
+            pone({ k: "neg", a: { k: "par", a: a } }, db, "En el dominio de f, " + textoPlano(piezasArbol(a, letra)) + " ≤ 0", "cond");
+            pone(a, sig, "Multiplicar por −1 en los dos miembros", "mul");
+          } else if (!vals) pone(a, sig, "En el dominio de f, " + textoPlano(piezasArbol(a, letra)) + " ≥ 0", "cond");
+        } else pone(a, sig, p.t === "exp" || p.t === "log" ? "El logaritmo y la potencia de la misma base se cancelan" : "La raíz y la potencia se cancelan", p.t === "exp" || p.t === "log" ? "log" : "");
+      }
+      r = sig;
+    }
+    return R;
+  }
+  function sinEspacios(P) { return textoPlano(P).replace(/[()\s·]/g, ""); }
+
+  // Ecuacion f(x) = y en una funcion sin tramos: como se resuelve.
+  //   { modo: "cadena", pasos, valores: [valor despues de deshacer...], imposible }
+  //   { modo: "cuadratica", ... } | { modo: "raices", ... } | { modo: "constante" }
+  function ecuacion(S, y, vari) {
+    var Fm = S.Fm, D = S.datos;
+    var sol = preimagenesSeguras(Fm, y);
+    if (sol === "todos" || (Fm.t === "rac" && esConst(Fm))) return { modo: "constante", soluciones: sol === "todos" ? "todos" : [] };
+    var P = cadenaDe(D), conCuad = P && P.some(function (p) { return p.t === "sq"; });
+    if (P && (!conCuad || (D.tipo === "poli" && qCero(D.h)))) {
+      var dir = [X], vals = [], mal = null, yy = y;
+      P.forEach(function (p) { dir.push(aplicar(p, dir[dir.length - 1])); });
+      for (var i = P.length; i > 0; i--) {
+        var p = P[i - 1], w = vals.length ? vals[vals.length - 1] : V(y);
+        if (p.t === "exp" && w.n <= 0) mal = "una potencia de base positiva es siempre > 0";
+        else if (p.t === "sq" && w.n < 0) mal = "un cuadrado nunca es negativo";
+        else if (p.t === "pot" && p.n % 2 === 0 && w.n < 0) mal = "una potencia par nunca es negativa";
+        else if (p.t === "raiz" && p.n % 2 === 0 && w.n < 0) mal = "una raíz de índice par nunca es negativa";
+        else if (p.t === "inv" && Math.abs(w.n) < 1e-12) mal = "una fracción con numerador no nulo nunca es 0";
+        if (mal) break;
+        if (w.q) vals.push(p.t === "sum" ? V(qRes(w.q, p.q)) : p.t === "mul" ? V(qDiv(w.q, p.q)) : p.t === "inv" ? V(qDiv(p.K, w.q))
+          : p.t === "exp" ? logaritmo(p.b, w.q) : p.t === "log" ? potencia(p.b, w.q) : p.t === "raiz" ? V(qPot(w.q, p.n)) : raizN(w, p.t === "sq" ? 2 : p.n));
+        else if (i === 1) vals.push(sol[sol.length - 1]);
+        else {
+          var Si = familiaDe(dir[i - 1], vari);
+          vals.push(sol.length ? Si.F.valor(sol[sol.length - 1]) : V(yy));
+        }
+      }
+      var can = dir[P.length], rv = { modo: "cadena", valores: vals, imposible: mal, soluciones: sol };
+      rv.canonica = piezasArbol(can, vari);
+      rv.filas = filasDeshacer(P, vari, num(y), vals, 0);
+      // |A| = w: las dos soluciones
+      rv.doble = P.length && !mal && sol.length === 2;
+      return rv;
+    }
+    if (Fm.t !== "rac") return { modo: "raices", soluciones: sol };
+    var N = pSum(Fm.num, pNeg(pEsc(Fm.den, y))), r = { modo: "raices", P: N, polinomio: textoPoli(N, vari) + " = 0", soluciones: sol, conDen: pGrado(Fm.den) > 0 };
+    if (r.conDen) { r.num = textoPoli(Fm.num, vari); r.den = textoPoli(Fm.den, vari); }
+    if (pGrado(N) === 2) {
+      var m = N.reduce(function (a, c) { return a * c.d / mcd(a, c.d); }, 1), E = N.map(function (c) { return c.n * m / c.d; });
+      var del = E[1] * E[1] - 4 * E[2] * E[0];
+      r.modo = "cuadratica";
+      if (m !== 1) r.entero = textoPoli(E.map(function (n) { return Q(n); }), vari) + " = 0";
+      r.a = E[2]; r.b = E[1]; r.c = E[0]; r.delta = del;
+    }
+    return r;
+  }
+  function preimagenesSeguras(Fm, y) {
+    if (Fm.t === "rac" && pGrado(pSum(Fm.num, pNeg(pEsc(Fm.den, y)))) < 0) return "todos";
+    return preimagenes(Fm, y);
+  }
+
+  function leerOperacion(texto, nombres) {
+    var s = texto.trim().replace(/\s+o\s+/g, " ∘ ").replace(/[°○◦]/g, "∘").replace(/\^\s*\(?\s*[-−–]\s*1\s*\)?/g, "⁻¹");
+    var N = nombres.slice().sort(function (a, b) { return b.length - a.length; }).map(function (n) { return n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }).join("|");
+    var C = "(?:" + N + ")(?:\\s*∘\\s*(?:" + N + "))*", m;
+    function lista(t) { return t.split("∘").map(function (x) { return x.trim(); }); }
+    if ((m = new RegExp("^\\(?\\s*(" + C + ")\\s*\\)?\\s*⁻¹\\s*(?:\\(\\s*[a-z]\\s*\\))?$").exec(s))) return { tipo: "inversa", nombres: lista(m[1]) };
+    if ((m = new RegExp("^\\(?\\s*(" + C + ")\\s*\\)?\\s*⁻¹\\s*(.+)$").exec(s))) {
+      var t = m[2].trim(), dentro = /^\((.*)\)$/.exec(t), B = null;
+      // f⁻¹((0, 4]), f⁻¹([0, 1)), f⁻¹({4, 5}), f⁻¹(3), f⁻¹[0, 1]
+      if (dentro && leerNumero(dentro[1])) B = [punto(V(leerNumero(dentro[1])))];
+      else {
+        try { B = leerConjunto(dentro ? dentro[1].replace(/\]\s*(?=[-−\d])/, function (x) { return x; }) : t, "y"); } catch (e) {
+          if (!dentro || !e.msjAnalisis) throw e;
+          B = leerConjunto(t, "y"); // f⁻¹(0, 4]
+        }
+      }
+      if (!B) errar("Falta el conjunto: f⁻¹({4, 5}) o f⁻¹((0, 4])");
+      return { tipo: "preimagen", nombres: lista(m[1]), B: B, ecuacion: B.length === 1 && esPunto(B[0]) && !/[{]/.test(t) };
+    }
+    if ((m = new RegExp("^\\(?\\s*(" + C + ")\\s*\\)?\\s*\\(\\s*([a-z])\\s*\\)\\s*=\\s*(.+)$").exec(s)) && leerNumero(m[3].trim()))
+      return { tipo: "preimagen", nombres: lista(m[1]), B: [punto(V(leerNumero(m[3].trim())))], ecuacion: true, igual: true };
+    if ((m = new RegExp("^\\(?\\s*(" + C + ")\\s*\\)?$").exec(s)) && /∘/.test(m[1])) return { tipo: "comp", nombres: lista(m[1]) };
+    if (/=/.test(s)) errar("Escribí la operación sin igualar, o una ecuación como f(x) = 11");
+    var L = leerFormula(s, N), usa = false;
+    (function ver(n) { if (n.k === "ap") usa = true; if (n.a && n.a.k) ver(n.a); if (n.b && n.b.k) ver(n.b); })(L.arbol);
+    if (!usa) errar("Usá las funciones de arriba: f(2), f ∘ g, 2f(x) + g(x), f⁻¹…");
+    if (!L.conX) return { tipo: "valor", arbol: L.arbol };
+    // f(g(x)) y (f ∘ g)(x) son la compuesta
+    var cad = [], n = sinParN(L.arbol);
+    while (n.k === "ap") { cad = cad.concat(n.nombres); n = sinParN(n.a); }
+    if (cad.length > 1 && n.k === "x") return { tipo: "comp", nombres: cad, vari: L.vari };
+    return { tipo: "formula", arbol: L.arbol, vari: L.vari };
+  }
+
+  function operar(filas, texto) {
+    var F = {}, orden = [], res = { funciones: [], ops: [], errores: [] };
+    (filas || []).forEach(function (f, i) {
+      if (!String(f.texto || "").trim()) return;
+      var R = analizar(f.texto, { dominio: f.dominio });
+      var nom = R.nombre || String(f.nombre || "").trim().replace(/\s*\(.*$/, "") || "fghpqr"[i] || "f" + i;
+      if (R.error) { res.errores.push(nom + ": " + R.error); return; }
+      if (F[nom]) { res.errores.push("Hay dos funciones con el nombre " + nom); return; }
+      F[nom] = { nombre: nom, R: R, arbol: R.arbol };
+      orden.push(nom);
+      res.funciones.push(F[nom]);
+    });
+    String(texto || "").split(/[;\n]/).forEach(function (t) {
+      if (!t.trim()) return;
+      var o;
+      try {
+        if (!orden.length) errar("Escribí antes alguna función");
+        o = leerOperacion(t, orden);
+        (o.nombres || []).forEach(existe);
+        ({ valor: opValor, comp: opComp, formula: opFormula, inversa: opInversa, preimagen: opPreimagen })[o.tipo](o);
+      } catch (e) {
+        if (!e || !e.msjAnalisis) throw e;
+        o = { error: t.trim() + ": " + e.msjAnalisis };
+        res.errores.push(o.error);
+      }
+      o.texto = t.trim();
+      res.ops.push(o);
+    });
+    return res;
+
+    function existe(n) { if (!F[n]) errar("No hay una función " + n); return F[n]; }
+    function nombreComp(L) { return L.length === 1 ? L[0] : "(" + L.join(" ∘ ") + ")"; }
+    // la funcion de una lista [f, g, h]: f ∘ (g ∘ h)
+    function funcion(L) {
+      if (L.length === 1) return existe(L[0]);
+      var G = funcion(L.slice(1)), C = componer(existe(L[0]), G), nom = nombreComp(L);
+      if (!C.dom.length) errar("La compuesta no existe: ninguna imagen de " + nombreComp(L.slice(1)) + " está en el dominio de " + L[0]);
+      var R = funcionDe(C.arbol, G.R.vari, C.dom, nom);
+      if (R.error) errar(R.error);
+      return { nombre: nom, R: R, arbol: C.arbol };
+    }
+
+    function opValor(o) {
+      // cada f(a) por separado; despues la cuenta con esos valores
+      var cuentas = [], irr = false;
+      function evalua(G, v) {
+        var ya = cuentas.filter(function (c) { return c.nombre === G.nombre && vIgual(c.x, v); })[0];
+        if (ya) return ya.valor;
+        if (!enConj(G.R.dom, v)) errar(G.nombre + "(" + vTexto(v) + ") no existe: " + vTexto(v) + " no está en Dom " + G.nombre + " = " + textoPiezas(piezasConj(G.R.dom)));
+        var rama = G.arbol.k === "tramos" ? G.arbol.ramas.filter(function (q) { return enConj(q.conj, v); })[0] : null;
+        var val = G.R.valor(v), c = { nombre: G.nombre, vari: G.R.vari, x: v, valor: val, formula: G.R.formulaCon(G.R.vari) };
+        if (rama) { c.formula = piezasArbol(rama.arbol, G.R.vari); c.cond = piezasCondicion(rama.conj, "§"); }
+        if (v.q) {
+          var P = pasosValor(cambiarX(rama ? rama.arbol : G.arbol, num(v.q)));
+          c.pasos = P.pasos;
+          if (!P.valor) c.pasos = c.pasos.concat(textoPlano(c.pasos[c.pasos.length - 1]) === vTexto(val) ? [] : [[val]]);
+        } else c.pasos = [G.R.formulaCon(v), [val]];
+        cuentas.push(c);
+        return val;
+      }
+      function ver(n, enCuenta) {
+        n = sinParN(n);
+        if (n.k === "ap") {
+          var v = valorDe(n.a);
+          for (var i = n.nombres.length - 1; i >= 0; i--) v = evalua(existe(n.nombres[i]), v);
+          return v;
+        }
+        return null;
+      }
+      function valorDe(n) { // el valor de una expresion, con las funciones calculadas
+        var t = poner(n), P = pasosValor(t);
+        if (P.valor) return P.valor;
+        if (sinParN(t).k === "vv") return sinParN(t).v;
+        irr = true;
+        return aprox(evalN(t));
+      }
+      function evalN(n) {
+        n = sinParN(n);
+        var a = n.a && evalN(n.a), b = n.b && evalN(n.b);
+        return n.k === "vv" ? n.v.n : n.q ? qVal(n.q) : n.k === "e" ? Math.E : n.k === "suma" ? a + b : n.k === "resta" ? a - b : n.k === "mul" ? a * b : n.k === "div" ? a / b
+          : n.k === "neg" ? -a : n.k === "abs" ? Math.abs(a) : n.k === "pot" ? Math.pow(a, b) : n.k === "exp" ? Math.exp(a)
+            : n.k === "raiz" ? (a < 0 ? -1 : 1) * Math.pow(Math.abs(a), 1 / n.n) : Math.log(a) / (n.base === "e" ? 1 : Math.log(qVal(n.base)));
+      }
+      function poner(n) { // las llamadas, cambiadas por su valor
+        if (n.k === "ap") { var v = ver(n); return v.q ? num(v.q) : { k: "vv", v: v }; }
+        var c = Object.assign({}, n);
+        if (n.a && n.a.k) c.a = poner(n.a);
+        if (n.b && n.b.k) c.b = poner(n.b);
+        return c;
+      }
+      var raiz = sinParN(o.arbol), t = poner(o.arbol);
+      o.expr = piezasArbol(o.arbol, "x");
+      o.cuentas = cuentas;
+      if (raiz.k === "ap") {
+        o.valor = sinParN(t).k === "vv" ? sinParN(t).v : V(sinParN(t).q);
+        // (f ∘ g)(2) = f(g(2)) = f(−9)
+        var cad = [], m = raiz;
+        while (m.k === "ap") { cad = cad.concat(m.nombres); m = sinParN(m.a); }
+        o.cadena = cad.length > 1 ? cad : null;
+        o.escrita = raiz.nombres.length > 1;
+        o.arg = piezasArbol(m, "x");
+      } else {
+        var P = pasosValor(t);
+        o.pasos = P.pasos;
+        o.valor = P.valor || aprox(evalN(t));
+        if (!P.valor) o.pasos = [P.pasos[0], [o.valor]];
+      }
+    }
+
+    function opComp(o) {
+      var L = o.nombres, G = funcion(L.slice(1)), Fo = existe(L[0]), v = G.R.vari;
+      var C = componer(Fo, G);
+      o.f = Fo; o.g = G; o.vari = v; o.nombre = nombreComp(L); o.gNombre = nombreComp(L.slice(1));
+      o.dom = C.dom; o.arbol = C.arbol;
+      o.condicion = igualConj(Fo.R.dom, REALES) ? null : piezasCondicion(Fo.R.dom, "§");
+      o.siempre = igualConj(C.dom, G.R.dom);
+      if (!C.dom.length) { o.vacia = true; return; }
+      o.porTramos = C.arbol.k === "tramos";
+      // por tramos: primero las formulas reemplazadas y despues simplificadas
+      if (o.porTramos) {
+        o.ramasCrudas = C.arbol.ramas.map(function (q) { return { formula: piezasArbol(q.arbol, v), cond: piezasCondicion(q.conj, v) }; });
+        var simp = [];
+        C.arbol.ramas.forEach(function (q) {
+          var Sq = familiaDe(q.arbol, v), P = Sq.Fm && Sq.Fm.t === "rac" && !Sq.huecos.length ? textoRac(Sq.Fm, v) : null;
+          var a = P ? leerFormula(P).arbol : q.arbol, t = textoPlano(piezasArbol(a, v));
+          var ya = simp.filter(function (z) { return z.t === t; })[0];
+          if (ya) ya.conj = normalizar(ya.conj.concat(q.conj)); else simp.push({ arbol: a, conj: q.conj, t: t });
+        });
+        C.arbol = { k: "tramos", ramas: simp };
+      }
+      var S = null;
+      try { S = familiaDe(C.arbol, v); } catch (e) { if (!e.msjAnalisis) throw e; }
+      o.pasos = pasosFormula(C.arbol, v, S);
+      if (S) { var R = funcionDe(C.arbol, v, C.dom, o.nombre); if (!R.error) o.R = R; }
+      // la formula simplificada se puede calcular en mas valores que la compuesta
+      if (S && S.Fm && S.Fm.t === "rac") {
+        var nat = familiaDeRac(S.Fm, v);
+        o.masGrande = !igualConj(quitarPuntos(nat.F.dom, nat.huecos), C.dom);
+      }
+    }
+
+    function opFormula(o) {
+      var dom = REALES, v = o.vari;
+      function poner(n) {
+        if (n.k !== "ap") {
+          var c = Object.assign({}, n);
+          if (n.a && n.a.k) c.a = poner(n.a);
+          if (n.b && n.b.k) c.b = poner(n.b);
+          return c;
+        }
+        var G = funcion(n.nombres), a = sinParN(poner(n.a)), d;
+        if (G.arbol.k === "tramos") errar("Las cuentas con una función por tramos se hacen evaluando o componiendo");
+        if (a.k === "x") d = G.R.dom;
+        else {
+          var Ra = analizar("", { arbol: a, vari: v });
+          if (Ra.error) errar(Ra.error);
+          d = preimagenConj(Ra, G.R.dom);
+        }
+        dom = interConj(dom, d);
+        return { k: "par", a: cambiarX(G.arbol, a.k === "x" ? a : { k: "par", a: a }) };
+      }
+      var arbol = poner(o.arbol), S = null;
+      o.expr = piezasArbol(o.arbol, v);
+      try { S = familiaDe(arbol, v); } catch (e) { if (!e.msjAnalisis) throw e; }
+      if (S) dom = interConj(dom, S.dom);
+      if (!S && /"k":"div"/.test(JSON.stringify(o.arbol))) errar("No se puede hallar el dominio de ese cociente");
+      o.arbolFinal = arbol;
+      o.dom = dom;
+      o.pasos = pasosFormula(arbol, v, S);
+      if (!dom.length) o.vacia = true;
+    }
+
+    function opInversa(o) {
+      var G = funcion(o.nombres), R = G.R;
+      o.f = G; o.nombre = G.nombre;
+      if (!R.inyectiva) return;
+      o.dom = R.im; o.im = R.dom;
+      var partes = R.ramas ? R.ramas.map(function (q) {
+        return { q: q, dom: q.dom, datos: q.datos, img: normalizar([].concat.apply([], q.piezas.map(function (p) { return p.img; }))) };
+      }) : [{ q: R, dom: R.dom, datos: R.datos, img: R.im }];
+      partes.forEach(function (p) {
+        p.inv = inversaCadena(p.datos, p.dom);
+        if (!p.inv) return;
+        p.enY = p.q.formulaCon("y");
+        var can = piezasArbol(p.inv.canonica, "y");
+        p.canonica = sinEspacios(can) === sinEspacios(p.enY) ? null : can;
+        p.pasos = filasDeshacer(p.inv.pasos, "y", X, null, p.inv.lado);
+      });
+      if (partes.some(function (p) { return !p.inv; })) { o.sinFormula = true; return; }
+      o.partes = partes;
+      partes.forEach(function (p) {
+        p.formula = piezasArbol(p.inv.arbol, "x");
+        var S = null;
+        try { S = familiaDe(p.inv.arbol, "x"); } catch (e) { if (!e.msjAnalisis) throw e; }
+        p.simple = S && S.Fm && S.Fm.t === "rac" ? piezasForma(S.Fm, "x") : null;
+        if (p.simple && textoPlano(p.simple).replace(/[()\s·]/g, "") === textoPlano(p.formula).replace(/[()\s·]/g, "")) p.simple = null;
+        p.js = jsArbol(p.inv.arbol);
+        p.cond = piezasCondicion(p.img, "x");
+      });
+    }
+
+    function opPreimagen(o) {
+      var G = funcion(o.nombres), R = G.R, v = R.vari;
+      o.f = G; o.nombre = G.nombre; o.vari = v;
+      o.resultado = preimagenConj(R, o.B);
+      var puntos = o.B.filter(esPunto).map(function (I) { return I.a; });
+      // con intervalos, o muchos valores, se mira la imagen de cada tramo de monotonia
+      o.soloPuntos = puntos.length === o.B.length;
+      var ramas = R.S.F.ramas ? R.ramas.map(function (q, i) { return { q: q, S: R.S.F.ramas.filter(function (r) { return piezasIguales(r, q); })[0].S }; }) : [{ q: R, S: R.S }];
+      o.ramas = ramas.map(function (r) {
+        var t = { formula: r.q.formulaCon(v), cond: r.q.cond || null, dom: r.q.dom, datos: r.S.datos, q: r.q, img: normalizar([].concat.apply([], r.q.piezas.map(function (p) { return p.img; }))) };
+        if (o.soloPuntos) t.ecuaciones = puntos.map(function (y) {
+          if (!y.q || !r.S.Fm) errar("No se puede resolver esa ecuación");
+          var e = ecuacion(r.S, y.q, v);
+          e.y = y;
+          if (e.canonica && sinEspacios(e.canonica) === sinEspacios(t.formula)) e.canonica = null;
+          e.dentro = e.soluciones === "todos" ? "todos" : e.soluciones.map(function (x) { return enConj(r.q.dom, x); });
+          return e;
+        });
+        else t.partes = r.q.piezas.map(function (p) {
+          var K = interConj(p.img, o.B);
+          return { I: p.I, dir: p.dir, img: p.img, comun: K, pre: preimagenConj({ piezas: [p], S: R.S }, o.B) };
+        });
+        return t;
+      });
+      function piezasIguales(r, q) { return q.piezas.some(function (p) { return p.rama === r; }); }
+    }
+  }
+
   var API = {
-    analizar: analizar, leerConjunto: leerConjunto, piezasConj: piezasConj, textoPiezas: textoPiezas,
+    analizar: analizar, operar: operar, piezasCondicion: piezasCondicion, leerConjunto: leerConjunto, piezasConj: piezasConj, textoPiezas: textoPiezas,
     vTexto: vTexto, qTexto: qTexto, vNeg: vNeg, vCmp: vCmp, enConj: enConj, interConj: interConj, intervalo: iv, vIgual: vIgual, puntosEn: puntosEn, V: V, Q: Q, textoPoli: textoPoli, piezasFactor: piezasFactor, textoConj: function (A) { return textoPiezas(piezasConj(A)); },
   };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
