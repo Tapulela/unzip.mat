@@ -35719,6 +35719,9 @@
     var dib = tipo === "dibujoAL", nu = tipo === "nucleoImagen", ver = tipo === "verAL" || dib, teo = tipo === "teoremaAL", mat = tipo === "matrizAL", ap = tipo === "apLineal";
     return {
       titulo: x.titulo, dibujo: "cálculo", femenino: false, clave: x.clave, enunciadoDibujado: true,
+      // en «Dibujar y transformar» se cambia f con el gráfico ya dibujado (y con trazos encima):
+      // se redibuja solo lo que cambia, el dominio queda como estaba
+      reutilizar: dib,
       defecto: Object.assign({
         enunciado: true, filas: [{ texto: x.fila, color: COLORES[0] }],
         numerar: true, detallar: true, notas: true, pivoteUno: true, separador: "punto", escalares: "griegas",
@@ -35795,6 +35798,368 @@
         ui.chk("Resultado en el color de la fila", "colorResultado");
       },
     };
+  }
+
+  // ============================ CÁLCULO: DEFINICIÓN DE LÍMITE (ε–δ)
+  // Una función, el punto a y el límite L (vacío: se calcula con valores cercanos a a).
+  // Se grafica f con las rectas x = a ± δ (azul) y y = L ± ε (rojo), sus bandas, y el
+  // tramo de la curva con 0 < |x − a| < δ pintado de verde donde |f(x) − L| < ε y de
+  // rojo donde no. Debajo, la definición con los valores, si el δ elegido sirve y el
+  // mayor δ que sirve (aproximado). ε y δ son parámetros: se cambian con los
+  // deslizadores del panel o arrastrando las manijas sobre el gráfico (ver `manijas`),
+  // y todo el dibujo se recalcula.
+  // El análisis es numérico: la función se evalúa (no se demuestra nada).
+  var COLOR_DELTA = "#1971c2", COLOR_EPS = "#e03131", COLOR_SIRVE = "#2f9e44", COLOR_NOSIRVE = "#e03131";
+  var BANDA_DELTA = "#a5d8ff", BANDA_EPS = "#ffc9c9";
+
+  // fórmula escrita como en el pizarrón -> código JavaScript (para lo que analisis.js
+  // no lee, como las trigonométricas: sen(x)/x)
+  function jsMatematico(t) {
+    var s = String(t || "").replace(/[−–]/g, "-").replace(/[·×]/g, "*").replace(/÷/g, "/")
+      .replace(/²/g, "^2").replace(/³/g, "^3").replace(/π/g, "(PI)")
+      .replace(/\bsen\b/g, "sin").replace(/\btg\b/g, "tan").replace(/\bln\b/g, "log").replace(/\blog\b(?!\()/g, "log")
+      .replace(/√/g, "sqrt").replace(/∛/g, "cbrt").replace(/\be\b/g, "(E)");
+    for (var k = 0; k < 3 && /\|[^|]+\|/.test(s); k++) s = s.replace(/\|([^|]+)\|/, "abs($1)");
+    s = s.replace(/(\d|\))\s*(?=[a-zA-Z(])/g, "$1*").replace(/\bx\s*(?=\()/g, "x*").replace(/\^/g, "**");
+    return s;
+  }
+  // los tramos numéricos de un conjunto de analisis.js
+  function tramosDeConjL(S) {
+    if (!S || !S.length || S.length === 1 && !S[0].a && !S[0].b) return null;
+    return S.map(function (I) { return { a: I.a ? I.a.n : -Infinity, b: I.b ? I.b.n : Infinity, ca: !!I.ca, cb: !!I.cb }; });
+  }
+  function textoTramosL(tramos) {
+    if (!tramos) return "";
+    var n = function (v) { return v === Infinity ? "∞" : v === -Infinity ? "−∞" : String(Number(v.toFixed(10))); };
+    return tramos.map(function (d) { return (d.ca ? "[" : "(") + n(d.a) + ", " + n(d.b) + (d.cb ? "]" : ")"); }).join(" ∪ ");
+  }
+  // { f, piezas: [{ js, tramos }], vari } o { error }
+  var cacheLimite = {};
+  function funcionLimite(texto) {
+    var t = String(texto || "").trim();
+    if (!t) return { error: "Escribí una función, por ejemplo (x² − 4)/(x − 2)" };
+    if (cacheLimite[t]) return cacheLimite[t];
+    var A = analisisAPI(), R = A ? A.analizar(t) : { error: "No se cargó el módulo de análisis (analisis.js)" }, res = null;
+    if (!R.error && (R.js || R.graficos)) {
+      var piezas = (R.graficos || [{ js: R.js, dom: null }]).map(function (g) {
+        var c = compilar(g.js);
+        return { js: g.js, f: c.f, tramos: R.graficos ? tramosDeConjL(g.dom) : null };
+      });
+      if (piezas.every(function (p) { return p.f; })) res = {
+        piezas: piezas, vari: R.vari || "x",
+        f: function (x) {
+          for (var i = 0; i < piezas.length; i++) {
+            if (!dentroDe(piezas[i].tramos, x)) continue;
+            var y;
+            try { y = Number(piezas[i].f(x)); } catch (e) { y = NaN; }
+            if (isFinite(y)) return y;
+          }
+          return NaN;
+        },
+      };
+    }
+    if (!res) {
+      // lo que analisis.js no lee (trigonométricas): directo a JavaScript
+      var js = "x => " + jsMatematico(t), c = /[a-wyzA-Z]/.test(t.replace(/sen|sin|cos|tg|tan|ln|log|sqrt|abs|PI|E\b|e\b/g, "")) ? { error: "x" } : compilar(js);
+      if (c.f) {
+        var f = c.f;
+        res = { piezas: [{ js: js, f: f, tramos: null }], vari: "x", f: function (x) { var y; try { y = Number(f(x)); } catch (e) { y = NaN; } return isFinite(y) ? y : NaN; } };
+      } else res = { error: R.error || "No se entiende la función" };
+    }
+    cacheLimite[t] = res;
+    return res;
+  }
+  // un valor "lindo": las fracciones de denominador chico se reconocen
+  function valorLindoL(v) {
+    if (!isFinite(v)) return v;
+    for (var q = 1; q <= 12; q++) {
+      var p = Math.round(v * q);
+      if (Math.abs(p / q - v) < 1e-6 * Math.max(1, Math.abs(v))) return p / q;
+    }
+    return Number(v.toFixed(6));
+  }
+  // un valor escrito: decimal si es corto (0,4; 1,25), si no fracción (1/3), si no aproximado
+  function textoValorL(v) {
+    if (Math.abs(v * 1000 - Math.round(v * 1000)) < 1e-6) return formatear(Math.round(v * 1000) / 1000);
+    for (var q = 2; q <= 12; q++) {
+      var p = Math.round(v * q);
+      if (Math.abs(p / q - v) < 1e-9 && p % q && Math.abs(v) < 100) {
+        var g = function (a, b) { return b ? g(b, a % b) : a; }, d = g(Math.abs(p), q);
+        if (q / d === q) return (p < 0 ? "−" : "") + Math.abs(p) + "/" + q;
+      }
+    }
+    return formatear(Number(v.toPrecision(6)));
+  }
+  // límite lateral numérico (s = −1: por izquierda): { v } , { inf } o { nada }
+  // Si f(a) existe y los valores van hacia él, es f(a) (√x en 0⁺: en x = 10⁻⁸ todavía vale
+  // 0,0001); si no, una fracción simple cerca del último valor, o ese valor
+  function lateralL(f, a, s) {
+    var hs = [1e-3, 1e-4, 1e-5, 1e-6, 1e-7, 1e-8], vs = hs.map(function (h) { return f(a + s * h); });
+    var u = vs[4], w = vs[5];
+    if (!isFinite(u) || !isFinite(w)) return { nada: true };
+    if (Math.abs(w) > 1e5 && Math.abs(w) > 10 * Math.abs(vs[0])) return { inf: true };
+    var paso = Math.abs(u - w);
+    if (paso > 1e-3 * Math.max(1, Math.abs(w))) return { nada: true };
+    var fa = f(a), tol = Math.max(1e-6 * Math.max(1, Math.abs(w)), 10 * paso);
+    if (isFinite(fa) && Math.abs(fa - w) <= tol) return { v: valorLindoL(fa) };
+    for (var q = 1; q <= 12; q++) {
+      var p = Math.round(w * q);
+      if (Math.abs(p / q - w) <= tol) return { v: p / q };
+    }
+    return { v: valorLindoL(w) };
+  }
+  // ¿0 < |x − a| < δ (o el lado pedido) ⇒ |f(x) − L| < ε? Se muestrea el entorno
+  function sirveDeltaL(f, a, L, eps, delta, lado) {
+    var n = 500, lados = lado === "izq" ? [-1] : lado === "der" ? [1] : [-1, 1];
+    for (var k = 0; k < lados.length; k++) {
+      for (var i = 1; i < n; i++) {
+        var y = f(a + lados[k] * delta * i / n);
+        if (isFinite(y) && Math.abs(y - L) >= eps) return false;
+      }
+      // cerca de a y cerca del borde del entorno
+      for (var j = 1; j <= 9; j++) {
+        var z = f(a + lados[k] * delta * Math.pow(10, -j)), w = f(a + lados[k] * delta * (1 - Math.pow(10, -j)));
+        if (isFinite(z) && Math.abs(z - L) >= eps || isFinite(w) && Math.abs(w - L) >= eps) return false;
+      }
+    }
+    return true;
+  }
+  // el mayor δ que sirve (hasta `tope`), por bisección; 0 si ninguno
+  function deltaMaxL(f, a, L, eps, lado, tope) {
+    if (sirveDeltaL(f, a, L, eps, tope, lado)) return tope;
+    var lo = 0, hi = tope;
+    if (!sirveDeltaL(f, a, L, eps, tope * 1e-6, lado)) return 0;
+    for (var k = 0; k < 40; k++) {
+      var m = (lo + hi) / 2;
+      if (sirveDeltaL(f, a, L, eps, m, lado)) lo = m; else hi = m;
+    }
+    return lo;
+  }
+  // paso de los deslizadores de ε y δ (según el tamaño de la ventana)
+  function pasoParamL(rango) { return pasoLindo(rango) / 50; }
+  function redondearPasoL(v, paso) { return Number((Math.round(v / paso) * paso).toFixed(10)); }
+
+  // todo lo que sale de las opciones, sin dibujar: { f, a, L, ventana, ... } o { error }
+  function datosLimite(op) {
+    var fila = (op.filas || [])[0] || {}, F = funcionLimite(fila.texto);
+    if (F.error) return { error: F.error };
+    var a = evaluar(op.a);
+    if (!isFinite(a)) return { error: "Escribí el punto a: un número, como 2, −1/2 o π" };
+    var lado = op.lado || "ambos", f = F.f, d = { F: F, f: f, a: a, lado: lado, vari: F.vari };
+    d.nombre = String(fila.nombre || "").trim().replace(/\s*\(.*$/, "") || "f";
+    d.izq = lateralL(f, a, -1); d.der = lateralL(f, a, 1);
+    var lat = lado === "izq" ? d.izq : lado === "der" ? d.der : null;
+    if (lat) d.calculado = lat.v;
+    else if (d.izq.v !== undefined && d.der.v !== undefined) {
+      if (Math.abs(d.izq.v - d.der.v) < 1e-6 * Math.max(1, Math.abs(d.izq.v))) d.calculado = d.izq.v;
+      else d.distintos = true;
+    }
+    if (String(op.L || "").trim()) {
+      d.L = evaluar(op.L);
+      if (!isFinite(d.L)) return { error: "Escribí el límite L: un número, o dejalo vacío para calcularlo" };
+      d.dado = true;
+    } else if (d.calculado !== undefined) d.L = d.calculado;
+    else if (d.distintos) d.L = d.izq.v; // para mostrar que ningún δ sirve
+    else {
+      var cual = lat || (d.izq.v === undefined ? d.izq : d.der);
+      return { error: cual.inf ? "El límite es infinito: no se analiza con ε y δ" : "No se pudo calcular el límite en a = " + textoValorL(a) + " (escribí L)" };
+    }
+    // la ventana no depende de ε ni de δ (si no, el dibujo saltaría al moverlos)
+    var x0 = evaluar(op.xMin), x1 = evaluar(op.xMax);
+    if (!(isFinite(x0) && isFinite(x1) && x0 < x1)) { x0 = a - 3; x1 = a + 3; }
+    var y0 = evaluar(op.yMin), y1 = evaluar(op.yMax);
+    if (!(isFinite(y0) && isFinite(y1) && y0 < y1)) {
+      var vs = [d.L];
+      for (var i = 0; i <= 400; i++) { var y = f(x0 + (x1 - x0) * i / 400); if (isFinite(y)) vs.push(y); }
+      vs.sort(function (p, q) { return p - q; });
+      var cut = vs.length > 50 ? Math.floor(vs.length * 0.03) : 0;
+      y0 = Math.min(vs[cut], d.L); y1 = Math.max(vs[vs.length - 1 - cut], d.L);
+      if (y1 - y0 < 1e-9) { y0 -= 1; y1 += 1; }
+      var pad = (y1 - y0) * 0.15;
+      y0 -= pad; y1 += pad;
+    }
+    d.xmin = x0; d.xmax = x1; d.ymin = y0; d.ymax = y1;
+    d.pasoDelta = pasoParamL(x1 - x0); d.pasoEps = pasoParamL(y1 - y0);
+    d.eps = Math.max(d.pasoEps, Number(op.epsilon) || d.pasoEps);
+    d.delta = Math.max(d.pasoDelta, Number(op.delta) || d.pasoDelta);
+    d.sirve = !d.distintos && sirveDeltaL(f, a, d.L, d.eps, d.delta, lado);
+    if (op.deltaMax !== false) d.dmax = d.distintos ? 0 : deltaMaxL(f, a, d.L, d.eps, lado, x1 - x0);
+    return d;
+  }
+
+  // x − a escrito con el signo que corresponde: x − 2, x + 1, x
+  function menosL(v, c) { return Math.abs(c) < 1e-12 ? v : v + (c > 0 ? " − " : " + ") + textoValorL(Math.abs(c)); }
+
+  function generarLimite(op, ox, oy, agregar) {
+    var d = datosLimite(op);
+    if (d.error) return;
+    var fuente = FUENTES[op.fuente] || FUENTES.normal, tamN = TAMANOS[op.tamNumeros] || 16, tam = TAMANOS[op.tamTexto] || 20;
+    var lhN = tamN * fuente.lh, lh = tam * fuente.lh, color = ((op.filas || [])[0] || {}).color || COLORES[0];
+    var grosor = GROSORES[op.grosor] || 2.5, a = d.a, L = d.L, eps = d.eps, delta = d.delta, lado = d.lado;
+    // el gráfico de f (ejes, cuadrícula, curva) va en una lista aparte: las bandas van debajo
+    var g = [];
+    var m = generarFunciones({
+      filas: d.F.piezas.map(function (p) { return { nombre: d.nombre, texto: p.js, color: color, puntos: "", dominio: textoTramosL(p.tramos) }; }),
+      xMin: d.xmin.toFixed(10), xMax: d.xmax.toFixed(10), yAuto: false, yMin: d.ymin.toFixed(10), yMax: d.ymax.toFixed(10),
+      tamano: op.tamano, anchoHoja: op.anchoHoja ? op.anchoHoja - 90 : 0, escalaIgual: false, tamNumeros: op.tamNumeros, fuente: op.fuente, grosor: op.grosor,
+      cuadricula: op.cuadricula, cuadrada: false, soloEnteros: false, ocultarNumeros: false,
+      referencia: false, marcarExtremos: true, titulos: false,
+    }, ox, oy, function (e) { g.push(e); return e; });
+    var W = m.W, H = m.H, xmin = m.xmin, xmax = m.xmax, ymin = m.ymin, ymax = m.ymax;
+    function X(v) { return ox + (v - xmin) / (xmax - xmin) * W; }
+    function Y(v) { return oy + H - (v - ymin) / (ymax - ymin) * H; }
+    function cx(v) { return Math.max(ox, Math.min(ox + W, X(v))); }
+    function cy(v) { return Math.max(oy, Math.min(oy + H, Y(v))); }
+    var xa = lado === "der" ? a : a - delta, xb = lado === "izq" ? a : a + delta;
+
+    // 1. el marco del gráfico (invisible): las manijas leen de acá dónde está cada valor
+    var plano = base("rectangle", { x: ox, y: oy, width: W, height: H, strokeColor: "transparent", backgroundColor: "transparent" });
+    plano.__manija = { plano: true, xmin: xmin, xmax: xmax, ymin: ymin, ymax: ymax, a: a, L: L, lado: lado,
+      pasoDelta: d.pasoDelta, pasoEps: d.pasoEps };
+    agregar(plano);
+    // 2. bandas: el entorno de a (azul) y el de L (rojo)
+    if (op.bandas) {
+      if (cx(xb) - cx(xa) > 0.5) agregar(base("rectangle", { x: cx(xa), y: oy, width: cx(xb) - cx(xa), height: H,
+        strokeColor: "transparent", backgroundColor: BANDA_DELTA, fillStyle: "solid", opacity: 35 }));
+      if (cy(L - eps) - cy(L + eps) > 0.5) agregar(base("rectangle", { x: ox, y: cy(L + eps), width: W, height: cy(L - eps) - cy(L + eps),
+        strokeColor: "transparent", backgroundColor: BANDA_EPS, fillStyle: "solid", opacity: 35 }));
+    }
+    // 3. el gráfico
+    g.forEach(agregar);
+    // 4. las guías de a y de L, y las rectas de ε y de δ
+    var guia = { strokeColor: GUIA, strokeWidth: 1.5, strokeStyle: "dashed" };
+    if (a > xmin && a < xmax) agregar(linea(X(a), oy, [[0, 0], [0, H]], guia));
+    if (L > ymin && L < ymax) agregar(linea(ox, Y(L), [[0, 0], [W, 0]], guia));
+    [L + eps, L - eps].forEach(function (v) {
+      if (v > ymin && v < ymax) agregar(linea(ox, Y(v), [[0, 0], [W, 0]], { strokeColor: COLOR_EPS, strokeWidth: 2, strokeStyle: "dashed" }));
+    });
+    [[xa, lado !== "der"], [xb, lado !== "izq"]].forEach(function (q) {
+      if (q[1] && q[0] > xmin && q[0] < xmax) agregar(linea(X(q[0]), oy, [[0, 0], [0, H]], { strokeColor: COLOR_DELTA, strokeWidth: 2, strokeStyle: "dashed" }));
+    });
+    // 5. la curva en el entorno de a: verde donde |f(x) − L| < ε, roja donde no
+    var gr = Math.max(3.5, grosor * 1.8);
+    (lado === "izq" ? [-1] : lado === "der" ? [1] : [-1, 1]).forEach(function (s) {
+      var n = Math.max(40, Math.round(W * 1.5 * delta / (xmax - xmin))), act = null, prev = null;
+      function cerrar() { if (act && act.pts.length > 1) agregar(trazo(simplificar(act.pts, 0.3), { strokeColor: act.bien ? COLOR_SIRVE : COLOR_NOSIRVE, strokeWidth: gr })); act = null; }
+      for (var i = 1; i < n; i++) {
+        var x = a + s * delta * i / n, y = d.f(x);
+        if (x < xmin || x > xmax || !isFinite(y) || y < ymin || y > ymax) { cerrar(); prev = null; continue; }
+        var p = { x: x, y: y, bien: Math.abs(y - L) < eps };
+        if (prev && Math.abs(Y(y) - Y(prev.y)) > 30) { cerrar(); prev = null; }
+        if (!act) act = { bien: p.bien, pts: [] };
+        if (prev && prev.bien !== p.bien) {
+          // donde la curva cruza y = L ± ε
+          var fuera = p.bien ? prev : p, b = fuera.y > L ? L + eps : L - eps, t = (b - prev.y) / (p.y - prev.y || 1);
+          if (!(t >= 0 && t <= 1)) t = 0.5;
+          var c = [X(prev.x + (p.x - prev.x) * t), Y(prev.y + (p.y - prev.y) * t)];
+          act.pts.push(c); cerrar();
+          act = { bien: p.bien, pts: [c] };
+        }
+        act.pts.push([X(x), Y(y)]);
+        prev = p;
+      }
+      cerrar();
+    });
+    // 6. el punto (a; L): vacío si f(a) no existe o no es L (y entonces el de f(a), lleno)
+    var fa = d.f(a), r = Math.max(4.5, grosor * 1.8), extremo = d.F.piezas.some(function (p) {
+      return (p.tramos || []).some(function (t) { return Math.abs(t.a - a) < 1e-12 || Math.abs(t.b - a) < 1e-12; });
+    });
+    var circulo = function (x, y, lleno, col) {
+      agregar(base("ellipse", { x: X(x) - r, y: Y(y) - r, width: 2 * r, height: 2 * r, strokeColor: col, strokeWidth: Math.max(1.5, grosor * 0.8),
+        backgroundColor: lleno ? col : "#ffffff", fillStyle: "solid" }));
+    };
+    if (!extremo && a > xmin && a < xmax) {
+      if (L > ymin && L < ymax && !(isFinite(fa) && Math.abs(fa - L) < 1e-9)) circulo(a, L, false, color);
+      if (isFinite(fa) && Math.abs(fa - L) >= 1e-9 && fa > ymin && fa < ymax) circulo(a, fa, true, color);
+    }
+    // 7. nombres: a − δ, a, a + δ debajo del gráfico; L + ε, L, L − ε a la derecha
+    // (debajo de los números del eje x)
+    var yEje = ymin <= 0 && ymax >= 0 ? Y(0) : ymin > 0 ? oy + H : oy;
+    var yAb = Math.max(oy + H, yEje + 8 + lhN) + 8, tN = function (s, x, y, col, al) { agregar(texto(x, y, s, tamN, fuente, col, al)); };
+    var nomA = [], wl = function (s) { return medir(s, tamN, fuente); };
+    if (lado !== "der" && xa > xmin && xa < xmax) nomA.push({ s: "a − δ", x: X(xa), c: COLOR_DELTA });
+    if (a > xmin && a < xmax) nomA.push({ s: "a", x: X(a), c: TINTA, a: true });
+    if (lado !== "izq" && xb > xmin && xb < xmax) nomA.push({ s: "a + δ", x: X(xb), c: COLOR_DELTA });
+    var apretados = nomA.some(function (q, i) { var p = nomA[i - 1]; return p && q.x - p.x < (wl(p.s) + wl(q.s)) / 2 + 8; });
+    nomA.forEach(function (q) {
+      if (!apretados) { tN(q.s, q.x, yAb, q.c, "center"); return; }
+      // muy juntos: a debajo, y los de δ hacia afuera de su recta
+      if (q.a) tN(q.s, q.x, yAb + lhN, q.c, "center");
+      else tN(q.s, q.x + (q.s === "a − δ" ? -3 : 3), yAb, q.c, q.s === "a − δ" ? "right" : "left");
+    });
+    var xDer = ox + W + 18, yEjeX = ymin <= 0 && ymax >= 0 ? Y(0) : null;
+    var nomL = [];
+    if (L + eps > ymin && L + eps < ymax) nomL.push({ s: "L + ε", y: Y(L + eps), c: COLOR_EPS, arriba: true });
+    if (L > ymin && L < ymax) nomL.push({ s: "L", y: Y(L), c: TINTA, medio: true });
+    if (L - eps > ymin && L - eps < ymax) nomL.push({ s: "L − ε", y: Y(L - eps), c: COLOR_EPS });
+    var juntosL = nomL.some(function (q, i) { var p = nomL[i - 1]; return p && q.y - p.y < lhN + 2; });
+    nomL.forEach(function (q) {
+      if (juntosL && q.medio) return; // L se lee en la guía
+      var y = juntosL ? (q.arriba ? q.y - lhN : q.y) : q.y - lhN / 2;
+      // (sin pisar la flecha y el nombre del eje x)
+      var x = yEjeX !== null && Math.abs(y + lhN / 2 - yEjeX) < lhN ? xDer + 40 : xDer;
+      tN(q.s, x, y, q.c, "left");
+    });
+
+    // 8. debajo: los valores, la definición y si el δ sirve
+    var y = yAb + lhN * (apretados ? 2 : 1) + lh * 0.9, x0 = ox, ancho = Math.max(W, 300);
+    function renglon(partes, yy, t) {
+      var x = x0, tt = t || tam;
+      partes.forEach(function (p) {
+        if (!p[0]) return;
+        agregar(texto(x, yy, p[0], tt, fuente, p[1] || TINTA, "left"));
+        x += medirExacto(p[0], tt, fuente);
+      });
+      return x - x0;
+    }
+    var vA = textoValorL(a), vL = textoValorL(L), v = d.vari;
+    renglon([["a = " + vA, TINTA], ["     L = " + vL, TINTA], ["     ε = " + formatear(eps), COLOR_EPS], ["     δ = " + formatear(delta), COLOR_DELTA]], y);
+    y += lh * 1.6;
+    var aMas = Math.abs(a) < 1e-12 ? "δ" : vA + " + δ", aMenos = Math.abs(a) < 1e-12 ? "−δ" : vA + " − δ";
+    var cond = lado === "izq" ? aMenos + " < " + v + " < " + vA : lado === "der" ? vA + " < " + v + " < " + aMas : "0 < |" + menosL(v, a) + "| < δ";
+    var fx = d.nombre + "(" + v + ")", dif = "|" + menosL(fx, L) + "| < ε";
+    if (op.definicion) {
+      // lím con el «x → a» debajo
+      var tl = Math.max(12, Math.round(tam * 0.62)), wLim = medirExacto("lím ", tam, fuente);
+      var sub = v + " → " + vA + (lado === "izq" ? "⁻" : lado === "der" ? "⁺" : "");
+      agregar(texto(x0, y, "lím", tam, fuente, TINTA, "left"));
+      agregar(texto(x0 + medirExacto("lím", tam, fuente) / 2, y + lh * 0.82, sub, tl, fuente, TINTA, "center"));
+      var dx = Math.max(wLim, medirExacto(sub, tl, fuente) + 6);
+      var izq = fx + " = " + vL + "  ⇔  ", der = "∀ε > 0  ∃δ > 0 / " + cond + " ⇒ " + dif;
+      var w1 = medirExacto(izq + der, tam, fuente);
+      agregar(texto(x0 + dx, y, w1 + dx <= ancho + 80 ? izq + der : izq.replace(/\s+$/, ""), tam, fuente, TINTA, "left"));
+      if (w1 + dx > ancho + 80) { y += lh * 1.8; agregar(texto(x0 + dx, y, der, tam, fuente, TINTA, "left")); y += lh * 1.4; }
+      else y += lh * 2.1;
+    }
+    if (op.verificacion) {
+      var conN = cond.replace("δ", formatear(delta)), difN = dif.replace("< ε", "< " + formatear(eps));
+      if (d.distintos) {
+        renglon([["Los límites laterales son distintos (" + v + " → " + vA + "⁻: " + textoValorL(d.izq.v) + "; " + v + " → " + vA + "⁺: " +
+          textoValorL(d.der.v) + "): el límite no existe", COLOR_NOSIRVE]], y);
+        y += lh * 1.3;
+      }
+      if (d.sirve) renglon([["✓ ", COLOR_SIRVE], ["Con δ = " + formatear(delta) + ": si " + conN + ", entonces " + difN, COLOR_SIRVE]], y);
+      else renglon([["✗ ", COLOR_NOSIRVE], ["Con δ = " + formatear(delta) + " no alcanza: hay " + v + " con " + conN + " y " +
+        difN.replace("< " + formatear(eps), "≥ " + formatear(eps)), COLOR_NOSIRVE]], y);
+      y += lh * 1.3;
+    }
+    if (op.deltaMax !== false && d.dmax !== undefined) {
+      var tope = xmax - xmin, txt;
+      if (!d.dmax) txt = "Para ε = " + formatear(eps) + " ningún δ sirve: el límite no es " + vL;
+      else if (d.dmax >= tope) txt = "Para ε = " + formatear(eps) + " sirve cualquier δ (al menos hasta " + formatear(tope) + ")";
+      else {
+        // una fracción de denominador chico se reconoce; si no, hacia abajo con 3 decimales
+        var dm = null;
+        for (var qd = 1; qd <= 12 && dm === null; qd++) {
+          var pd = Math.round(d.dmax * qd);
+          if (pd > 0 && Math.abs(pd / qd - d.dmax) < 1e-6 * Math.max(1, d.dmax)) dm = pd / qd;
+        }
+        var aprox = dm === null;
+        if (aprox) dm = Math.floor(d.dmax * 1000) / 1000 || Number(d.dmax.toPrecision(2));
+        txt = "Para ε = " + formatear(eps) + " sirve cualquier δ ≤ " + textoValorL(dm) + (aprox ? " (aproximado)" : "");
+      }
+      renglon([[txt, GUIA]], y, Math.max(14, Math.round(tam * 0.85)));
+    }
   }
 
   function NOMBRE_CONJ_EV(i) { return "ABCDEFGHIJKLMNPQRSTUVWXYZ"[(i || 0) % 25]; }
@@ -36021,6 +36386,66 @@
         });
         ui.seg("Texto", "tamTexto", tam);
         ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
+      },
+    },
+
+    limite: {
+      titulo: "Definición de límite",
+      dibujo: "gráfico", femenino: false,
+      clave: "pizarra-generador-limite",
+      reutilizar: true, // ε y δ se arrastran: se redibuja solo lo que cambia
+      defecto: {
+        filas: [{ nombre: "f", texto: "(x² − 4)/(x − 2)", color: COLORES[0] }],
+        a: "2", L: "", lado: "ambos", epsilon: 1, delta: 1.5, xMin: "", xMax: "", yMin: "", yMax: "",
+        bandas: true, definicion: true, verificacion: true, deltaMax: true, cuadricula: true, titulos: true,
+        tamano: "medio", tamNumeros: "S", tamTexto: "M", fuente: "normal", grosor: "normal",
+      },
+      contenido: ["filas", "a", "L", "lado", "epsilon", "delta", "xMin", "xMax", "yMin", "yMax"],
+      maxFilas: function () { return 1; },
+      agregarFila: "+ Función",
+      placeholder: "Ej: (x² − 4)/(x − 2)  ·  2x + 1  ·  sen(x)/x  ·  √x  ·  x + 1 si x < 1; x + 3 si x ≥ 1",
+      nombreFila: { porDefecto: nombrePorDefecto, titulo: "Nombre de la función: f, g, h..." },
+      simbolos: [["x²", "x²", "x al cuadrado (también x^2)"], ["−", " − ", "Resta"], ["/", "/", "Fracción: (x² − 4)/(x − 2)"],
+        ["^", "^", "Potencia: 2^x"], ["√", "√(", "Raíz cuadrada: √(x + 1)"], ["| |", "|", "Valor absoluto: |x − 2|"],
+        ["sen", "sen(", "Seno (también cos, tg)"], ["π", "π", "Pi"], ["si", " si x < 0; ", "Por tramos: x² si x < 0; x − 1 si x ≥ 0"]],
+      ayuda: "Escribí la función, el punto a y, si querés, el límite L (vacío: se calcula con valores de x cada vez más cerca de a). " +
+        "Se grafican las rectas x = a − δ y x = a + δ (azul) y y = L − ε y y = L + ε (rojo); el tramo de la curva con 0 < |x − a| < δ " +
+        "queda verde donde |f(x) − L| < ε y rojo donde no. Con el gráfico seleccionado, arrastrá las manijas azules (δ) o rojas (ε) " +
+        "que aparecen sobre él, o mové los deslizadores del panel: todo el dibujo se recalcula. Un arrastre se deshace con Ctrl+Z. " +
+        "Funciones: polinómicas, racionales ((x² − 4)/(x − 2)), con raíces, valor absoluto, exponenciales, logarítmicas, trigonométricas " +
+        "(sen(x)/x) o por tramos (x + 1 si x < 1; x + 3 si x ≥ 1). El análisis es numérico: el mayor δ que sirve es aproximado.",
+      erroresFila: function (t) { var r = funcionLimite(t); return r.error ? [r.error] : []; },
+      posicion: function (op, cx, cy) { var W = ANCHOS[op.tamano] || 800; return { x: cx - W / 2, y: cy - W * 0.4 }; },
+      generar: function (op, ox, oy, agregar) {
+        conTitulo(op.titulos && "Definición de límite", TAMANOS[op.tamTexto] || 20, FUENTES[op.fuente] || FUENTES.normal,
+          agregar, function (ag) { generarLimite(op, ox, oy, ag); });
+      },
+      opciones: function (ui, op) {
+        var tam = Object.keys(TAMANOS).map(function (k) { return [k, k]; }), d = datosLimite(op);
+        ui.arriba(function () {
+          ui.campos("Punto y límite", [
+            { clave: "a", prefijo: "a =", texto: true, ancho: 70, titulo: "El punto al que tiende x: 2, −1/2, π" },
+            { clave: "L", prefijo: "L =", texto: true, ancho: 70, titulo: "Vacío: se calcula. Escribí otro valor para ver que ningún δ sirve" },
+          ], function () { var r = datosLimite(op); return r.error && !/función/.test(r.error) ? r.error : ""; });
+          ui.seg("Tiende", "lado", [["ambos", "x → a", "Límite (los dos lados)"], ["izq", "x → a⁻", "Límite por izquierda"], ["der", "x → a⁺", "Límite por derecha"]]);
+          var rx = d.error ? 6 : d.xmax - d.xmin, ry = d.error ? 6 : d.ymax - d.ymin;
+          ui.parametro("ε (épsilon)", "epsilon", pasoParamL(ry), ry, pasoParamL(ry), COLOR_EPS);
+          ui.parametro("δ (delta)", "delta", pasoParamL(rx), rx, pasoParamL(rx), COLOR_DELTA);
+          ui.nota("Con el gráfico seleccionado también se arrastran las manijas: azules para δ y rojas para ε.");
+          ui.campos("Eje x", [{ clave: "xMin", prefijo: "de", texto: true, ancho: 60, titulo: "Vacío: de a − 3 a a + 3" }, { clave: "xMax", prefijo: "a", texto: true, ancho: 60 }]);
+          ui.campos("Eje y", [{ clave: "yMin", prefijo: "de", texto: true, ancho: 60, titulo: "Vacío: automático" }, { clave: "yMax", prefijo: "a", texto: true, ancho: 60 }]);
+        });
+        ui.chk("Sombrear los entornos", "bandas");
+        ui.chk("Escribir la definición", "definicion");
+        ui.chk("Decir si el δ sirve", "verificacion");
+        ui.chk("Escribir el mayor δ que sirve", "deltaMax");
+        ui.seg("Tamaño", "tamano", [["chico", "Chico"], ["medio", "Medio"], ["grande", "Grande"]]);
+        ui.seg("Números", "tamNumeros", tam);
+        ui.seg("Texto", "tamTexto", tam);
+        ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
+        ui.seg("Curva", "grosor", [["fino", "Fina"], ["normal", "Normal"], ["grueso", "Gruesa"]]);
+        ui.chk("Cuadrícula", "cuadricula");
+        ui.chk("Título («Definición de límite»)", "titulos");
       },
     },
 
@@ -38835,6 +39260,22 @@
       ej("Con un número adelante", "2(x − 1)(x + 3) ≤ 0", { filas: filasEj(["2(x − 1)(x + 3) ≤ 0"], ROSA) }),
       ej("Raíces irracionales", "x² + 2x − 1 > 0", { filas: filasEj(["x² + 2x − 1 > 0"], ROSA) }),
     ],
+    limite: [
+      ej("Discontinuidad evitable", "(x² − 4)/(x − 2) en a = 2: δ = 1,5 no alcanza para ε = 1",
+        { filas: filasEj([{ nombre: "f", texto: "(x² − 4)/(x − 2)" }]), a: "2", L: "", lado: "ambos", epsilon: 1, delta: 1.5, xMin: "", xMax: "", yMin: "", yMax: "" }),
+      ej("Lineal", "2x + 1 en a = 1: sirve δ ≤ ε/2",
+        { filas: filasEj([{ nombre: "f", texto: "2x + 1" }]), a: "1", L: "", lado: "ambos", epsilon: 1, delta: 0.8, xMin: "", xMax: "", yMin: "", yMax: "" }),
+      ej("Cuadrática", "x² en a = 1 con ε = 1/2: δ ≈ 0,224",
+        { filas: filasEj([{ nombre: "f", texto: "x²" }]), a: "1", L: "", lado: "ambos", epsilon: 0.5, delta: 0.4, xMin: "-1", xMax: "3", yMin: "", yMax: "" }),
+      ej("sen(x)/x", "El límite notable en a = 0",
+        { filas: filasEj([{ nombre: "f", texto: "sen(x)/x" }]), a: "0", L: "", lado: "ambos", epsilon: 0.1, delta: 1.5, xMin: "-6", xMax: "6", yMin: "", yMax: "" }),
+      ej("Salto: no existe", "x + 1 si x < 1; x + 3 si x ≥ 1 en a = 1",
+        { filas: filasEj([{ nombre: "f", texto: "x + 1 si x < 1; x + 3 si x ≥ 1" }]), a: "1", L: "", lado: "ambos", epsilon: 0.5, delta: 0.5, xMin: "", xMax: "", yMin: "", yMax: "" }),
+      ej("Límite lateral", "√x en a = 0 por derecha",
+        { filas: filasEj([{ nombre: "f", texto: "√x" }]), a: "0", L: "", lado: "der", epsilon: 0.5, delta: 0.5, xMin: "-1", xMax: "3", yMin: "", yMax: "" }),
+      ej("L equivocado", "x² en a = 2 con L = 3: ningún δ sirve",
+        { filas: filasEj([{ nombre: "f", texto: "x²" }]), a: "2", L: "3", lado: "ambos", epsilon: 0.5, delta: 0.5, xMin: "", xMax: "", yMin: "", yMax: "" }),
+    ],
     operaciones: [
       ej("Compuestas y dominio", "f = √x, g = x² − 5: g ∘ f y f ∘ g",
         { filas: filasEj([{ nombre: "f", texto: "√x" }, { nombre: "g", texto: "x² − 5" }]), operaciones: "g ∘ f; f ∘ g" }),
@@ -39667,7 +40108,7 @@
   Object.keys(EJEMPLOS).forEach(function (k) { GEN[k].ejemplos = EJEMPLOS[k]; });
 
   // orden de las pestanas del panel (la primera es la que se abre por defecto)
-  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "operaciones", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "sistemas", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "baseDim", "espVectorial", "propEspacios", "subEspacios", "apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias"];
+  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "operaciones", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "sistemas", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "baseDim", "espVectorial", "propEspacios", "subEspacios", "apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias", "limite"];
   // nombre e icono (un simbolo) de cada generador en el menu desplegable
   // panel: titulo del panel cuando no es el nombre del item (los items solos
   // en su seccion no repiten el nombre de la seccion)
@@ -39737,6 +40178,7 @@
     grafoCaminos: { nombre: "Caminos, ciclos y circuitos", icono: "a–b" },
     grafoConexo: { nombre: "Grafo conexo y camino euleriano", icono: "⟲" },
     grafoPotencias: { nombre: "Cantidad de caminos de una longitud", icono: "Aⁿ" },
+    limite: { nombre: "Definición de límite (ε–δ)", panel: "Definición de límite (ε–δ)", icono: "ε δ" },
     // no es un generador: abre el panel de hojas.js
     hojas: { nombre: "Hojas A4", icono: "A4", externo: true },
     // no es un generador: abre un archivo .json de solucion (solucionario.js)
@@ -39744,13 +40186,19 @@
   };
   // como se ordenan en el menu: los sueltos arriba (si hay) y despues las secciones,
   // con la unidad del programa de la materia a la que pertenecen
-  // Hay un menú por materia: el botón de arriba del menú cambia entre Matemática
-  // discreta y Álgebra lineal (se recuerda en localStorage). «Otros» va en los dos.
+  // Hay un menú por materia: el botón de arriba del menú pasa a la siguiente
+  // (Matemática discreta → Álgebra lineal → Cálculo → ...; se recuerda en
+  // localStorage). «Otros» va en todas.
   var MENU_OTROS = { grupo: "Otros", icono: "⋯", items: ["plantillas", "hojas", "solucion"] };
   var MATERIAS = {
     discreta: { nombre: "Matemática discreta", otra: "lineal" },
-    lineal: { nombre: "Álgebra lineal", otra: "discreta" },
+    lineal: { nombre: "Álgebra lineal", otra: "calculo" },
+    calculo: { nombre: "Cálculo", otra: "discreta" },
   };
+  var MENU_CALCULO = [
+    { grupo: "Límites", seccion: true, items: ["limite"] },
+    MENU_OTROS,
+  ];
   var MENU_LINEAL = [
     { grupo: "Matrices", seccion: true, items: ["matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales"] },
     { grupo: "Sistemas de ecuaciones", seccion: true, items: ["sistemas", "cramer"] },
@@ -39766,7 +40214,7 @@
     try { m = localStorage.getItem("pizarra-materia"); } catch (e) {}
     return MATERIAS[m] ? m : "discreta";
   }
-  function menuDeMateria(m) { return m === "lineal" ? MENU_LINEAL : MENU_ORDEN; }
+  function menuDeMateria(m) { return m === "lineal" ? MENU_LINEAL : m === "calculo" ? MENU_CALCULO : MENU_ORDEN; }
   var MENU_ORDEN = [
     { grupo: "Lógica proposicional", unidad: 1, items: ["tabla", "simpLogica", "razonamientos", "cuantificadores"] },
     { grupo: "Teoría de conjuntos", unidad: 2, items: ["conjuntos", "venn", "relaciones", "estructuras", "simpConjuntos"] },
@@ -40076,7 +40524,74 @@
   // lo reemplaza en su lugar; si no, inserta uno nuevo en el centro de la vista.
   // El primer elemento del dibujo ("ancla") guarda las opciones y su distancia
   // al origen del dibujo, para poder regenerarlo en el mismo lugar.
-  function aplicar(tipo, op, nueva) {
+  // captura: cómo entra en el historial de Ctrl+Z (por defecto, IMMEDIATELY). Mientras se
+  // arrastra un parámetro (ver `manijas` y ui.parametro), los redibujos van con NEVER y al
+  // soltar se pasa en `restaurar` el dibujo de antes del arrastre: se lo repone (NEVER) y se
+  // redibuja desde él (IMMEDIATELY), así todo el arrastre es un solo paso de Ctrl+Z. (Con
+  // EVENTUALLY, Excalidraw deshace mal un reemplazo de elementos: repone el viejo sin sacar
+  // el nuevo.)
+  // Redibujar sin tirar todo: cada elemento nuevo igual a uno viejo (salvo id, versión y
+  // semilla) se cambia por el viejo, tal cual (Excalidraw no lo vuelve a pintar ni a mandar a
+  // la sala); los que cambiaron toman el id de un viejo del mismo estilo que sobre, en orden
+  // (con una versión más y sin su `index`: Excalidraw le da uno según su lugar; si conservara
+  // el del viejo, al deshacer quedaría a la altura de aquél, por ejemplo debajo de la curva),
+  // y solo se borran los viejos que sobran. Así un arrastre no deja cientos de
+  // elementos borrados en la escena. El primero (el ancla, que guarda las opciones) va siempre
+  // con id nuevo: el panel y la mano reconocen un redibujo porque cambia el ancla.
+  // Devuelve { nuevos, siguen: ids de los viejos que siguen en la escena }
+  var SIN_FIRMA = { id: 1, seed: 1, version: 1, versionNonce: 1, updated: 1, created: 1, index: 1 };
+  function firmaElemento(e) {
+    var o = {};
+    Object.keys(e).sort().forEach(function (k) { if (!SIN_FIRMA[k] && e[k] !== undefined) o[k] = e[k]; });
+    return JSON.stringify(o);
+  }
+  function estiloElemento(e) {
+    return [e.type, e.strokeColor, e.backgroundColor, e.strokeWidth, e.strokeStyle, e.opacity, e.fontSize, e.fontFamily].join("|");
+  }
+  function reutilizar(viejos, nuevos) {
+    var porFirma = {}, porTipo = {}, usados = {}, siguen = {};
+    viejos.forEach(function (v) {
+      if (datosDe(v) && datosDe(v).eje) return; // (el ancla vieja se borra)
+      (porFirma[firmaElemento(v)] = porFirma[firmaElemento(v)] || []).push(v);
+      (porTipo[estiloElemento(v)] = porTipo[estiloElemento(v)] || []).push(v);
+    });
+    var res = nuevos.map(function (n, i) {
+      if (!i) return n;
+      var l = porFirma[firmaElemento(n)];
+      while (l && l.length && usados[l[0].id]) l.shift();
+      if (!l || !l.length) return n;
+      var v = l.shift();
+      usados[v.id] = siguen[v.id] = true;
+      return v;
+    });
+    var ahora = Date.now();
+    res = res.map(function (n, i) {
+      if (!i || siguen[n.id]) return n;
+      var l = porTipo[estiloElemento(n)];
+      while (l && l.length && usados[l[0].id]) l.shift();
+      if (!l || !l.length) return n;
+      var v = l.shift();
+      usados[v.id] = siguen[v.id] = true;
+      return Object.assign({}, n, { id: v.id, seed: v.seed, created: v.created, index: null,
+        version: v.version + 1, versionNonce: rnd(), updated: ahora });
+    });
+    return { nuevos: res, siguen: siguen };
+  }
+
+  // vuelve a poner los elementos `originales` del dibujo gid (con una versión nueva) y borra
+  // los que tiene ahora, sin pasar por el historial
+  function reponer(A, gid, originales) {
+    var porId = {}, ahora = Date.now();
+    originales.forEach(function (e) { porId[e.id] = e; });
+    var escena = A.getSceneElementsIncludingDeleted().map(function (e) {
+      var o = porId[e.id], d = datosDe(e);
+      if (o) return Object.assign({}, o, { isDeleted: false, version: Math.max(e.version, o.version) + 1, versionNonce: rnd(), updated: ahora });
+      if (!e.isDeleted && d && d.gid === gid) return Object.assign({}, e, { isDeleted: true, version: e.version + 1, versionNonce: rnd(), updated: ahora });
+      return e;
+    });
+    A.updateScene({ elements: escena, captureUpdate: "NEVER" });
+  }
+  function aplicar(tipo, op, nueva, captura, restaurar) {
     var A = api(), gen = GEN[tipo];
     if (!A || !gen) return;
     var mio = ++turno;
@@ -40084,6 +40599,7 @@
     // medir con la fuente ya cargada
     cargarFuentes(fuente.css).then(function () {
       if (mio !== turno) return;
+      if (restaurar && restaurar.length && vinculo && !nueva) reponer(A, vinculo, restaurar);
       var todos = A.getSceneElementsIncludingDeleted();
       var gid = nueva ? null : vinculo, ox, oy, viejos = [];
       var st = A.getAppState(), z = st.zoom.value;
@@ -40129,8 +40645,8 @@
       var dibujar = function (w, apretar) { nuevos = []; anchoUsado = w; generarConEnunciado(tipo, w ? Object.assign({}, op, { anchoHoja: w, notasMax: ox + w }, apretar ? { apretar: true } : {}) : op, ox, oy, function (e) {
         // pasos para animar (ver «Exportar animación»): el enunciado y, si el
         // generador los marca con nuevoPaso(), el paso de cada elemento
-        var enunciado = e.__enunciado, paso = e.__paso, junto = e.__junto, anuncia = e.__anuncia, ventana = e.__espejo;
-        delete e.__enunciado; delete e.__paso; delete e.__junto; delete e.__anuncia; delete e.__espejo;
+        var enunciado = e.__enunciado, paso = e.__paso, junto = e.__junto, anuncia = e.__anuncia, ventana = e.__espejo, manija = e.__manija;
+        delete e.__enunciado; delete e.__paso; delete e.__junto; delete e.__anuncia; delete e.__espejo; delete e.__manija;
         // regla general: las raices cuadradas se dibujan (ver expandirRaices)
         expandirRaices(e).forEach(function (p) {
           delete p.__enunciado; delete p.__paso; delete p.__junto; delete p.__anuncia;
@@ -40141,6 +40657,7 @@
           if (junto) p.customData.pizarra.junto = junto;
           if (anuncia) p.customData.pizarra.anuncia = true;
           if (ventana) p.customData.pizarra.espejo = ventana; // (ver `espejo`)
+          if (manija) p.customData.pizarra.manija = manija; // (ver `manijas`)
           nuevos.push(p);
         });
         return e;
@@ -40191,6 +40708,13 @@
         var arriba = -st.scrollY, abajo = arriba + st.height / z;
         if (b.y0 < arriba || b.y1 > abajo) vista.scrollY = -((b.y0 + b.y1) / 2 - st.height / z / 2);
       }
+      // generadores que redibujan seguido (los parámetros que se arrastran): lo que no cambió
+      // queda como estaba y lo que cambió se actualiza con el mismo id (ver reutilizar)
+      if (gen.reutilizar && !recien && viejos.length) {
+        var ru = reutilizar(viejos, nuevos);
+        nuevos = ru.nuevos;
+        resto = resto.filter(function (e) { return !ru.siguen[e.id]; });
+      }
       var sel = {};
       nuevos.forEach(function (e) { sel[e.id] = true; });
       var grupos = {};
@@ -40200,7 +40724,7 @@
       A.updateScene({
         elements: resto.concat(nuevos),
         appState: Object.assign({ selectedElementIds: sel, selectedGroupIds: grupos, editingGroupId: null }, vista),
-        captureUpdate: "IMMEDIATELY",
+        captureUpdate: captura || "IMMEDIATELY",
       });
       panel.modo();
     });
@@ -41199,6 +41723,33 @@
           d.appendChild(i); d.appendChild(v);
           destino.appendChild(d);
         },
+        // un parámetro del dibujo (ε, δ): deslizador y número. Mientras se arrastra, el
+        // dibujo seleccionado se redibuja en vivo (y todo el arrastre es un solo Ctrl+Z)
+        parametro: function (txt, clave, min, max, paso, color) {
+          etiqueta(txt);
+          var d = document.createElement("div"), r = document.createElement("input"), n = document.createElement("input");
+          d.className = "campos";
+          r.type = "range"; r.min = min; r.max = max; r.step = paso;
+          r.style.cssText = "flex:1;width:auto;min-width:120px;padding:0" + (color ? ";accent-color:" + color : "");
+          r.setAttribute("aria-label", txt);
+          n.type = "number"; n.min = min; n.step = paso; n.style.width = "72px";
+          n.setAttribute("aria-label", txt);
+          function ver(v) { r.value = v; n.value = v; }
+          function poner(v, fin) {
+            if (!(v > 0) || !isFinite(v)) return;
+            op[clave] = Number(v.toFixed(10));
+            self.parametroCambio(fin);
+          }
+          r.oninput = function () { n.value = r.value; poner(+r.value, false); };
+          // (al soltar, sin el foco: Ctrl+Z vuelve a ser de la pizarra)
+          r.onchange = function () { poner(+r.value, true); r.blur(); };
+          n.oninput = function () { if (n.value !== "") { r.value = n.value; poner(+n.value, false); } };
+          n.onchange = function () { ver(op[clave]); poner(op[clave], true); };
+          ver(op[clave]);
+          (self.parametros = self.parametros || {})[clave] = ver;
+          d.appendChild(r); d.appendChild(n);
+          destino.appendChild(d);
+        },
         // encabezado de un grupo de casillas, con "todas" y "ninguna"
         grupo: function (txt, claves) {
           var d = document.createElement("div");
@@ -41402,6 +41953,23 @@
       var self = this, tipo = this.tipo;
       clearTimeout(this.temporizador);
       if (vinculo) this.temporizador = setTimeout(function () { aplicar(tipo, self.op, false); }, 250);
+    },
+    // cambió un parámetro (ui.parametro): en vivo, hasta unas 25 veces por segundo, sin
+    // entrar en el historial; al soltar (fin), el dibujo final, que sí entra (desde el de antes
+    // del arrastre: ver `aplicar`)
+    parametroCambio: function (fin) {
+      (this.validadores || []).forEach(function (v) { v(); });
+      this.guardar();
+      var self = this, tipo = this.tipo;
+      clearTimeout(this.temporizador);
+      if (!vinculo) return;
+      var orig = this.originales && this.originales.gid === vinculo ? this.originales.els : null;
+      if (fin) { this.originales = null; aplicar(tipo, self.op, false, null, orig); return; }
+      // (el dibujo de antes del arrastre, para que todo el arrastre sea un solo Ctrl+Z)
+      if (!orig) this.originales = { gid: vinculo, els: elementosDe(vinculo, api().getSceneElements()) };
+      var falta = (this.ultimoVivo || 0) + 40 - Date.now();
+      var ir = function () { self.ultimoVivo = Date.now(); aplicar(tipo, copiar(self.op), false, "NEVER"); };
+      if (falta <= 0) ir(); else this.temporizador = setTimeout(ir, falta);
     },
 
     modo: function () {
@@ -42079,6 +42647,175 @@
         if (!g || g.ancla.id !== m.ancla) this.sacar(gid, true);
         else mano.pintar(m.lienzo, g, m.vista);
       }
+    },
+  };
+
+  // ------------------------------------------------- parámetros que se arrastran sobre el dibujo
+  // Con un dibujo de límite (ε–δ) seleccionado, aparecen manijas encima del lienzo: dos
+  // azules al pie de las rectas x = a ± δ y dos rojas a la derecha de y = L ± ε. Al
+  // arrastrarlas cambia el parámetro y se redibuja todo el dibujo (las rectas, las bandas,
+  // la curva coloreada y las cuentas). El dibujo marca su zona del gráfico con un
+  // rectángulo invisible (customData.pizarra.manija.plano) con la ventana [xmin, xmax] ×
+  // [ymin, ymax]: así no importa si se movió o se achicó. Mientras se arrastra, los
+  // redibujos van con NEVER y al soltar se redibuja desde el dibujo de antes (ver `aplicar`):
+  // un solo paso de Ctrl+Z.
+  var manijas = {
+    capa: null, arrastre: null, reloj: null, ultimo: 0,
+    PARAMS: [["delta", -1], ["delta", 1], ["epsilon", 1], ["epsilon", -1]],
+
+    iniciar: function () {
+      var self = this, css = document.createElement("style");
+      css.textContent =
+        "#pz-manijas{position:fixed;left:0;top:0;width:0;height:0;z-index:2;display:none}" +
+        "#pz-manijas>div{position:absolute;left:0;top:0;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;" +
+        "border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35);touch-action:none;user-select:none;" +
+        "color:#fff;font:600 12px/18px sans-serif;text-align:center;box-sizing:border-box}" +
+        "#pz-manijas>div[data-param=delta]{background:" + COLOR_DELTA + ";cursor:ew-resize}" +
+        "#pz-manijas>div[data-param=epsilon]{background:" + COLOR_EPS + ";cursor:ns-resize}" +
+        "#pz-manijas>div:hover,#pz-manijas>div.agarrada{transform:scale(1.2)}";
+      document.head.appendChild(css);
+      this.capa = document.createElement("div");
+      this.capa.id = "pz-manijas";
+      this.PARAMS.forEach(function (q) {
+        var m = document.createElement("div");
+        m.setAttribute("data-param", q[0]);
+        m.textContent = q[0] === "delta" ? "δ" : "ε";
+        m.title = q[0] === "delta" ? "Arrastrar para cambiar δ" : "Arrastrar para cambiar ε";
+        m._lado = q[1];
+        // sin quitarle el foco a la pizarra (Ctrl+Z sigue andando)
+        m.addEventListener("mousedown", function (e) { e.preventDefault(); });
+        m.addEventListener("pointerdown", function (e) {
+          if (e.pointerType === "mouse" && e.button !== 0) return;
+          e.preventDefault(); e.stopPropagation();
+          var g = self.elegido();
+          if (!g) return;
+          try { m.setPointerCapture(e.pointerId); } catch (err) {}
+          var f = document.activeElement;
+          if (f && panel.el && panel.el.contains(f)) f.blur();
+          self.arrastre = { m: m, id: e.pointerId, gid: g.gid, op: copiar(g.op), param: q[0], lado: q[1], cambio: false,
+            originales: elementosDe(g.gid, api().getSceneElements()) };
+          m.classList.add("agarrada");
+        });
+        m.addEventListener("pointermove", function (e) {
+          var q2 = self.arrastre;
+          if (!q2 || q2.m !== m || q2.id !== e.pointerId) return;
+          self.mover(e.clientX, e.clientY);
+        });
+        ["pointerup", "pointercancel"].forEach(function (n) {
+          m.addEventListener(n, function (e) {
+            var q2 = self.arrastre;
+            if (!q2 || q2.m !== m) return;
+            if (n === "pointerup") self.leer(e.clientX, e.clientY); // (donde se soltó)
+            self.arrastre = null;
+            m.classList.remove("agarrada");
+            clearTimeout(self.reloj); self.reloj = null;
+            if (q2.cambio) self.enviar(q2, true);
+          });
+        });
+        self.capa.appendChild(m);
+      });
+      document.body.appendChild(this.capa);
+    },
+
+    // el dibujo de límite seleccionado (él solo): { gid, op, plano } o null
+    elegido: function () {
+      var A = api(), st = A && A.getAppState();
+      if (!st || st.viewModeEnabled || st.isResizing || st.isRotating || st.selectedElementsAreBeingDragged ||
+          st.editingTextElement || (st.activeTool && st.activeTool.type !== "selection")) return null;
+      var ids = Object.keys(st.selectedElementIds || {}).filter(function (id) { return st.selectedElementIds[id]; });
+      if (!ids.length) return null;
+      var todos = A.getSceneElements(), porId = {}, gid = null;
+      todos.forEach(function (e) { porId[e.id] = e; });
+      for (var i = 0; i < ids.length; i++) {
+        var d = datosDe(porId[ids[i]]);
+        if (!d || d.tipo !== "limite" || (gid && d.gid !== gid)) return null;
+        gid = d.gid;
+      }
+      var els = elementosDe(gid, todos), ancla = els.filter(function (e) { return datosDe(e).eje; })[0];
+      var plano = els.filter(function (e) { return datosDe(e).manija && datosDe(e).manija.plano; })[0];
+      if (!ancla || !plano || !datosDe(ancla).opciones) return null;
+      return { gid: gid, op: completarOp("limite", datosDe(ancla).opciones), plano: plano, M: datosDe(plano).manija };
+    },
+
+    // de la hoja a la pantalla y al revés
+    pantalla: function (st, x, y) { var z = st.zoom.value; return [(x + st.scrollX) * z + st.offsetLeft, (y + st.scrollY) * z + st.offsetTop]; },
+    hoja: function (st, px, py) { var z = st.zoom.value; return [(px - st.offsetLeft) / z - st.scrollX, (py - st.offsetTop) / z - st.scrollY]; },
+
+    // el valor del parámetro con el puntero en (px, py): lo pone en el arrastre; false si no cambió
+    leer: function (px, py) {
+      var q = this.arrastre, g = this.elegido();
+      if (!q || !g || g.gid !== q.gid) return false;
+      var st = api().getAppState(), M = g.M, c = caja(g.plano), p = this.hoja(st, px, py), v;
+      if (q.param === "delta") {
+        var x = M.xmin + (p[0] - c.x0) / (c.x1 - c.x0) * (M.xmax - M.xmin);
+        v = redondearPasoL(Math.max(M.pasoDelta, Math.min(M.xmax - M.xmin, q.lado * (x - M.a))), M.pasoDelta);
+      } else {
+        var y = M.ymax - (p[1] - c.y0) / (c.y1 - c.y0) * (M.ymax - M.ymin);
+        v = redondearPasoL(Math.max(M.pasoEps, Math.min(M.ymax - M.ymin, q.lado * (y - M.L))), M.pasoEps);
+      }
+      v = Math.max(q.param === "delta" ? M.pasoDelta : M.pasoEps, v);
+      if (v === q.op[q.param]) return false;
+      q.op[q.param] = v;
+      q.cambio = true;
+      return true;
+    },
+    mover: function (px, py) {
+      var q = this.arrastre;
+      if (!this.leer(px, py)) return;
+      var v = q.op[q.param];
+      this.ubicar(); // la manija sigue al puntero ya, sin esperar el redibujo
+      // en el panel, el deslizador también
+      if (panel.abierto && panel.tipo === "limite" && vinculo === q.gid) {
+        panel.op[q.param] = v;
+        if (panel.parametros && panel.parametros[q.param]) panel.parametros[q.param](v);
+      }
+      var self = this, falta = this.ultimo + 40 - Date.now();
+      if (this.reloj) return;
+      if (falta <= 0) this.enviar(q, false);
+      else this.reloj = setTimeout(function () { self.reloj = null; if (self.arrastre === q) self.enviar(q, false); }, falta);
+    },
+    enviar: function (q, fin) {
+      this.ultimo = Date.now();
+      vinculo = q.gid;
+      clearTimeout(panel.temporizador);
+      if (fin && panel.abierto && panel.tipo === "limite") {
+        panel.op[q.param] = q.op[q.param];
+        if (panel.parametros && panel.parametros[q.param]) panel.parametros[q.param](q.op[q.param]);
+        panel.guardar();
+      }
+      if (fin) aplicar("limite", copiar(q.op), false, null, q.vivo ? q.originales : null);
+      else { q.vivo = true; aplicar("limite", copiar(q.op), false, "NEVER"); }
+    },
+
+    // pone cada manija en su lugar (o las oculta)
+    actualizar: function () { this.ubicar(); },
+    ubicar: function () {
+      if (!this.capa) return;
+      var g = this.elegido();
+      if (!g) { if (!this.arrastre) this.capa.style.display = "none"; return; }
+      var st = api().getAppState(), M = g.M, c = caja(g.plano), q = this.arrastre;
+      var op = q && q.gid === g.gid ? q.op : g.op, d = Number(op.delta) || M.pasoDelta, e = Number(op.epsilon) || M.pasoEps;
+      var X = function (v) { return c.x0 + (v - M.xmin) / (M.xmax - M.xmin) * (c.x1 - c.x0); };
+      var Y = function (v) { return c.y0 + (M.ymax - v) / (M.ymax - M.ymin) * (c.y1 - c.y0); };
+      var self = this;
+      [].forEach.call(this.capa.children, function (m) {
+        var delta = m.getAttribute("data-param") === "delta", lado = m._lado, p, ve;
+        if (delta) {
+          var x = M.a + lado * d;
+          ve = x > M.xmin && x < M.xmax && !(M.lado === "izq" && lado > 0) && !(M.lado === "der" && lado < 0);
+          p = self.pantalla(st, X(x), c.y1);
+        } else {
+          var y = M.L + lado * e;
+          ve = y > M.ymin && y < M.ymax;
+          p = self.pantalla(st, c.x1, Y(y));
+        }
+        // (también fuera de la parte visible de la pizarra)
+        ve = ve && p[0] > st.offsetLeft && p[0] < st.offsetLeft + st.width && p[1] > st.offsetTop && p[1] < st.offsetTop + st.height;
+        m.style.display = ve || (q && q.m === m) ? "" : "none";
+        m.style.left = Math.round(p[0]) + "px";
+        m.style.top = Math.round(p[1]) + "px";
+      });
+      this.capa.style.display = "block";
     },
   };
 
@@ -42809,7 +43546,7 @@
       b.type = "button";
       b.className = "ToolIcon ToolIcon_type_toggle ToolIcon_size_medium pz-boton-generadores";
       b.setAttribute("data-testid", "toolbar-generadores");
-      b.title = "Generadores: lógica proposicional (tablas de verdad, razonamientos deductivos, cuantificadores), álgebra de Boole, conjuntos, diagramas de Venn, relaciones, recta real, gráficos de funciones, estructuras algebraicas, combinatoria (cálculos y expresiones), MCM y MCD, identidad de Bézout, expresiones con valor absoluto, factorización de polinomios, números complejos, simplificación paso a paso, plantillas y, en Álgebra lineal, operaciones con matrices, igualdad de matrices con incógnitas, ecuaciones matriciales, vectores, espacios vectoriales y teoría de grafos (el botón de arriba del menú cambia de materia)";
+      b.title = "Generadores: lógica proposicional (tablas de verdad, razonamientos deductivos, cuantificadores), álgebra de Boole, conjuntos, diagramas de Venn, relaciones, recta real, gráficos de funciones, estructuras algebraicas, combinatoria (cálculos y expresiones), MCM y MCD, identidad de Bézout, expresiones con valor absoluto, factorización de polinomios, números complejos, simplificación paso a paso, plantillas y, en Álgebra lineal, operaciones con matrices, igualdad de matrices con incógnitas, ecuaciones matriciales, vectores, espacios vectoriales y teoría de grafos y, en Cálculo, la definición de límite con ε y δ que se arrastran (el botón de arriba del menú cambia de materia)";
       b.setAttribute("aria-label", b.title);
       b.innerHTML = '<div class="ToolIcon__icon">' + ICONO + "</div>";
       b.setAttribute("aria-haspopup", "menu");
@@ -42868,6 +43605,7 @@
     try { tipo = localStorage.getItem("pizarra-generador-tipo") || ORDEN[0]; } catch (e) {}
     vivo.iniciar();
     espejo.iniciar();
+    manijas.iniciar();
     mano.iniciar(); // antes que el panel: Escape saca primero la mano
     panel.construir();
     panel.mostrar(GEN[tipo] ? tipo : ORDEN[0]);
@@ -42879,7 +43617,7 @@
       var A = api();
       if (!A || !A.onChange) return;
       clearInterval(espera);
-      A.onChange(function () { seleccionCambio(); mano.actualizar(); vivo.actualizar(); espejo.programar(); });
+      A.onChange(function () { seleccionCambio(); mano.actualizar(); manijas.actualizar(); vivo.actualizar(); espejo.programar(); });
     }, 300);
   }
 

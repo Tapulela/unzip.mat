@@ -154,9 +154,9 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   MCD, Identidad de Bézout, Expresiones con valor absoluto, Factorización de polinomios, División de polinomios, Inecuaciones de segundo grado, Inecuaciones racionales, Sucesiones aritméticas y geométricas, Inducción matemática); «Funciones (Unidad 6)» (Gráfico de funciones) y «Números complejos
   (Unidad 7)» (Formas y operaciones, Raíces n-ésimas). Al elegir uno se abre el panel
   con ese generador. Arriba del menú, un botón muestra la materia («Matemática discreta») y
-  ofrece cambiar a la otra («Álgebra lineal»); cada materia tiene sus secciones (en
-  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Vectores» → Operaciones con vectores, Módulo, versor y ángulos, Hallar un vector o una componente, y Puntos y vectores (gráfico); «Rectas y planos» → Ecuaciones de una recta, Posición relativa de dos rectas y Ecuación del plano; «Espacios vectoriales» → ¿Es un espacio vectorial?, Propiedades, Subespacios vectoriales, Combinación lineal, Dependencia lineal, Subespacio generado y Base y dimensión; «Aplicaciones lineales» → ¿Es una aplicación lineal?, Núcleo, imagen y clasificación, Hallar f a partir de imágenes, Matriz asociada, Transformaciones (gráfico) y Dibujar y transformar; «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud) y «Otros» está en las
-  dos. La materia elegida se recuerda (`localStorage`, `pizarra-materia`).
+  pasa a la siguiente («Álgebra lineal», «Cálculo» y vuelta a empezar); cada materia tiene sus secciones (en
+  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Vectores» → Operaciones con vectores, Módulo, versor y ángulos, Hallar un vector o una componente, y Puntos y vectores (gráfico); «Rectas y planos» → Ecuaciones de una recta, Posición relativa de dos rectas y Ecuación del plano; «Espacios vectoriales» → ¿Es un espacio vectorial?, Propiedades, Subespacios vectoriales, Combinación lineal, Dependencia lineal, Subespacio generado y Base y dimensión; «Aplicaciones lineales» → ¿Es una aplicación lineal?, Núcleo, imagen y clasificación, Hallar f a partir de imágenes, Matriz asociada, Transformaciones (gráfico) y Dibujar y transformar; «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud; en Cálculo, «Límites» → Definición de límite (ε–δ)) y «Otros» está en
+  todas. La materia elegida se recuerda (`localStorage`, `pizarra-materia`).
   **Operaciones con matrices**: cada fila es una matriz con su nombre (`1 0; 2 −1`: filas
   con «;», elementos con espacios; enteros, fracciones o decimales) o una operación con
   las de arriba (`A − 2C`, `C · (A + B)`, `C.(A+B)`, `Aᵗ`, `A²`, `−A`, `A⁻¹`). La inversa
@@ -448,6 +448,27 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   los caminos entre los pares que se indiquen. Siguen la teoría de la materia: un lazo suma 1 al grado
   y las aristas paralelas son un solo 1 en la matriz de adyacencia (se cambia en las opciones), y un
   camino euleriano tiene que pasar por todos los vértices. Todos tienen «Practicar».
+  **Cálculo → Definición de límite (ε–δ)** (`limite`, `generarLimite`): una función (con la sintaxis de
+  `analisis.js`; lo que no lee, como `sen(x)/x`, se traduce directo a JavaScript con `jsMatematico`), el punto a,
+  el límite L (vacío: se calcula con valores de x cada vez más cerca de a, `lateralL`) y si es bilateral o
+  lateral. Se grafica f con las rectas x = a ± δ (azul) y y = L ± ε (rojo) y sus bandas, y el tramo de la curva con
+  0 < |x − a| < δ queda verde donde |f(x) − L| < ε y rojo donde no; debajo, la definición con los valores, si el δ
+  sirve y el mayor δ que sirve (`deltaMaxL`, por bisección: numérico, se marca «aproximado» si no es una fracción
+  simple). Si los límites laterales son distintos lo dice. **ε y δ son parámetros que se arrastran**: con los
+  deslizadores del panel (`ui.parametro`) o con las manijas que aparecen sobre el gráfico seleccionado (`manijas`:
+  dos azules al pie de x = a ± δ y dos rojas a la derecha de y = L ± ε), y todo el dibujo se recalcula en vivo. El
+  dibujo marca su zona con un rectángulo invisible (`customData.pizarra.manija.plano`, con la ventana), así las
+  manijas siguen al gráfico aunque se mueva o se achique. Mientras se arrastra, los redibujos van con
+  `captureUpdate: "NEVER"`; al soltar, `aplicar` repone el dibujo de antes del arrastre (`reponer`) y redibuja desde
+  él con IMMEDIATELY, así todo el arrastre es un solo paso de Ctrl+Z (con EVENTUALLY, Excalidraw deshace mal un
+  reemplazo de elementos). La ventana no depende de ε ni de δ, para que el dibujo no salte al moverlos.
+  Los generadores con `reutilizar: true` (este y «Dibujar y transformar», donde se cambia f con trazos encima) no
+  tiran el dibujo entero en cada redibujo: `reutilizar`
+  deja tal cual los elementos que no cambiaron (ejes, números, curva, cuadrícula: Excalidraw no los vuelve a pintar
+  ni a mandar a la sala) y los que cambiaron toman el id de uno viejo del mismo estilo, con una versión más y sin su
+  `index` (si conservara el del viejo, al deshacer quedaría a su altura: el tramo coloreado debajo de la curva). Así
+  un arrastre deja unos pocos elementos borrados en vez de cientos y no se traba con escenas grandes. El ancla va
+  siempre con id nuevo, porque el panel y la mano reconocen un redibujo cuando cambia el ancla.
   Uno de los generadores de Matemática discreta genera una recta real con intervalos (fracciones, π, √, ∞, uniones). Se inserta como elementos nativos agrupados
   (flecha, marcas, rayado, corchetes/paréntesis y textos), así que se sincroniza
   con la sala y se puede editar. Las opciones quedan en `customData` del grupo:
