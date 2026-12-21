@@ -155,7 +155,7 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   (Unidad 7)» (Formas y operaciones, Raíces n-ésimas). Al elegir uno se abre el panel
   con ese generador. Arriba del menú, un botón muestra la materia («Matemática discreta») y
   pasa a la siguiente («Álgebra lineal», «Cálculo» y vuelta a empezar); cada materia tiene sus secciones (en
-  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Vectores» → Operaciones con vectores, Módulo, versor y ángulos, Hallar un vector o una componente, y Puntos y vectores (gráfico); «Rectas y planos» → Ecuaciones de una recta, Posición relativa de dos rectas y Ecuación del plano; «Espacios vectoriales» → ¿Es un espacio vectorial?, Propiedades, Subespacios vectoriales, Combinación lineal, Dependencia lineal, Subespacio generado y Base y dimensión; «Aplicaciones lineales» → ¿Es una aplicación lineal?, Núcleo, imagen y clasificación, Hallar f a partir de imágenes, Matriz asociada, Transformaciones (gráfico) y Dibujar y transformar; «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud; en Cálculo, «Límites» → Definición de límite (ε–δ)) y «Otros» está en
+  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Vectores» → Operaciones con vectores, Módulo, versor y ángulos, Hallar un vector o una componente, y Puntos y vectores (gráfico); «Rectas y planos» → Ecuaciones de una recta, Posición relativa de dos rectas y Ecuación del plano; «Espacios vectoriales» → ¿Es un espacio vectorial?, Propiedades, Subespacios vectoriales, Combinación lineal, Dependencia lineal, Subespacio generado y Base y dimensión; «Aplicaciones lineales» → ¿Es una aplicación lineal?, Núcleo, imagen y clasificación, Hallar f a partir de imágenes, Matriz asociada, Transformaciones (gráfico) y Dibujar y transformar; «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud; en Cálculo, «Límites» → Definición de límite (ε–δ) y «Derivadas» → Definición de derivada (h → 0)) y «Otros» está en
   todas. La materia elegida se recuerda (`localStorage`, `pizarra-materia`).
   **Operaciones con matrices**: cada fila es una matriz con su nombre (`1 0; 2 −1`: filas
   con «;», elementos con espacios; enteros, fracciones o decimales) o una operación con
@@ -466,7 +466,24 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   `captureUpdate: "NEVER"`; al soltar, `aplicar` repone el dibujo de antes del arrastre (`reponer`) y redibuja desde
   él con IMMEDIATELY, así todo el arrastre es un solo paso de Ctrl+Z (con EVENTUALLY, Excalidraw deshace mal un
   reemplazo de elementos). La ventana no depende de ε ni de δ, para que el dibujo no salte al moverlos.
-  Los generadores con `reutilizar: true` (este, «Dibujar y transformar», donde se cambia f con trazos encima, y «Transformaciones (gráfico)», donde se arrastra el avance) no
+  Con «δ automático» (`deltaAuto`), δ es el mayor que sirve para ε, escrito como en el texto (`deltaLindoL`: una
+  fracción chica, o hacia abajo con 3 decimales, así sigue sirviendo); si ninguno sirve, el más chico, y si sirve
+  cualquiera, el que llena la ventana. El deslizador de δ queda desactivado mostrando el calculado (`ui.parametro`
+  con `auto`, que se vuelve a leer cuando cambia ε: `panel.refrescarAutomaticos`) y las manijas de δ no están; al
+  desactivarlo, δ se queda con el último automático.
+  **Cálculo → Definición de derivada (h → 0)** (`derivada`, `generarDerivada`): una función (como en el límite:
+  `funcionLimite`) y el punto x₀. Se grafican f, la secante por P = (x₀; f(x₀)) y Q = (x₀ + h; f(x₀ + h)) (violeta),
+  la tangente en P (verde, de trazos, encima de la secante para que se vea cómo se juntan) y los incrementos h y
+  f(x₀ + h) − f(x₀); debajo, f′(x₀) = lím (f(x₀ + h) − f(x₀))/h, la pendiente de la secante con los valores, la de la
+  tangente con su ecuación, la diferencia entre las dos y, opcional, una tabla del cociente con h = ±1, ±0,1, … ±0,0001.
+  f′(x₀) es el límite numérico del cociente (`lateralL` por cada lado); si no es derivable dice por qué: derivadas
+  laterales distintas (|x| en 0), cociente que tiende a infinito (∛x en 0: tangente vertical) o f no continua; en un
+  borde del dominio cuenta el único lado que hay (√x en 0: tangente vertical por derecha). En `op.h` va |h| y en
+  `op.signo` el lado de Q («h > 0» / «h < 0»). h se cambia con el deslizador, con la manija violeta «Q», que va
+  sobre la curva (`manijas`, marco con `customData.pizarra.manija.derivada`), o con **«▶ Hacer tender h a 0»**
+  (`ui.animar`): h baja de forma geométrica hasta casi 0 en unos 4,5 s, redibujando en vivo como un arrastre
+  (`panel.parametroCambio`), y toda la animación es un solo Ctrl+Z; otro clic la detiene donde esté.
+  Los generadores con `reutilizar: true` (este, la derivada, «Dibujar y transformar», donde se cambia f con trazos encima, y «Transformaciones (gráfico)», donde se arrastra el avance) no
   tiran el dibujo entero en cada redibujo: `reutilizar`
   deja tal cual los elementos que no cambiaron (ejes, números, curva, cuadrícula: Excalidraw no los vuelve a pintar
   ni a mandar a la sala) y los que cambiaron toman el id de uno viejo del mismo estilo, con una versión más y sin su
