@@ -36780,6 +36780,26 @@
     }
     return { t: formatear(Number(x.toFixed(3))), aprox: true };
   }
+  // f(a) escrito: la fórmula del usuario con a en lugar de la variable (null si es por tramos)
+  function sustituirRH(fila, v, val) {
+    var t = String(fila && fila.texto || "").trim();
+    if (!t || /;|\bsi\b|[{}=<>≤≥]/.test(t)) return null;
+    t = t.replace(/\*\*/g, "^").replace(/\*/g, "·").replace(/-/g, "−").replace(/\s+/g, " ")
+      .replace(/\^(\d+)/g, function (m, d) { return d.replace(/\d/g, function (c) { return "⁰¹²³⁴⁵⁶⁷⁸⁹"[c]; }); });
+    var par = /^[−-]|\/|,/.test(val) ? "(" + val + ")" : val, letra = /[A-Za-zÀ-ÿ]/, out = "", hubo = false;
+    for (var i = 0; i < t.length; i++) {
+      var c = t[i];
+      if (c === v && !letra.test(t[i - 1] || "") && !letra.test(t[i + 1] || "")) {
+        var antes = t[i - 1] || "", despues = t[i + 1] || "";
+        // (tras una barra de módulo que abre no va «·»: |x − 1|)
+        if (/[0-9)²³⁴⁵⁶⁷⁸⁹]/.test(antes) || antes === "|" && out.split("|").length % 2 === 1) out += "·";
+        out += par;
+        if (/[0-9(]/.test(despues)) out += "·";
+        hubo = true;
+      } else out += c;
+    }
+    return hubo ? out : null;
+  }
   var cacheRH = {};
   function datosRectaH(op) {
     var fila = (op.filas || [])[0] || {}, F = funcionLimite(fila.texto);
@@ -36920,6 +36940,32 @@
     var y = yAb + lhN * Math.max(1, filasN) + lh * 0.9, x0 = ox;
     function renglon(s, c) { agregar(texto(x0, y, s, tam, fuente, c || TINTA, "left")); y += lh * 1.35; }
     var vk = textoCorteRH(k).t;
+    // renglones «p → q»; debajo, la verdad de cada parte del último y la del condicional
+    function tablaRH(filas, valores) {
+      var ult = filas[filas.length - 1], wp = medir(ult[0], tam, fuente), wf = medir(" → ", tam, fuente), wq = medir(ult[1], tam, fuente);
+      filas.forEach(function (f) { renglon(f[0] + " → " + f[1]); });
+      y -= lh * 0.1;
+      var xs = [x0 + wp / 2, x0 + wp + wf / 2, x0 + wp + wf + wq / 2];
+      agregar(texto(xs[0], y, valores[0] ? "V" : "F", tam, fuente, valores[0] ? VERDE_VF : ROJO_VF, "center"));
+      agregar(texto(xs[1], y, "→", tam, fuente, TINTA, "center"));
+      agregar(texto(xs[2], y, valores[1] ? "V" : "F", tam, fuente, valores[1] ? VERDE_VF : ROJO_VF, "center"));
+      y += lh * 1.15;
+      var r = !valores[0] || valores[1];
+      agregar(texto(xs[1], y, r ? "V" : "F", tam, fuente, r ? VERDE_VF : ROJO_VF, "center"));
+      y += lh * 1.35;
+    }
+    // «Para x₁ = a, x₂ = b, se tiene:» y la tabla de f(a) = f(b) → a = b (V → F: F)
+    function tablaCERH(at, bt, kt) {
+      x0 = ox + lh;
+      renglon("Para " + v + "₁ = " + at + ", " + v + "₂ = " + bt + " (la recta y = " + kt + "), se tiene:");
+      x0 = ox + lh * 2;
+      var ig = at + " = " + bt, filasT = [[fn + "(" + at + ") = " + fn + "(" + bt + ")", ig]];
+      var fa = sustituirRH((op.filas || [])[0], v, at), fb = sustituirRH((op.filas || [])[0], v, bt);
+      if (fa && fb) filasT.push([fa + " = " + fb, ig]);
+      filasT.push([kt + " = " + kt, ig]);
+      tablaRH(filasT, [true, false]);
+      x0 = ox;
+    }
     if (op.definicion) {
       renglon(fn + " es inyectiva ↔ ∀" + v + "₁, " + v + "₂ ∈ Dom " + fn + ": " + fn + "(" + v + "₁) = " + fn + "(" + v + "₂) → " + v + "₁ = " + v + "₂");
       renglon("Prueba de la recta horizontal: " + fn + " es inyectiva ↔ toda recta horizontal corta su gráfico en a lo sumo un punto.", GUIA);
@@ -36948,12 +36994,26 @@
       var exactos = d.xs.every(function (x) { return !textoCorteRH(x).aprox; });
       var G = adentroK && infinitos ? { iny: false, k: k, tramo: d.tramos[0] } : adentroK && n >= 2 && exactos ? { iny: false, k: k, xs: d.xs } : d.global;
       if (G.iny) renglon("Ninguna recta horizontal corta el gráfico en más de un punto: " + fn + " es inyectiva (en lo graficado).", colUno);
-      else if (G.tramo) renglon(fn + " NO es inyectiva: la recta y = " + textoCorteRH(G.k).t + " contiene un tramo del gráfico.", colVarios);
+      else if (G.tramo) {
+        renglon(fn + " NO es inyectiva: la recta y = " + textoCorteRH(G.k).t + " contiene un tramo del gráfico.", colVarios);
+        // contraejemplo: los extremos del tramo (si se escriben exactos)
+        var ta = textoCorteRH(G.tramo[0]), tb = textoCorteRH(G.tramo[1]), tk = textoCorteRH(G.k);
+        if (op.tablaCE !== false && isFinite(G.tramo[0]) && isFinite(G.tramo[1]) && G.tramo[1] - G.tramo[0] > 1e-9 && !ta.aprox && !tb.aprox && !tk.aprox) {
+          renglon("Demostración por contraejemplo:", colVarios);
+          tablaCERH(ta.t, tb.t, tk.t);
+        }
+      }
       else {
         var a = textoCorteRH(G.xs[0]), b = textoCorteRH(G.xs[1]), gk = textoCorteRH(G.k).t;
         var aprox = a.aprox || b.aprox || textoCorteRH(G.k).aprox;
-        renglon(fn + " NO es inyectiva. Contraejemplo: con y = " + gk + ",  " + fn + "(" + a.t + ") " + (aprox ? "≈" : "=") + " " + fn + "(" + b.t + ") " +
-          (aprox ? "≈" : "=") + " " + gk + "  y  " + a.t + " ≠ " + b.t + ".", colVarios);
+        if (aprox || op.tablaCE === false)
+          renglon(fn + " NO es inyectiva. Contraejemplo: con y = " + gk + ",  " + fn + "(" + a.t + ") " + (aprox ? "≈" : "=") + " " + fn + "(" + b.t + ") " +
+            (aprox ? "≈" : "=") + " " + gk + "  y  " + a.t + " ≠ " + b.t + ".", colVarios);
+        else {
+          // como en el análisis de funciones: la tabla de verdad del condicional
+          renglon(fn + " NO es inyectiva. Demostración por contraejemplo:", colVarios);
+          tablaCERH(a.t, b.t, gk);
+        }
       }
     }
   }
@@ -37382,7 +37442,7 @@
       defecto: {
         filas: [{ nombre: "f", texto: "x² − 2x", color: COLORES[0] }],
         dominio: "", k: 3, xMin: "-2", xMax: "4", yMin: "", yMax: "", colorUno: COLOR_RH_UNO, colorVarios: COLOR_RH_VARIOS, colorNinguno: COLOR_RH_NINGUNO,
-        proyecciones: true, definicion: true, conclusion: true, cuadricula: true, titulos: true,
+        proyecciones: true, definicion: true, conclusion: true, tablaCE: true, cuadricula: true, titulos: true,
         tamano: "medio", tamNumeros: "S", tamTexto: "M", fuente: "normal", grosor: "normal",
       },
       contenido: ["filas", "dominio", "k", "xMin", "xMax", "yMin", "yMax"],
@@ -37425,6 +37485,7 @@
         ui.chk("Marcar x₁, x₂... (guías hasta el eje x)", "proyecciones");
         ui.chk("Escribir la definición de inyectiva", "definicion");
         ui.chk("Conclusión (¿es inyectiva?)", "conclusion");
+        ui.chk("Contraejemplo con tabla de verdad", "tablaCE");
         ui.seg("Tamaño", "tamano", [["chico", "Chico"], ["medio", "Medio"], ["grande", "Grande"]]);
         ui.seg("Números", "tamNumeros", tam);
         ui.seg("Texto", "tamTexto", tam);
