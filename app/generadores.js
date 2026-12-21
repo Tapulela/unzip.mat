@@ -36769,10 +36769,14 @@
   }
   // un x escrito: entero, decimal corto o fracción chica; si no, aproximado con 3 decimales
   function textoCorteRH(x) {
-    var v = valorLindoL(x);
-    if (Math.abs(v - x) < 1e-6 * Math.max(1, Math.abs(x))) {
-      var t = textoValorL(v);
-      if (t.length <= 6) return { t: t, aprox: false };
+    // (exacto solo si es un decimal de hasta 3 cifras o p/q con q ≤ 12: 3, 0,125, 1/3; 2,1038 es aproximado)
+    if (Math.abs(x * 1000 - Math.round(x * 1000)) < 1e-6 * Math.max(1, Math.abs(x))) return { t: formatear(Math.round(x * 1000) / 1000), aprox: false };
+    for (var q = 1; q <= 12; q++) {
+      var p = Math.round(x * q);
+      if (Math.abs(p / q - x) < 1e-6 * Math.max(1, Math.abs(x))) {
+        var t = textoValorL(p / q);
+        if (t.length <= 6) return { t: t, aprox: false };
+      }
     }
     return { t: formatear(Number(x.toFixed(3))), aprox: true };
   }
@@ -36864,7 +36868,8 @@
     function X(x) { return ox + (x - xmin) / (xmax - xmin) * W; }
     function Y(y) { return oy + H - (y - ymin) / (ymax - ymin) * H; }
     var n = d.xs.length, infinitos = d.tramos.length > 0;
-    var col = infinitos || n >= 2 ? COLOR_RH_VARIOS : n === 1 ? COLOR_RH_UNO : COLOR_RH_NINGUNO;
+    var colUno = op.colorUno || COLOR_RH_UNO, colVarios = op.colorVarios || COLOR_RH_VARIOS;
+    var col = infinitos || n >= 2 ? colVarios : n === 1 ? colUno : COLOR_RH_NINGUNO;
 
     // 1. el marco del gráfico (invisible): la manija de k lee de acá dónde está cada valor
     var plano = base("rectangle", { x: ox, y: oy, width: W, height: H, strokeColor: "transparent", backgroundColor: "transparent" });
@@ -36883,7 +36888,7 @@
     if (adentroK) {
       agregar(linea(ox, Y(k), [[0, 0], [W, 0]], { strokeColor: col, strokeWidth: Math.max(2, grosor * 0.9) }));
       d.tramos.forEach(function (t) {
-        agregar(linea(X(t[0]), Y(k), [[0, 0], [X(t[1]) - X(t[0]), 0]], { strokeColor: COLOR_RH_VARIOS, strokeWidth: Math.max(5, grosor * 2.2), opacity: 60 }));
+        agregar(linea(X(t[0]), Y(k), [[0, 0], [X(t[1]) - X(t[0]), 0]], { strokeColor: colVarios, strokeWidth: Math.max(5, grosor * 2.2), opacity: 60 }));
       });
       // y = k a la izquierda, encima de la recta (a la derecha va la manija)
       var et = "y = " + textoCorteRH(k).t;
@@ -36942,13 +36947,13 @@
       // (si la recta de ahora ya corta dos veces, el contraejemplo es ese)
       var exactos = d.xs.every(function (x) { return !textoCorteRH(x).aprox; });
       var G = adentroK && infinitos ? { iny: false, k: k, tramo: d.tramos[0] } : adentroK && n >= 2 && exactos ? { iny: false, k: k, xs: d.xs } : d.global;
-      if (G.iny) renglon("Ninguna recta horizontal corta el gráfico en más de un punto: " + fn + " es inyectiva (en lo graficado).", COLOR_RH_UNO);
-      else if (G.tramo) renglon(fn + " NO es inyectiva: la recta y = " + textoCorteRH(G.k).t + " contiene un tramo del gráfico.", COLOR_RH_VARIOS);
+      if (G.iny) renglon("Ninguna recta horizontal corta el gráfico en más de un punto: " + fn + " es inyectiva (en lo graficado).", colUno);
+      else if (G.tramo) renglon(fn + " NO es inyectiva: la recta y = " + textoCorteRH(G.k).t + " contiene un tramo del gráfico.", colVarios);
       else {
         var a = textoCorteRH(G.xs[0]), b = textoCorteRH(G.xs[1]), gk = textoCorteRH(G.k).t;
         var aprox = a.aprox || b.aprox || textoCorteRH(G.k).aprox;
         renglon(fn + " NO es inyectiva. Contraejemplo: con y = " + gk + ",  " + fn + "(" + a.t + ") " + (aprox ? "≈" : "=") + " " + fn + "(" + b.t + ") " +
-          (aprox ? "≈" : "=") + " " + gk + "  y  " + a.t + " ≠ " + b.t + ".", COLOR_RH_VARIOS);
+          (aprox ? "≈" : "=") + " " + gk + "  y  " + a.t + " ≠ " + b.t + ".", colVarios);
       }
     }
   }
@@ -37376,7 +37381,7 @@
       reutilizar: true, // k se arrastra y se anima: se redibuja solo lo que cambia
       defecto: {
         filas: [{ nombre: "f", texto: "x² − 2x", color: COLORES[0] }],
-        dominio: "", k: 3, xMin: "-2", xMax: "4", yMin: "", yMax: "",
+        dominio: "", k: 3, xMin: "-2", xMax: "4", yMin: "", yMax: "", colorUno: COLOR_RH_UNO, colorVarios: COLOR_RH_VARIOS,
         proyecciones: true, definicion: true, conclusion: true, cuadricula: true, titulos: true,
         tamano: "medio", tamNumeros: "S", tamTexto: "M", fuente: "normal", grosor: "normal",
       },
@@ -37393,7 +37398,7 @@
         "guía hasta el eje x (x₁, x₂...): esos elementos del dominio tienen todos la misma imagen k. Si alguna recta horizontal corta el " +
         "gráfico en dos o más puntos, la función no es inyectiva; si ninguna lo hace, es inyectiva. k se mueve con el deslizador, " +
         "arrastrando la manija de la recta sobre el gráfico seleccionado o con «Barrer», que la lleva de abajo hacia arriba (un arrastre " +
-        "se deshace con Ctrl+Z). La recta va verde si corta en un punto, roja si corta en más y azul si no corta. El análisis es " +
+        "se deshace con Ctrl+Z). La recta va verde si corta en un punto, roja si corta en más y azul si no corta (los dos primeros colores se cambian en «Color de la recta»). El análisis es " +
         "numérico, en la parte del gráfico que se ve.",
       erroresFila: function (t) { var r = funcionLimite(t); return r.error ? [r.error] : []; },
       posicion: function (op, cx, cy) { var W = ANCHOS[op.tamano] || 800; return { x: cx - W / 2, y: cy - W * 0.4 }; },
@@ -37414,6 +37419,8 @@
         });
         ui.campos("Dominio", [{ clave: "dominio", prefijo: "", texto: true, ancho: 180, titulo: "Vacío: donde está definida. Si no: [0, ∞), x ≥ 0, (−2, 3]" }],
           function () { var r = datosRectaH(op); return r.error && !/Escribí una función|No se entiende la función/.test(r.error) ? r.error : ""; });
+        ui.colores("Color de la recta", [{ clave: "colorUno", texto: "Una imagen", titulo: "Color de la recta cuando corta el gráfico en un solo punto" },
+          { clave: "colorVarios", texto: "Más de una", titulo: "Color de la recta cuando corta el gráfico en dos o más puntos" }]);
         ui.chk("Marcar x₁, x₂... (guías hasta el eje x)", "proyecciones");
         ui.chk("Escribir la definición de inyectiva", "definicion");
         ui.chk("Conclusión (¿es inyectiva?)", "conclusion");
@@ -42731,6 +42738,30 @@
           b.onclick = function () { op.vista = op.vistas = null; self.cambio(); };
           n.appendChild(b);
           destino.appendChild(n);
+        },
+        // colores que se eligen con la paleta (como el de cada fila): defs = [{ clave, texto, titulo }]
+        colores: function (txt, defs) {
+          etiqueta(txt);
+          var d = document.createElement("div");
+          d.className = "campos";
+          defs.forEach(function (q) {
+            var l = document.createElement("label"), b = document.createElement("button");
+            l.style.cssText = "display:flex;gap:6px;align-items:center";
+            b.type = "button";
+            b.className = "color";
+            b.title = q.titulo || q.texto;
+            b.setAttribute("aria-label", q.titulo || q.texto);
+            b.style.background = op[q.clave];
+            b.onclick = function () {
+              selectorColor.abrir(b, op[q.clave], self.el.classList.contains("oscuro"), function (v) {
+                op[q.clave] = v; b.style.background = v; self.cambio();
+              });
+            };
+            l.appendChild(b);
+            l.appendChild(document.createTextNode(q.texto));
+            d.appendChild(l);
+          });
+          destino.appendChild(d);
         },
         // botones excluyentes; repintar: vuelve a armar las opciones al cambiar
         seg: function (txt, clave, opciones, repintar) {
