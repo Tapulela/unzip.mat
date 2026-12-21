@@ -36420,6 +36420,286 @@
     }
   }
 
+  // ------------------------------------------------- sumas de Riemann
+  // el área bajo f en [a; b] con n rectángulos de base Δx = (b − a)/n y altura f(cᵢ): al
+  // aumentar n, la suma tiende a la integral
+  var COLOR_RECT = "#f08c00", FONDO_RECT = "#ffec99", COLOR_RECT_NEG = "#e03131", FONDO_RECT_NEG = "#ffc9c9", COLOR_AREA = "#2f9e44";
+  var METODOS_R = { izq: "extremo izquierdo", medio: "punto medio", der: "extremo derecho", inf: "suma inferior", sup: "suma superior" };
+  var N_MAX_R = 200;
+  function subindiceR(s) { return String(s).replace(/[0-9]/g, function (c) { return "₀₁₂₃₄₅₆₇₈₉"[c]; }); }
+  // la suma con n rectángulos: { s, rects: [{ x0, x1, c, y }] } o { error }. En la inferior y la
+  // superior, el mínimo o el máximo de f en cada subintervalo (muestreado, con los extremos)
+  function sumaRiemannR(f, a, b, n, metodo) {
+    var dx = (b - a) / n, s = 0, rects = [];
+    for (var i = 0; i < n; i++) {
+      var x0 = a + i * dx, x1 = i === n - 1 ? b : a + (i + 1) * dx, c = NaN, y = NaN;
+      if (metodo === "inf" || metodo === "sup") {
+        var k = Math.max(8, Math.min(60, Math.ceil(4000 / n)));
+        for (var j = 0; j <= k; j++) {
+          var xx = x0 + (x1 - x0) * j / k, yy = f(xx);
+          if (isFinite(yy) && (!isFinite(y) || (metodo === "inf" ? yy < y : yy > y))) { y = yy; c = xx; }
+        }
+      } else {
+        c = metodo === "izq" ? x0 : metodo === "der" ? x1 : (x0 + x1) / 2;
+        y = f(c);
+      }
+      if (!isFinite(y)) return { error: "f no está definida en " + textoValorL(isFinite(c) ? c : x0) + ": no se puede calcular la suma" };
+      s += y * dx;
+      rects.push({ x0: x0, x1: x1, c: c, y: y });
+    }
+    return { s: s, rects: rects };
+  }
+  // ∫ f en [a; b]: Simpson con muchos subintervalos
+  function integralR(f, a, b) {
+    var N = 4000, h = (b - a) / N, s = f(a) + f(b);
+    for (var i = 1; i < N; i++) s += (i % 2 ? 4 : 2) * f(a + i * h);
+    return s * h / 3;
+  }
+  // un valor de la integral escrito: { t, exacto } (decimal corto o fracción chica; si no, aproximado)
+  function valorIntegralR(v) {
+    var tol = 1e-7 * Math.max(1, Math.abs(v));
+    if (Math.abs(v - Math.round(v * 1000) / 1000) < tol) return { t: formatear(Math.round(v * 1000) / 1000), exacto: true };
+    for (var q = 2; q <= 12; q++) {
+      var p = Math.round(v * q);
+      if (Math.abs(p / q - v) < tol && Math.abs(v) < 100) return { t: textoValorL(p / q), exacto: true };
+    }
+    return { t: formatear(Number(v.toFixed(4))), exacto: false };
+  }
+
+  // un extremo o Δx escrito: con π si es un múltiplo racional de π (π, π/6, 3π/4); si no, como textoValorL
+  function textoPiR(v) {
+    if (/\//.test(textoValorL(v))) return textoValorL(v); // (1/3: una fracción chica, sin π)
+    if (Math.abs(v * 1000 - Math.round(v * 1000)) > 1e-6 && Math.abs(v) > 1e-12) {
+      var k = v / Math.PI;
+      for (var q = 1; q <= 1000; q++) {
+        var p = Math.round(k * q);
+        if (p && Math.abs(p / q - k) < 1e-9) {
+          var mcd = function (x, y) { return y ? mcd(y, x % y) : x; }, g = mcd(Math.abs(p), q);
+          p /= g; q /= g;
+          return (p < 0 ? "−" : "") + (Math.abs(p) === 1 ? "" : Math.abs(p)) + "π" + (q === 1 ? "" : "/" + q);
+        }
+      }
+    }
+    return textoValorL(v);
+  }
+
+  function datosRiemann(op) {
+    var fila = (op.filas || [])[0] || {}, F = funcionLimite(fila.texto);
+    if (F.error) return { error: F.error };
+    var a = evaluar(op.a), b = evaluar(op.b);
+    if (!isFinite(a) || !isFinite(b)) return { error: "Escribí el intervalo [a; b]: dos números, como 0 y 2, −1/2 o π" };
+    if (!(a < b)) return { error: "El intervalo es [a; b] con a < b" };
+    var f = F.f, d = { F: F, f: f, a: a, b: b, vari: F.vari, metodo: METODOS_R[op.metodo] ? op.metodo : "der" };
+    d.nombre = String(fila.nombre || "").trim().replace(/\s*\(.*$/, "") || "f";
+    // f tiene que estar definida (y ser acotada) en todo [a; b]
+    var neg = false;
+    for (var i = 0; i <= 400; i++) {
+      var xi = a + (b - a) * i / 400, yi = f(xi);
+      if (!isFinite(yi)) return { error: d.nombre + " no está definida en todo [a; b] (no en " + d.vari + " = " + textoValorL(xi) + "): elegí otro intervalo" };
+      if (yi < -1e-12) neg = true;
+    }
+    d.negativa = neg;
+    d.n = Math.max(1, Math.min(N_MAX_R, Math.round(Number(op.n) || 1)));
+    d.dx = (b - a) / d.n;
+    var R = sumaRiemannR(f, a, b, d.n, d.metodo);
+    if (R.error) return { error: R.error };
+    d.s = R.s; d.rects = R.rects;
+    d.I = integralR(f, a, b);
+    // la ventana no depende de n (si no, el dibujo saltaría al moverlo)
+    var x0 = evaluar(op.xMin), x1 = evaluar(op.xMax);
+    if (!(isFinite(x0) && isFinite(x1) && x0 < x1)) { var mg = (b - a) * 0.15; x0 = a - mg; x1 = b + mg; }
+    var y0 = evaluar(op.yMin), y1 = evaluar(op.yMax);
+    if (!(isFinite(y0) && isFinite(y1) && y0 < y1)) {
+      // (lo que importa es [a; b]: afuera, la curva puede salirse)
+      var vs = [0];
+      for (var k = 0; k <= 400; k++) vs.push(f(a + (b - a) * k / 400));
+      vs.sort(function (p, r) { return p - r; });
+      y0 = Math.min(0, vs[0]); y1 = Math.max(0, vs[vs.length - 1]);
+      if (y1 - y0 < 1e-9) { y0 -= 1; y1 += 1; }
+      var pad = (y1 - y0) * 0.12;
+      y0 = y0 < 0 ? y0 - pad : y0 - pad * 0.3; y1 = y1 > 0 ? y1 + pad : y1 + pad * 0.3;
+    }
+    d.xmin = x0; d.xmax = x1; d.ymin = y0; d.ymax = y1;
+    return d;
+  }
+
+  function generarRiemann(op, ox, oy, agregar) {
+    var d = datosRiemann(op);
+    if (d.error) return;
+    var fuente = FUENTES[op.fuente] || FUENTES.normal, tamN = TAMANOS[op.tamNumeros] || 16, tam = TAMANOS[op.tamTexto] || 20;
+    var lhN = tamN * fuente.lh, lh = tam * fuente.lh, color = ((op.filas || [])[0] || {}).color || COLORES[0];
+    var grosor = GROSORES[op.grosor] || 2.5, a = d.a, b = d.b, n = d.n;
+    var g = [];
+    var m = generarFunciones({
+      filas: d.F.piezas.map(function (p) { return { nombre: d.nombre, texto: p.js, color: color, puntos: "", dominio: textoTramosL(p.tramos) }; }),
+      xMin: d.xmin.toFixed(10), xMax: d.xmax.toFixed(10), yAuto: false, yMin: d.ymin.toFixed(10), yMax: d.ymax.toFixed(10),
+      tamano: op.tamano, anchoHoja: op.anchoHoja ? op.anchoHoja - 90 : 0, escalaIgual: false, tamNumeros: op.tamNumeros, fuente: op.fuente, grosor: op.grosor,
+      cuadricula: op.cuadricula, cuadrada: false, soloEnteros: false, ocultarNumeros: false,
+      referencia: false, marcarExtremos: true, titulos: false,
+    }, ox, oy, function (e) { g.push(e); return e; });
+    var W = m.W, H = m.H, xmin = m.xmin, xmax = m.xmax, ymin = m.ymin, ymax = m.ymax;
+    function X(v) { return ox + (v - xmin) / (xmax - xmin) * W; }
+    function Y(v) { return oy + H - (v - ymin) / (ymax - ymin) * H; }
+
+    // 1. la cuadrícula va debajo de los rectángulos; los ejes, los números y la curva, encima
+    var cuad = g.filter(function (e) { return e.type === "line" && e.strokeColor === GRIS && e.strokeWidth === 1; });
+    cuad.forEach(agregar);
+    // 2. los rectángulos (recortados a la ventana). Cuando son muy finos, sin borde: se ve el área
+    var y0 = Math.max(ymin, Math.min(ymax, 0)), wpx = d.dx / (xmax - xmin) * W;
+    var sw = wpx < 3 ? 0 : wpx < 10 ? 1 : Math.max(1.5, grosor * 0.6);
+    d.rects.forEach(function (r) {
+      var xa = Math.max(xmin, r.x0), xb = Math.min(xmax, r.x1);
+      if (xb <= xa) return;
+      var yt = Math.max(ymin, Math.min(ymax, r.y)), arr = Math.min(Y(yt), Y(y0)), ab = Math.max(Y(yt), Y(y0));
+      if (ab - arr < 0.5) return;
+      var neg = r.y < 0, fondo = neg ? FONDO_RECT_NEG : FONDO_RECT;
+      agregar(base("rectangle", { x: X(xa), y: arr, width: X(xb) - X(xa), height: ab - arr, strokeColor: sw ? (neg ? COLOR_RECT_NEG : COLOR_RECT) : fondo,
+        strokeWidth: sw || 1, backgroundColor: fondo, fillStyle: "solid" }));
+    });
+    // 3. ejes, números y curva
+    g.forEach(function (e) { if (cuad.indexOf(e) < 0) agregar(e); });
+    // 4. los puntos (cᵢ; f(cᵢ)) sobre la curva, mientras se distingan
+    if (op.puntos && wpx >= 7) {
+      var rp = Math.max(2.5, Math.min(grosor * 1.4, wpx / 5));
+      d.rects.forEach(function (r) {
+        if (!(r.c > xmin && r.c < xmax && r.y > ymin && r.y < ymax)) return;
+        var col = r.y < 0 ? COLOR_RECT_NEG : COLOR_RECT;
+        agregar(base("ellipse", { x: X(r.c) - rp, y: Y(r.y) - rp, width: 2 * rp, height: 2 * rp, strokeColor: TINTA, strokeWidth: 1, backgroundColor: col, fillStyle: "solid" }));
+      });
+    }
+    // 5. a y b debajo del gráfico (debajo de los números del eje x)
+    var yEje = ymin <= 0 && ymax >= 0 ? Y(0) : ymin > 0 ? oy + H : oy, yAb = Math.max(oy + H, yEje + 8 + lhN) + 8;
+    if (a > xmin && a < xmax) agregar(texto(X(a), yAb, "a", tamN, fuente, TINTA, "center"));
+    if (b > xmin && b < xmax) agregar(texto(X(b), yAb, "b", tamN, fuente, TINTA, "center"));
+
+    // 6. debajo: Δx, la suma, el desarrollo y la comparación con la integral
+    var y = yAb + lhN + lh * 0.9, x0 = ox;
+    var num = function (v) { return formatear(Number(v.toFixed(4))); };
+    var par = function (v) { return v < 0 ? "(" + num(v) + ")" : num(v); };
+    var fl = fuente.lh, tl = Math.max(11, Math.round(tam * 0.62));
+    // un renglón con textos, fracciones, Σ, ∫ y lím; yc: la altura del medio (y de las rayas de fracción)
+    function fila(partes, yc, desde) {
+      var x = desde === undefined ? x0 : desde;
+      partes.forEach(function (p) {
+        var c = p.c || TINTA;
+        if (p.t !== undefined) { agregar(texto(x, yc - lh / 2, p.t, tam, fuente, c, "left")); x += medirExacto(p.t, tam, fuente); return; }
+        if (p.lim) {
+          var wl = medirExacto("lím", tam, fuente);
+          agregar(texto(x, yc - lh / 2, "lím", tam, fuente, c, "left"));
+          agregar(texto(x + wl / 2, yc - lh / 2 + lh * 0.82, p.lim, tl, fuente, c, "center"));
+          x += Math.max(wl, medirExacto(p.lim, tl, fuente)) + medirExacto(" ", tam, fuente) * 1.5;
+          return;
+        }
+        if (p.sum) {
+          // Σ con i = 1 abajo y n arriba
+          var ts = Math.round(tam * 1.6), ws = Math.max(medirExacto("Σ", ts, fuente), medirExacto(p.de, tl, fuente), medirExacto(p.hasta, tl, fuente)), cx = x + ws / 2;
+          agregar(texto(cx, yc - ts * fl / 2, "Σ", ts, fuente, c, "center"));
+          agregar(texto(cx, yc - ts * fl / 2 - tl * fl * 0.55, p.hasta, tl, fuente, c, "center"));
+          agregar(texto(cx, yc + ts * fl / 2 - tl * fl * 0.35, p.de, tl, fuente, c, "center"));
+          x += ws + 4;
+          return;
+        }
+        if (p.integral) {
+          // ∫ con los límites a la derecha (b arriba, a abajo)
+          var ti = Math.round(tam * 1.7), wi = medirExacto("∫", ti, fuente);
+          agregar(texto(x, yc - ti * fl / 2, "∫", ti, fuente, c, "left"));
+          agregar(texto(x + wi + 1, yc - ti * fl / 2 - tl * fl * 0.1, p.hasta, tl, fuente, c, "left"));
+          agregar(texto(x + wi - 3, yc + ti * fl / 2 - tl * fl * 0.9, p.de, tl, fuente, c, "left"));
+          x += wi + Math.max(medirExacto(p.hasta, tl, fuente) + 1, medirExacto(p.de, tl, fuente) - 3) + 5;
+          return;
+        }
+        var w = Math.max(medirExacto(p.n, tam, fuente), medirExacto(p.d, tam, fuente)) + 10;
+        agregar(texto(x + w / 2, yc - lh - 1, p.n, tam, fuente, c, "center"));
+        agregar(linea(x, yc, [[0, 0], [w, 0]], { strokeColor: c, strokeWidth: 1.5 }));
+        agregar(texto(x + w / 2, yc + 2, p.d, tam, fuente, c, "center"));
+        x += w + 4;
+      });
+      return x;
+    }
+    var t1 = function (s, c) { return { t: s, c: c }; };
+    var vA = textoPiR(a), vB = textoPiR(b), fn = d.nombre, v = d.vari, Sn = "S" + subindiceR(n);
+    // Δx: decimal corto, o fracción (b − a)/n simplificada si b − a es entero (2/83, no 0,024096)
+    var vDx = textoPiR(d.dx), largo = b - a;
+    if (Math.abs(d.dx * 1000 - Math.round(d.dx * 1000)) > 1e-6 && !/π/.test(vDx)) {
+      if (Math.abs(largo - Math.round(largo)) < 1e-9) {
+        var mcdR = function (p, q) { return q ? mcdR(q, p % q) : p; }, pL = Math.round(largo), gL = mcdR(pL, n);
+        vDx = pL / gL + "/" + n / gL;
+      } else vDx = num(d.dx);
+    }
+    var vI = valorIntegralR(d.I), signoI = vI.exacto ? " = " : " ≈ ";
+    fila([t1("a = " + vA), t1("     b = " + vB), t1("     n = " + n, COLOR_RECT), t1("     Δx = "), { n: "b − a", d: "n" }, t1(" = "),
+      { n: vB + " − " + (a < 0 ? "(" + vA + ")" : vA), d: String(n) }, t1(" = " + vDx)], y + lh * 1.1);
+    y += lh * 2.9;
+    if (op.definicion) {
+      var cI = { izq: "cᵢ = a + (i − 1) · Δx: el extremo izquierdo de cada subintervalo", der: "cᵢ = a + i · Δx: el extremo derecho de cada subintervalo",
+        medio: "cᵢ = a + (i − 1/2) · Δx: el punto medio de cada subintervalo", inf: fn + "(cᵢ) es el mínimo de " + fn + " en cada subintervalo (suma inferior)",
+        sup: fn + "(cᵢ) es el máximo de " + fn + " en cada subintervalo (suma superior)" }[d.metodo];
+      var yc = y + lh * 1.2;
+      var xd = fila([t1(Sn + " = "), { sum: true, de: "i = 1", hasta: String(n) }, t1(fn + "(cᵢ) · Δx")], yc);
+      fila([t1("        con " + cI, GUIA)], yc, xd);
+      y += lh * 3;
+      yc = y + lh * 1.2;
+      fila([{ integral: true, de: vA, hasta: vB }, t1(fn + "(" + v + ") d" + v + " = "), { lim: "n → ∞" }, { sum: true, de: "i = 1", hasta: "n" }, t1(fn + "(cᵢ) · Δx")], yc);
+      y += lh * 3.2;
+    }
+    // la suma término a término (con muchos rectángulos, los tres primeros y el último)
+    if (op.desarrollo) {
+      var R = d.rects, corta = n <= 6, idx = corta ? R.map(function (r, i) { return i; }) : [0, 1, 2, n - 1];
+      // (un término negativo resta: 0,25 − 0,375, no 0,25 + −0,375)
+      var unir = function (f) {
+        var p = idx.map(function (i) { return f(R[i]); });
+        if (!corta) p.splice(3, 0, "…");
+        return p.reduce(function (s, t, i) { return !i ? t : s + (t.charAt(0) === "−" ? " − " + t.slice(1) : " + " + t); }, "");
+      };
+      var wS = medirExacto(Sn + " ", tam, fuente), xi = x0 + wS;
+      agregar(texto(x0, y, Sn, tam, fuente, TINTA, "left"));
+      var renglones = [];
+      if (d.metodo !== "inf" && d.metodo !== "sup") renglones.push("= [" + unir(function (r) { return fn + "(" + num(r.c) + ")"; }) + "] · " + vDx);
+      renglones.push("= [" + unir(function (r) { return num(r.y); }) + "] · " + vDx);
+      var suma = R.reduce(function (s, r) { return s + r.y; }, 0);
+      renglones.push("= " + num(suma) + " · " + vDx + " = " + num(d.s));
+      renglones.forEach(function (s) { agregar(texto(xi, y, s, tam, fuente, TINTA, "left")); y += lh * 1.25; });
+      y += lh * 0.3;
+    }
+    // la suma, el área y la diferencia
+    if (op.comparar) {
+      fila([t1("Con n = " + n + " rectángulos:   " + Sn + " = " + num(d.s), COLOR_RECT)], y + lh / 2);
+      y += lh * 1.7;
+      var yc2 = y + lh * 0.9;
+      fila([t1((d.negativa ? "Integral" : "Área bajo la curva") + ":   ", COLOR_AREA), { integral: true, de: vA, hasta: vB, c: COLOR_AREA },
+        t1(fn + "(" + v + ") d" + v + signoI + vI.t + (vI.exacto && /\//.test(vI.t) ? " ≈ " + num(d.I) : ""), COLOR_AREA)], yc2);
+      y += lh * 2.4;
+      fila([t1("Diferencia:   |" + num(d.s) + " − " + par(d.I) + "| = " + num(Math.abs(d.s - d.I)) + "   (tiende a 0 cuando n → ∞)", GUIA)], y + lh / 2);
+      y += lh * 1.4;
+      if (d.rects.some(function (r) { return r.y < 0; })) {
+        fila([t1("Los rectángulos debajo del eje x restan: " + fn + "(cᵢ) · Δx es negativo", COLOR_RECT_NEG)], y + lh / 2);
+        y += lh * 1.4;
+      }
+    }
+    // tabla: la suma con cada vez más rectángulos
+    if (op.tabla) {
+      y += lh * 0.4;
+      var ns = [1, 2, 5, 10, 50, 100, 1000], tt = Math.max(12, Math.round(tam * 0.85)), lt = tt * fuente.lh * 1.25;
+      var cab = ["n", "Sₙ", "|Sₙ − ∫|"], filasT = ns.map(function (k) {
+        var r = sumaRiemannR(d.f, a, b, k, d.metodo);
+        return [String(k), r.error ? "—" : formatear(Number(r.s.toFixed(6))), r.error ? "—" : formatear(Number(Math.abs(r.s - d.I).toFixed(6)))];
+      });
+      var anchos = cab.map(function (c, j) {
+        return Math.max.apply(null, [medirExacto(c, tt, fuente)].concat(filasT.map(function (f) { return medirExacto(f[j], tt, fuente); }))) + 28;
+      });
+      var xs = [x0];
+      anchos.forEach(function (w, j) { xs.push(xs[j] + w); });
+      agregar(texto(x0, y, "La suma con más rectángulos (" + METODOS_R[d.metodo] + (d.metodo === "inf" || d.metodo === "sup" ? "" : " de cada subintervalo") + "):", tt, fuente, TINTA, "left"));
+      y += lt * 1.1;
+      [cab].concat(filasT).forEach(function (f, i) {
+        f.forEach(function (s, j) { agregar(texto(xs[j] + anchos[j] / 2, y, s, tt, fuente, i ? [COLOR_RECT, TINTA, GUIA][j] : GUIA, "center")); });
+        if (!i) agregar(linea(x0, y + lt - 2, [[0, 0], [xs[3] - x0, 0]], { strokeColor: GUIA, strokeWidth: 1 }));
+        y += lt;
+      });
+      agregar(texto(x0, y + 4, "→ ∫ = " + vI.t + (vI.exacto ? "" : " (aproximado)"), tt, fuente, COLOR_AREA, "left"));
+    }
+  }
+
   function NOMBRE_CONJ_EV(i) { return "ABCDEFGHIJKLMNPQRSTUVWXYZ"[(i || 0) % 25]; }
   var GEN = {
     recta: {
@@ -36772,6 +37052,67 @@
         ui.seg("Curva", "grosor", [["fino", "Fina"], ["normal", "Normal"], ["grueso", "Gruesa"]]);
         ui.chk("Cuadrícula", "cuadricula");
         ui.chk("Título («Definición de derivada»)", "titulos");
+      },
+    },
+
+    riemann: {
+      titulo: "Sumas de Riemann",
+      dibujo: "gráfico", femenino: false,
+      clave: "pizarra-generador-riemann",
+      reutilizar: true, // n se arrastra y se anima: se redibuja solo lo que cambia
+      defecto: {
+        filas: [{ nombre: "f", texto: "x²", color: COLORES[0] }],
+        a: "0", b: "2", n: 4, metodo: "der", xMin: "", xMax: "", yMin: "", yMax: "",
+        puntos: true, definicion: true, desarrollo: true, comparar: true, tabla: false, cuadricula: true, titulos: true,
+        tamano: "medio", tamNumeros: "S", tamTexto: "M", fuente: "normal", grosor: "normal",
+      },
+      contenido: ["filas", "a", "b", "n", "metodo", "xMin", "xMax", "yMin", "yMax"],
+      maxFilas: function () { return 1; },
+      agregarFila: "+ Función",
+      placeholder: "Ej: x²  ·  4 − x²  ·  √x  ·  sen(x)  ·  1/x  ·  eˣ",
+      nombreFila: { porDefecto: nombrePorDefecto, titulo: "Nombre de la función: f, g, h..." },
+      simbolos: [["x²", "x²", "x al cuadrado (también x^2)"], ["−", " − ", "Resta"], ["/", "/", "Fracción: 1/x"],
+        ["^", "^", "Potencia: 2^x"], ["√", "√(", "Raíz cuadrada: √(x + 1)"], ["| |", "|", "Valor absoluto: |x − 2|"],
+        ["sen", "sen(", "Seno (también cos, tg)"], ["π", "π", "Pi"], ["si", " si x < 0; ", "Por tramos: x² si x < 0; x − 1 si x ≥ 0"]],
+      ayuda: "Escribí la función y el intervalo [a; b]. Se divide [a; b] en n subintervalos de ancho Δx = (b − a)/n y sobre cada uno se dibuja " +
+        "un rectángulo de altura f(cᵢ): con cᵢ en el extremo izquierdo, en el punto medio o en el derecho, o con el mínimo (suma inferior) o el " +
+        "máximo (suma superior) de f en el subintervalo. La suma de sus áreas, Sₙ = Σ f(cᵢ) · Δx, se compara con la integral de a a b. Con " +
+        "«Aumentar n», n crece solo hasta " + N_MAX_R + " y se ve cómo los rectángulos llenan el área bajo la curva; también se cambia con el " +
+        "deslizador (un arrastre se deshace con Ctrl+Z). Donde f es negativa, los rectángulos quedan debajo del eje x y restan. La integral " +
+        "se calcula numéricamente.",
+      erroresFila: function (t) { var r = funcionLimite(t); return r.error ? [r.error] : []; },
+      posicion: function (op, cx, cy) { var W = ANCHOS[op.tamano] || 800; return { x: cx - W / 2, y: cy - W * 0.4 }; },
+      generar: function (op, ox, oy, agregar) {
+        conTitulo(op.titulos && "Sumas de Riemann", TAMANOS[op.tamTexto] || 20, FUENTES[op.fuente] || FUENTES.normal,
+          agregar, function (ag) { generarRiemann(op, ox, oy, ag); });
+      },
+      opciones: function (ui, op) {
+        var tam = Object.keys(TAMANOS).map(function (k) { return [k, k]; });
+        ui.arriba(function () {
+          ui.campos("Intervalo", [{ clave: "a", prefijo: "a =", texto: true, ancho: 60, titulo: "El extremo izquierdo: 0, −1/2, π" },
+            { clave: "b", prefijo: "b =", texto: true, ancho: 60, titulo: "El extremo derecho" }],
+            function () { var r = datosRiemann(op); return r.error && !/Escribí una función|No se entiende/.test(r.error) ? r.error : ""; });
+          ui.seg("Altura", "metodo", [["izq", "Izq.", "f en el extremo izquierdo de cada subintervalo"], ["medio", "Medio", "f en el punto medio"],
+            ["der", "Der.", "f en el extremo derecho"], ["inf", "Inf.", "Suma inferior: el mínimo de f en cada subintervalo"],
+            ["sup", "Sup.", "Suma superior: el máximo de f en cada subintervalo"]]);
+          ui.parametro("n (rectángulos)", "n", 1, N_MAX_R, 1, COLOR_RECT);
+          ui.animar("▶ Aumentar n", "Aumenta n hasta " + N_MAX_R + ": los rectángulos llenan el área bajo la curva", "n", 1, N_MAX_R, 6000, true);
+          ui.nota("Con el gráfico seleccionado, «Aumentar n» lo anima: la suma Sₙ se acerca a la integral.");
+          ui.campos("Eje x", [{ clave: "xMin", prefijo: "de", texto: true, ancho: 60, titulo: "Vacío: un poco más que [a; b]" }, { clave: "xMax", prefijo: "a", texto: true, ancho: 60 }]);
+          ui.campos("Eje y", [{ clave: "yMin", prefijo: "de", texto: true, ancho: 60, titulo: "Vacío: automático" }, { clave: "yMax", prefijo: "a", texto: true, ancho: 60 }]);
+        });
+        ui.chk("Marcar los puntos (cᵢ; f(cᵢ))", "puntos");
+        ui.chk("Escribir la definición", "definicion");
+        ui.chk("La suma término a término", "desarrollo");
+        ui.chk("Comparar con la integral", "comparar");
+        ui.chk("Tabla con n cada vez más grande", "tabla");
+        ui.seg("Tamaño", "tamano", [["chico", "Chico"], ["medio", "Medio"], ["grande", "Grande"]]);
+        ui.seg("Números", "tamNumeros", tam);
+        ui.seg("Texto", "tamTexto", tam);
+        ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
+        ui.seg("Curva", "grosor", [["fino", "Fina"], ["normal", "Normal"], ["grueso", "Gruesa"]]);
+        ui.chk("Cuadrícula", "cuadricula");
+        ui.chk("Título («Sumas de Riemann»)", "titulos");
       },
     },
 
@@ -39618,6 +39959,22 @@
       ej("Tangente vertical", "∛x en x₀ = 0: el cociente tiende a infinito",
         { filas: filasEj([{ nombre: "f", texto: "∛x" }]), a: "0", signo: "der", h: 2, xMin: "", xMax: "", yMin: "", yMax: "" }),
     ],
+    riemann: [
+      ej("Parábola", "x² en [0; 2] con extremos derechos: ∫ = 8/3",
+        { filas: filasEj([{ nombre: "f", texto: "x²" }]), a: "0", b: "2", n: 4, metodo: "der", xMin: "", xMax: "", yMin: "", yMax: "" }),
+      ej("Parábola con extremos izquierdos", "x² en [0; 2]: la suma queda por debajo del área",
+        { filas: filasEj([{ nombre: "f", texto: "x²" }]), a: "0", b: "2", n: 4, metodo: "izq", xMin: "", xMax: "", yMin: "", yMax: "" }),
+      ej("Recta", "2x + 1 en [0; 3] con puntos medios: la suma es exacta",
+        { filas: filasEj([{ nombre: "f", texto: "2x + 1" }]), a: "0", b: "3", n: 3, metodo: "medio", xMin: "", xMax: "", yMin: "", yMax: "" }),
+      ej("Raíz cuadrada", "√x en [0; 4]: ∫ = 16/3",
+        { filas: filasEj([{ nombre: "f", texto: "√x" }]), a: "0", b: "4", n: 5, metodo: "izq", xMin: "", xMax: "", yMin: "", yMax: "" }),
+      ej("Seno", "sen(x) en [0; π]: ∫ = 2",
+        { filas: filasEj([{ nombre: "f", texto: "sen(x)" }]), a: "0", b: "π", n: 6, metodo: "medio", xMin: "", xMax: "", yMin: "", yMax: "" }),
+      ej("Hipérbola: sumas inferior y superior", "1/x en [1; 4]: ∫ = ln 4",
+        { filas: filasEj([{ nombre: "f", texto: "1/x" }]), a: "1", b: "4", n: 4, metodo: "sup", xMin: "", xMax: "", yMin: "", yMax: "" }),
+      ej("Con partes negativas", "x³ − x en [−1; 2]: los rectángulos debajo del eje restan",
+        { filas: filasEj([{ nombre: "f", texto: "x³ − x" }]), a: "-1", b: "2", n: 6, metodo: "der", xMin: "", xMax: "", yMin: "", yMax: "" }),
+    ],
     operaciones: [
       ej("Compuestas y dominio", "f = √x, g = x² − 5: g ∘ f y f ∘ g",
         { filas: filasEj([{ nombre: "f", texto: "√x" }, { nombre: "g", texto: "x² − 5" }]), operaciones: "g ∘ f; f ∘ g" }),
@@ -40450,7 +40807,7 @@
   Object.keys(EJEMPLOS).forEach(function (k) { GEN[k].ejemplos = EJEMPLOS[k]; });
 
   // orden de las pestanas del panel (la primera es la que se abre por defecto)
-  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "operaciones", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "sistemas", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "baseDim", "espVectorial", "propEspacios", "subEspacios", "apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias", "limite", "derivada"];
+  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "operaciones", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "sistemas", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "baseDim", "espVectorial", "propEspacios", "subEspacios", "apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias", "limite", "derivada", "riemann"];
   // nombre e icono (un simbolo) de cada generador en el menu desplegable
   // panel: titulo del panel cuando no es el nombre del item (los items solos
   // en su seccion no repiten el nombre de la seccion)
@@ -40522,6 +40879,7 @@
     grafoPotencias: { nombre: "Cantidad de caminos de una longitud", icono: "Aⁿ" },
     limite: { nombre: "Definición de límite (ε–δ)", panel: "Definición de límite (ε–δ)", icono: "ε δ" },
     derivada: { nombre: "Definición de derivada (h → 0)", panel: "Definición de derivada", icono: "f′" },
+    riemann: { nombre: "Sumas de Riemann (área bajo la curva)", panel: "Sumas de Riemann", icono: "Σ∫" },
     // no es un generador: abre el panel de hojas.js
     hojas: { nombre: "Hojas A4", icono: "A4", externo: true },
     // no es un generador: abre un archivo .json de solucion (solucionario.js)
@@ -40541,6 +40899,7 @@
   var MENU_CALCULO = [
     { grupo: "Límites", seccion: true, items: ["limite"] },
     { grupo: "Derivadas", seccion: true, items: ["derivada"] },
+    { grupo: "Integrales", seccion: true, items: ["riemann"] },
     MENU_OTROS,
   ];
   var MENU_LINEAL = [
@@ -42126,7 +42485,8 @@
         // cada vez más despacio: en cada cuadro se redibuja en vivo, como al arrastrar el
         // deslizador, y toda la animación es un solo Ctrl+Z. Si ya está en `hasta`, empieza
         // en `desde`. Otro clic la detiene donde esté
-        animar: function (txt, titulo, clave, desde, hasta, ms) {
+        // (entero: valores enteros, como n; si hasta > desde, sube)
+        animar: function (txt, titulo, clave, desde, hasta, ms, entero) {
           var b = document.createElement("button");
           b.className = "b";
           b.textContent = txt;
@@ -42134,7 +42494,8 @@
           b.style.gridColumn = "1/3";
           b.onclick = function () {
             if (self.animando) { self.pararAnimacion(true); return; }
-            var v0 = op[clave] > hasta * 1.001 ? op[clave] : desde, t0 = null, tipo = self.tipo;
+            var sube = hasta > desde, falta = sube ? op[clave] < hasta * 0.999 : op[clave] > hasta * 1.001;
+            var v0 = falta && op[clave] > 0 ? op[clave] : desde, t0 = null, tipo = self.tipo;
             var A = self.animando = { b: b, txt: txt };
             b.textContent = "■ Detener";
             var cuadro = function (t) {
@@ -42143,7 +42504,8 @@
               if (!self.abierto) { self.pararAnimacion(true); return; }
               if (t0 === null) t0 = t;
               var u = Math.min(1, (t - t0) / ms);
-              op[clave] = u >= 1 ? hasta : Number((v0 * Math.pow(hasta / v0, u)).toPrecision(4));
+              var vu = u >= 1 ? hasta : v0 * Math.pow(hasta / v0, u);
+              op[clave] = entero ? Math.round(vu) : u >= 1 ? hasta : Number(vu.toPrecision(4));
               if (self.parametros && self.parametros[clave]) self.parametros[clave](op[clave]);
               if (u >= 1) { self.pararAnimacion(true); return; }
               self.parametroCambio(false);
@@ -44042,7 +44404,7 @@
       b.type = "button";
       b.className = "ToolIcon ToolIcon_type_toggle ToolIcon_size_medium pz-boton-generadores";
       b.setAttribute("data-testid", "toolbar-generadores");
-      b.title = "Generadores: lógica proposicional (tablas de verdad, razonamientos deductivos, cuantificadores), álgebra de Boole, conjuntos, diagramas de Venn, relaciones, recta real, gráficos de funciones, estructuras algebraicas, combinatoria (cálculos y expresiones), MCM y MCD, identidad de Bézout, expresiones con valor absoluto, factorización de polinomios, números complejos, simplificación paso a paso, plantillas y, en Álgebra lineal, operaciones con matrices, igualdad de matrices con incógnitas, ecuaciones matriciales, vectores, espacios vectoriales y teoría de grafos y, en Cálculo, la definición de límite con ε y δ que se arrastran y la de derivada, con la secante que tiende a la tangente cuando h → 0 (el botón de arriba del menú cambia de materia)";
+      b.title = "Generadores: lógica proposicional (tablas de verdad, razonamientos deductivos, cuantificadores), álgebra de Boole, conjuntos, diagramas de Venn, relaciones, recta real, gráficos de funciones, estructuras algebraicas, combinatoria (cálculos y expresiones), MCM y MCD, identidad de Bézout, expresiones con valor absoluto, factorización de polinomios, números complejos, simplificación paso a paso, plantillas y, en Álgebra lineal, operaciones con matrices, igualdad de matrices con incógnitas, ecuaciones matriciales, vectores, espacios vectoriales y teoría de grafos y, en Cálculo, la definición de límite con ε y δ que se arrastran y la de derivada, con la secante que tiende a la tangente cuando h → 0, y las sumas de Riemann, con rectángulos que llenan el área bajo la curva cuando n crece (el botón de arriba del menú cambia de materia)";
       b.setAttribute("aria-label", b.title);
       b.innerHTML = '<div class="ToolIcon__icon">' + ICONO + "</div>";
       b.setAttribute("aria-haspopup", "menu");

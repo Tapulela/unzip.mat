@@ -155,7 +155,7 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   (Unidad 7)» (Formas y operaciones, Raíces n-ésimas). Al elegir uno se abre el panel
   con ese generador. Arriba del menú, un botón muestra la materia («Matemática discreta») y
   pasa a la siguiente («Álgebra lineal», «Cálculo» y vuelta a empezar); cada materia tiene sus secciones (en
-  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Vectores» → Operaciones con vectores, Módulo, versor y ángulos, Hallar un vector o una componente, y Puntos y vectores (gráfico); «Rectas y planos» → Ecuaciones de una recta, Posición relativa de dos rectas y Ecuación del plano; «Espacios vectoriales» → ¿Es un espacio vectorial?, Propiedades, Subespacios vectoriales, Combinación lineal, Dependencia lineal, Subespacio generado y Base y dimensión; «Aplicaciones lineales» → ¿Es una aplicación lineal?, Núcleo, imagen y clasificación, Hallar f a partir de imágenes, Matriz asociada, Transformaciones (gráfico) y Dibujar y transformar; «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud; en Cálculo, «Límites» → Definición de límite (ε–δ) y «Derivadas» → Definición de derivada (h → 0)) y «Otros» está en
+  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Vectores» → Operaciones con vectores, Módulo, versor y ángulos, Hallar un vector o una componente, y Puntos y vectores (gráfico); «Rectas y planos» → Ecuaciones de una recta, Posición relativa de dos rectas y Ecuación del plano; «Espacios vectoriales» → ¿Es un espacio vectorial?, Propiedades, Subespacios vectoriales, Combinación lineal, Dependencia lineal, Subespacio generado y Base y dimensión; «Aplicaciones lineales» → ¿Es una aplicación lineal?, Núcleo, imagen y clasificación, Hallar f a partir de imágenes, Matriz asociada, Transformaciones (gráfico) y Dibujar y transformar; «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud; en Cálculo, «Límites» → Definición de límite (ε–δ), «Derivadas» → Definición de derivada (h → 0) e «Integrales» → Sumas de Riemann) y «Otros» está en
   todas. La materia elegida se recuerda (`localStorage`, `pizarra-materia`).
   **Operaciones con matrices**: cada fila es una matriz con su nombre (`1 0; 2 −1`: filas
   con «;», elementos con espacios; enteros, fracciones o decimales) o una operación con
@@ -483,7 +483,18 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   sobre la curva (`manijas`, marco con `customData.pizarra.manija.derivada`), o con **«▶ Hacer tender h a 0»**
   (`ui.animar`): h baja de forma geométrica hasta casi 0 en unos 4,5 s, redibujando en vivo como un arrastre
   (`panel.parametroCambio`), y toda la animación es un solo Ctrl+Z; otro clic la detiene donde esté.
-  Los generadores con `reutilizar: true` (este, la derivada, «Dibujar y transformar», donde se cambia f con trazos encima, y «Transformaciones (gráfico)», donde se arrastra el avance) no
+  **Cálculo → Sumas de Riemann** (`riemann`, `generarRiemann`): una función y el intervalo [a; b] (con π, se escribe
+  π: `textoPiR`). [a; b] se divide en n subintervalos de ancho Δx = (b − a)/n (escrito como fracción si no es un
+  decimal corto) y sobre cada uno va un rectángulo de altura f(cᵢ), con cᵢ en el extremo izquierdo, el punto medio o
+  el derecho, o el mínimo o el máximo de f en el subintervalo (sumas inferior y superior, muestreando: `sumaRiemannR`).
+  Los rectángulos van encima de la cuadrícula y debajo de los ejes y la curva (amarillos; rojos los que quedan debajo
+  del eje x, que restan) y, cuando son muy finos, sin borde. Debajo: Δx, Sₙ = Σ f(cᵢ) · Δx y la integral como su límite,
+  la suma término a término (con más de 6, los tres primeros y el último), Sₙ comparada con la integral (Simpson con
+  4000 subintervalos: `integralR`, escrita exacta si es un decimal corto o una fracción chica) y, opcional, una tabla
+  con n = 1, 2, 5, … 1000. f tiene que estar definida en todo [a; b]. n (1 a 200) se cambia con el deslizador o con
+  **«▶ Aumentar n»** (`ui.animar` con `entero`, que ahora también sube): n crece de forma geométrica hasta 200 en
+  unos 6 s y toda la animación es un solo Ctrl+Z.
+  Los generadores con `reutilizar: true` (este, la derivada, las sumas de Riemann, «Dibujar y transformar», donde se cambia f con trazos encima, y «Transformaciones (gráfico)», donde se arrastra el avance) no
   tiran el dibujo entero en cada redibujo: `reutilizar`
   deja tal cual los elementos que no cambiaron (ejes, números, curva, cuadrícula: Excalidraw no los vuelve a pintar
   ni a mandar a la sala) y los que cambiaron toman el id de uno viejo del mismo estilo, con una versión más y sin su
