@@ -36955,12 +36955,17 @@
       y += lh * 1.35;
     }
     // «Para x₁ = a, x₂ = b, se tiene:» y la tabla de f(a) = f(b) → a = b (V → F: F)
-    function tablaCERH(at, bt, kt) {
+    // (A, B, K: textoCorteRH; si x₁ o x₂ son aproximados, la tabla va con los nombres
+    // y no se reemplaza la fórmula: con ≈ no se lee que las imágenes sean iguales)
+    function tablaCERH(A, B, K) {
+      var at = A.t, bt = B.t, kt = K.t, aprox = A.aprox || B.aprox;
       x0 = ox + lh;
-      renglon("Para " + v + "₁ = " + at + ", " + v + "₂ = " + bt + " (la recta y = " + kt + "), se tiene:");
+      renglon("Para " + v + "₁ " + (A.aprox ? "≈ " : "= ") + at + ", " + v + "₂ " + (B.aprox ? "≈ " : "= ") + bt +
+        " (la recta y " + (K.aprox ? "≈ " : "= ") + kt + "), se tiene:");
       x0 = ox + lh * 2;
-      var ig = at + " = " + bt, filasT = [[fn + "(" + at + ") = " + fn + "(" + bt + ")", ig]];
-      var fa = sustituirRH((op.filas || [])[0], v, at), fb = sustituirRH((op.filas || [])[0], v, bt);
+      var ig = at + " = " + bt, n1 = v + "₁", n2 = v + "₂";
+      var filasT = [aprox ? [fn + "(" + n1 + ") = " + fn + "(" + n2 + ")", n1 + " = " + n2] : [fn + "(" + at + ") = " + fn + "(" + bt + ")", ig]];
+      var fa = !aprox && sustituirRH((op.filas || [])[0], v, at), fb = !aprox && sustituirRH((op.filas || [])[0], v, bt);
       if (fa && fb) filasT.push([fa + " = " + fb, ig]);
       filasT.push([kt + " = " + kt, ig]);
       tablaRH(filasT, [true, false]);
@@ -36990,29 +36995,29 @@
     // la conclusión, con todas las rectas horizontales
     if (op.conclusion) {
       y += lh * 0.3;
-      // (si la recta de ahora ya corta dos veces, el contraejemplo es ese)
-      var exactos = d.xs.every(function (x) { return !textoCorteRH(x).aprox; });
-      var G = adentroK && infinitos ? { iny: false, k: k, tramo: d.tramos[0] } : adentroK && n >= 2 && exactos ? { iny: false, k: k, xs: d.xs } : d.global;
+      // (en tiempo real: si la recta de ahora corta dos o más veces, el contraejemplo
+      // son sus dos primeros cortes; si no, el de alguna otra recta)
+      var G = adentroK && infinitos ? { iny: false, k: k, tramo: d.tramos[0] } : adentroK && n >= 2 ? { iny: false, k: k, xs: d.xs } : d.global;
       if (G.iny) renglon("Ninguna recta horizontal corta el gráfico en más de un punto: " + fn + " es inyectiva (en lo graficado).", colUno);
       else if (G.tramo) {
         renglon(fn + " NO es inyectiva: la recta y = " + textoCorteRH(G.k).t + " contiene un tramo del gráfico.", colVarios);
         // contraejemplo: los extremos del tramo (si se escriben exactos)
         var ta = textoCorteRH(G.tramo[0]), tb = textoCorteRH(G.tramo[1]), tk = textoCorteRH(G.k);
-        if (op.tablaCE !== false && isFinite(G.tramo[0]) && isFinite(G.tramo[1]) && G.tramo[1] - G.tramo[0] > 1e-9 && !ta.aprox && !tb.aprox && !tk.aprox) {
+        if (op.tablaCE !== false && isFinite(G.tramo[0]) && isFinite(G.tramo[1]) && G.tramo[1] - G.tramo[0] > 1e-9) {
           renglon("Demostración por contraejemplo:", colVarios);
-          tablaCERH(ta.t, tb.t, tk.t);
+          tablaCERH(ta, tb, tk);
         }
       }
       else {
         var a = textoCorteRH(G.xs[0]), b = textoCorteRH(G.xs[1]), gk = textoCorteRH(G.k).t;
         var aprox = a.aprox || b.aprox || textoCorteRH(G.k).aprox;
-        if (aprox || op.tablaCE === false)
+        if (op.tablaCE === false)
           renglon(fn + " NO es inyectiva. Contraejemplo: con y = " + gk + ",  " + fn + "(" + a.t + ") " + (aprox ? "≈" : "=") + " " + fn + "(" + b.t + ") " +
             (aprox ? "≈" : "=") + " " + gk + "  y  " + a.t + " ≠ " + b.t + ".", colVarios);
         else {
           // como en el análisis de funciones: la tabla de verdad del condicional
           renglon(fn + " NO es inyectiva. Demostración por contraejemplo:", colVarios);
-          tablaCERH(a.t, b.t, gk);
+          tablaCERH(a, b, textoCorteRH(G.k));
         }
       }
     }

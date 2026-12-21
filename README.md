@@ -508,7 +508,10 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   Con «Contraejemplo con tabla de verdad» (`op.tablaCE`), como en el análisis de funciones: «Para x₁ = a, x₂ = b,
   se tiene:» y los renglones de f(a) = f(b) → a = b (`tablaCERH`, `tablaRH`): con f, con la fórmula reemplazada
   (`sustituirRH`, solo si no es por tramos) y con los valores, y debajo V → F: F. Si la recta contiene un tramo, el
-  contraejemplo son sus extremos; si los cortes son aproximados queda el renglón con ≈.
+  contraejemplo son sus extremos. Es en tiempo real: si la recta de ahora corta dos o más veces, el contraejemplo
+  son sus dos primeros cortes (x₁ y x₂) y cambia al moverla; si corta una vez o ninguna, es el de `inyectivaRH`. Con
+  cortes aproximados («Para x₁ ≈ −0,581, x₂ ≈ 2,581») la tabla va con los nombres, f(x₁) = f(x₂) → x₁ = x₂, sin la
+  fórmula reemplazada.
   Todo es numérico, en la ventana del gráfico. k se cambia con el deslizador (`ui.parametro` con `conSigno`: acepta 0
   y negativos), con la manija «k» a la derecha de la recta (`manijas`, marco con `customData.pizarra.manija.rectaH`)
   o con **«▶ Barrer el gráfico»** (`ui.animar` con `lineal`: de abajo hacia arriba a velocidad pareja, de a un paso,
