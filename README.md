@@ -499,8 +499,8 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   se cruza con los tramos de la función: `cruzarTramosRH`). Se grafica f y la recta y = k; cada punto donde la recta
   corta el gráfico (`cortesRH`: cambios de signo de f − k con bisección, sin contar los saltos, y tangencias, como x²
   con k = 0) lleva una cruz y una guía de trazos hasta el eje x, con su nombre debajo (x₁, x₂...). La recta va verde
-  si corta en un punto, roja si corta en dos o más (los dos colores se eligen en «Color de la recta», `ui.colores`, con la
-  paleta de las filas: `op.colorUno` y `op.colorVarios`) y azul si no corta; si contiene un tramo del gráfico (f constante),
+  si corta en un punto, roja si corta en dos o más y azul si no corta (los tres colores se eligen en «Color de la recta», `ui.colores`,
+  con la paleta de las filas: `op.colorUno`, `op.colorVarios` y `op.colorNinguno`); si contiene un tramo del gráfico (f constante),
   ese tramo se resalta y son infinitos puntos. Debajo: la definición de inyectiva y de la prueba, los cortes con sus
   valores (exactos si son decimales cortos o fracciones chicas, si no ≈ con 3 decimales), f(x₁) = f(x₂) = k con
   x₁ ≠ x₂ y la conclusión: si alguna recta horizontal corta dos veces (`inyectivaRH` prueba primero k «lindos», para

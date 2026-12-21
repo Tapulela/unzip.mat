@@ -36868,8 +36868,8 @@
     function X(x) { return ox + (x - xmin) / (xmax - xmin) * W; }
     function Y(y) { return oy + H - (y - ymin) / (ymax - ymin) * H; }
     var n = d.xs.length, infinitos = d.tramos.length > 0;
-    var colUno = op.colorUno || COLOR_RH_UNO, colVarios = op.colorVarios || COLOR_RH_VARIOS;
-    var col = infinitos || n >= 2 ? colVarios : n === 1 ? colUno : COLOR_RH_NINGUNO;
+    var colUno = op.colorUno || COLOR_RH_UNO, colVarios = op.colorVarios || COLOR_RH_VARIOS, colNinguno = op.colorNinguno || COLOR_RH_NINGUNO;
+    var col = infinitos || n >= 2 ? colVarios : n === 1 ? colUno : colNinguno;
 
     // 1. el marco del gráfico (invisible): la manija de k lee de acá dónde está cada valor
     var plano = base("rectangle", { x: ox, y: oy, width: W, height: H, strokeColor: "transparent", backgroundColor: "transparent" });
@@ -37381,7 +37381,7 @@
       reutilizar: true, // k se arrastra y se anima: se redibuja solo lo que cambia
       defecto: {
         filas: [{ nombre: "f", texto: "x² − 2x", color: COLORES[0] }],
-        dominio: "", k: 3, xMin: "-2", xMax: "4", yMin: "", yMax: "", colorUno: COLOR_RH_UNO, colorVarios: COLOR_RH_VARIOS,
+        dominio: "", k: 3, xMin: "-2", xMax: "4", yMin: "", yMax: "", colorUno: COLOR_RH_UNO, colorVarios: COLOR_RH_VARIOS, colorNinguno: COLOR_RH_NINGUNO,
         proyecciones: true, definicion: true, conclusion: true, cuadricula: true, titulos: true,
         tamano: "medio", tamNumeros: "S", tamTexto: "M", fuente: "normal", grosor: "normal",
       },
@@ -37398,7 +37398,7 @@
         "guía hasta el eje x (x₁, x₂...): esos elementos del dominio tienen todos la misma imagen k. Si alguna recta horizontal corta el " +
         "gráfico en dos o más puntos, la función no es inyectiva; si ninguna lo hace, es inyectiva. k se mueve con el deslizador, " +
         "arrastrando la manija de la recta sobre el gráfico seleccionado o con «Barrer», que la lleva de abajo hacia arriba (un arrastre " +
-        "se deshace con Ctrl+Z). La recta va verde si corta en un punto, roja si corta en más y azul si no corta (los dos primeros colores se cambian en «Color de la recta»). El análisis es " +
+        "se deshace con Ctrl+Z). La recta va verde si corta en un punto, roja si corta en más y azul si no corta (los tres colores se cambian en «Color de la recta»). El análisis es " +
         "numérico, en la parte del gráfico que se ve.",
       erroresFila: function (t) { var r = funcionLimite(t); return r.error ? [r.error] : []; },
       posicion: function (op, cx, cy) { var W = ANCHOS[op.tamano] || 800; return { x: cx - W / 2, y: cy - W * 0.4 }; },
@@ -37420,7 +37420,8 @@
         ui.campos("Dominio", [{ clave: "dominio", prefijo: "", texto: true, ancho: 180, titulo: "Vacío: donde está definida. Si no: [0, ∞), x ≥ 0, (−2, 3]" }],
           function () { var r = datosRectaH(op); return r.error && !/Escribí una función|No se entiende la función/.test(r.error) ? r.error : ""; });
         ui.colores("Color de la recta", [{ clave: "colorUno", texto: "Una imagen", titulo: "Color de la recta cuando corta el gráfico en un solo punto" },
-          { clave: "colorVarios", texto: "Más de una", titulo: "Color de la recta cuando corta el gráfico en dos o más puntos" }]);
+          { clave: "colorVarios", texto: "Más de una", titulo: "Color de la recta cuando corta el gráfico en dos o más puntos" },
+          { clave: "colorNinguno", texto: "Ninguna", titulo: "Color de la recta cuando no corta el gráfico" }]);
         ui.chk("Marcar x₁, x₂... (guías hasta el eje x)", "proyecciones");
         ui.chk("Escribir la definición de inyectiva", "definicion");
         ui.chk("Conclusión (¿es inyectiva?)", "conclusion");
@@ -42744,6 +42745,7 @@
           etiqueta(txt);
           var d = document.createElement("div");
           d.className = "campos";
+          d.style.cssText = "flex-wrap:wrap;row-gap:6px";
           defs.forEach(function (q) {
             var l = document.createElement("label"), b = document.createElement("button");
             l.style.cssText = "display:flex;gap:6px;align-items:center";
