@@ -420,6 +420,10 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   *Transformaciones (gráfico)*: en qué se transforman la cuadrícula y una figura (el cuadrado o el cubo unitario, una
   letra F o los vértices que se den después de una flecha), qué es geométricamente (`geometriaAL`) y qué pasa con las
   áreas. El deslizador «Transformación» (`avance`) muestra las posiciones intermedias, (1 − t) · I + t · M, en vivo mientras se arrastra (como ε y δ en el límite: `ui.desliz` usa `panel.parametroCambio`, y todo el arrastre es un solo Ctrl+Z).
+  De ℝ² en ℝ², con el gráfico seleccionado, también se mueve con dos manijas (`manijas`) en las puntas de las
+  imágenes de e₁ y e₂: cada una va por el camino recto de e_i (0 %) a f(e_i) (100 %), que se ve punteado mientras
+  se arrastra, y el punto del camino más cercano al puntero da el avance. El marco del codominio, invisible, guarda
+  los caminos en fracciones del marco (`customData.pizarra.manija.avance`); si f(e_i) = e_i, esa manija no está.
   Con dimensiones hasta 3, los cinco dibujan el dominio y el codominio uno al lado del otro (`graficoAL`), con cada
   vector y su imagen del mismo color; en el espacio, cada gráfico tiene su cámara (`camarasAL`).
   *Dibujar y transformar* (`dibujoAL`): se define una aplicación lineal de ℝ² en ℝ, ℝ² o ℝ³ y lo que se dibuja a mano
@@ -462,7 +466,7 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   `captureUpdate: "NEVER"`; al soltar, `aplicar` repone el dibujo de antes del arrastre (`reponer`) y redibuja desde
   él con IMMEDIATELY, así todo el arrastre es un solo paso de Ctrl+Z (con EVENTUALLY, Excalidraw deshace mal un
   reemplazo de elementos). La ventana no depende de ε ni de δ, para que el dibujo no salte al moverlos.
-  Los generadores con `reutilizar: true` (este, «Dibujar y transformar», donde se cambia f con trazos encima, y «Ver la transformación», donde se arrastra el avance) no
+  Los generadores con `reutilizar: true` (este, «Dibujar y transformar», donde se cambia f con trazos encima, y «Transformaciones (gráfico)», donde se arrastra el avance) no
   tiran el dibujo entero en cada redibujo: `reutilizar`
   deja tal cual los elementos que no cambiaron (ejes, números, curva, cuadrícula: Excalidraw no los vuelve a pintar
   ni a mandar a la sala) y los que cambiaron toman el id de uno viejo del mismo estilo, con una versión más y sin su

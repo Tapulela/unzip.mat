@@ -33194,8 +33194,11 @@
       }
       // la cuadrícula del dominio y en qué se transforma
       var malla = op.malla && r.n === 2 && d > 1;
+      var conManija = tipo === "verAL" && !dom && r.n === 2 && r.m === 2;
       if (malla && d === 3) [[2, 2], [2, -2], [-2, 2], [-2, -2]].forEach(function (p) { G.interes.push(va(p)); });
-      if (malla || fig.length || cubo.length || dibujo) G.fondo = function (zona, K) {
+      // (que los caminos de las manijas entren en el marco)
+      if (conManija) [[1, 0], [0, 1]].forEach(function (p) { G.interes.push(p, va(p, true)); });
+      if (malla || fig.length || cubo.length || dibujo || conManija) G.fondo = function (zona, K) {
         var dentro = function (p) { return p.every(function (x, j) { return x >= zona[0][j] - 1e-9 && x <= zona[1][j] + 1e-9; }); };
         // las rectas x = i (eje 0) y las y = i (eje 1)
         if (malla) [0, 1].forEach(function (eje) {
@@ -33215,6 +33218,19 @@
         if (pts.length > 2 && d === 2) K.agregar(trazo(pts.concat([pts[0]]).map(K.H), { strokeColor: "transparent", backgroundColor: r.color, strokeWidth: 1, opacity: 30 }));
         pts.forEach(function (p, i) { if (i || pts.length > 2) K.seg(pts[(i || pts.length) - 1], p, { strokeColor: r.color, strokeWidth: 2.5 }, 2); });
         cubo.forEach(function (s) { K.seg(va(s[0]), va(s[1]), { strokeColor: r.color, strokeWidth: 2 }, 2); });
+        // (ver `manijas`) el marco del codominio, invisible, con los caminos de e₁ y e₂ hasta sus
+        // imágenes en fracciones del marco: las manijas que mueven op.avance van por ahí
+        if (conManija) {
+          var z0 = K.H(zona[0]), z1 = K.H(zona[1]), bx = [Math.min(z0[0], z1[0]), Math.max(z0[0], z1[0])], by = [Math.min(z0[1], z1[1]), Math.max(z0[1], z1[1])];
+          var enMarco = function (p) { var h = K.H(p); return [(h[0] - bx[0]) / (bx[1] - bx[0]), (h[1] - by[0]) / (by[1] - by[0])]; };
+          var marcaAv = base("rectangle", { x: bx[0], y: by[0], width: bx[1] - bx[0], height: by[1] - by[0], strokeColor: "transparent", backgroundColor: "transparent" });
+          marcaAv.__manija = { avance: true, caminos: [[1, 0], [0, 1]].map(function (p, i) {
+            var fin = va(p, true);
+            if (Math.abs(fin[0] - p[0]) + Math.abs(fin[1] - p[1]) < 1e-9) return null; // (no se mueve)
+            return { de: enMarco(p), a: enMarco(fin), color: pal[i], nombre: "e" + "₁₂".charAt(i) };
+          }) };
+          K.agregar(marcaAv);
+        }
         if (!dibujo) return;
         // la ventana: un marco con los datos para pasar del dominio al codominio
         var e0 = K.H(O), pE = [[1, 0], [0, 1]].map(function (p) { return K.H(va(p)); }), esq = [], c;
@@ -35720,7 +35736,7 @@
     return {
       titulo: x.titulo, dibujo: "cálculo", femenino: false, clave: x.clave, enunciadoDibujado: true,
       // en «Dibujar y transformar» se cambia f con el gráfico ya dibujado (y con trazos encima),
-      // y en «Ver la transformación» se arrastra el avance: se redibuja solo lo que cambia
+      // y en «Transformaciones (gráfico)» se arrastra el avance: se redibuja solo lo que cambia
       reutilizar: ver,
       defecto: Object.assign({
         enunciado: true, filas: [{ texto: x.fila, color: COLORES[0] }],
@@ -35748,7 +35764,8 @@
           ui.seg("Textos", "textosAL", [["transformar", "Se transforman", "Las letras se deforman, como cualquier otro dibujo"], ["copiar", "Se copian", "Para poner nombres: las letras quedan derechas, y A pasa a ser A′"]]);
         } else if (ver && op.grafico) {
           ui.desliz("Transformación", "avance", 0, 100, " %");
-          ui.nota("Arrastrando se ve cómo pasa cada vector a su imagen, de 0 % (todavía no se movió) a 100 %. Es para funciones de ℝ² en ℝ² o de ℝ³ en ℝ³.");
+          ui.nota("Arrastrando se ve cómo pasa cada vector a su imagen, de 0 % (todavía no se movió) a 100 %. Es para funciones de ℝ² en ℝ² o de ℝ³ en ℝ³. " +
+            "En ℝ², con el gráfico seleccionado, también se puede arrastrar la punta de la imagen de e₁ o de e₂ por su camino.");
         }
         if (!dib) ui.chk("Dibujar el dominio y el codominio (hasta ℝ³)", "grafico", true);
         if (op.grafico) {
@@ -41723,6 +41740,8 @@
           i.oninput = function () { op[clave] = +i.value; ver(); self.parametroCambio(false); };
           i.onchange = function () { op[clave] = +i.value; ver(); self.parametroCambio(true); i.blur(); };
           ver();
+          // (las manijas del dibujo lo mueven también)
+          (self.parametros = self.parametros || {})[clave] = function (x) { i.value = x; ver(); };
           d.appendChild(i); d.appendChild(v);
           destino.appendChild(d);
         },
@@ -42654,124 +42673,192 @@
   };
 
   // ------------------------------------------------- parámetros que se arrastran sobre el dibujo
-  // Con un dibujo de límite (ε–δ) seleccionado, aparecen manijas encima del lienzo: dos
-  // azules al pie de las rectas x = a ± δ y dos rojas a la derecha de y = L ± ε. Al
-  // arrastrarlas cambia el parámetro y se redibuja todo el dibujo (las rectas, las bandas,
-  // la curva coloreada y las cuentas). El dibujo marca su zona del gráfico con un
-  // rectángulo invisible (customData.pizarra.manija.plano) con la ventana [xmin, xmax] ×
-  // [ymin, ymax]: así no importa si se movió o se achicó. Mientras se arrastra, los
-  // redibujos van con NEVER y al soltar se redibuja desde el dibujo de antes (ver `aplicar`):
-  // un solo paso de Ctrl+Z.
+  // Con un dibujo seleccionado que tiene parámetros, aparecen manijas encima del lienzo; al
+  // arrastrarlas cambia el parámetro y se redibuja todo el dibujo en vivo:
+  //  - límite (ε–δ): dos azules al pie de las rectas x = a ± δ y dos rojas a la derecha de
+  //    y = L ± ε. El dibujo marca su zona del gráfico con un rectángulo invisible
+  //    (customData.pizarra.manija.plano) con la ventana [xmin, xmax] × [ymin, ymax].
+  //  - Transformaciones (gráfico), de ℝ² en ℝ²: en las puntas de f(e₁) y f(e₂) del codominio,
+  //    que van por el camino de e₁ (0 %) a f(e₁) (100 %): el punto del camino más cercano al
+  //    puntero da op.avance. El marco del codominio, invisible, guarda los caminos en
+  //    fracciones del marco (customData.pizarra.manija.avance).
+  // Así no importa si el dibujo se movió o se achicó. Mientras se arrastra, los redibujos van
+  // con NEVER y al soltar se redibuja desde el dibujo de antes (ver `aplicar`): un solo paso
+  // de Ctrl+Z.
   var manijas = {
-    capa: null, arrastre: null, reloj: null, ultimo: 0,
-    PARAMS: [["delta", -1], ["delta", 1], ["epsilon", 1], ["epsilon", -1]],
+    capa: null, camino: null, arrastre: null, reloj: null, ultimo: 0,
+    TIPOS: { limite: true, verAL: true },
 
     iniciar: function () {
-      var self = this, css = document.createElement("style");
+      var css = document.createElement("style");
       css.textContent =
         "#pz-manijas{position:fixed;left:0;top:0;width:0;height:0;z-index:2;display:none}" +
         "#pz-manijas>div{position:absolute;left:0;top:0;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;" +
         "border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35);touch-action:none;user-select:none;" +
-        "color:#fff;font:600 12px/18px sans-serif;text-align:center;box-sizing:border-box}" +
+        "color:#fff;font:600 12px/18px sans-serif;text-align:center;box-sizing:border-box;white-space:nowrap}" +
         "#pz-manijas>div[data-param=delta]{background:" + COLOR_DELTA + ";cursor:ew-resize}" +
         "#pz-manijas>div[data-param=epsilon]{background:" + COLOR_EPS + ";cursor:ns-resize}" +
-        "#pz-manijas>div:hover,#pz-manijas>div.agarrada{transform:scale(1.2)}";
+        "#pz-manijas>div[data-param=avance]{cursor:move;font-size:11px;letter-spacing:-.5px}" +
+        "#pz-manijas>div:hover,#pz-manijas>div.agarrada{transform:scale(1.2)}" +
+        "#pz-manijas>svg{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}";
       document.head.appendChild(css);
       this.capa = document.createElement("div");
       this.capa.id = "pz-manijas";
-      this.PARAMS.forEach(function (q) {
-        var m = document.createElement("div");
-        m.setAttribute("data-param", q[0]);
-        m.textContent = q[0] === "delta" ? "δ" : "ε";
-        m.title = q[0] === "delta" ? "Arrastrar para cambiar δ" : "Arrastrar para cambiar ε";
-        m._lado = q[1];
-        // sin quitarle el foco a la pizarra (Ctrl+Z sigue andando)
-        m.addEventListener("mousedown", function (e) { e.preventDefault(); });
-        m.addEventListener("pointerdown", function (e) {
-          if (e.pointerType === "mouse" && e.button !== 0) return;
-          e.preventDefault(); e.stopPropagation();
-          var g = self.elegido();
-          if (!g) return;
-          try { m.setPointerCapture(e.pointerId); } catch (err) {}
-          var f = document.activeElement;
-          if (f && panel.el && panel.el.contains(f)) f.blur();
-          self.arrastre = { m: m, id: e.pointerId, gid: g.gid, op: copiar(g.op), param: q[0], lado: q[1], cambio: false,
-            originales: elementosDe(g.gid, api().getSceneElements()) };
-          m.classList.add("agarrada");
-        });
-        m.addEventListener("pointermove", function (e) {
-          var q2 = self.arrastre;
-          if (!q2 || q2.m !== m || q2.id !== e.pointerId) return;
-          self.mover(e.clientX, e.clientY);
-        });
-        ["pointerup", "pointercancel"].forEach(function (n) {
-          m.addEventListener(n, function (e) {
-            var q2 = self.arrastre;
-            if (!q2 || q2.m !== m) return;
-            if (n === "pointerup") self.leer(e.clientX, e.clientY); // (donde se soltó)
-            self.arrastre = null;
-            m.classList.remove("agarrada");
-            clearTimeout(self.reloj); self.reloj = null;
-            if (q2.cambio) self.enviar(q2, true);
-          });
-        });
-        self.capa.appendChild(m);
+      // el camino de la manija que se arrastra (en la transformación): de punta a punta, con
+      // un punto hueco donde empieza (0 %) y uno lleno donde termina (100 %)
+      var NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg"), self = this;
+      this.camino = document.createElementNS(NS, "g");
+      this.camino.style.display = "none";
+      this.partes = {};
+      [["fondo", "line", { "stroke-width": 6, stroke: "rgba(0,0,0,.45)", "stroke-linecap": "round" }],
+        ["linea", "line", { "stroke-width": 3, "stroke-dasharray": "6 5", "stroke-linecap": "round" }],
+        ["ini", "circle", { r: 5, "stroke-width": 2.5, fill: "#fff" }],
+        ["fin", "circle", { r: 5, "stroke-width": 2, stroke: "#fff" }]].forEach(function (q) {
+        var x = document.createElementNS(NS, q[1]);
+        Object.keys(q[2]).forEach(function (k) { x.setAttribute(k, q[2][k]); });
+        self.partes[q[0]] = x;
+        self.camino.appendChild(x);
       });
+      svg.appendChild(this.camino);
+      this.capa.appendChild(svg);
       document.body.appendChild(this.capa);
     },
 
-    // el dibujo de límite seleccionado (él solo): { gid, op, plano } o null
+    // una manija más (se arman a medida que hacen falta; cada una sabe cuál es por m._i)
+    nueva: function () {
+      var self = this, m = document.createElement("div");
+      // sin quitarle el foco a la pizarra (Ctrl+Z sigue andando)
+      m.addEventListener("mousedown", function (e) { e.preventDefault(); });
+      m.addEventListener("pointerdown", function (e) {
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        e.preventDefault(); e.stopPropagation();
+        var g = self.elegido(), d = g && self.lista(g)[m._i];
+        if (!d) return;
+        try { m.setPointerCapture(e.pointerId); } catch (err) {}
+        var f = document.activeElement;
+        if (f && panel.el && panel.el.contains(f)) f.blur();
+        self.arrastre = { m: m, i: m._i, id: e.pointerId, gid: g.gid, tipo: g.tipo, op: copiar(g.op), param: d.param, cambio: false,
+          originales: elementosDe(g.gid, api().getSceneElements()) };
+        m.classList.add("agarrada");
+        self.ubicar();
+      });
+      m.addEventListener("pointermove", function (e) {
+        var q = self.arrastre;
+        if (!q || q.m !== m || q.id !== e.pointerId) return;
+        self.mover(e.clientX, e.clientY);
+      });
+      ["pointerup", "pointercancel"].forEach(function (n) {
+        m.addEventListener(n, function (e) {
+          var q = self.arrastre;
+          if (!q || q.m !== m) return;
+          if (n === "pointerup") self.leer(e.clientX, e.clientY); // (donde se soltó)
+          self.arrastre = null;
+          m.classList.remove("agarrada");
+          clearTimeout(self.reloj); self.reloj = null;
+          if (q.cambio) self.enviar(q, true);
+          self.ubicar();
+        });
+      });
+      this.capa.appendChild(m);
+      return m;
+    },
+
+    // el dibujo con manijas seleccionado (él solo): { gid, tipo, op, marcas } o null
     elegido: function () {
-      var A = api(), st = A && A.getAppState();
+      var A = api(), st = A && A.getAppState(), self = this;
       if (!st || st.viewModeEnabled || st.isResizing || st.isRotating || st.selectedElementsAreBeingDragged ||
           st.editingTextElement || (st.activeTool && st.activeTool.type !== "selection")) return null;
       var ids = Object.keys(st.selectedElementIds || {}).filter(function (id) { return st.selectedElementIds[id]; });
       if (!ids.length) return null;
-      var todos = A.getSceneElements(), porId = {}, gid = null;
+      var todos = A.getSceneElements(), porId = {}, gid = null, tipo = null;
       todos.forEach(function (e) { porId[e.id] = e; });
       for (var i = 0; i < ids.length; i++) {
         var d = datosDe(porId[ids[i]]);
-        if (!d || d.tipo !== "limite" || (gid && d.gid !== gid)) return null;
-        gid = d.gid;
+        if (!d || !self.TIPOS[d.tipo] || (gid && d.gid !== gid)) return null;
+        gid = d.gid; tipo = d.tipo;
       }
       var els = elementosDe(gid, todos), ancla = els.filter(function (e) { return datosDe(e).eje; })[0];
-      var plano = els.filter(function (e) { return datosDe(e).manija && datosDe(e).manija.plano; })[0];
-      if (!ancla || !plano || !datosDe(ancla).opciones) return null;
-      return { gid: gid, op: completarOp("limite", datosDe(ancla).opciones), plano: plano, M: datosDe(plano).manija };
+      var marcas = els.filter(function (e) { return datosDe(e).manija; });
+      if (!ancla || !marcas.length || !datosDe(ancla).opciones) return null;
+      return { gid: gid, tipo: tipo, op: completarOp(tipo, datosDe(ancla).opciones), marcas: marcas };
+    },
+
+    // las manijas del dibujo g: { param, marca, ... }
+    lista: function (g) {
+      var l = [];
+      g.marcas.forEach(function (e) {
+        var M = datosDe(e).manija;
+        if (M.plano) [["delta", -1], ["delta", 1], ["epsilon", 1], ["epsilon", -1]].forEach(function (q) {
+          l.push({ param: q[0], lado: q[1], marca: e, M: M, texto: q[0] === "delta" ? "δ" : "ε", titulo: "Arrastrar para cambiar " + (q[0] === "delta" ? "δ" : "ε") });
+        });
+        if (M.avance) M.caminos.forEach(function (c) {
+          if (c) l.push({ param: "avance", marca: e, M: M, camino: c, texto: c.nombre, color: c.color,
+            titulo: "Arrastrar para llevar " + c.nombre + " hasta su imagen (0 % a 100 %)" });
+        });
+      });
+      return l;
     },
 
     // de la hoja a la pantalla y al revés
     pantalla: function (st, x, y) { var z = st.zoom.value; return [(x + st.scrollX) * z + st.offsetLeft, (y + st.scrollY) * z + st.offsetTop]; },
     hoja: function (st, px, py) { var z = st.zoom.value; return [(px - st.offsetLeft) / z - st.scrollX, (py - st.offsetTop) / z - st.scrollY]; },
+    // los extremos del camino de una manija del avance, en la hoja
+    extremos: function (d) {
+      var c = caja(d.marca), en = function (f) { return [c.x0 + f[0] * (c.x1 - c.x0), c.y0 + f[1] * (c.y1 - c.y0)]; };
+      return [en(d.camino.de), en(d.camino.a)];
+    },
+
+    // dónde va la manija d con las opciones op: { p (en la hoja), ve }
+    lugar: function (d, op) {
+      var c = caja(d.marca), M = d.M;
+      if (d.param === "avance") {
+        var E = this.extremos(d), t = Math.max(0, Math.min(100, +op.avance)) / 100;
+        return { p: [E[0][0] + (E[1][0] - E[0][0]) * t, E[0][1] + (E[1][1] - E[0][1]) * t], ve: true };
+      }
+      var X = function (v) { return c.x0 + (v - M.xmin) / (M.xmax - M.xmin) * (c.x1 - c.x0); };
+      var Y = function (v) { return c.y0 + (M.ymax - v) / (M.ymax - M.ymin) * (c.y1 - c.y0); };
+      if (d.param === "delta") {
+        var x = M.a + d.lado * (Number(op.delta) || M.pasoDelta);
+        return { p: [X(x), c.y1], ve: x > M.xmin && x < M.xmax && !(M.lado === "izq" && d.lado > 0) && !(M.lado === "der" && d.lado < 0) };
+      }
+      var y = M.L + d.lado * (Number(op.epsilon) || M.pasoEps);
+      return { p: [c.x1, Y(y)], ve: y > M.ymin && y < M.ymax };
+    },
 
     // el valor del parámetro con el puntero en (px, py): lo pone en el arrastre; false si no cambió
     leer: function (px, py) {
-      var q = this.arrastre, g = this.elegido();
-      if (!q || !g || g.gid !== q.gid) return false;
-      var st = api().getAppState(), M = g.M, c = caja(g.plano), p = this.hoja(st, px, py), v;
-      if (q.param === "delta") {
+      var q = this.arrastre, g = q && this.elegido(), d = g && g.gid === q.gid && this.lista(g)[q.i];
+      if (!q || !d || d.param !== q.param) return false;
+      var st = api().getAppState(), M = d.M, c = caja(d.marca), p = this.hoja(st, px, py), v;
+      if (q.param === "avance") {
+        // el punto del camino más cercano al puntero
+        var E = this.extremos(d), u = [E[1][0] - E[0][0], E[1][1] - E[0][1]], n = u[0] * u[0] + u[1] * u[1];
+        var t = n ? ((p[0] - E[0][0]) * u[0] + (p[1] - E[0][1]) * u[1]) / n : 1;
+        v = Math.round(Math.max(0, Math.min(1, t)) * 100);
+      } else if (q.param === "delta") {
         var x = M.xmin + (p[0] - c.x0) / (c.x1 - c.x0) * (M.xmax - M.xmin);
-        v = redondearPasoL(Math.max(M.pasoDelta, Math.min(M.xmax - M.xmin, q.lado * (x - M.a))), M.pasoDelta);
+        v = Math.max(M.pasoDelta, redondearPasoL(Math.max(M.pasoDelta, Math.min(M.xmax - M.xmin, d.lado * (x - M.a))), M.pasoDelta));
       } else {
         var y = M.ymax - (p[1] - c.y0) / (c.y1 - c.y0) * (M.ymax - M.ymin);
-        v = redondearPasoL(Math.max(M.pasoEps, Math.min(M.ymax - M.ymin, q.lado * (y - M.L))), M.pasoEps);
+        v = Math.max(M.pasoEps, redondearPasoL(Math.max(M.pasoEps, Math.min(M.ymax - M.ymin, d.lado * (y - M.L))), M.pasoEps));
       }
-      v = Math.max(q.param === "delta" ? M.pasoDelta : M.pasoEps, v);
       if (v === q.op[q.param]) return false;
       q.op[q.param] = v;
       q.cambio = true;
       return true;
     },
+    // el deslizador del panel, si está mostrando este dibujo
+    alPanel: function (q) {
+      if (!panel.abierto || panel.tipo !== q.tipo || vinculo !== q.gid) return false;
+      panel.op[q.param] = q.op[q.param];
+      if (panel.parametros && panel.parametros[q.param]) panel.parametros[q.param](q.op[q.param]);
+      return true;
+    },
     mover: function (px, py) {
       var q = this.arrastre;
       if (!this.leer(px, py)) return;
-      var v = q.op[q.param];
       this.ubicar(); // la manija sigue al puntero ya, sin esperar el redibujo
-      // en el panel, el deslizador también
-      if (panel.abierto && panel.tipo === "limite" && vinculo === q.gid) {
-        panel.op[q.param] = v;
-        if (panel.parametros && panel.parametros[q.param]) panel.parametros[q.param](v);
-      }
+      this.alPanel(q);
       var self = this, falta = this.ultimo + 40 - Date.now();
       if (this.reloj) return;
       if (falta <= 0) this.enviar(q, false);
@@ -42781,42 +42868,46 @@
       this.ultimo = Date.now();
       vinculo = q.gid;
       clearTimeout(panel.temporizador);
-      if (fin && panel.abierto && panel.tipo === "limite") {
-        panel.op[q.param] = q.op[q.param];
-        if (panel.parametros && panel.parametros[q.param]) panel.parametros[q.param](q.op[q.param]);
-        panel.guardar();
-      }
-      if (fin) aplicar("limite", copiar(q.op), false, null, q.vivo ? q.originales : null);
-      else { q.vivo = true; aplicar("limite", copiar(q.op), false, "NEVER"); }
+      if (fin && this.alPanel(q)) panel.guardar();
+      if (fin) aplicar(q.tipo, copiar(q.op), false, null, q.vivo ? q.originales : null);
+      else { q.vivo = true; aplicar(q.tipo, copiar(q.op), false, "NEVER"); }
     },
 
     // pone cada manija en su lugar (o las oculta)
     actualizar: function () { this.ubicar(); },
     ubicar: function () {
       if (!this.capa) return;
-      var g = this.elegido();
-      if (!g) { if (!this.arrastre) this.capa.style.display = "none"; return; }
-      var st = api().getAppState(), M = g.M, c = caja(g.plano), q = this.arrastre;
-      var op = q && q.gid === g.gid ? q.op : g.op, d = Number(op.delta) || M.pasoDelta, e = Number(op.epsilon) || M.pasoEps;
-      var X = function (v) { return c.x0 + (v - M.xmin) / (M.xmax - M.xmin) * (c.x1 - c.x0); };
-      var Y = function (v) { return c.y0 + (M.ymax - v) / (M.ymax - M.ymin) * (c.y1 - c.y0); };
-      var self = this;
-      [].forEach.call(this.capa.children, function (m) {
-        var delta = m.getAttribute("data-param") === "delta", lado = m._lado, p, ve;
-        if (delta) {
-          var x = M.a + lado * d;
-          ve = x > M.xmin && x < M.xmax && !(M.lado === "izq" && lado > 0) && !(M.lado === "der" && lado < 0);
-          p = self.pantalla(st, X(x), c.y1);
-        } else {
-          var y = M.L + lado * e;
-          ve = y > M.ymin && y < M.ymax;
-          p = self.pantalla(st, c.x1, Y(y));
-        }
+      var g = this.elegido(), q = this.arrastre, self = this;
+      this.camino.style.display = "none";
+      if (!g) { if (!q) this.capa.style.display = "none"; return; }
+      var st = api().getAppState(), op = q && q.gid === g.gid ? q.op : g.op, l = this.lista(g);
+      var ms = [].filter.call(this.capa.children, function (x) { return x.tagName === "DIV"; });
+      while (ms.length < l.length) ms.push(this.nueva());
+      ms.forEach(function (m, i) {
+        var d = l[i];
+        if (!d) { if (!(q && q.m === m)) m.style.display = "none"; return; }
+        m._i = i;
+        if (m.getAttribute("data-param") !== d.param) m.setAttribute("data-param", d.param);
+        if (m.textContent !== d.texto) m.textContent = d.texto;
+        m.title = d.titulo;
+        m.style.background = d.color || "";
+        var u = self.lugar(d, op), p = self.pantalla(st, u.p[0], u.p[1]);
         // (también fuera de la parte visible de la pizarra)
-        ve = ve && p[0] > st.offsetLeft && p[0] < st.offsetLeft + st.width && p[1] > st.offsetTop && p[1] < st.offsetTop + st.height;
+        var ve = u.ve && p[0] > st.offsetLeft && p[0] < st.offsetLeft + st.width && p[1] > st.offsetTop && p[1] < st.offsetTop + st.height;
         m.style.display = ve || (q && q.m === m) ? "" : "none";
         m.style.left = Math.round(p[0]) + "px";
         m.style.top = Math.round(p[1]) + "px";
+        // el camino, mientras se arrastra
+        if (q && q.m === m && d.param === "avance") {
+          var E = self.extremos(d), a = self.pantalla(st, E[0][0], E[0][1]), b = self.pantalla(st, E[1][0], E[1][1]), P = self.partes;
+          [P.fondo, P.linea].forEach(function (x) {
+            x.setAttribute("x1", a[0]); x.setAttribute("y1", a[1]); x.setAttribute("x2", b[0]); x.setAttribute("y2", b[1]);
+          });
+          P.linea.setAttribute("stroke", d.color);
+          P.ini.setAttribute("cx", a[0]); P.ini.setAttribute("cy", a[1]); P.ini.setAttribute("stroke", d.color);
+          P.fin.setAttribute("cx", b[0]); P.fin.setAttribute("cy", b[1]); P.fin.setAttribute("fill", d.color);
+          self.camino.style.display = "";
+        }
       });
       this.capa.style.display = "block";
     },
