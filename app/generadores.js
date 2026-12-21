@@ -40452,9 +40452,8 @@
   var ICONO =
     '<svg aria-hidden="true" focusable="false" role="img" viewBox="0 0 24 24" fill="none" ' +
     'stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' +
-    '<path d="M2 14h20M4 12l-2 2 2 2M20 12l2 2-2 2"/>' +
-    '<path d="M8 9.5h-1.5v9H8M16 9.5c1.2 1.2 1.2 7.8 0 9"/>' +
-    '<path d="M9.5 13l2-3M12 13l2-3" stroke-width="1"/></svg>';
+    // Las cuatro operaciones (+ − × =) en una grilla de 2×2.
+    '<path d="M7 4v6M4 7h6M14 7h6M5 15l4 4M9 15l-4 4M14 15.5h6M14 18.5h6"/></svg>';
 
   var ESTILO = [
     ".pz-gen{position:fixed;top:64px;right:16px;width:350px;max-height:calc(100vh - 96px);overflow:auto;",
