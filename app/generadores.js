@@ -35719,9 +35719,9 @@
     var dib = tipo === "dibujoAL", nu = tipo === "nucleoImagen", ver = tipo === "verAL" || dib, teo = tipo === "teoremaAL", mat = tipo === "matrizAL", ap = tipo === "apLineal";
     return {
       titulo: x.titulo, dibujo: "cálculo", femenino: false, clave: x.clave, enunciadoDibujado: true,
-      // en «Dibujar y transformar» se cambia f con el gráfico ya dibujado (y con trazos encima):
-      // se redibuja solo lo que cambia, el dominio queda como estaba
-      reutilizar: dib,
+      // en «Dibujar y transformar» se cambia f con el gráfico ya dibujado (y con trazos encima),
+      // y en «Ver la transformación» se arrastra el avance: se redibuja solo lo que cambia
+      reutilizar: ver,
       defecto: Object.assign({
         enunciado: true, filas: [{ texto: x.fila, color: COLORES[0] }],
         numerar: true, detallar: true, notas: true, pivoteUno: true, separador: "punto", escalares: "griegas",
@@ -41718,7 +41718,10 @@
           i.style.cssText = "flex:1;width:auto;min-width:120px;padding:0";
           i.setAttribute("aria-label", txt);
           function ver() { v.textContent = op[clave] + (sufijo || ""); }
-          i.oninput = function () { op[clave] = +i.value; ver(); self.cambio(); };
+          // en vivo mientras se arrastra, como ui.parametro (todo el arrastre es un solo Ctrl+Z);
+          // al soltar, sin el foco: Ctrl+Z vuelve a ser de la pizarra
+          i.oninput = function () { op[clave] = +i.value; ver(); self.parametroCambio(false); };
+          i.onchange = function () { op[clave] = +i.value; ver(); self.parametroCambio(true); i.blur(); };
           ver();
           d.appendChild(i); d.appendChild(v);
           destino.appendChild(d);
