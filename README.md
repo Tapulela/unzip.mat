@@ -151,7 +151,7 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   (Tablas de verdad, Simplificación paso a paso, Razonamiento deductivo); «Teoría de conjuntos (Unidad 2)» (Conjuntos, Diagramas de Venn, Relaciones
   binarias, Estructuras algebraicas, Simplificación paso a paso); «Álgebra de
   Boole (Unidad 3)» (Funciones booleanas, Simplificación paso a paso); «Sistemas numéricos (Unidad 5)» (Recta real, Combinatoria, Expresiones combinatorias, MCM y
-  MCD, Identidad de Bézout, Expresiones con valor absoluto, Factorización de polinomios, División de polinomios, Inecuaciones de segundo grado, Inecuaciones racionales, Sucesiones aritméticas y geométricas, Inducción matemática); «Funciones (Unidad 6)» (Gráfico de funciones) y «Números complejos
+  MCD, Identidad de Bézout, Expresiones con valor absoluto, Factorización de polinomios, División de polinomios, Inecuaciones de segundo grado, Inecuaciones racionales, Sucesiones aritméticas y geométricas, Inducción matemática); «Funciones (Unidad 6)» (Gráfico de funciones, Análisis de funciones, Recta horizontal (inyectividad) y Operaciones con funciones) y «Números complejos
   (Unidad 7)» (Formas y operaciones, Raíces n-ésimas). Al elegir uno se abre el panel
   con ese generador. Arriba del menú, un botón muestra la materia («Matemática discreta») y
   pasa a la siguiente («Álgebra lineal», «Cálculo» y vuelta a empezar); cada materia tiene sus secciones (en
@@ -494,7 +494,21 @@ colaborar entre dos ventanas en la misma PC, sin internet ni servicios en la nub
   con n = 1, 2, 5, … 1000. f tiene que estar definida en todo [a; b]. n (1 a 200) se cambia con el deslizador o con
   **«▶ Aumentar n»** (`ui.animar` con `entero`, que ahora también sube): n crece de forma geométrica hasta 200 en
   unos 6 s y toda la animación es un solo Ctrl+Z.
-  Los generadores con `reutilizar: true` (este, la derivada, las sumas de Riemann, «Dibujar y transformar», donde se cambia f con trazos encima, y «Transformaciones (gráfico)», donde se arrastra el avance) no
+  **Matemática discreta → Funciones → Recta horizontal (inyectividad)** (`rectaH`, `generarRectaH`): la prueba de
+  la recta horizontal. Una función (`funcionLimite`) y, opcional, su dominio (`leerRestriccion`: `[0, ∞)`, `x ≥ 1`;
+  se cruza con los tramos de la función: `cruzarTramosRH`). Se grafica f y la recta y = k; cada punto donde la recta
+  corta el gráfico (`cortesRH`: cambios de signo de f − k con bisección, sin contar los saltos, y tangencias, como x²
+  con k = 0) lleva una cruz y una guía de trazos hasta el eje x, con su nombre debajo (x₁, x₂...). La recta va verde
+  si corta en un punto, roja si corta en dos o más y azul si no corta; si contiene un tramo del gráfico (f constante),
+  ese tramo se resalta y son infinitos puntos. Debajo: la definición de inyectiva y de la prueba, los cortes con sus
+  valores (exactos si son decimales cortos o fracciones chicas, si no ≈ con 3 decimales), f(x₁) = f(x₂) = k con
+  x₁ ≠ x₂ y la conclusión: si alguna recta horizontal corta dos veces (`inyectivaRH` prueba primero k «lindos», para
+  que el contraejemplo se escriba con números exactos; si la recta de ahora ya sirve, usa esa), f no es inyectiva.
+  Todo es numérico, en la ventana del gráfico. k se cambia con el deslizador (`ui.parametro` con `conSigno`: acepta 0
+  y negativos), con la manija «k» a la derecha de la recta (`manijas`, marco con `customData.pizarra.manija.rectaH`)
+  o con **«▶ Barrer el gráfico»** (`ui.animar` con `lineal`: de abajo hacia arriba a velocidad pareja, de a un paso,
+  en 7 s; un solo Ctrl+Z).
+  Los generadores con `reutilizar: true` (este, la derivada, las sumas de Riemann, la recta horizontal, «Dibujar y transformar», donde se cambia f con trazos encima, y «Transformaciones (gráfico)», donde se arrastra el avance) no
   tiran el dibujo entero en cada redibujo: `reutilizar`
   deja tal cual los elementos que no cambiaron (ejes, números, curva, cuadrícula: Excalidraw no los vuelve a pintar
   ni a mandar a la sala) y los que cambiaron toman el id de uno viejo del mismo estilo, con una versión más y sin su

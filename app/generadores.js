@@ -36700,6 +36700,259 @@
     }
   }
 
+  // ------------------------------------------------- recta horizontal (inyectividad)
+  // Prueba de la recta horizontal: se grafica f y la recta y = k, que se mueve (deslizador,
+  // manija sobre el gráfico o «Barrer»). Cada punto donde la recta corta el gráfico lleva una
+  // cruz y una guía hasta el eje x, con su nombre (x₁, x₂...): si hay dos o más, esos
+  // elementos distintos del dominio tienen la misma imagen k y f no es inyectiva.
+  // El análisis es numérico, en la parte del gráfico que se ve.
+  var COLOR_RH_UNO = "#2f9e44", COLOR_RH_VARIOS = "#e03131", COLOR_RH_NINGUNO = "#1971c2";
+  // la intersección de dos listas de tramos (null: todo ℝ)
+  function cruzarTramosRH(A, B) {
+    if (!A) return B;
+    if (!B) return A;
+    var r = [];
+    A.forEach(function (p) {
+      B.forEach(function (q) {
+        var a = Math.max(p.a, q.a), b = Math.min(p.b, q.b);
+        var ca = p.a === q.a ? p.ca && q.ca : p.a > q.a ? p.ca : q.ca, cb = p.b === q.b ? p.cb && q.cb : p.b < q.b ? p.cb : q.cb;
+        if (a < b || a === b && ca && cb) r.push({ a: a, b: b, ca: ca, cb: cb });
+      });
+    });
+    return r;
+  }
+  // los x de [x0; x1] con f(x) = k: { xs: [...], tramos: [[a, b]] } (tramos: donde f vale k en
+  // todo un intervalo, con infinitos puntos)
+  function cortesRH(f, k, x0, x1, escala) {
+    var N = 1200, h = (x1 - x0) / N, xs = [], tramos = [], tol = 1e-9 * Math.max(1, escala), cerca = 2e-3 * escala;
+    var X = [], G = [];
+    for (var i = 0; i <= N; i++) { X.push(x0 + i * h); var y = f(X[i]); G.push(isFinite(y) ? y - k : NaN); }
+    var nuevo = function (x) { if (!xs.some(function (z) { return Math.abs(z - x) < h * 0.6; })) xs.push(x); };
+    // donde vale k en un intervalo (tres muestras seguidas)
+    var run = -1;
+    for (var j = 0; j <= N + 1; j++) {
+      var cero = j <= N && Math.abs(G[j]) <= tol;
+      if (cero && run < 0) run = j;
+      if (!cero && run >= 0) { if (j - run >= 3) tramos.push([X[run], X[j - 1]]); run = -1; }
+    }
+    var enTramo = function (x) { return tramos.some(function (t) { return x >= t[0] - h && x <= t[1] + h; }); };
+    var g = function (x) { var y = f(x); return isFinite(y) ? y - k : NaN; };
+    for (var m = 0; m <= N; m++) {
+      if (!isFinite(G[m]) || enTramo(X[m])) continue;
+      if (Math.abs(G[m]) <= tol) { nuevo(X[m]); continue; }
+      // cambio de signo: bisección (si en el medio hay un salto, no es un corte)
+      if (m < N && isFinite(G[m + 1]) && Math.abs(G[m + 1]) > tol && G[m] * G[m + 1] < 0) {
+        var a = X[m], b = X[m + 1], ga = G[m];
+        for (var it = 0; it < 60; it++) {
+          var c = (a + b) / 2, gc = g(c);
+          if (!isFinite(gc)) break;
+          if (ga * gc <= 0) b = c; else { a = c; ga = gc; }
+        }
+        var r = (a + b) / 2, gr = g(r);
+        if (isFinite(gr) && Math.abs(gr) < 1e-6 * Math.max(1, escala)) nuevo(r);
+        continue;
+      }
+      // tangente (x² con k = 0): un mínimo de |f − k| muy cerca de 0
+      if (m > 0 && m < N && isFinite(G[m - 1]) && isFinite(G[m + 1]) && Math.abs(G[m]) < cerca &&
+          Math.abs(G[m]) <= Math.abs(G[m - 1]) && Math.abs(G[m]) <= Math.abs(G[m + 1]) && G[m - 1] * G[m + 1] > 0) {
+        var lo = X[m - 1], hi = X[m + 1];
+        for (var t = 0; t < 80; t++) {
+          var p1 = lo + (hi - lo) / 3, p2 = hi - (hi - lo) / 3, a1 = Math.abs(g(p1)), a2 = Math.abs(g(p2));
+          if (!(a1 <= a2)) lo = p1; else hi = p2;
+        }
+        var xt = (lo + hi) / 2, gt = g(xt);
+        if (isFinite(gt) && Math.abs(gt) < 1e-7 * Math.max(1, escala)) nuevo(xt);
+      }
+    }
+    xs.sort(function (p, q) { return p - q; });
+    return { xs: xs, tramos: tramos };
+  }
+  // un x escrito: entero, decimal corto o fracción chica; si no, aproximado con 3 decimales
+  function textoCorteRH(x) {
+    var v = valorLindoL(x);
+    if (Math.abs(v - x) < 1e-6 * Math.max(1, Math.abs(x))) {
+      var t = textoValorL(v);
+      if (t.length <= 6) return { t: t, aprox: false };
+    }
+    return { t: formatear(Number(x.toFixed(3))), aprox: true };
+  }
+  var cacheRH = {};
+  function datosRectaH(op) {
+    var fila = (op.filas || [])[0] || {}, F = funcionLimite(fila.texto);
+    if (F.error) return { error: F.error };
+    var R = leerRestriccion(op.dominio);
+    if (R.error) return { error: "Dominio: " + R.error };
+    var dom = R.tramos, f0 = F.f, f = dom ? function (x) { return dentroDe(dom, x) ? f0(x) : NaN; } : f0;
+    var d = { F: F, f: f, vari: F.vari, dom: dom };
+    d.nombre = String(fila.nombre || "").trim().replace(/\s*\(.*$/, "") || "f";
+    d.piezas = F.piezas.map(function (p) { return { js: p.js, tramos: cruzarTramosRH(p.tramos, dom) }; })
+      .filter(function (p) { return !p.tramos || p.tramos.length; });
+    if (!d.piezas.length) return { error: "La función no está definida en ese dominio" };
+    // la ventana no depende de k (si no, el dibujo saltaría al moverla)
+    var x0 = evaluar(op.xMin), x1 = evaluar(op.xMax);
+    if (!(isFinite(x0) && isFinite(x1) && x0 < x1)) {
+      x0 = -5; x1 = 5;
+      if (dom && dom.length) {
+        var da = dom[0].a, db = dom[dom.length - 1].b;
+        if (isFinite(da) && isFinite(db)) { var mg = Math.max(1, (db - da) * 0.2); x0 = da - mg; x1 = db + mg; }
+        else if (isFinite(da)) { x0 = da - 2; x1 = da + 8; }
+        else if (isFinite(db)) { x0 = db - 8; x1 = db + 2; }
+      }
+    }
+    var y0 = evaluar(op.yMin), y1 = evaluar(op.yMax), vs = [];
+    for (var i = 0; i <= 600; i++) { var y = f(x0 + (x1 - x0) * i / 600); if (isFinite(y)) vs.push(y); }
+    if (!vs.length) return { error: d.nombre + " no está definida en la parte que se grafica: cambiá el eje x" };
+    if (!(isFinite(y0) && isFinite(y1) && y0 < y1)) {
+      vs.sort(function (p, q) { return p - q; });
+      var cut = vs.length > 50 ? Math.floor(vs.length * 0.03) : 0;
+      y0 = Math.min(0, vs[cut]); y1 = Math.max(0, vs[vs.length - 1 - cut]);
+      if (y1 - y0 < 1e-9) { y0 -= 1; y1 += 1; }
+      var pad = (y1 - y0) * 0.12;
+      y0 -= pad; y1 += pad;
+    }
+    d.xmin = x0; d.xmax = x1; d.ymin = y0; d.ymax = y1;
+    d.pasoK = pasoLindo(y1 - y0) / 10; // (k = 2,3, no 2,32)
+    var k = Number(op.k);
+    if (!isFinite(k)) k = (y0 + y1) / 2;
+    d.k = redondearPasoL(Math.max(y0, Math.min(y1, k)), d.pasoK);
+    d.escala = y1 - y0;
+    var C = cortesRH(f, d.k, x0, x1, d.escala);
+    d.xs = C.xs; d.tramos = C.tramos;
+    // ¿alguna recta horizontal corta dos veces? (no depende de k: se guarda)
+    var clave = [fila.texto, op.dominio, x0, x1, y0, y1].join("|");
+    if (!cacheRH[clave]) cacheRH[clave] = inyectivaRH(f, x0, x1, y0, y1);
+    d.global = cacheRH[clave];
+    return d;
+  }
+  // ¿f es inyectiva en lo graficado? Se prueban rectas horizontales: primero las de k
+  // «lindo» (enteros, mitades), para que el contraejemplo se escriba bien. { iny, k, xs, tramo }
+  function inyectivaRH(f, x0, x1, y0, y1) {
+    var esc = y1 - y0, ks = [], paso = pasoLindo(esc);
+    [paso, paso / 2, paso / 4].forEach(function (p) {
+      for (var v = Math.ceil(y0 / p) * p; v <= y1 + 1e-9; v += p) ks.push(Number(v.toFixed(10)));
+    });
+    var nLindos = ks.length, reserva = null;
+    for (var i = 1; i < 160; i++) ks.push(y0 + esc * i / 160);
+    for (var j = 0; j < ks.length; j++) {
+      var C = cortesRH(f, ks[j], x0, x1, esc);
+      if (C.tramos.length) return { iny: false, k: ks[j], xs: C.xs, tramo: C.tramos[0] };
+      if (C.xs.length >= 2) {
+        // (con dos cortes exactos, mejor; si no, sigue buscando uno lindo entre los enteros)
+        var lindos = C.xs.filter(function (x) { return !textoCorteRH(x).aprox; }).length;
+        if (lindos >= 2) return { iny: false, k: ks[j], xs: C.xs };
+        if (!reserva || reserva.lindo === false && j < nLindos) reserva = { iny: false, k: ks[j], xs: C.xs, lindo: j < nLindos };
+      }
+    }
+    return reserva || { iny: true };
+  }
+
+  function generarRectaH(op, ox, oy, agregar) {
+    var d = datosRectaH(op);
+    if (d.error) return;
+    var fuente = FUENTES[op.fuente] || FUENTES.normal, tamN = TAMANOS[op.tamNumeros] || 16, tam = TAMANOS[op.tamTexto] || 20;
+    var lhN = tamN * fuente.lh, lh = tam * fuente.lh, color = ((op.filas || [])[0] || {}).color || COLORES[0];
+    var grosor = GROSORES[op.grosor] || 2.5, k = d.k, fn = d.nombre, v = d.vari;
+    var g = [];
+    var m = generarFunciones({
+      filas: d.piezas.map(function (p) { return { nombre: fn, texto: p.js, color: color, puntos: "", dominio: textoTramosL(p.tramos) }; }),
+      xMin: d.xmin.toFixed(10), xMax: d.xmax.toFixed(10), yAuto: false, yMin: d.ymin.toFixed(10), yMax: d.ymax.toFixed(10),
+      tamano: op.tamano, anchoHoja: op.anchoHoja ? op.anchoHoja - 90 : 0, escalaIgual: false, tamNumeros: op.tamNumeros, fuente: op.fuente, grosor: op.grosor,
+      cuadricula: op.cuadricula, cuadrada: false, soloEnteros: false, ocultarNumeros: false,
+      referencia: false, marcarExtremos: true, titulos: false,
+    }, ox, oy, function (e) { g.push(e); return e; });
+    var W = m.W, H = m.H, xmin = m.xmin, xmax = m.xmax, ymin = m.ymin, ymax = m.ymax;
+    function X(x) { return ox + (x - xmin) / (xmax - xmin) * W; }
+    function Y(y) { return oy + H - (y - ymin) / (ymax - ymin) * H; }
+    var n = d.xs.length, infinitos = d.tramos.length > 0;
+    var col = infinitos || n >= 2 ? COLOR_RH_VARIOS : n === 1 ? COLOR_RH_UNO : COLOR_RH_NINGUNO;
+
+    // 1. el marco del gráfico (invisible): la manija de k lee de acá dónde está cada valor
+    var plano = base("rectangle", { x: ox, y: oy, width: W, height: H, strokeColor: "transparent", backgroundColor: "transparent" });
+    plano.__manija = { rectaH: true, xmin: xmin, xmax: xmax, ymin: ymin, ymax: ymax, pasoK: d.pasoK, color: col };
+    agregar(plano);
+    // 2. el gráfico de f
+    g.forEach(agregar);
+    var yEje = ymin <= 0 && ymax >= 0 ? Y(0) : ymin > 0 ? oy + H : oy;
+    var adentroK = k >= ymin && k <= ymax;
+    // 3. las guías de cada corte hasta el eje x (debajo de la recta y de las cruces)
+    var guia = { strokeColor: col, strokeWidth: 1.5, strokeStyle: "dashed" };
+    if (op.proyecciones && adentroK) d.xs.forEach(function (x) {
+      if (Math.abs(Y(k) - yEje) > 2) agregar(linea(X(x), Y(k), [[0, 0], [0, yEje - Y(k)]], guia));
+    });
+    // 4. la recta y = k y, si contiene un tramo del gráfico, ese tramo resaltado
+    if (adentroK) {
+      agregar(linea(ox, Y(k), [[0, 0], [W, 0]], { strokeColor: col, strokeWidth: Math.max(2, grosor * 0.9) }));
+      d.tramos.forEach(function (t) {
+        agregar(linea(X(t[0]), Y(k), [[0, 0], [X(t[1]) - X(t[0]), 0]], { strokeColor: COLOR_RH_VARIOS, strokeWidth: Math.max(5, grosor * 2.2), opacity: 60 }));
+      });
+      // y = k a la izquierda, encima de la recta (a la derecha va la manija)
+      var et = "y = " + textoCorteRH(k).t;
+      agregar(texto(ox + 6, Y(k) - lhN - 2 < oy ? Y(k) + 3 : Y(k) - lhN - 2, et, tamN, fuente, col, "left"));
+    }
+    // 5. una cruz en cada corte
+    var r = Math.max(6, grosor * 2.6), gc = Math.max(2.5, grosor * 1.1);
+    if (adentroK) d.xs.forEach(function (x) {
+      var px = X(x), py = Y(k);
+      agregar(linea(px - r, py - r, [[0, 0], [2 * r, 2 * r]], { strokeColor: col, strokeWidth: gc }));
+      agregar(linea(px - r, py + r, [[0, 0], [2 * r, -2 * r]], { strokeColor: col, strokeWidth: gc }));
+    });
+    // 6. x₁, x₂... debajo del gráfico (debajo de los números del eje x)
+    var yAb = Math.max(oy + H, yEje + 8 + lhN) + 8, nombres = d.xs.map(function (x, i) { return n === 1 ? v + "₁" : v + subindiceR(i + 1); });
+    var filasN = 0;
+    if (op.proyecciones && adentroK && n) {
+      // (si dos nombres se pisan, el siguiente baja un renglón)
+      var ult = [];
+      d.xs.forEach(function (x, i) {
+        var s = nombres[i], w = medir(s, tamN, fuente), px = X(x), f0 = 0;
+        while (ult[f0] !== undefined && px - w / 2 < ult[f0] + 6) f0++;
+        ult[f0] = px + w / 2;
+        filasN = Math.max(filasN, f0 + 1);
+        agregar(texto(px, yAb + f0 * lhN, s, tamN, fuente, col, "center"));
+      });
+    }
+
+    // 7. debajo: la recta, sus cortes y qué dice de la inyectividad
+    var y = yAb + lhN * Math.max(1, filasN) + lh * 0.9, x0 = ox;
+    function renglon(s, c) { agregar(texto(x0, y, s, tam, fuente, c || TINTA, "left")); y += lh * 1.35; }
+    var vk = textoCorteRH(k).t;
+    if (op.definicion) {
+      renglon(fn + " es inyectiva ↔ ∀" + v + "₁, " + v + "₂ ∈ Dom " + fn + ": " + fn + "(" + v + "₁) = " + fn + "(" + v + "₂) → " + v + "₁ = " + v + "₂");
+      renglon("Prueba de la recta horizontal: " + fn + " es inyectiva ↔ toda recta horizontal corta su gráfico en a lo sumo un punto.", GUIA);
+      y += lh * 0.3;
+    }
+    var vals = d.xs.map(function (x) { var c = textoCorteRH(x); return (c.aprox ? "≈ " : "= ") + c.t; });
+    if (!adentroK) renglon("La recta y = " + vk + " queda fuera del gráfico.", GUIA);
+    else if (infinitos) {
+      var t0 = textoCorteRH(d.tramos[0][0]).t, t1 = textoCorteRH(d.tramos[0][1]).t;
+      renglon("La recta y = " + vk + " contiene un tramo del gráfico (de " + v + " = " + t0 + " a " + v + " = " + t1 + "): la corta en infinitos puntos.", col);
+      renglon("Todos esos elementos del dominio tienen la misma imagen, " + vk + ": " + fn + " no es inyectiva.", col);
+    } else if (!n) {
+      renglon("La recta y = " + vk + " no corta el gráfico: ningún " + v + " tiene imagen " + vk + " (" + vk + " ∉ Im " + fn + " en lo graficado).", col);
+    } else if (n === 1) {
+      renglon("La recta y = " + vk + " corta el gráfico en un solo punto: " + nombres[0] + " " + vals[0] + ".", col);
+      renglon("Un único elemento del dominio tiene imagen " + vk + ".", col);
+    } else {
+      renglon("La recta y = " + vk + " corta el gráfico en " + n + " puntos: " + nombres.map(function (s, i) { return s + " " + vals[i]; }).join(",  ") + ".", col);
+      renglon(nombres.map(function (s) { return fn + "(" + s + ")"; }).join(" = ") + " = " + vk + "  con  " + (n === 2 ? nombres.join(" ≠ ") : nombres.join(", ") + " distintos") +
+        ": elementos distintos del dominio tienen la misma imagen.", col);
+    }
+    // la conclusión, con todas las rectas horizontales
+    if (op.conclusion) {
+      y += lh * 0.3;
+      // (si la recta de ahora ya corta dos veces, el contraejemplo es ese)
+      var exactos = d.xs.every(function (x) { return !textoCorteRH(x).aprox; });
+      var G = adentroK && infinitos ? { iny: false, k: k, tramo: d.tramos[0] } : adentroK && n >= 2 && exactos ? { iny: false, k: k, xs: d.xs } : d.global;
+      if (G.iny) renglon("Ninguna recta horizontal corta el gráfico en más de un punto: " + fn + " es inyectiva (en lo graficado).", COLOR_RH_UNO);
+      else if (G.tramo) renglon(fn + " NO es inyectiva: la recta y = " + textoCorteRH(G.k).t + " contiene un tramo del gráfico.", COLOR_RH_VARIOS);
+      else {
+        var a = textoCorteRH(G.xs[0]), b = textoCorteRH(G.xs[1]), gk = textoCorteRH(G.k).t;
+        var aprox = a.aprox || b.aprox || textoCorteRH(G.k).aprox;
+        renglon(fn + " NO es inyectiva. Contraejemplo: con y = " + gk + ",  " + fn + "(" + a.t + ") " + (aprox ? "≈" : "=") + " " + fn + "(" + b.t + ") " +
+          (aprox ? "≈" : "=") + " " + gk + "  y  " + a.t + " ≠ " + b.t + ".", COLOR_RH_VARIOS);
+      }
+    }
+  }
+
   function NOMBRE_CONJ_EV(i) { return "ABCDEFGHIJKLMNPQRSTUVWXYZ"[(i || 0) % 25]; }
   var GEN = {
     recta: {
@@ -37113,6 +37366,64 @@
         ui.seg("Curva", "grosor", [["fino", "Fina"], ["normal", "Normal"], ["grueso", "Gruesa"]]);
         ui.chk("Cuadrícula", "cuadricula");
         ui.chk("Título («Sumas de Riemann»)", "titulos");
+      },
+    },
+
+    rectaH: {
+      titulo: "Prueba de la recta horizontal",
+      dibujo: "gráfico", femenino: true,
+      clave: "pizarra-generador-rectaH",
+      reutilizar: true, // k se arrastra y se anima: se redibuja solo lo que cambia
+      defecto: {
+        filas: [{ nombre: "f", texto: "x² − 2x", color: COLORES[0] }],
+        dominio: "", k: 3, xMin: "-2", xMax: "4", yMin: "", yMax: "",
+        proyecciones: true, definicion: true, conclusion: true, cuadricula: true, titulos: true,
+        tamano: "medio", tamNumeros: "S", tamTexto: "M", fuente: "normal", grosor: "normal",
+      },
+      contenido: ["filas", "dominio", "k", "xMin", "xMax", "yMin", "yMax"],
+      maxFilas: function () { return 1; },
+      agregarFila: "+ Función",
+      placeholder: "Ej: x²  ·  x³  ·  x³ − 3x  ·  1/x  ·  |x − 1|  ·  2^x",
+      nombreFila: { porDefecto: nombrePorDefecto, titulo: "Nombre de la función: f, g, h..." },
+      simbolos: [["x²", "x²", "x al cuadrado (también x^2)"], ["x³", "x³", "x al cubo"], ["−", " − ", "Resta"], ["/", "/", "Fracción: 1/x"],
+        ["^", "^", "Potencia: 2^x"], ["√", "√(", "Raíz cuadrada: √(x + 1)"], ["| |", "|", "Valor absoluto: |x − 2|"],
+        ["sen", "sen(", "Seno (también cos, tg)"], ["si", " si x < 0; ", "Por tramos: x² si x < 0; x − 1 si x ≥ 0"]],
+      ayuda: "Escribí la función y, si querés, su dominio (vacío: donde está definida; si no, un intervalo como [0, ∞) o una " +
+        "desigualdad como x ≥ 0). Se grafica la recta horizontal y = k y cada punto donde corta el gráfico se marca con una cruz y una " +
+        "guía hasta el eje x (x₁, x₂...): esos elementos del dominio tienen todos la misma imagen k. Si alguna recta horizontal corta el " +
+        "gráfico en dos o más puntos, la función no es inyectiva; si ninguna lo hace, es inyectiva. k se mueve con el deslizador, " +
+        "arrastrando la manija de la recta sobre el gráfico seleccionado o con «Barrer», que la lleva de abajo hacia arriba (un arrastre " +
+        "se deshace con Ctrl+Z). La recta va verde si corta en un punto, roja si corta en más y azul si no corta. El análisis es " +
+        "numérico, en la parte del gráfico que se ve.",
+      erroresFila: function (t) { var r = funcionLimite(t); return r.error ? [r.error] : []; },
+      posicion: function (op, cx, cy) { var W = ANCHOS[op.tamano] || 800; return { x: cx - W / 2, y: cy - W * 0.4 }; },
+      generar: function (op, ox, oy, agregar) {
+        conTitulo(op.titulos && "Prueba de la recta horizontal", TAMANOS[op.tamTexto] || 20, FUENTES[op.fuente] || FUENTES.normal,
+          agregar, function (ag) { generarRectaH(op, ox, oy, ag); });
+      },
+      opciones: function (ui, op) {
+        var tam = Object.keys(TAMANOS).map(function (k) { return [k, k]; }), d = datosRectaH(op);
+        ui.arriba(function () {
+          var y0 = d.error ? -5 : d.ymin, y1 = d.error ? 5 : d.ymax, paso = d.error ? 0.1 : d.pasoK;
+          var lim = function (v, h) { return Number((h ? Math.floor(v / paso) : Math.ceil(v / paso)) * paso).toFixed(10) * 1; };
+          ui.parametro("k (recta y = k)", "k", lim(y0), lim(y1, true), paso, COLOR_RH_VARIOS, null, true);
+          ui.animar("▶ Barrer el gráfico", "Lleva la recta y = k de abajo hacia arriba: se ve cuántas veces corta el gráfico", "k", lim(y0), lim(y1, true), 7000, false, paso);
+          ui.nota("Con el gráfico seleccionado, la manija de la recta (a la derecha) se arrastra hacia arriba y hacia abajo.");
+          ui.campos("Eje x", [{ clave: "xMin", prefijo: "de", texto: true, ancho: 60, titulo: "Vacío: de −5 a 5 (o según el dominio)" }, { clave: "xMax", prefijo: "a", texto: true, ancho: 60 }]);
+          ui.campos("Eje y", [{ clave: "yMin", prefijo: "de", texto: true, ancho: 60, titulo: "Vacío: automático" }, { clave: "yMax", prefijo: "a", texto: true, ancho: 60 }]);
+        });
+        ui.campos("Dominio", [{ clave: "dominio", prefijo: "", texto: true, ancho: 180, titulo: "Vacío: donde está definida. Si no: [0, ∞), x ≥ 0, (−2, 3]" }],
+          function () { var r = datosRectaH(op); return r.error && !/Escribí una función|No se entiende la función/.test(r.error) ? r.error : ""; });
+        ui.chk("Marcar x₁, x₂... (guías hasta el eje x)", "proyecciones");
+        ui.chk("Escribir la definición de inyectiva", "definicion");
+        ui.chk("Conclusión (¿es inyectiva?)", "conclusion");
+        ui.seg("Tamaño", "tamano", [["chico", "Chico"], ["medio", "Medio"], ["grande", "Grande"]]);
+        ui.seg("Números", "tamNumeros", tam);
+        ui.seg("Texto", "tamTexto", tam);
+        ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
+        ui.seg("Curva", "grosor", [["fino", "Fina"], ["normal", "Normal"], ["grueso", "Gruesa"]]);
+        ui.chk("Cuadrícula", "cuadricula");
+        ui.chk("Título («Prueba de la recta horizontal»)", "titulos");
       },
     },
 
@@ -39975,6 +40286,24 @@
       ej("Con partes negativas", "x³ − x en [−1; 2]: los rectángulos debajo del eje restan",
         { filas: filasEj([{ nombre: "f", texto: "x³ − x" }]), a: "-1", b: "2", n: 6, metodo: "der", xMin: "", xMax: "", yMin: "", yMax: "" }),
     ],
+    rectaH: [
+      ej("Parábola", "x² − 2x: la recta y = 3 la corta en x = −1 y x = 3",
+        { filas: filasEj([{ nombre: "f", texto: "x² − 2x" }]), dominio: "", k: 3, xMin: "-2", xMax: "4", yMin: "", yMax: "" }),
+      ej("Parábola con el dominio restringido", "x² − 2x con x ≥ 1: ahora es inyectiva",
+        { filas: filasEj([{ nombre: "f", texto: "x² − 2x" }]), dominio: "x ≥ 1", k: 3, xMin: "-2", xMax: "4", yMin: "-2", yMax: "8" }),
+      ej("Función cúbica", "x³: toda recta horizontal la corta una sola vez",
+        { filas: filasEj([{ nombre: "f", texto: "x³" }]), dominio: "", k: 2, xMin: "-3", xMax: "3", yMin: "-8", yMax: "8" }),
+      ej("Cúbica con tres cortes", "x³ − 3x: con y = 0 corta en tres puntos",
+        { filas: filasEj([{ nombre: "f", texto: "x³ − 3x" }]), dominio: "", k: 0, xMin: "-3", xMax: "3", yMin: "-5", yMax: "5" }),
+      ej("Hipérbola", "1/x: inyectiva, y = 0 no la corta",
+        { filas: filasEj([{ nombre: "f", texto: "1/x" }]), dominio: "", k: 1, xMin: "", xMax: "", yMin: "-5", yMax: "5" }),
+      ej("Valor absoluto", "|x − 1|: f(−1) = f(3) = 2",
+        { filas: filasEj([{ nombre: "f", texto: "|x − 1|" }]), dominio: "", k: 2, xMin: "", xMax: "", yMin: "", yMax: "" }),
+      ej("Exponencial", "2^x: inyectiva",
+        { filas: filasEj([{ nombre: "f", texto: "2^x" }]), dominio: "", k: 4, xMin: "-4", xMax: "4", yMin: "-1", yMax: "10" }),
+      ej("Por tramos con un tramo constante", "La recta y = 2 contiene un tramo: infinitos puntos",
+        { filas: filasEj([{ nombre: "f", texto: "x + 3 si x < −1; 2 si −1 ≤ x ≤ 1; x + 1 si x > 1" }]), dominio: "", k: 2, xMin: "", xMax: "", yMin: "", yMax: "" }),
+    ],
     operaciones: [
       ej("Compuestas y dominio", "f = √x, g = x² − 5: g ∘ f y f ∘ g",
         { filas: filasEj([{ nombre: "f", texto: "√x" }, { nombre: "g", texto: "x² − 5" }]), operaciones: "g ∘ f; f ∘ g" }),
@@ -40807,7 +41136,7 @@
   Object.keys(EJEMPLOS).forEach(function (k) { GEN[k].ejemplos = EJEMPLOS[k]; });
 
   // orden de las pestanas del panel (la primera es la que se abre por defecto)
-  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "operaciones", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "sistemas", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "baseDim", "espVectorial", "propEspacios", "subEspacios", "apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias", "limite", "derivada", "riemann"];
+  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "rectaH", "operaciones", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "sistemas", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "baseDim", "espVectorial", "propEspacios", "subEspacios", "apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias", "limite", "derivada", "riemann"];
   // nombre e icono (un simbolo) de cada generador en el menu desplegable
   // panel: titulo del panel cuando no es el nombre del item (los items solos
   // en su seccion no repiten el nombre de la seccion)
@@ -40820,6 +41149,7 @@
     recta: { nombre: "Recta real", icono: "ℝ" },
     funcion: { nombre: "Gráfico de funciones", icono: "ƒ" },
     analisis: { nombre: "Análisis de funciones", icono: "↗" },
+    rectaH: { nombre: "Recta horizontal (inyectividad)", panel: "Prueba de la recta horizontal", icono: "⨯—" },
     operaciones: { nombre: "Operaciones con funciones", icono: "f∘g" },
     estructuras: { nombre: "Estructuras algebraicas", icono: "∘" },
     combinatoria: { nombre: "Combinatoria", icono: "n!" },
@@ -40923,7 +41253,7 @@
     { grupo: "Teoría de conjuntos", unidad: 2, items: ["conjuntos", "venn", "relaciones", "estructuras", "simpConjuntos"] },
     { grupo: "Álgebra de Boole", unidad: 3, items: ["boole", "simpBoole"] },
     { grupo: "Sistemas numéricos", unidad: 5, items: ["recta", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion"] },
-    { grupo: "Funciones", unidad: 6, items: ["funcion", "analisis", "operaciones"] },
+    { grupo: "Funciones", unidad: 6, items: ["funcion", "analisis", "rectaH", "operaciones"] },
     { grupo: "Números complejos", unidad: 7, items: ["complejos", "raicesC"] },
     MENU_OTROS,
   ];
@@ -42447,7 +42777,8 @@
         // dibujo seleccionado se redibuja en vivo (y todo el arrastre es un solo Ctrl+Z)
         // auto(): el valor, si lo calcula el dibujo (el deslizador lo muestra y no se mueve); se
         // vuelve a leer cada vez que cambia otro parámetro (ver refrescarAutomaticos)
-        parametro: function (txt, clave, min, max, paso, color, auto) {
+        // (conSigno: también 0 y negativos, como k en la recta y = k)
+        parametro: function (txt, clave, min, max, paso, color, auto, conSigno) {
           etiqueta(txt);
           var d = document.createElement("div"), r = document.createElement("input"), n = document.createElement("input");
           d.className = "campos";
@@ -42458,7 +42789,7 @@
           n.setAttribute("aria-label", txt);
           function ver(v) { r.value = v; n.value = v; }
           function poner(v, fin) {
-            if (!(v > 0) || !isFinite(v)) return;
+            if (!isFinite(v) || !conSigno && !(v > 0)) return;
             op[clave] = Number(v.toFixed(10));
             self.parametroCambio(fin);
           }
@@ -42486,7 +42817,8 @@
         // deslizador, y toda la animación es un solo Ctrl+Z. Si ya está en `hasta`, empieza
         // en `desde`. Otro clic la detiene donde esté
         // (entero: valores enteros, como n; si hasta > desde, sube)
-        animar: function (txt, titulo, clave, desde, hasta, ms, entero) {
+        // (lineal: un paso; va de `desde` a `hasta` a velocidad pareja, de a un paso, como k al barrer)
+        animar: function (txt, titulo, clave, desde, hasta, ms, entero, lineal) {
           var b = document.createElement("button");
           b.className = "b";
           b.textContent = txt;
@@ -42495,7 +42827,7 @@
           b.onclick = function () {
             if (self.animando) { self.pararAnimacion(true); return; }
             var sube = hasta > desde, falta = sube ? op[clave] < hasta * 0.999 : op[clave] > hasta * 1.001;
-            var v0 = falta && op[clave] > 0 ? op[clave] : desde, t0 = null, tipo = self.tipo;
+            var v0 = lineal ? desde : falta && op[clave] > 0 ? op[clave] : desde, t0 = null, tipo = self.tipo;
             var A = self.animando = { b: b, txt: txt };
             b.textContent = "■ Detener";
             var cuadro = function (t) {
@@ -42504,8 +42836,8 @@
               if (!self.abierto) { self.pararAnimacion(true); return; }
               if (t0 === null) t0 = t;
               var u = Math.min(1, (t - t0) / ms);
-              var vu = u >= 1 ? hasta : v0 * Math.pow(hasta / v0, u);
-              op[clave] = entero ? Math.round(vu) : u >= 1 ? hasta : Number(vu.toPrecision(4));
+              var vu = u >= 1 ? hasta : lineal ? v0 + (hasta - v0) * u : v0 * Math.pow(hasta / v0, u);
+              op[clave] = entero ? Math.round(vu) : u >= 1 ? hasta : lineal ? redondearPasoL(vu, lineal) : Number(vu.toPrecision(4));
               if (self.parametros && self.parametros[clave]) self.parametros[clave](op[clave]);
               if (u >= 1) { self.pararAnimacion(true); return; }
               self.parametroCambio(false);
@@ -43438,7 +43770,7 @@
   // de Ctrl+Z.
   var manijas = {
     capa: null, camino: null, arrastre: null, reloj: null, ultimo: 0,
-    TIPOS: { limite: true, verAL: true, derivada: true },
+    TIPOS: { limite: true, verAL: true, derivada: true, rectaH: true },
 
     iniciar: function () {
       var css = document.createElement("style");
@@ -43450,6 +43782,7 @@
         "#pz-manijas>div[data-param=delta]{background:" + COLOR_DELTA + ";cursor:ew-resize}" +
         "#pz-manijas>div[data-param=epsilon]{background:" + COLOR_EPS + ";cursor:ns-resize}" +
         "#pz-manijas>div[data-param=h]{cursor:ew-resize}" +
+        "#pz-manijas>div[data-param=k]{cursor:ns-resize}" +
         "#pz-manijas>div[data-param=avance]{cursor:move;font-size:11px;letter-spacing:-.5px}" +
         "#pz-manijas>div:hover,#pz-manijas>div.agarrada{transform:scale(1.2)}" +
         "#pz-manijas>svg{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}";
@@ -43546,6 +43879,7 @@
           l.push({ param: q[0], lado: q[1], marca: e, M: M, texto: q[0] === "delta" ? "δ" : "ε", titulo: "Arrastrar para cambiar " + (q[0] === "delta" ? "δ" : "ε") });
         });
         if (M.derivada) l.push({ param: "h", marca: e, M: M, texto: "Q", color: COLOR_SECANTE, titulo: "Arrastrar para cambiar h (Q va por la curva)" });
+        if (M.rectaH) l.push({ param: "k", marca: e, M: M, texto: "k", color: M.color, titulo: "Arrastrar para mover la recta y = k" });
         if (M.avance) M.caminos.forEach(function (c) {
           if (c) l.push({ param: "avance", marca: e, M: M, camino: c, texto: c.nombre, color: c.color,
             titulo: "Arrastrar para llevar " + c.nombre + " hasta su imagen (0 % a 100 %)" });
@@ -43577,6 +43911,11 @@
         var xh = M.a + M.signo * (Number(op.h) || M.pasoH), F = funcionLimite(((op.filas || [])[0] || {}).texto), yh = F.f ? F.f(xh) : NaN;
         return { p: [X(xh), isFinite(yh) && yh > M.ymin && yh < M.ymax ? Y(yh) : c.y1], ve: xh > M.xmin && xh < M.xmax };
       }
+      if (d.param === "k") {
+        // a la derecha del gráfico, sobre la recta
+        var yk = Number(op.k);
+        return { p: [c.x1, Y(isFinite(yk) ? yk : (M.ymin + M.ymax) / 2)], ve: yk >= M.ymin && yk <= M.ymax };
+      }
       if (d.param === "delta") {
         var x = M.a + d.lado * (Number(op.delta) || M.pasoDelta);
         return { p: [X(x), c.y1], ve: x > M.xmin && x < M.xmax && !(M.lado === "izq" && d.lado > 0) && !(M.lado === "der" && d.lado < 0) };
@@ -43598,6 +43937,11 @@
       } else if (q.param === "h") {
         var xh = M.xmin + (p[0] - c.x0) / (c.x1 - c.x0) * (M.xmax - M.xmin);
         v = Math.max(M.pasoH, redondearPasoL(Math.max(M.pasoH, Math.min(M.maxH, M.signo * (xh - M.a))), M.pasoH));
+      } else if (q.param === "k") {
+        var yk = M.ymax - (p[1] - c.y0) / (c.y1 - c.y0) * (M.ymax - M.ymin);
+        v = redondearPasoL(Math.max(M.ymin, Math.min(M.ymax, yk)), M.pasoK);
+        v = Math.max(Math.ceil(M.ymin / M.pasoK) * M.pasoK, Math.min(Math.floor(M.ymax / M.pasoK) * M.pasoK, v));
+        v = Number(v.toFixed(10));
       } else if (q.param === "delta") {
         var x = M.xmin + (p[0] - c.x0) / (c.x1 - c.x0) * (M.xmax - M.xmin);
         v = Math.max(M.pasoDelta, redondearPasoL(Math.max(M.pasoDelta, Math.min(M.xmax - M.xmin, d.lado * (x - M.a))), M.pasoDelta));
