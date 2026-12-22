@@ -4932,12 +4932,37 @@
     return x0 + medir(pre, tam, fuente);
   }
 
+  // Altura de cada renglon desde el primero (una mas que renglones: la ultima es
+  // donde sigue el dibujo). Dos notas seguidas que no entran (una de dos renglones
+  // con el texto en S) abren lugar. Las columnas van a la misma altura: `hojas` son
+  // las que se dibujan una al lado de la otra.
+  function alturasAbs(hojas, c) {
+    var hN = c.tamN * c.fuente.lh, max = 0;
+    var alto = function (L, i) {
+      var l = L[i], sig = L[i + 1];
+      var n = l && l.notaFinal ? l.nota : sig && !sig.notaFinal ? sig.nota : null;
+      return c.op.notas && n ? n.length * hN : 0;
+    };
+    hojas.forEach(function (h) { max = Math.max(max, h.lineas.length); });
+    var ys = [0];
+    for (var i = 0; i < max; i++) {
+      var d = c.paso;
+      hojas.forEach(function (h) {
+        var junto = (alto(h.lineas, i) + alto(h.lineas, i + 1)) / 2;
+        if (junto > c.paso + 2) d = Math.max(d, junto + 1);
+      });
+      ys.push(ys[i] + d);
+    }
+    return ys;
+  }
+
   // c: { tam, fuente, lh, paso, tamN, op, color, agregar }
   // Hoja: las lineas con las relaciones alineadas; la primera empieza en x y
   // las demas no pasan de xMin. Con `notas`, lo que se hace en cada paso va a
   // la derecha, en el renglon anterior al paso. Devuelve { y, x1, finCab, finNota }:
   // finCab es donde termina la primera linea y finNota, donde termina con su nota.
-  function dibujarHojaAbs(h, x, xMin, y, c, notas) {
+  // `ys`: las alturas de los renglones (ver alturasAbs), si hay otra columna al lado.
+  function dibujarHojaAbs(h, x, xMin, y, c, notas, ys) {
     var tam = c.tam, fuente = c.fuente, lh = c.lh, L = h.lineas;
     var antes = function (l) { return medir(textoSegs(l.izq) + " ", tam, fuente); };
     var ancho = function (l) { return medir(textoLineaAbs(l), tam, fuente); };
@@ -4973,17 +4998,18 @@
         if (yl === y) finNota = Math.max(finNota, xNota + medir(n.t, c.tamN, fuente));
       });
     };
+    ys = ys || alturasAbs([h], c);
     L.forEach(function (l, i) {
-      var yl = y + i * c.paso;
+      var yl = y + ys[i];
       dibujarLineaAbs(l, xRel, yl, tam, fuente, c.agregar);
       if (l.notaFinal) nota(l, yl);
       var sig = L[i + 1];
       if (sig && !sig.notaFinal) nota(sig, yl);
     });
-    return { y: y + L.length * c.paso, x1: x1, finCab: xRel - antes(L[0]) + ancho(L[0]), finNota: finNota };
+    return { y: y + ys[L.length], x1: x1, finCab: xRel - antes(L[0]) + ancho(L[0]), finNota: finNota };
   }
-  function dibujarBloqueAbs(b, x, xMin, y, c, notas) {
-    return b.hoja ? dibujarHojaAbs(b.hoja, x, xMin, y, c, notas) : dibujarNodoAbs(b, x, y, c, false);
+  function dibujarBloqueAbs(b, x, xMin, y, c, notas, ys) {
+    return b.hoja ? dibujarHojaAbs(b.hoja, x, xMin, y, c, notas, ys) : dibujarNodoAbs(b, x, y, c, false);
   }
 
   // Nodo: la relacion con una llave debajo; de la llave baja una linea que
@@ -4996,7 +5022,8 @@
     var fl = { type: "arrow", endArrowhead: "arrow", strokeColor: c.color, strokeWidth: 2 };
     var wEc = medir(N.texto, tam, fuente), yLlave = y + lh + tam * 0.3, pata = tam * 0.4;
     var xTallo = x + tam * 1.2, xCond = xTallo + tam * 3;
-    var yy = yLlave + lh * 0.7, medios = [], bloques = [], x1 = x + wEc;
+    // xFin: como x1, pero contando las rectas reales (para ubicar la columna de al lado)
+    var yy = yLlave + lh * 0.7, medios = [], bloques = [], x1 = x + wEc, xFin = x1;
     N.casos.forEach(function (cs) {
       // cada caso se arma aparte (para saber hasta donde baja el tallo)
       var els = [], cc = {};
@@ -5007,10 +5034,12 @@
       cc.agregar(trazo([[xTallo, ym], [xCond - tam * 0.5, ym]], fl));
       // cada columna lleva sus notas (los pasos de la condicion y los del caso son
       // distintos); la flecha sale despues de la nota del primer renglon
-      var rc = dibujarBloqueAbs(cs.cond, xCond, xTallo + tam * 0.8, yk, cc, true);
-      var xEc = Math.max(rc.x1 + tam * 1.5, rc.finNota + Math.max(tam * 5, 80));
+      var ys = cs.cond.hoja && cs.ec.hoja ? alturasAbs([cs.cond.hoja, cs.ec.hoja], c) : null;
+      var rc = dibujarBloqueAbs(cs.cond, xCond, xTallo + tam * 0.8, yk, cc, true, ys);
+      var xEc = Math.max((rc.xFin || rc.x1) + tam * 1.5, rc.finNota + Math.max(tam * 5, 80));
       cc.agregar(trazo([[rc.finNota + tam * 0.6, ym], [xEc, ym]], fl));
-      var re = dibujarBloqueAbs(cs.ec, xEc + tam * 0.6, xEc + tam * 0.3, yk, cc, true);
+      var re = dibujarBloqueAbs(cs.ec, xEc + tam * 0.6, xEc + tam * 0.3, yk, cc, true, ys);
+      xFin = Math.max(xFin, re.xFin || 0);
       // interseccion de la condicion con lo que dio el caso
       var yI = Math.max(rc.y, re.y) + lh * 0.4;
       var tC = textoConjuntoAbs(cs.cond.tramos), tE = textoConjuntoAbs(cs.ec.tramos);
@@ -5040,6 +5069,7 @@
         if (tmp.length) {
           var b = cajaDe(tmp), dx = xTallo + tam * 1.5 - b.x0, dy = yy + tam * 0.4 - b.y0;
           tmp.forEach(function (e) { e.x += dx; e.y += dy; cc.agregar(e); });
+          xFin = Math.max(xFin, b.x1 + dx);
           yy += tam * 0.4 + (b.y1 - b.y0);
         }
       }
@@ -5058,7 +5088,7 @@
     if (!R1.length || !R2.length || tU !== union) sol += " = " + tU;
     c.agregar(texto(x + tam, yy, sol, tam, fuente, raiz ? TINTA : c.color, "left"));
     x1 = Math.max(x1, x + tam + medir(sol, tam, fuente));
-    return { y: yy + lh * (raiz ? 1 : 1.4), x1: x1, finCab: x + wEc, finNota: x + wEc };
+    return { y: yy + lh * (raiz ? 1 : 1.4), x1: x1, xFin: Math.max(x1, xFin), finCab: x + wEc, finNota: x + wEc };
   }
 
   function generarAbsResuelta(op, a, fila, ox, oy, agregar) {
@@ -5212,11 +5242,12 @@
       dibujarItsF(etqs[ic], xEtq, ym, c.color, tam, fuente, cc.agregar);
       var xA = xEtq + wEtq + tam * 3.5;
       cc.agregar(trazo([[xEtq + wEtq + tam * 0.5, ym], [xA - tam * 0.5, ym]], fl));
-      var ra = dibujarHojaAbs(cs.ha, xA, xA - tam * 1.5, yk, cc, true);
+      var ys = alturasAbs([cs.ha, cs.hb], c);
+      var ra = dibujarHojaAbs(cs.ha, xA, xA - tam * 1.5, yk, cc, true, ys);
       var xY = ra.x1 + tam * 1.5, xB = xY + medir("∧", tam, fuente) + tam * 1.5;
       var nA = els.length;
       cc.agregar(texto(xY, yk, "∧", tam, fuente, TINTA, "left"));
-      var rb = dibujarHojaAbs(cs.hb, xB, xB - tam * 1.5, yk, cc, true);
+      var rb = dibujarHojaAbs(cs.hb, xB, xB - tam * 1.5, yk, cc, true, ys);
       // en una hoja A4, si las dos columnas no entran ni achicando un poco, la segunda va
       // debajo de la primera
       if (c.op.apretar && rb.x1 - x > c.op.anchoHoja * 1.2) {
