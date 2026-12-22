@@ -728,7 +728,8 @@ EXPRESIONES CON VALOR ABSOLUTO (prototipo)
     actual se escribe que se va a hacer, en el mismo color ("Restar 6 en
     ambos miembros", "Multiplicar por −1 en ambos miembros (se invierte la
     desigualdad)"), y en el renglon siguiente va la expresion con el paso
-    en ese color. Al animar, el anuncio aparece antes que el paso. Se puede
+    en ese color. La condicion y la ecuacion del caso llevan cada una sus
+    notas. Al animar, el anuncio aparece antes que el paso. Se puede
     quitar con "Escribir qué se hizo en cada paso";
   - interseca la condicion (subrayada en naranja) con lo que dio el caso
     (subrayado en azul): (−∞, 1] ∩ (−∞, 6] = (−∞, 1];

@@ -4935,7 +4935,8 @@
   // c: { tam, fuente, lh, paso, tamN, op, color, agregar }
   // Hoja: las lineas con las relaciones alineadas; la primera empieza en x y
   // las demas no pasan de xMin. Con `notas`, lo que se hace en cada paso va a
-  // la derecha, en el renglon anterior al paso. Devuelve { y, x1, finCab }.
+  // la derecha, en el renglon anterior al paso. Devuelve { y, x1, finCab, finNota }:
+  // finCab es donde termina la primera linea y finNota, donde termina con su nota.
   function dibujarHojaAbs(h, x, xMin, y, c, notas) {
     var tam = c.tam, fuente = c.fuente, lh = c.lh, L = h.lineas;
     var antes = function (l) { return medir(textoSegs(l.izq) + " ", tam, fuente); };
@@ -4961,13 +4962,15 @@
         dibujarLineaAbs(l, xRel, ya, tam, fuente, c.agregar);
         ya += c.paso;
       });
-      return { y: ya, x1: x1, finCab: xRel - antes(L[0]) + ancho(L[0]) };
+      return { y: ya, x1: x1, finCab: xRel - antes(L[0]) + ancho(L[0]), finNota: xRel - antes(L[0]) + ancho(L[0]) };
     }
+    var finNota = xRel - antes(L[0]) + ancho(L[0]);
     var nota = function (m, yl) {
       if (!notas || !c.op.notas || !m || !m.nota) return;
       m.nota.forEach(function (n, j) {
         c.agregar(texto(xNota, yl + (lh - m.nota.length * hN) / 2 + j * hN, n.t, c.tamN, fuente, n.color, "left"));
         x1 = Math.max(x1, xNota + medir(n.t, c.tamN, fuente));
+        if (yl === y) finNota = Math.max(finNota, xNota + medir(n.t, c.tamN, fuente));
       });
     };
     L.forEach(function (l, i) {
@@ -4977,7 +4980,7 @@
       var sig = L[i + 1];
       if (sig && !sig.notaFinal) nota(sig, yl);
     });
-    return { y: y + L.length * c.paso, x1: x1, finCab: xRel - antes(L[0]) + ancho(L[0]) };
+    return { y: y + L.length * c.paso, x1: x1, finCab: xRel - antes(L[0]) + ancho(L[0]), finNota: finNota };
   }
   function dibujarBloqueAbs(b, x, xMin, y, c, notas) {
     return b.hoja ? dibujarHojaAbs(b.hoja, x, xMin, y, c, notas) : dibujarNodoAbs(b, x, y, c, false);
@@ -5002,9 +5005,11 @@
       var yk = yy, ym = yk + lh / 2;
       medios.push(ym);
       cc.agregar(trazo([[xTallo, ym], [xCond - tam * 0.5, ym]], fl));
-      var rc = dibujarBloqueAbs(cs.cond, xCond, xTallo + tam * 0.8, yk, cc, false);
-      var xEc = Math.max(rc.x1 + tam * 1.5, rc.finCab + Math.max(tam * 5, 80));
-      cc.agregar(trazo([[rc.finCab + tam * 0.6, ym], [xEc, ym]], fl));
+      // cada columna lleva sus notas (los pasos de la condicion y los del caso son
+      // distintos); la flecha sale despues de la nota del primer renglon
+      var rc = dibujarBloqueAbs(cs.cond, xCond, xTallo + tam * 0.8, yk, cc, true);
+      var xEc = Math.max(rc.x1 + tam * 1.5, rc.finNota + Math.max(tam * 5, 80));
+      cc.agregar(trazo([[rc.finNota + tam * 0.6, ym], [xEc, ym]], fl));
       var re = dibujarBloqueAbs(cs.ec, xEc + tam * 0.6, xEc + tam * 0.3, yk, cc, true);
       // interseccion de la condicion con lo que dio el caso
       var yI = Math.max(rc.y, re.y) + lh * 0.4;
@@ -5053,7 +5058,7 @@
     if (!R1.length || !R2.length || tU !== union) sol += " = " + tU;
     c.agregar(texto(x + tam, yy, sol, tam, fuente, raiz ? TINTA : c.color, "left"));
     x1 = Math.max(x1, x + tam + medir(sol, tam, fuente));
-    return { y: yy + lh * (raiz ? 1 : 1.4), x1: x1, finCab: x + wEc };
+    return { y: yy + lh * (raiz ? 1 : 1.4), x1: x1, finCab: x + wEc, finNota: x + wEc };
   }
 
   function generarAbsResuelta(op, a, fila, ox, oy, agregar) {
