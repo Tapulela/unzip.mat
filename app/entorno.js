@@ -21,7 +21,7 @@ window.PIZARRA_SIN_SERVIDOR = true;
     ".welcome-screen-center__heading{font-size:0!important;line-height:0!important}" +
     ".welcome-screen-center__heading::after{display:block;max-width:32rem;margin:0 auto;" +
     "font-size:1.125rem;line-height:1.35rem;content:'Esta es una herramienta de pizarra " +
-    "digital con herramientas pedagógicas para apoyar en matemática discreta'}" +
+    "digital con herramientas pedagógicas para apoyar en matemática'}" +
     // Ayuda de la barra (ver ajustarAyuda): etiqueta más ancha, en tres renglones.
     ".welcome-screen-decor-hint--toolbar .welcome-screen-decor-hint__label{" +
     "width:13rem!important;max-width:none!important}" +
