@@ -14,6 +14,10 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   fuente Assistant en `assets/index-*.css` y el helper de precarga en
   `assets/mermaid-to-excalidraw-*.js`. Si se recompila, hay que compilar con
   `base: "./"` y conservar estos cambios.
+- Español por defecto: Excalidraw solo tiene `es-ES`, así que con el navegador en `es-AR`,
+  `es-MX`, etc. abría en inglés. Un script de `index.html` fija `i18nextLng` en `es-ES` si no
+  hay un idioma guardado y, una sola vez (`pizarra-idioma`), si quedó guardado inglés con el
+  navegador en español. El idioma se sigue pudiendo cambiar desde el menú.
 - Paleta de colores ampliada: además de las 15 de Excalidraw, el selector de color
   tiene una cuarta fila con índigo y lima (de Open Color, tonos 0, 2, 4, 6 y 8 como las
   demás), azul marino, marrón y bordó, cada una con sus 5 tonos. Cambios en el build

@@ -32,8 +32,7 @@ Y un sistema de ecuaciones por Gauss-Jordan, con su interpretación gráfica:
 
 ## Tu primer desarrollo
 
-1. **[Abrí la pizarra](https://tapulela.github.io/unzip.mat/).** Si los menús aparecen en inglés, tocá
-   ☰ (arriba a la izquierda) y, donde dice «English», elegí «Español».
+1. **[Abrí la pizarra](https://tapulela.github.io/unzip.mat/).**
 2. **Tocá el botón de Generadores**, el último de la barra de arriba (el de los signos + − × =).
 3. **Elegí la materia y el tema.** El primer renglón del menú muestra la materia; tocalo para pasar a
    otra.
