@@ -36244,6 +36244,33 @@
     return d;
   }
 
+  // dibuja renglones con textos y fracciones: fila([{ t } | { n, d } | { lim }], yc), con yc la altura
+  // de las rayas de fracción
+  function filaFormulaL(agregar, x0, tam, fuente) {
+    var lh = tam * fuente.lh;
+    return function (partes, yc) {
+      var x = x0;
+      partes.forEach(function (p) {
+        var c = p.c || TINTA;
+        if (p.t !== undefined) { agregar(texto(x, yc - lh / 2, p.t, tam, fuente, c, "left")); x += medirExacto(p.t, tam, fuente); return; }
+        if (p.lim) {
+          // lím con el «h → 0» debajo
+          var tl = Math.max(12, Math.round(tam * 0.62)), wl = medirExacto("lím", tam, fuente), sub = "h → 0";
+          agregar(texto(x, yc - lh / 2, "lím", tam, fuente, c, "left"));
+          agregar(texto(x + wl / 2, yc - lh / 2 + lh * 0.82, sub, tl, fuente, c, "center"));
+          x += Math.max(wl, medirExacto(sub, tl, fuente)) + medirExacto(" ", tam, fuente) * 1.5;
+          return;
+        }
+        var w = Math.max(medirExacto(p.n, tam, fuente), medirExacto(p.d, tam, fuente)) + 10;
+        agregar(texto(x + w / 2, yc - lh - 1, p.n, tam, fuente, c, "center"));
+        agregar(linea(x, yc, [[0, 0], [w, 0]], { strokeColor: c, strokeWidth: 1.5 }));
+        agregar(texto(x + w / 2, yc + 2, p.d, tam, fuente, c, "center"));
+        x += w + 4;
+      });
+      return x - x0;
+    };
+  }
+
   function generarDerivada(op, ox, oy, agregar) {
     var d = datosDerivada(op);
     if (d.error) return;
@@ -36333,28 +36360,7 @@
     var y = yAb + lhN * (apretados ? 2 : 1) + lh * 0.9, x0 = ox;
     var num = function (v) { return formatear(Number(v.toFixed(4))); };
     var par = function (v) { return v < 0 ? "(" + num(v) + ")" : num(v); };
-    // un renglón con textos y fracciones; yc: la altura de las rayas de fracción
-    function fila(partes, yc) {
-      var x = x0;
-      partes.forEach(function (p) {
-        var c = p.c || TINTA;
-        if (p.t !== undefined) { agregar(texto(x, yc - lh / 2, p.t, tam, fuente, c, "left")); x += medirExacto(p.t, tam, fuente); return; }
-        if (p.lim) {
-          // lím con el «h → 0» debajo
-          var tl = Math.max(12, Math.round(tam * 0.62)), wl = medirExacto("lím", tam, fuente), sub = "h → 0";
-          agregar(texto(x, yc - lh / 2, "lím", tam, fuente, c, "left"));
-          agregar(texto(x + wl / 2, yc - lh / 2 + lh * 0.82, sub, tl, fuente, c, "center"));
-          x += Math.max(wl, medirExacto(sub, tl, fuente)) + medirExacto(" ", tam, fuente) * 1.5;
-          return;
-        }
-        var w = Math.max(medirExacto(p.n, tam, fuente), medirExacto(p.d, tam, fuente)) + 10;
-        agregar(texto(x + w / 2, yc - lh - 1, p.n, tam, fuente, c, "center"));
-        agregar(linea(x, yc, [[0, 0], [w, 0]], { strokeColor: c, strokeWidth: 1.5 }));
-        agregar(texto(x + w / 2, yc + 2, p.d, tam, fuente, c, "center"));
-        x += w + 4;
-      });
-      return x - x0;
-    }
+    var fila = filaFormulaL(agregar, x0, tam, fuente);
     var vA = textoValorL(a), fn = d.nombre, v = d.vari, vh = formatear(d.hs);
     var masH = Math.abs(a) < 1e-12 ? "h" : vA + " + h";
     var t1 = function (s, c) { return { t: s, c: c }; };
@@ -37023,6 +37029,265 @@
     }
   }
 
+  // ------------------------------------------------- teorema del valor medio
+  // f continua en [a; b] y derivable en (a; b) ⇒ existe c ∈ (a; b) con f′(c) = (f(b) − f(a))/(b − a):
+  // la secante por A = (a; f(a)) y B = (b; f(b)), las tangentes paralelas a ella (en cada c) y una
+  // tangente móvil que recorre la curva de A a B. Su lugar va en op.t como porcentaje de [a; b], así
+  // no depende de dónde estén a y b (que también se arrastran). El análisis es numérico.
+  // f′(x) con cinco puntos, sin salirse de (a; b) ni cruzar un punto donde f no es derivable
+  function derivadaVM(f, a, b, malos) {
+    var L = b - a;
+    return function (x) {
+      var h = Math.min(L * 1e-3, (x - a) / 3, (b - x) / 3);
+      malos.forEach(function (p) { h = Math.min(h, Math.abs(x - p.x) / 3); });
+      if (!(h > L * 1e-7)) return NaN;
+      return (8 * (f(x + h) - f(x - h)) - (f(x + 2 * h) - f(x - 2 * h))) / (12 * h);
+    };
+  }
+  // los puntos de (a; b) donde f no está definida, no es continua o no es derivable: [{ x, tipo }].
+  // Donde la pendiente cambia más de una celda a la otra se achica el intervalo: si f es
+  // derivable, el cambio tiende a 0; si no, queda
+  function malosVM(f, a, b) {
+    var N = 1200, L = b - a, h = L / N, X = [], Y = [], malos = [], i;
+    var nuevo = function (x, tipo) {
+      if (!malos.some(function (p) { return Math.abs(p.x - x) < 2 * h; })) malos.push({ x: x, tipo: tipo });
+    };
+    for (i = 0; i <= N; i++) { X.push(a + i * h); Y.push(f(X[i])); }
+    // (un hueco en un entero o una fracción chica puede no caer en la grilla)
+    if (L <= 200) for (var q = 1; q <= 4; q++) for (var p = Math.floor(a * q) + 1; p / q < b; p++) if (!isFinite(f(p / q))) nuevo(p / q, "indefinida");
+    for (i = 1; i < N; i++) if (!isFinite(Y[i])) nuevo(X[i], "indefinida");
+    var fin = Y.filter(isFinite).sort(function (u, v) { return u - v; });
+    var rango = Math.max(1e-9, fin[Math.floor(fin.length * 0.97)] - fin[Math.floor(fin.length * 0.03)]), esc = rango / L;
+    var J = function (y0, y1, y2, w) { return Math.abs(y2 - 2 * y1 + y0) / w; };
+    var js = X.map(function (x, k) { return k && k < N ? J(Y[k - 1], Y[k], Y[k + 1], h) : 0; });
+    // (primero donde más cambia: en una parábola el cambio es parejo y todos son candidatos)
+    var cand = [];
+    for (i = 1; i < N; i++) if (js[i] > 1e-5 * esc && !(js[i] < js[i - 1]) && !(js[i] < js[i + 1])) cand.push(i);
+    cand.sort(function (u, v) { return js[v] - js[u]; });
+    var en = function (x) { return f(Math.max(a, Math.min(b, x))); };
+    cand.slice(0, 60).forEach(function (i0) {
+      var c = X[i0], w = h, j = js[i0], roto = false;
+      while (w > L * 1e-7 && !roto) {
+        w /= 2;
+        var mejor = -1, cm = c, y = [];
+        for (var k = -2; k <= 2; k++) y.push(en(c + k * w));
+        if (!y.every(isFinite)) { roto = true; break; }
+        for (k = 1; k <= 3; k++) { var v = J(y[k - 1], y[k], y[k + 1], w); if (v > mejor) { mejor = v; cm = c + (k - 2) * w; } }
+        c = cm; j = mejor;
+      }
+      if (c - a < L * 1e-5 || b - c < L * 1e-5 || !roto && j < 1e-2 * esc) return; // (en los bordes no hace falta)
+      var lindo = valorLindoL(c);
+      if (Math.abs(lindo - c) < L * 1e-5) c = lindo;
+      var e = L * 1e-9, salto = Math.abs(f(c + e) - f(c - e));
+      nuevo(c, !isFinite(f(c)) ? "indefinida" : !(salto < 0.05 * rango) ? "salto" : "pico");
+    });
+    return malos.sort(function (u, v) { return u.x - v.x; });
+  }
+  // un número escrito, con = o ≈ (π, si es un múltiplo sencillo)
+  function valorVM(x) {
+    var p = textoPiR(x);
+    if (/π/.test(p) && p.length <= 6) return { t: p, s: "= " + p };
+    var r = textoCorteRH(x);
+    return { t: r.t, s: (r.aprox ? "≈ " : "= ") + r.t };
+  }
+  var cacheVM = {};
+  function datosValorMedio(op) {
+    var fila = (op.filas || [])[0] || {}, F = funcionLimite(fila.texto);
+    if (F.error) return { error: F.error };
+    var a = evaluar(op.a), b = evaluar(op.b), f = F.f;
+    if (!isFinite(a) || !isFinite(b)) return { error: "Escribí a y b: dos números, como 0 y 2, −1/2 o π" };
+    if (!(a < b)) return { error: "a tiene que ser menor que b" };
+    var fa = f(a), fb = f(b), L = b - a;
+    var d = { F: F, f: f, a: a, b: b, fa: fa, fb: fb, vari: F.vari, m: (fb - fa) / L };
+    d.nombre = String(fila.nombre || "").trim().replace(/\s*\(.*$/, "") || "f";
+    if (!isFinite(fa) || !isFinite(fb)) return { error: d.nombre + " no está definida en " + (isFinite(fa) ? "b = " + textoPiR(b) : "a = " + textoPiR(a)) };
+    // los c y las hipótesis no dependen de la tangente móvil: se guardan
+    var clave = [fila.texto, a, b].join("|"), C = cacheVM[clave];
+    if (!C) {
+      if (Object.keys(cacheVM).length > 300) cacheVM = {}; // (al arrastrar A o B se juntan muchos)
+      C = cacheVM[clave] = { malos: malosVM(f, a, b) };
+      // en los extremos alcanza con que sea continua del lado de adentro
+      var tol = 0.05 * Math.max(Math.abs(fb - fa), 1e-6 + Math.abs(f(a + L / 2) - fa), Math.abs(f(a + L / 4) - fa));
+      C.bordes = [[a, 1, fa], [b, -1, fb]].filter(function (q) { return !(Math.abs(f(q[0] + q[1] * L * 1e-9) - q[2]) <= tol); }).map(function (q) { return q[0]; });
+      C.df = derivadaVM(f, a, b, C.malos);
+      var ds = [];
+      for (var i = 1; i < 200; i++) { var u = Math.abs(C.df(a + L * i / 200) - d.m); if (isFinite(u)) ds.push(u); }
+      ds.sort(function (p, q) { return p - q; });
+      var R = cortesRH(C.df, d.m, a + L * 1e-5, b - L * 1e-5, Math.max(Math.abs(d.m), ds[Math.floor(ds.length * 0.8)] || 0, 1e-9));
+      // (los bordes de un tramo, en a, en b o donde f falla, y no en la grilla)
+      var topes = [a, b].concat(C.malos.map(function (p) { return p.x; }));
+      C.tramos = R.tramos.map(function (q) {
+        return q.map(function (x) { var c = topes.filter(function (z) { return Math.abs(z - x) < L / 400; }); return c.length ? c[0] : x; });
+      });
+      // (un c que es una fracción chica o un múltiplo de π/12, exacto)
+      C.cs = R.xs.map(function (x) {
+        var c = [Math.round(x * 12 / Math.PI) * Math.PI / 12, valorLindoL(x)].filter(function (z) { return Math.abs(z - x) < 1e-7 * Math.max(1, Math.abs(x)); });
+        return c.length ? c[0] : x;
+      });
+    }
+    d.malos = C.malos; d.bordes = C.bordes; d.df = C.df; d.cs = C.cs; d.tramos = C.tramos;
+    // la tangente móvil; muy cerca de un c, en c
+    var t = Number(op.t);
+    d.t = isFinite(t) ? Math.max(1, Math.min(99, t)) : 50;
+    d.x = a + L * d.t / 100;
+    d.cs.forEach(function (c, i) { if (d.enC === undefined && Math.abs(c - d.x) < L * 0.006) { d.enC = i; d.x = c; } });
+    d.enTramo = d.tramos.some(function (q) { return d.x >= q[0] && d.x <= q[1]; });
+    d.fx = f(d.x); d.mx = d.df(d.x);
+    // la ventana no depende de t (si no, el dibujo saltaría al moverla)
+    var x0 = evaluar(op.xMin), x1 = evaluar(op.xMax);
+    if (!(isFinite(x0) && isFinite(x1) && x0 < x1)) { x0 = a - L * 0.25; x1 = b + L * 0.25; }
+    if (a < x0) x0 = a;
+    if (b > x1) x1 = b;
+    var y0 = evaluar(op.yMin), y1 = evaluar(op.yMax);
+    if (!(isFinite(y0) && isFinite(y1) && y0 < y1)) {
+      var vs = [], ab = [fa, fb], acotada = d.malos.every(function (p) { return p.tipo === "pico"; });
+      for (var k = 0; k <= 400; k++) {
+        var xk = x0 + (x1 - x0) * k / 400, y = f(xk);
+        if (!isFinite(y)) continue;
+        vs.push(y);
+        if (acotada && xk > a && xk < b) ab.push(y);
+      }
+      vs.sort(function (p, q) { return p - q; });
+      // (fuera de [a; b], sin las puntas muy altas; en [a; b] se ve todo)
+      var cut = Math.floor(vs.length * 0.05);
+      y0 = Math.min.apply(null, ab.concat(vs.length ? [vs[cut]] : []));
+      y1 = Math.max.apply(null, ab.concat(vs.length ? [vs[vs.length - 1 - cut]] : []));
+      if (y1 - y0 < 1e-9) { y0 -= 1; y1 += 1; }
+      var pad = (y1 - y0) * 0.15;
+      y0 -= pad; y1 += pad;
+    }
+    d.xmin = x0; d.xmax = x1; d.ymin = y0; d.ymax = y1;
+    d.pasoX = pasoLindo(x1 - x0) / 10;
+    return d;
+  }
+
+  function generarValorMedio(op, ox, oy, agregar) {
+    var d = datosValorMedio(op);
+    if (d.error) return;
+    var fuente = FUENTES[op.fuente] || FUENTES.normal, tamN = TAMANOS[op.tamNumeros] || 16, tam = TAMANOS[op.tamTexto] || 20;
+    var lhN = tamN * fuente.lh, lh = tam * fuente.lh, color = ((op.filas || [])[0] || {}).color || COLORES[0];
+    var grosor = GROSORES[op.grosor] || 2.5, a = d.a, b = d.b, fa = d.fa, fb = d.fb, fn = d.nombre, v = d.vari;
+    var g = [];
+    var m = generarFunciones({
+      filas: d.F.piezas.map(function (p) { return { nombre: fn, texto: p.js, color: color, puntos: "", dominio: textoTramosL(p.tramos) }; }),
+      xMin: d.xmin.toFixed(10), xMax: d.xmax.toFixed(10), yAuto: false, yMin: d.ymin.toFixed(10), yMax: d.ymax.toFixed(10),
+      tamano: op.tamano, anchoHoja: op.anchoHoja ? op.anchoHoja - 90 : 0, escalaIgual: false, tamNumeros: op.tamNumeros, fuente: op.fuente, grosor: op.grosor,
+      cuadricula: op.cuadricula, cuadrada: false, soloEnteros: false, ocultarNumeros: false,
+      referencia: false, marcarExtremos: true, titulos: false,
+    }, ox, oy, function (e) { g.push(e); return e; });
+    var W = m.W, H = m.H, xmin = m.xmin, xmax = m.xmax, ymin = m.ymin, ymax = m.ymax;
+    function X(x) { return ox + (x - xmin) / (xmax - xmin) * W; }
+    function Y(y) { return oy + H - (y - ymin) / (ymax - ymin) * H; }
+    function adentro(x, y) { return x >= xmin && x <= xmax && y >= ymin && y <= ymax; }
+    // la recta por (px; py) de pendiente k, hasta `largo` píxeles a cada lado (sin él, toda),
+    // recortada a la ventana
+    function recta(px, py, k, est, largo) {
+      var s = largo ? largo / Math.hypot(W / (xmax - xmin), k * H / (ymax - ymin)) : Infinity;
+      var u = Math.max(xmin, px - s), w = Math.min(xmax, px + s);
+      if (Math.abs(k) > 1e-12) {
+        var p = px + (ymin - py) / k, q = px + (ymax - py) / k;
+        u = Math.max(u, Math.min(p, q)); w = Math.min(w, Math.max(p, q));
+      } else if (py < ymin || py > ymax) return;
+      if (u < w) agregar(trazo([[X(u), Y(py + k * (u - px))], [X(w), Y(py + k * (w - px))]], est));
+    }
+    // los c que se muestran: todos, o los que la tangente móvil ya pasó
+    var cs = d.cs.map(function (x, i) { return { x: x, i: i, n: d.cs.length === 1 ? "c" : "c" + subindiceR(i + 1) }; });
+    var movil = op.movil !== false && isFinite(d.fx), vistos = cs.filter(function (c) { return !movil || !op.descubrir || c.x <= d.x + 1e-12; });
+    var enC = movil && d.enC !== undefined, paralela = enC || movil && d.enTramo, colM = paralela ? COLOR_TANGENTE : COLOR_DY;
+
+    // 1. el marco del gráfico (invisible): las manijas leen de acá dónde está cada valor
+    var plano = base("rectangle", { x: ox, y: oy, width: W, height: H, strokeColor: "transparent", backgroundColor: "transparent" });
+    plano.__manija = { valorMedio: true, xmin: xmin, xmax: xmax, ymin: ymin, ymax: ymax, pasoX: d.pasoX, movil: movil, color: colM };
+    agregar(plano);
+    // 2. el gráfico de f
+    g.forEach(agregar);
+    // 3. guías hasta el eje x
+    var yEje = ymin <= 0 && ymax >= 0 ? Y(0) : ymin > 0 ? oy + H : oy;
+    function vertical(x, y, c) {
+      if (adentro(x, y) && Math.abs(Y(y) - yEje) > 1) agregar(linea(X(x), yEje, [[0, 0], [0, Y(y) - yEje]], { strokeColor: c, strokeWidth: 1.5, strokeStyle: "dashed" }));
+    }
+    vertical(a, fa, GUIA);
+    vertical(b, fb, GUIA);
+    vistos.forEach(function (c) { vertical(c.x, d.f(c.x), COLOR_TANGENTE); });
+    if (movil && !enC) vertical(d.x, d.fx, colM);
+    // 4. la secante AB, las tangentes paralelas y la tangente móvil
+    var gr = Math.max(2, grosor * 0.9), largo = W * 0.2;
+    recta(a, fa, d.m, { strokeColor: COLOR_SECANTE, strokeWidth: gr });
+    vistos.forEach(function (c) { recta(c.x, d.f(c.x), d.m, { strokeColor: COLOR_TANGENTE, strokeWidth: enC && c.i === d.enC ? gr * 1.6 : gr }, largo); });
+    if (movil && !enC && isFinite(d.mx)) recta(d.x, d.fx, d.mx, { strokeColor: colM, strokeWidth: gr }, largo);
+    // 5. los puntos
+    var r = Math.max(4.5, grosor * 1.8);
+    function punto(x, y, col, nom, izq) {
+      if (!adentro(x, y)) return;
+      agregar(base("ellipse", { x: X(x) - r, y: Y(y) - r, width: 2 * r, height: 2 * r, strokeColor: col, strokeWidth: Math.max(1.5, grosor * 0.8),
+        backgroundColor: col, fillStyle: "solid" }));
+      if (nom) agregar(texto(X(x) + (izq ? -r - 6 : r + 6), Y(y) - r - lhN, nom, tamN, fuente, col, izq ? "right" : "left"));
+    }
+    punto(a, fa, COLOR_SECANTE, "A", true);
+    punto(b, fb, COLOR_SECANTE, "B", false);
+    vistos.forEach(function (c) { punto(c.x, d.f(c.x), COLOR_TANGENTE); });
+    if (movil && !enC) punto(d.x, d.fx, colM);
+    // 6. a, b, los c y la x de la tangente móvil, debajo del gráfico (si se pisan, bajan un renglón)
+    var yAb = Math.max(oy + H, yEje + 8 + lhN) + 8, ult = [];
+    var noms = [{ x: a, s: "a", c: COLOR_SECANTE }, { x: b, s: "b", c: COLOR_SECANTE }]
+      .concat(vistos.map(function (c) { return { x: c.x, s: c.n, c: COLOR_TANGENTE }; }));
+    // (la x va siempre en su renglón, para que los otros nombres no salten cuando pasa)
+    noms.sort(function (p, q) { return p.x - q.x; }).forEach(function (q) {
+      var w = medir(q.s, tamN, fuente), k = 0;
+      while (ult[k] !== undefined && X(q.x) - w / 2 < ult[k] + 6) k++;
+      ult[k] = X(q.x) + w / 2;
+      agregar(texto(X(q.x), yAb + k * lhN, q.s, tamN, fuente, q.c, "center"));
+    });
+    if (movil && !enC) agregar(texto(X(d.x), yAb + ult.length * lhN, v, tamN, fuente, colM, "center"));
+
+    // 7. debajo: el teorema, la secante, las hipótesis y los c
+    var x0 = ox, y = yAb + lhN * (ult.length + (movil ? 1 : 0)) + lh * 0.7, fila = filaFormulaL(agregar, x0, tam, fuente);
+    var t1 = function (s, c) { return { t: s, c: c }; };
+    function renglon(s, c) { fila([t1(s, c)], y + lh / 2); y += lh * 1.4; }
+    var A = valorVM(a).t, B = valorVM(b).t, M = valorVM(d.m), ab = "[" + A + "; " + B + "]", abA = "(" + A + "; " + B + ")";
+    if (op.definicion) {
+      renglon("Si " + fn + " es continua en [a; b] y derivable en (a; b), existe al menos un c ∈ (a; b) tal que");
+      fila([t1(fn + "′(c) = "), { n: fn + "(b) − " + fn + "(a)", d: "b − a" }], y + lh * 1.1);
+      y += lh * 2.7;
+    }
+    if (op.pendiente) {
+      var FA = valorVM(fa), FB = valorVM(fb), par = function (s) { return /^−/.test(s) ? "(" + s + ")" : s; };
+      var igual = /^≈/.test(FA.s + FB.s) || /≈/.test(FA.s + FB.s) ? " ≈ " : " = ";
+      fila([t1("Secante AB:   m = ", COLOR_SECANTE), { n: fn + "(" + B + ") − " + fn + "(" + A + ")", d: B + " − " + par(A), c: COLOR_SECANTE },
+        t1(igual, COLOR_SECANTE), { n: FB.t + " − " + par(FA.t), d: B + " − " + par(A), c: COLOR_SECANTE }, t1(" " + M.s, COLOR_SECANTE)], y + lh * 1.1);
+      y += lh * 2.7;
+      if (Math.abs(fb - fa) < 1e-9 * Math.max(1, Math.abs(fa))) renglon("Como " + fn + "(a) = " + fn + "(b), es el caso del teorema de Rolle: " + fn + "′(c) = 0, la tangente es horizontal.", GUIA);
+    }
+    var cumple = !d.malos.length && !d.bordes.length;
+    if (op.hipotesis) {
+      if (cumple) renglon("✓ " + fn + " es continua en " + ab + " y derivable en " + abA + ": el teorema asegura que existe c.", COLOR_SIRVE);
+      else {
+        var p0 = d.malos.filter(function (p) { return p.tipo !== "pico"; })[0], q0 = p0 || d.malos[0];
+        renglon("✗ " + fn + (p0 ? (p0.tipo === "indefinida" ? " no está definida en " : " no es continua en ") + v + " " + valorVM(p0.x).s
+          : d.bordes.length ? " no es continua en " + v + " " + valorVM(d.bordes[0]).s
+          : " no es derivable en " + v + " " + valorVM(q0.x).s) + ": el teorema no asegura que exista c.", COLOR_NOSIRVE);
+      }
+    }
+    // la tangente móvil: su pendiente contra la de la secante
+    if (movil) {
+      var xs = v + " " + valorVM(d.x).s, MX = valorVM(d.mx);
+      if (paralela) renglon("Tangente en " + xs + ":   " + fn + "′(" + (enC ? cs[d.enC].n : v) + ") = m " + M.s + "   → es paralela a la secante", COLOR_TANGENTE);
+      else if (!isFinite(d.mx)) renglon("En " + xs + " no hay recta tangente.", COLOR_DY);
+      else renglon("Tangente en " + xs + ":   " + fn + "′(" + v + ") " + MX.s + (d.mx < d.m ? "  < m" : "  > m") + "   → no es paralela a la secante", COLOR_DY);
+    }
+    if (op.valoresC) {
+      if (d.tramos.length) {
+        var T = d.tramos[0], todo = T[0] - a < d.pasoX / 10 && b - T[1] < d.pasoX / 10;
+        renglon(todo ? "La tangente coincide con la secante en todo el intervalo: sirve cualquier c ∈ " + abA + "."
+          : fn + "′(c) = m en infinitos puntos: por ejemplo, todos los que van de " + valorVM(T[0]).t + " a " + valorVM(T[1]).t + ".", COLOR_TANGENTE);
+      }
+      if (vistos.length) renglon((vistos.length === 1 ? "Tangente paralela a la secante en   " : "Tangentes paralelas a la secante en   ") +
+        vistos.map(function (c) { return c.n + " " + valorVM(c.x).s; }).join(",   "), COLOR_TANGENTE);
+      else if (!cs.length && !d.tramos.length) renglon("No hay ningún c en " + abA + " con " + fn + "′(c) = m" + (cumple ? " (no se encontró numéricamente)." : "."), COLOR_NOSIRVE);
+      else if (!d.tramos.length) renglon("Todavía no apareció ninguna tangente paralela a la secante.", GUIA);
+    }
+  }
+
   function NOMBRE_CONJ_EV(i) { return "ABCDEFGHIJKLMNPQRSTUVWXYZ"[(i || 0) % 25]; }
   var GEN = {
     recta: {
@@ -37375,6 +37640,67 @@
         ui.seg("Curva", "grosor", [["fino", "Fina"], ["normal", "Normal"], ["grueso", "Gruesa"]]);
         ui.chk("Cuadrícula", "cuadricula");
         ui.chk("Título («Definición de derivada»)", "titulos");
+      },
+    },
+
+    valorMedio: {
+      titulo: "Teorema del valor medio",
+      dibujo: "gráfico", femenino: false,
+      clave: "pizarra-generador-valorMedio",
+      reutilizar: true, // a, b y la tangente se arrastran y se animan: se redibuja solo lo que cambia
+      defecto: {
+        filas: [{ nombre: "f", texto: "x³ − 3x + 3", color: COLORES[0] }],
+        a: "-2", b: "2", t: 45, xMin: "-3", xMax: "3", yMin: "-3", yMax: "9",
+        movil: true, descubrir: false, definicion: true, pendiente: true, hipotesis: true, valoresC: true, cuadricula: true, titulos: true,
+        tamano: "medio", tamNumeros: "S", tamTexto: "M", fuente: "normal", grosor: "normal",
+      },
+      contenido: ["filas", "a", "b", "t", "xMin", "xMax", "yMin", "yMax"],
+      maxFilas: function () { return 1; },
+      agregarFila: "+ Función",
+      placeholder: "Ej: x²  ·  x³ − 3x  ·  √x  ·  sen(x)  ·  1/x  ·  |x|",
+      nombreFila: { porDefecto: nombrePorDefecto, titulo: "Nombre de la función: f, g, h..." },
+      simbolos: [["x²", "x²", "x al cuadrado (también x^2)"], ["x³", "x³", "x al cubo"], ["−", " − ", "Resta"], ["/", "/", "Fracción: 1/x"],
+        ["^", "^", "Potencia: 2^x"], ["√", "√(", "Raíz cuadrada: √(x + 1)"], ["| |", "|", "Valor absoluto: |x − 2|"],
+        ["sen", "sen(", "Seno (también cos, tg)"], ["si", " si x < 0; ", "Por tramos: x² si x < 0; x − 1 si x ≥ 0"]],
+      ayuda: "Escribí la función y los puntos a y b. Se grafican la recta secante por A = (a; f(a)) y B = (b; f(b)) y, en verde, las tangentes " +
+        "paralelas a ella: las de los c de (a; b) con f′(c) = (f(b) − f(a))/(b − a). Con «Recorrer la curva», una tangente va de A a B y se " +
+        "pone verde cuando queda paralela a la secante; también se mueve con el deslizador. Con el gráfico seleccionado, A, B y la tangente se " +
+        "arrastran sobre la curva (un arrastre se deshace con Ctrl+Z). Si f no es continua o derivable (|x| en 0), se dice dónde: ahí el teorema " +
+        "no asegura que exista c. El análisis es numérico.",
+      erroresFila: function (t) { var r = funcionLimite(t); return r.error ? [r.error] : []; },
+      posicion: function (op, cx, cy) { var W = ANCHOS[op.tamano] || 800; return { x: cx - W / 2, y: cy - W * 0.4 }; },
+      generar: function (op, ox, oy, agregar) {
+        conTitulo(op.titulos && "Teorema del valor medio", TAMANOS[op.tamTexto] || 20, FUENTES[op.fuente] || FUENTES.normal,
+          agregar, function (ag) { generarValorMedio(op, ox, oy, ag); });
+      },
+      opciones: function (ui, op) {
+        var tam = Object.keys(TAMANOS).map(function (k) { return [k, k]; });
+        ui.arriba(function () {
+          ui.campos("Puntos", [{ clave: "a", prefijo: "a =", texto: true, ancho: 60, titulo: "Un número: 0, −1/2, π", arrastra: true },
+            { clave: "b", prefijo: "b =", texto: true, ancho: 60, titulo: "Un número mayor que a", arrastra: true }],
+            function () { var r = datosValorMedio(op); return r.error && !/Escribí una función|No se entiende/.test(r.error) ? r.error : ""; });
+          if (op.movil) {
+            ui.parametro("Tangente (%)", "t", 1, 99, 0.5, COLOR_DY);
+            ui.animar("▶ Recorrer la curva", "Lleva la tangente de A a B: se pone verde cuando queda paralela a la secante", "t", 1, 99, 7000, false, 0.5,
+              function () { var r = datosValorMedio(op); return r.error ? [] : r.cs.map(function (c) { return (c - r.a) / (r.b - r.a) * 100; }).filter(function (p) { return p > 1 && p < 99; }); });
+          }
+          ui.nota("Con el gráfico seleccionado, A, B" + (op.movil ? " y la tangente (T)" : "") + " se arrastran sobre la curva.");
+          ui.campos("Eje x", [{ clave: "xMin", prefijo: "de", texto: true, ancho: 60, titulo: "Vacío: un poco más que [a; b]", arrastra: true }, { clave: "xMax", prefijo: "a", texto: true, ancho: 60, arrastra: true }]);
+          ui.campos("Eje y", [{ clave: "yMin", prefijo: "de", texto: true, ancho: 60, titulo: "Vacío: automático" }, { clave: "yMax", prefijo: "a", texto: true, ancho: 60 }]);
+        });
+        ui.chk("Tangente que recorre la curva", "movil", true);
+        if (op.movil) ui.chk("Mostrar cada c recién cuando la tangente lo encuentra", "descubrir");
+        ui.chk("Escribir el teorema", "definicion");
+        ui.chk("Calcular la pendiente de la secante", "pendiente");
+        ui.chk("Revisar las hipótesis", "hipotesis");
+        ui.chk("Escribir los valores de c", "valoresC");
+        ui.seg("Tamaño", "tamano", [["chico", "Chico"], ["medio", "Medio"], ["grande", "Grande"]]);
+        ui.seg("Números", "tamNumeros", tam);
+        ui.seg("Texto", "tamTexto", tam);
+        ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
+        ui.seg("Curva", "grosor", [["fino", "Fina"], ["normal", "Normal"], ["grueso", "Gruesa"]]);
+        ui.chk("Cuadrícula", "cuadricula");
+        ui.chk("Título («Teorema del valor medio»)", "titulos");
       },
     },
 
@@ -40344,6 +40670,22 @@
       ej("Tangente vertical", "∛x en x₀ = 0: el cociente tiende a infinito",
         { filas: filasEj([{ nombre: "f", texto: "∛x" }]), a: "0", signo: "der", h: 2, xMin: "", xMax: "", yMin: "", yMax: "" }),
     ],
+    valorMedio: [
+      ej("Cúbica con dos valores de c", "x³ − 3x + 3 en [−2; 2]: dos tangentes paralelas a la secante",
+        { filas: filasEj([{ nombre: "f", texto: "x³ − 3x + 3" }]), a: "-2", b: "2", t: 45, xMin: "-3", xMax: "3", yMin: "-3", yMax: "9" }),
+      ej("Parábola", "x² en [0; 2]: c = 1, justo en el medio",
+        { filas: filasEj([{ nombre: "f", texto: "x²" }]), a: "0", b: "2", t: 20, xMin: "-1", xMax: "3", yMin: "-1", yMax: "6" }),
+      ej("Raíz cuadrada", "√x en [0; 4]: c = 1 (en 0 no es derivable, y no hace falta)",
+        { filas: filasEj([{ nombre: "f", texto: "√x" }]), a: "0", b: "4", t: 60, xMin: "-1", xMax: "5", yMin: "-0.5", yMax: "3" }),
+      ej("Hipérbola", "1/x en [1/2; 2]: c = 1",
+        { filas: filasEj([{ nombre: "f", texto: "1/x" }]), a: "1/2", b: "2", t: 70, xMin: "0", xMax: "3", yMin: "-0.5", yMax: "3" }),
+      ej("Teorema de Rolle", "sen(x) en [0; 2π]: f(a) = f(b), tangentes horizontales",
+        { filas: filasEj([{ nombre: "f", texto: "sen(x)" }]), a: "0", b: "2π", t: 50, xMin: "-1", xMax: "7", yMin: "-2", yMax: "2" }),
+      ej("No derivable: no hay c", "|x| en [−1; 2]: falla en x = 0 y ninguna tangente es paralela",
+        { filas: filasEj([{ nombre: "f", texto: "|x|" }]), a: "-1", b: "2", t: 70, xMin: "-2", xMax: "3", yMin: "-1", yMax: "3" }),
+      ej("No continua: no hay c", "1/x en [−1; 1]: no está definida en 0",
+        { filas: filasEj([{ nombre: "f", texto: "1/x" }]), a: "-1", b: "1", t: 75, xMin: "-3", xMax: "3", yMin: "-5", yMax: "5" }),
+    ],
     riemann: [
       ej("Parábola", "x² en [0; 2] con extremos derechos: ∫ = 8/3",
         { filas: filasEj([{ nombre: "f", texto: "x²" }]), a: "0", b: "2", n: 4, metodo: "der", xMin: "", xMax: "", yMin: "", yMax: "" }),
@@ -41210,7 +41552,7 @@
   Object.keys(EJEMPLOS).forEach(function (k) { GEN[k].ejemplos = EJEMPLOS[k]; });
 
   // orden de las pestanas del panel (la primera es la que se abre por defecto)
-  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "rectaH", "operaciones", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "sistemas", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "baseDim", "espVectorial", "propEspacios", "subEspacios", "apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias", "limite", "derivada", "riemann"];
+  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "rectaH", "operaciones", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "sistemas", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "baseDim", "espVectorial", "propEspacios", "subEspacios", "apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias", "limite", "derivada", "valorMedio", "riemann"];
   // nombre e icono (un simbolo) de cada generador en el menu desplegable
   // panel: titulo del panel cuando no es el nombre del item (los items solos
   // en su seccion no repiten el nombre de la seccion)
@@ -41283,6 +41625,7 @@
     grafoPotencias: { nombre: "Cantidad de caminos de una longitud", icono: "Aⁿ" },
     limite: { nombre: "Definición de límite (ε–δ)", panel: "Definición de límite (ε–δ)", icono: "ε δ" },
     derivada: { nombre: "Definición de derivada (h → 0)", panel: "Definición de derivada", icono: "f′" },
+    valorMedio: { nombre: "Teorema del valor medio", icono: "f′(c)" },
     riemann: { nombre: "Sumas de Riemann (área bajo la curva)", panel: "Sumas de Riemann", icono: "Σ∫" },
     // no es un generador: abre el panel de hojas.js
     hojas: { nombre: "Hojas A4", icono: "A4", externo: true },
@@ -41302,7 +41645,7 @@
   };
   var MENU_CALCULO = [
     { grupo: "Límites", seccion: true, items: ["limite"] },
-    { grupo: "Derivadas", seccion: true, items: ["derivada"] },
+    { grupo: "Derivadas", seccion: true, items: ["derivada", "valorMedio"] },
     { grupo: "Integrales", seccion: true, items: ["riemann"] },
     MENU_OTROS,
   ];
@@ -42917,7 +43260,8 @@
         // en `desde`. Otro clic la detiene donde esté
         // (entero: valores enteros, como n; si hasta > desde, sube)
         // (lineal: un paso; va de `desde` a `hasta` a velocidad pareja, de a un paso, como k al barrer)
-        animar: function (txt, titulo, clave, desde, hasta, ms, entero, lineal) {
+        // (paradas(), con lineal: los valores, de menor a mayor, donde se detiene un momento)
+        animar: function (txt, titulo, clave, desde, hasta, ms, entero, lineal, paradas) {
           var b = document.createElement("button");
           b.className = "b";
           b.textContent = txt;
@@ -42926,7 +43270,7 @@
           b.onclick = function () {
             if (self.animando) { self.pararAnimacion(true); return; }
             var sube = hasta > desde, falta = sube ? op[clave] < hasta * 0.999 : op[clave] > hasta * 1.001;
-            var v0 = lineal ? desde : falta && op[clave] > 0 ? op[clave] : desde, t0 = null, tipo = self.tipo;
+            var v0 = lineal ? desde : falta && op[clave] > 0 ? op[clave] : desde, t0 = null, tipo = self.tipo, altos = lineal && paradas ? paradas() : [], pausa = Math.min(1000, 5000 / altos.length);
             var A = self.animando = { b: b, txt: txt };
             b.textContent = "■ Detener";
             var cuadro = function (t) {
@@ -42934,7 +43278,12 @@
               if (self.tipo !== tipo) { self.pararAnimacion(false); return; }
               if (!self.abierto) { self.pararAnimacion(true); return; }
               if (t0 === null) t0 = t;
-              var u = Math.min(1, (t - t0) / ms);
+              var pasado = t - t0;
+              altos.forEach(function (x) {
+                var llega = ms * (x - v0) / (hasta - v0);
+                if (pasado > llega) pasado = Math.max(llega, pasado - pausa);
+              });
+              var u = Math.min(1, pasado / ms);
               var vu = u >= 1 ? hasta : lineal ? v0 + (hasta - v0) * u : v0 * Math.pow(hasta / v0, u);
               op[clave] = entero ? Math.round(vu) : u >= 1 ? hasta : lineal ? redondearPasoL(vu, lineal) : Number(vu.toPrecision(4));
               if (self.parametros && self.parametros[clave]) self.parametros[clave](op[clave]);
@@ -43018,6 +43367,8 @@
               self.cambio();
             };
             if (def.numero) inp.onchange = function () { inp.value = op[def.clave]; };
+            // (arrastra: también lo cambia una manija del dibujo)
+            if (def.arrastra) (self.parametros = self.parametros || {})[def.clave] = function (x) { inp.value = x; revisar(); };
             lab.appendChild(inp);
             if (def.sufijo) lab.appendChild(document.createTextNode(" " + def.sufijo));
             inputs.push(inp);
@@ -43860,6 +44211,7 @@
   //  - límite (ε–δ): dos azules al pie de las rectas x = a ± δ y dos rojas a la derecha de
   //    y = L ± ε. El dibujo marca su zona del gráfico con un rectángulo invisible
   //    (customData.pizarra.manija.plano) con la ventana [xmin, xmax] × [ymin, ymax].
+  //  - teorema del valor medio: A, B y la tangente (T), que van por la curva.
   //  - Transformaciones (gráfico), de ℝ² en ℝ²: en las puntas de f(e₁) y f(e₂) del codominio,
   //    que van por el camino de e₁ (0 %) a f(e₁) (100 %): el punto del camino más cercano al
   //    puntero da op.avance. El marco del codominio, invisible, guarda los caminos en
@@ -43869,7 +44221,7 @@
   // de Ctrl+Z.
   var manijas = {
     capa: null, camino: null, arrastre: null, reloj: null, ultimo: 0,
-    TIPOS: { limite: true, verAL: true, derivada: true, rectaH: true },
+    TIPOS: { limite: true, verAL: true, derivada: true, rectaH: true, valorMedio: true },
 
     iniciar: function () {
       var css = document.createElement("style");
@@ -43881,6 +44233,7 @@
         "#pz-manijas>div[data-param=delta]{background:" + COLOR_DELTA + ";cursor:ew-resize}" +
         "#pz-manijas>div[data-param=epsilon]{background:" + COLOR_EPS + ";cursor:ns-resize}" +
         "#pz-manijas>div[data-param=h]{cursor:ew-resize}" +
+        "#pz-manijas>div[data-param=a],#pz-manijas>div[data-param=b],#pz-manijas>div[data-param=t]{cursor:ew-resize}" +
         "#pz-manijas>div[data-param=k]{cursor:ns-resize}" +
         "#pz-manijas>div[data-param=avance]{cursor:move;font-size:11px;letter-spacing:-.5px}" +
         "#pz-manijas>div:hover,#pz-manijas>div.agarrada{transform:scale(1.2)}" +
@@ -43979,6 +44332,13 @@
         });
         if (M.derivada) l.push({ param: "h", marca: e, M: M, texto: "Q", color: COLOR_SECANTE, titulo: "Arrastrar para cambiar h (Q va por la curva)" });
         if (M.rectaH) l.push({ param: "k", marca: e, M: M, texto: "k", color: M.color, titulo: "Arrastrar para mover la recta y = k" });
+        // (la tangente primero: si está sobre A o B, se agarra el punto)
+        if (M.valorMedio) {
+          if (M.movil) l.push({ param: "t", marca: e, M: M, texto: "T", color: M.color, titulo: "Arrastrar para mover la tangente sobre la curva" });
+          ["a", "b"].forEach(function (p) {
+            l.push({ param: p, marca: e, M: M, texto: p.toUpperCase(), color: COLOR_SECANTE, titulo: "Arrastrar para cambiar " + p + " (" + p.toUpperCase() + " va por la curva)" });
+          });
+        }
         if (M.avance) M.caminos.forEach(function (c) {
           if (c) l.push({ param: "avance", marca: e, M: M, camino: c, texto: c.nombre, color: c.color,
             titulo: "Arrastrar para llevar " + c.nombre + " hasta su imagen (0 % a 100 %)" });
@@ -44010,6 +44370,12 @@
         var xh = M.a + M.signo * (Number(op.h) || M.pasoH), F = funcionLimite(((op.filas || [])[0] || {}).texto), yh = F.f ? F.f(xh) : NaN;
         return { p: [X(xh), isFinite(yh) && yh > M.ymin && yh < M.ymax ? Y(yh) : c.y1], ve: xh > M.xmin && xh < M.xmax };
       }
+      if (M.valorMedio) {
+        // sobre la curva (si el punto no está en la ventana, al pie del gráfico)
+        var va = evaluar(op.a), vb = evaluar(op.b), xv = d.param === "a" ? va : d.param === "b" ? vb : va + (vb - va) * op.t / 100;
+        var Fv = funcionLimite(((op.filas || [])[0] || {}).texto), yv = Fv.f ? Fv.f(xv) : NaN;
+        return { p: [X(xv), isFinite(yv) && yv >= M.ymin && yv <= M.ymax ? Y(yv) : c.y1], ve: xv >= M.xmin && xv <= M.xmax };
+      }
       if (d.param === "k") {
         // a la derecha del gráfico, sobre la recta
         var yk = Number(op.k);
@@ -44036,6 +44402,19 @@
       } else if (q.param === "h") {
         var xh = M.xmin + (p[0] - c.x0) / (c.x1 - c.x0) * (M.xmax - M.xmin);
         v = Math.max(M.pasoH, redondearPasoL(Math.max(M.pasoH, Math.min(M.maxH, M.signo * (xh - M.a))), M.pasoH));
+      } else if (M.valorMedio) {
+        var xv = M.xmin + (p[0] - c.x0) / (c.x1 - c.x0) * (M.xmax - M.xmin), va = evaluar(q.op.a), vb = evaluar(q.op.b);
+        if (q.param === "t") v = Math.max(1, Math.min(99, redondearPasoL((xv - va) / (vb - va) * 100, 0.5)));
+        else {
+          // a y b no se cruzan ni salen de la ventana ni del dominio de f
+          var Fv = funcionLimite(((q.op.filas || [])[0] || {}).texto), esA = q.param === "a", dos = 2 * M.pasoX;
+          var n0 = redondearPasoL(Math.max(esA ? M.xmin : va + dos, Math.min(esA ? vb - dos : M.xmax, xv)), M.pasoX);
+          if (n0 < M.xmin - 1e-9 || n0 > M.xmax + 1e-9 || !(esA ? n0 < vb : n0 > va) || !Fv.f || !isFinite(Fv.f(n0))) return false;
+          if (Math.abs(n0 - (esA ? va : vb)) < 1e-9) return false;
+          v = formatear(n0);
+          // (con el eje x automático, la ventana queda como está: si no, se movería con el punto)
+          if (!(evaluar(q.op.xMin) < evaluar(q.op.xMax))) { q.op.xMin = formatear(M.xmin); q.op.xMax = formatear(M.xmax); }
+        }
       } else if (q.param === "k") {
         var yk = M.ymax - (p[1] - c.y0) / (c.y1 - c.y0) * (M.ymax - M.ymin);
         v = redondearPasoL(Math.max(M.ymin, Math.min(M.ymax, yk)), M.pasoK);
@@ -44056,8 +44435,11 @@
     // el deslizador del panel, si está mostrando este dibujo
     alPanel: function (q) {
       if (!panel.abierto || panel.tipo !== q.tipo || vinculo !== q.gid) return false;
-      panel.op[q.param] = q.op[q.param];
-      if (panel.parametros && panel.parametros[q.param]) panel.parametros[q.param](q.op[q.param]);
+      // (a y b del teorema del valor medio pueden fijar también el eje x)
+      (q.tipo === "valorMedio" ? [q.param, "xMin", "xMax"] : [q.param]).forEach(function (k) {
+        panel.op[k] = q.op[k];
+        if (panel.parametros && panel.parametros[k]) panel.parametros[k](q.op[k]);
+      });
       panel.refrescarAutomaticos();
       return true;
     },
