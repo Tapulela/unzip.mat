@@ -1,0 +1,1168 @@
+# unzip.mat: documentación técnica
+
+Cómo está hecha la pizarra, qué cambia respecto de Excalidraw y cómo correrla, compilarla y
+publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
+
+## Cambios respecto del original
+
+- La colaboración usa un servidor local (`servidor.js`, Socket.IO) en vez del servidor de Excalidraw.
+- No se guarda la escena en Firebase; las imágenes pegadas se guardan (cifradas) en memoria del servidor local.
+- El service worker se autodestruye para no cachear versiones viejas.
+- Rutas relativas para poder publicarlo en una subcarpeta (GitHub Pages). Además del
+  parche, se editó el build: `index.html` (rutas y `EXCALIDRAW_ASSET_PATH` calculado
+  desde la URL), el registro de `sw.js` en `assets/index-*.js`, el `url()` de la
+  fuente Assistant en `assets/index-*.css` y el helper de precarga en
+  `assets/mermaid-to-excalidraw-*.js`. Si se recompila, hay que compilar con
+  `base: "./"` y conservar estos cambios.
+- Paleta de colores ampliada: además de las 15 de Excalidraw, el selector de color
+  tiene una cuarta fila con índigo y lima (de Open Color, tonos 0, 2, 4, 6 y 8 como las
+  demás), azul marino, marrón y bordó, cada una con sus 5 tonos. Cambios en el build
+  (`assets/index-*.js`): las familias nuevas al final de `COLOR_PALETTE` (`Xe`) y en la
+  lista que se agrega a las paletas de trazo y fondo (`IF`); sus nombres en inglés en el
+  bundle y en español en `locales/es-ES.json-*.js`; y como solo hay 15 atajos
+  (`qwert asdfg zxcvb`), el botón usa `ew[p]||""` y el título omite « — atajo» si no
+  tiene. El selector de los generadores (`PALETA_EXC` en `app/generadores.js`) tiene
+  las mismas familias.
+- Símbolos matemáticos con la fuente «Código» (Cascadia): Cascadia Code no tiene ⇒, ⇔,
+  ∧, ∨, ∼, ∀, ∃, ∈, ℝ, ∪ ni ⊆, y cada navegador los completaba con la fuente que tuviera
+  (en algunas PC, flechas chiquitas). La familia Cascadia tiene una segunda cara,
+  `app/fonts/DejaVuSans/DejaVuSans-simbolos.woff2` (DejaVu Sans 2.37 recortada a los
+  símbolos de letras, las flechas y los operadores matemáticos, 27 KB), con un
+  `unicode-range` que cubre los caracteres que Cascadia no tiene, todas las flechas (la →
+  de Cascadia es muy chica) y ∩ (para que haga juego con ∪). Lo demás (−, ≤, ≥, ≠, √, ≡,
+  letras y números) sigue en Cascadia. Como es una cara de la misma familia, también se
+  usa en la exportación a SVG y en «Imprimir / PDF». Cambio en el build
+  (`assets/index-*.js`): `K6e=[{uri:j6e}]` (las caras de Cascadia) pasa a tener también
+  `{uri:"/fonts/DejaVuSans/DejaVuSans-simbolos.woff2",descriptors:{unicodeRange:"…"}}`.
+- Menú principal → Preferencias → «Ocultar cursores de colaboradores» (activada por
+  defecto) oculta el puntero de los demás (útil para grabar con OBS).
+- Compresión de PNG (`app/compresion.js`): al exportar como PNG o copiar como PNG, la
+  imagen se guarda con paleta de colores (PNG indexado). Como pngquant / iLoveIMG, se usa
+  la paleta más chica (desde 4 colores) cuyo error medio no pase `RMSE_OBJETIVO`, sin
+  que ningún color visible cambie más de `ERROR_COLOR_MAX`. Si ni con 256 colores
+  alcanza (por ejemplo, con fotos pegadas), se usa el PNG original. Se activa o
+  desactiva en menú principal → Preferencias → «Comprimir imágenes PNG» (activada por
+  defecto). Requiere dos cambios en el build (`assets/index-*.js`): en la exportación
+  a PNG y a portapapeles, `u5(d)` pasa a ser
+  `window.__pizarraPng?window.__pizarraPng(d,u5):u5(d)`, y el interruptor se agrega
+  como otro `OPS` en el submenú Preferencias.
+  Como el navegador vuelve a codificar lo que copia al portapapeles (y se pierde la
+  compresión), con el servidor local en Windows «Copiar como PNG» manda el PNG comprimido
+  a `servidor.js` (`POST /portapapeles`), que lo guarda en `%TEMP%\unzip.mat` (se borra a
+  las 24 h) y con PowerShell lo pone en el portapapeles a la vez como archivo, como
+  formato `PNG` (los bytes comprimidos) y como imagen común (sobre fondo blanco). Para eso
+  la rama de portapapeles del build empieza con
+  `if(window.__pizarraCopiarPng&&await window.__pizarraCopiarPng(d,u5))return;`. Si el
+  servidor no responde, o en la versión online, se copia como siempre.
+- Comprimir las imágenes del archivo (menú principal → «Comprimir imágenes», también en
+  `app/compresion.js`): comprime las imágenes pegadas en la pizarra (las seleccionadas,
+  o todas si no hay ninguna seleccionada). Si una imagen se muestra a menos de la mitad
+  de su tamaño real (y no está recortada), se achica al doble de lo que se ve; después
+  se prueba el PNG con paleta y, si no alcanza (fotos), JPEG (o WebP si tiene
+  transparencia) con calidad 0,85. Solo se reemplaza si queda al menos un 10 % más
+  chica. La imagen nueva entra como archivo nuevo y se sincroniza con la sala; Ctrl+Z
+  la deshace. Requiere un ítem en el menú principal del build (`assets/index-*.js`),
+  después de `Bt.DefaultItems.SaveAsImage`, que llama a
+  `window.__pizarraComprimirImagenes()`.
+- Al pegar, arrastrar o insertar una imagen (PNG, JPEG, WebP o BMP), se achica a 1440 px
+  de lado como máximo (lo mismo que ya hacía Excalidraw) y se comprime igual que arriba,
+  antes de calcular su id; si no queda al menos un 10 % más chica, se usa la original.
+  Se activa o desactiva en Preferencias → «Comprimir imágenes al pegar» (activada por
+  defecto). Cambios en el build (`assets/index-*.js`): al empezar `initializeImage`, antes
+  de `const s=i.type`, se agrega
+  `window.__pizarraComprimirAlPegar&&(i=await window.__pizarraComprimirAlPegar(i));`, y
+  el interruptor es otro `OPS` en el submenú Preferencias.
+- Opciones de la imagen seleccionada (`app/imagenes.js`): al seleccionar una imagen (o
+  varias copias de la misma) aparece una barra debajo de la selección con «Ver copias»
+  (une con líneas punteadas todas las copias, es decir los elementos que usan el mismo
+  archivo; las líneas se dibujan en una capa encima del lienzo y no se guardan ni se
+  sincronizan), «Información» (peso del archivo, cuánto ocupa en el archivo guardado,
+  tamaño original, copias) y «Comprimir» (comprime el archivo y pasa todas sus copias
+  al comprimido, con `window.__pizarraComprimirArchivo(fileId)` de `compresion.js`;
+  Ctrl+Z lo deshace). La barra se esconde mientras se arrastra, se recorta o se cambia
+  el tamaño. No requiere cambios en el bundle, solo el `<script>` en `index.html`.
+- Calcar una imagen (`app/calcado.js`, botón «Calcar» en la barra de la imagen
+  seleccionada): convierte la imagen en trazos de la pizarra, sin internet. Toma como
+  fondo el color más frecuente de la imagen (no el del borde: puede tener un marco) y como
+  tinta lo que se aleja de él (sirve para tinta sobre hoja blanca, tiza sobre pizarrón o
+  tinta de color), la afina hasta su línea central (Zhang-Suen) y cada trazo pasa a ser una
+  línea con el grosor y el color medidos (los puntos sueltos, un círculo relleno). Muestra
+  una vista previa con «Sensibilidad», «Detalle» y «Suavizado», «Mantener los colores» y
+  «Reemplazar la imagen». El calco va agrupado al lado de la imagen (o en su lugar), con
+  `customData.pizarra.tipo = "calcado"`; Ctrl+Z lo deshace. Pensado para dibujos, esquemas
+  y textos; con fotos el resultado es pobre. Solo requiere los `<script>` en `index.html`
+  (antes de `imagenes.js`).
+- Pasar a texto al calcar (`app/glifos.js`, opción «Pasar a texto lo que reconozca» del
+  panel de Calcar, activada por defecto): reconocimiento liviano por plantillas, sin
+  modelos entrenados ni descargas. Conoce letras de imprenta (con tildes, ñ y ü), dígitos,
+  `+ = ( ) [ ] < > / ∪ ∩ ¿ ? ¡ ! ; :`, y por su forma y su lugar en el renglón el punto, la
+  coma, el apóstrofo y el signo menos. Las plantillas se dibujan al usarlo por primera vez
+  en unas 20 fuentes (las de la pizarra, Liberation Sans y las comunes de Windows; las que
+  no están instaladas se saltean). El texto se lee sin desenfocar y a más resolución que
+  el calco (`LADO_TEXTO`). Pasos: las piezas chicas se pegan a la letra que tienen justo
+  arriba o abajo (punto de la i, tildes, ¿?¡!, dos puntos); cada renglón mide su línea de
+  base y la altura de mayúsculas (separando las alturas en minúsculas y altas); cada letra
+  se compara con las plantillas penalizando la diferencia de proporción, de lugar en el
+  renglón (o/O, p/P) y de cantidad de piezas (i/l); las manchas que no se parecen a nada se
+  prueban cortar en dos o tres letras pegadas (rt, ti); en una segunda pasada tienen una
+  pequeña ventaja las fuentes que más ganaron. Después, por el contexto de la palabra, se
+  corrigen l/I/1, o/O/0, S/5, U/∪, n/∩ e i/¡. Las letras chicas y altas pasan a
+  superíndice (x², n³), una raya con algo arriba y abajo es raya de fracción y se calca, y
+  una letra suelta tiene que tener el grosor de una letra (así una circunferencia no pasa
+  por «O»). Lo reconocido sale como texto (letra Normal o A mano) y lo demás se calca.
+  Anda bien con texto impreso o de captura de 18 px o más; con letra manuscrita casi no
+  reconoce nada, y la raíz cuadrada siempre queda dibujada.
+- Cámara remota (`app/camara.js`): la ventana marcada como proyección (botón agregado al
+  final de la barra de herramientas, o `?proyeccion`) informa su vista por el servidor
+  local, y las demás ventanas de la sala muestran un marco que la representa y permite
+  moverla, hacer zoom y volver al 100%. Un candado junto al zoom fija la cámara: la
+  proyección ignora los movimientos y vuelve sola a su vista si se la toca (el pedido
+  viaja como `camara-mover` con `fijar`). Solo una proyección por sala. `?sincamara`
+  desactiva todo.
+  Requiere que el bundle exponga la API como `window.__pizarraAPI` (una línea agregada
+  antes de `editorLifecycleEvents.emit("editor:mount", …)` en `App.tsx`).
+- Formato de una parte del texto (`app/formato.js`): mientras se edita un texto, si se
+  selecciona una parte y se cambia el color, la fuente o el tamaño con el panel de
+  siempre, el cambio queda solo en lo seleccionado. Como en Excalidraw cada texto tiene
+  un solo formato, el texto se parte en varios textos agrupados (cada renglón en pedazos
+  del mismo formato, uno a continuación del otro y alineados por la línea de base,
+  respetando la alineación izquierda, centrada o derecha del original). Cada pedazo
+  guarda en `customData.pizarraFormato` su grupo, renglón y orden. Después, al editar un
+  pedazo (escribir más, cambiarle el tamaño o la fuente) los demás se corren solos, y un
+  Enter dentro de un pedazo parte el renglón al terminar de editar. Ctrl+Z deshace la
+  partición (y otro Ctrl+Z, el cambio de estilo). Un texto con renglones cortados por el
+  ancho pasa a tener esos saltos fijos. No se aplica a textos dentro de una figura ni a
+  textos girados (ahí el cambio va a todo el texto, como siempre). No toca el bundle:
+  usa `api.onChange` y la selección del cuadro de edición, que el bundle conserva al
+  cambiar un estilo.
+- Generadores (`app/generadores.js`, prototipo): botón al final de la barra de
+  herramientas que abre un menú desplegable (con las clases del menú «Más
+  herramientas», así hereda el estilo y el tema) con un ítem por generador,
+  ordenados en secciones con la unidad del programa de la materia
+  (`MENU_ORDEN`): Plantillas suelta; «Lógica proposicional (Unidad 1)»
+  (Tablas de verdad, Simplificación paso a paso, Razonamiento deductivo); «Teoría de conjuntos (Unidad 2)» (Conjuntos, Diagramas de Venn, Relaciones
+  binarias, Estructuras algebraicas, Simplificación paso a paso); «Álgebra de
+  Boole (Unidad 3)» (Funciones booleanas, Simplificación paso a paso); «Sistemas numéricos (Unidad 5)» (Recta real, Combinatoria, Expresiones combinatorias, MCM y
+  MCD, Identidad de Bézout, Expresiones con valor absoluto, Factorización de polinomios, División de polinomios, Inecuaciones de segundo grado, Inecuaciones racionales, Sucesiones aritméticas y geométricas, Inducción matemática); «Funciones (Unidad 6)» (Gráfico de funciones, Análisis de funciones, Recta horizontal (inyectividad) y Operaciones con funciones) y «Números complejos
+  (Unidad 7)» (Formas y operaciones, Raíces n-ésimas). Al elegir uno se abre el panel
+  con ese generador. Arriba del menú, un botón muestra la materia («Matemática discreta») y
+  pasa a la siguiente («Álgebra lineal», «Cálculo» y vuelta a empezar); cada materia tiene sus secciones (en
+  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Vectores» → Operaciones con vectores, Módulo, versor y ángulos, Hallar un vector o una componente, y Puntos y vectores (gráfico); «Rectas y planos» → Ecuaciones de una recta, Posición relativa de dos rectas y Ecuación del plano; «Espacios vectoriales» → ¿Es un espacio vectorial?, Propiedades, Subespacios vectoriales, Combinación lineal, Dependencia lineal, Subespacio generado y Base y dimensión; «Aplicaciones lineales» → ¿Es una aplicación lineal?, Núcleo, imagen y clasificación, Hallar f a partir de imágenes, Matriz asociada, Transformaciones (gráfico) y Dibujar y transformar; «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud; en Cálculo, «Límites» → Definición de límite (ε–δ), «Derivadas» → Definición de derivada (h → 0) y Teorema del valor medio, e «Integrales» → Sumas de Riemann) y «Otros» está en
+  todas. La materia elegida se recuerda (`localStorage`, `pizarra-materia`).
+  **Operaciones con matrices**: cada fila es una matriz con su nombre (`1 0; 2 −1`: filas
+  con «;», elementos con espacios; enteros, fracciones o decimales) o una operación con
+  las de arriba (`A − 2C`, `C · (A + B)`, `C.(A+B)`, `Aᵗ`, `A²`, `−A`, `A⁻¹`). La inversa
+  se calcula aparte por Gauss-Jordan: (A | I) ~ … ~ (I | A⁻¹), con la operación de filas
+  de cada paso como nota (F₂ → F₂ − 2F₁, en un color por paso, y en ese color las filas
+  que cambian); si no es invertible, se muestra hasta la columna sin pivote. El método se
+  elige en el panel («Inversa»): Gauss-Jordan o «Determinante y adjunta» (hasta 3×3:
+  A⁻¹ = (1/|A|) · Adj(A), con el determinante desarrollado por la primera fila, los
+  cofactores Aᵢⱼ = (−1)ⁱ⁺ʲ · |Mᵢⱼ| con los menores dibujados, la traspuesta y el producto
+  por 1/|A|; si |A| = 0, no es invertible). El método para hallar la adjunta
+  se elige en «Adj(A) =»: Cof(A)ᵗ (los cofactores y después trasponer), Cof(Aᵗ) (trasponer y después los
+  cofactores; da la misma matriz) o Cof(A), para quien llama adjunta a la matriz de cofactores: la
+  fórmula lleva Adj(A)ᵗ. Si solo se piden inversas,
+  el enunciado nombra el método («Encontrar la inversa por la adjunta: a) A⁻¹ …»). La adjunta
+  va también como operación, `Adj(A)` (2×2 y 3×3), y la identidad es `I` (del orden de las matrices de
+  la fila) o `I2`, `I3`… Con «=» se verifica una igualdad de dos o más miembros
+  (`Adj(A) · A = A · Adj(A) = |A| · I`): se desarrolla cada uno y se concluye si se cumple; una
+  adjunta ya calculada arriba no se repite. El determinante (`|A|`, `det(A)` o
+  `d(A)`) va solo o en una operación (`|A · B|`, `2 · |A|`, `|A| · A⁻¹`), con el método que se
+  elija: cofactores por la primera fila (hasta 4×4), Sarrus (3×3, con las diagonales dibujadas) o
+  triangulación; donde el método no llega, se triangula. Vale también para la inversa por
+  adjunta. Se resuelve una operación por vez (paréntesis, productos, sumas y restas), con la cuenta de cada
+  elemento antes del resultado (elemento a elemento, por el escalar o fila por columna) y
+  la nota de cada paso en el color de lo aplicado; si los órdenes no lo permiten, la fila
+  lo avisa y en el dibujo se escribe por qué no se puede. Tiene ejemplos (operaciones
+  combinadas, órdenes distintos, traspuesta y potencia, fracciones, la inversa por cada método, la propiedad de la adjunta, una operación
+  imposible) y «Practicar»: fácil (sumas, restas y escalar con dos matrices de 2×2),
+  media (tres de 2×2, producto y paréntesis) y difícil (2×3 y 3×2, producto en los dos
+  sentidos, traspuesta y potencia); los tres terminan con un determinante (2×2, 2×2 combinado
+  y 3×3). El enunciado de la práctica lo dibuja el generador,
+  con las matrices escritas («Dadas las matrices: … Calcular: a) … b) …»). Las matrices se dibujan con el item `matriz` de los renglones (paréntesis
+  trazados del alto de la matriz, columnas centradas).
+  **Menor complementario y cofactor**: cada fila es una matriz cuadrada o un pedido: `M31` (la
+  matriz menor complementaria de a₃₁) o `C13` (el cofactor de a₁₃); también `menor a31`,
+  `cofactor b13` o `M31 de B` si hay varias matrices. Se tachan la fila y la columna del
+  elemento, se escribe la matriz que queda y, para el cofactor, la fórmula
+  Aᵢⱼ = (−1)ⁱ⁺ʲ · |Mᵢⱼ| con el determinante desarrollado (hasta 4×4; el de 3×3, por la primera
+  fila). El cofactor se nombra con la letra de la matriz (A₁₃) o con C₁₃. Con «Redactar el
+  enunciado» se escribe antes la consigna («Dada la matriz: … Determinar: a) …»). «Practicar»: fácil (un
+  menor y un cofactor), media (dos y dos, de 3×3) y difícil (de 4×4).
+  **Determinantes**: cada fila es una matriz cuadrada (de 2×2 a 4×4) o la línea por la que se
+  desarrolla: `fila 2`, `columna 3` (también `F2`, `C3`, `tercera columna` o `fila 2 de B`). Se
+  escribe la suma de cada elemento por su cofactor (|A| = a₂₁ · A₂₁ + a₂₂ · A₂₂ + …), se calculan
+  los cofactores (con los elementos nulos no hace falta) y se reemplaza. Se puede desmarcar el tachado de la fila
+  y la columna de cada cofactor. «Practicar»: fácil (2×2, o 3×3 con un 0), media (3×3, por una
+  fila y por una columna) y difícil (4×4, con dos ceros en la línea).
+  **Propiedades de los determinantes**: «sabiendo que |a b c; d e f; g h i| = 5, calcular…», sin
+  conocer los elementos. Una fila lleva la matriz dada y el valor (`a b c; d e f; g h i = 5`) y
+  las otras, las matrices a calcular (`a+d b+e c+f; d e f; g h i`). Se buscan las operaciones de
+  filas o de columnas que llevan a la matriz dada (T = P · B, B · Q o P · B · Q, también con Bᵗ) y
+  se usa una propiedad por vez: factor común, sumar un múltiplo de otra línea, intercambiar dos,
+  trasponer, o líneas nulas, iguales, proporcionales o que dependen de otras. La matriz dada puede
+  tener números. Si con el dato no alcanza lo avisa y, si se podría cambiando un solo elemento, dice
+  cuál (suele ser un error al copiar). «Practicar»: fácil (una propiedad por inciso), media (dos) y
+  difícil (también columnas, traspuesta y determinantes nulos).
+  **Rango de una matriz**: cada fila es una matriz de cualquier orden (hasta 6×6) y se calcula su
+  rango con el método elegido: Gauss (se escalona, con la operación de filas de cada paso, y se
+  cuentan las filas no nulas), Gauss-Jordan (hasta la escalonada reducida) o menores (los
+  determinantes de mayor a menor orden hasta encontrar uno distinto de 0). En los menores, una
+  línea nula o dos proporcionales (F₂ = 2F₁) alcanzan para ver que el determinante es 0; se puede
+  desmarcar para calcularlos todos. Si habría que mostrar más de 12 menores nulos, se escalona.
+  Con un parámetro (`1 a 1; 2 2 2`, hasta 4×4; también `a−1`, `2a` o `a²`) se discute el rango según
+  sus valores: se escalona sin dividir por nada que dependa de él (o se calcula el determinante), se
+  buscan los valores que anulan los pivotes o el menor, se reemplaza cada uno y se concluye con una
+  llave (rg(A) = 3 si a ≠ 1; 1 si a = 1).
+  «Practicar»: fácil (una de 3×3), media (una de 3×3 y una de 3×4) y difícil (una de 4×4 y una de
+  3×3 con un parámetro).
+  **Matrices invertibles con parámetro**: «encontrar los valores de λ para los cuales la matriz
+  es invertible». Cada fila es una matriz de 2×2 a 4×4 con un parámetro (`λ−1 −4; −2 λ+1`; sirve
+  λ, `lambda` u otra minúscula, y elementos como `2λ`, `λ²`, `λ/2`). Se calcula el determinante
+  como polinomio (producto de la diagonal si es triangular, por la línea con más ceros o, en 3×3,
+  con Sarrus), se resuelve |A| = 0 (despeje, factor común, resolvente o Ruffini) y se concluye
+  λ ∈ ℝ − {…}. Si queda un factor de grado 3 o más sin raíces racionales lo avisa y da los valores
+  aproximados. «Practicar»: fácil (2×2 y triangular), media (resolvente y 3×3 con una fila casi
+  nula) y difícil (3×3 con Ruffini).
+  **Igualdad con incógnitas**: matrices con incógnitas en los elementos («calcular x, y, z en
+  la siguiente suma»). Cada matriz va en su fila (`x−y −1 2; 1 y −x; 0 z 2`) y la ecuación en
+  otra (`A + B = C`, `2A − B = C`, `A · B = C`, `A = Aᵗ`, `x · A + y · B = C`), o todo junto:
+  `(x 1; 0 y) + (2 3; 1 1) = (4 4; 1 5)`. Las incógnitas van en minúscula y de primer grado.
+  Se opera en cada miembro, se igualan los elementos que ocupan el mismo lugar y se despeja
+  una incógnita por vez (primero las igualdades más simples), reemplazando lo que ya se sabe;
+  las igualdades que no se usaron se comprueban. Avisa si no hay solución o si hay
+  infinitas. Opcional: verificación en la ecuación. «Practicar»: fácil (2×2 con x, y), media
+  (3×3 con x, y, z) y difícil (escalar, producto o combinación lineal); la solución es entera.
+  **Ecuaciones matriciales**: cada matriz va en su fila (A, B) y la ecuación en otra,
+  `A · X = B` o `X · A = B`; la incógnita es la letra sin matriz. Dos métodos: con la
+  inversa (A⁻¹ multiplicando del mismo lado en ambos miembros, con A⁻¹ · A tachado; la
+  inversa, por Gauss-Jordan o adjunta) o Gauss-Jordan sobre (A | B) (`X · A = B` se
+  traspone antes). Si A no es cuadrada o no es invertible, se sigue con Gauss-Jordan: no
+  hay solución (queda 0 = k) o hay infinitas (con parámetros t, s...). Opcional:
+  verificación. «Practicar»: fácil (2×2 y B columna), media (2×2, X a un lado u otro) y
+  difícil (3×3, o A no invertible); cuando hay solución única, es entera.
+  **Sistemas de ecuaciones (Gauss-Jordan)**: cada fila es un sistema, con las ecuaciones
+  separadas con «;» (`x + y − z = 7; 4x − y + 5z = 4`; las incógnitas, x, y, z, w... o x1, x2,
+  x3; hasta 6 × 6). Si hay incógnitas de los dos lados o desordenadas, primero se ordena. Se
+  escribe la matriz ampliada (A | B), se la reduce con la operación de filas de cada paso y se
+  vuelve al sistema; con infinitas soluciones se despeja y las incógnitas sin pivote pasan a
+  ser parámetros (t, s... o quedan como incógnitas libres), y si queda 0 = k no hay solución.
+  Las incógnitas se ordenan alfabéticamente (w, x, y, z); si se desmarca esa opción, van
+  primero x, y, z y después las demás como aparecen. Opcional: intercambiar filas para tener un 1 de pivote, clasificar con los rangos y verificar
+  en cada ecuación. Tiene ejemplos de cada caso. «Practicar»: fácil (2×2),
+  media (3×3) y difícil (infinitas soluciones, sin solución o 4×3); los datos de la solución
+  son enteros.
+  **Regla de Cramer**: los sistemas se escriben igual (hasta 4 × 4). Se arman A y B, se calcula
+  |A| y se dice si la regla permite obtener una solución única; si |A| ≠ 0, para cada incógnita
+  se calcula |Aₓ| (A con B en la columna de x, en color) y x = |Aₓ| / |A|. Si |A| = 0 o A no es
+  cuadrada, se avisa que no se puede aplicar y, si está marcado, se sigue con Gauss-Jordan. Se
+  elige el método del determinante (cofactores, Sarrus o triangulación; los de 4×4 se triangulan) y
+  la notación (|A|, |Aₓ| o Δ, Δₓ). Opcional: clasificar y verificar. «Practicar»: fácil
+  (2×2) y media (3×3), con solución entera, y difícil (3×3 con fracciones en la solución o con |A| = 0).
+  **Gráfico de un sistema** (en Gauss-Jordan y en Cramer, `graficosSis`): debajo de la solución se
+  dibuja cada ecuación, una recta si hay 2 incógnitas o un plano si hay 3, y se marca la solución (un
+  punto, una recta, un plano o nada), con una frase que dice qué se ve. Usa los ejes, las perspectivas y la
+  cámara libre de «Puntos y vectores» (`dibujarGraficoV`); si hay varios sistemas en el espacio, cada uno
+  tiene su cámara (`opciones.vistas`). Los planos son translúcidos: se parten por donde se cortan y los
+  pedazos se dibujan de atrás para adelante (`dibujarSis`). Al exportar la animación, cada recta o plano
+  aparece en su paso. Los sistemas insertados antes de esta opción quedan sin gráfico al editarlos.
+  **Operaciones con vectores**: cada fila es un dato o una operación. El nombre (en su casilla o en
+  la misma fila) dice qué es: minúscula, un vector, por componentes (`u = (−1; 0; 3)`) o con los
+  versores (`−2i + 9j`); mayúscula, un punto (`P(2; 1; 4)`); un número, un escalar (`k = −3`). Las
+  componentes son exactas: enteros, fracciones y raíces (`√2/2`, `1 + √2`; `nuV` y compañía: sumas
+  de racionales por raíces). Operaciones: `−4v + w − 1/2u`, `k · u`, `−(w + u)`, producto escalar
+  `u · v`, vectorial `u × v` (determinante con i, j, k desarrollado por la primera fila, y la
+  verificación de que es ortogonal a los dos) y `PQ`, el vector de P a Q (`OP`, desde el origen).
+  Con «=» se verifica una igualdad (`2(u + v) = 2u + 2v`). Primero se hacen todos los productos que
+  ya se pueden y después las sumas, componente a componente, con denominador común si hay fracciones. Un vector del plano
+  escrito con i, j que se opera con uno del espacio se completa con 0 en k, y se aclara; si no,
+  se escribe por qué no se puede. «Practicar»: fácil (plano), media (espacio y puntos) y difícil
+  (fracciones, producto vectorial y una propiedad). La flecha de un nombre (u, PQ) se escribe con
+  U+20D7 después de cada letra y se dibuja como un trazo (`expandirFlechas`), en cualquier texto generado.
+  **Módulo, versor y ángulos**: los mismos datos, y en cada fila sin nombre un pedido: `|u|` (con la
+  raíz simplificada y su valor aproximado), `versor de u` (se escribe con un sombrero, U+0302),
+  `unitario u` (si no lo es, un versor paralelo), `cosenos de u` (con sus ángulos y la verificación
+  de que los cuadrados suman 1), `ángulo u, v` (producto escalar, los dos módulos, coseno y arccos;
+  los ángulos notables, exactos) y `posición u, v` (o solo `u, v`: componentes homólogas
+  proporcionales, y si no, producto escalar 0). En lugar de un vector puede ir una operación o dos
+  puntos (`|PQ|`, `ángulo PQ, PR`): primero se calcula, y lo ya calculado no se repite. Usa la
+  lectura y el dibujo de «Operaciones con vectores» (`analizarVectores` con `leerPedidoV`,
+  `piezasV`, `dibujarPedidosV`). Racionalizar los denominadores es opcional.
+  Los ángulos se escriben en el sistema sexagesimal, en el circular o en los dos (`sistemaAng`).
+  «Dibujar el gráfico» (`graficosModulo`) representa antes de las cuentas los vectores de los pedidos con
+  `dibujarGraficoV`: los versores en trazo grueso, θ con su arco (o la escuadra si es recto) y α, β, γ en los
+  cosenos directores. Si hay vectores del plano y del espacio, son dos gráficos. El del espacio también admite la cámara libre.
+  **Hallar un vector o una componente**: los datos pueden tener una incógnita, `v = (4; r)` o
+  `P(x + 1; 2)` (cada componente es un polinomio con coeficientes exactos, `polSumaH` y compañía), y
+  cada fila sin nombre es una condición que se resuelve por separado: `u ⊥ v`, `u ∥ v`, `u · v = 5`,
+  `|v| = 3`, `unitario v`, `|PQ| = 5` y `ángulo u, v = π/4` (ángulos notables; se eleva al cuadrado y
+  se verifica el signo para descartar las soluciones de más). Con `|w| = 3, θ = π/3` se halla el
+  vector del plano por su módulo y su dirección. Los ángulos quedan como se escribieron o se pasan al
+  sistema sexagesimal o al circular (`sistemaAng`, `anguloEnH`, siempre exactos). Las ecuaciones se despejan con las operaciones en
+  ambos miembros y lo que se cancela tachado; las cuadráticas completas usan `metodoFormula`. Si no
+  hay solución o sirve cualquier valor, lo dice.
+  **Puntos y vectores (gráfico)**: con los mismos datos, dibuja en el plano (dos componentes) o en el
+  espacio (tres). Los puntos llevan guías punteadas (en el espacio, la caja completa o solo el camino
+  x, y, z) y, si se pide, en qué cuadrante u octante están (del primero al cuarto, sobre el plano xy
+  y en el orden de los cuadrantes; del quinto al octavo, debajo). Los vectores van desde el origen,
+  y cada fila sin nombre es una operación que se dibuja y se calcula: `PQ` (de P a Q), `2u`, `u + v`
+  (con el paralelogramo o la poligonal), `u desde P` (calcula el extremo) y `u hasta B` (calcula el
+  origen); con «representantes fijos» se agrega el que parte de O. El espacio se ve en perspectiva
+  caballera (x hacia adelante, y a la derecha, z arriba), axonométrica o con **cámara libre**: al
+  seleccionar el gráfico aparece la barra de la mano (la misma del gráfico de funciones, `mano`);
+  arrastrar gira la cámara, la rueda, los botones − y + o dos dedos acercan y alejan, y arrastrar con
+  Mayús o el botón derecho desplaza. Es una proyección paralela (las paralelas se ven paralelas),
+  dentro de un cuadrado fijo que marca un rectángulo invisible: lo que se sale se recorta y lo de
+  abajo no se corre. La cámara se guarda en `opciones.vista` (`giro`, `alto`, `zoom`, `centro`; ver
+  `camaraDe`) y se ve en vivo en la sala. Las etiquetas se acomodan
+  solas donde tapan menos (`acomodar`). Sin las coordenadas escritas, sirve para leerlas del gráfico.
+  **Ecuaciones de una recta**: cada fila es una recta, del plano o del espacio, dada por un punto y un
+  vector (`M(−2; 3), v = (−1; 5)`), dos puntos (`Q(−1; 4), R(3; 1)`; `O` es el origen), un punto y el
+  ángulo con el semieje x (`O, 60°`, ángulos notables), un punto y la pendiente, un punto y una recta
+  paralela o perpendicular (`A(1; 5) ∥ 2x + y + 2 = 0`; perpendicular, solo en el plano), o una ecuación
+  en cualquiera de sus formas: vectorial, paramétrica (`x = 2 − 3t; y = 2t`), simétrica
+  (`(x + 1)/3 = (y − 1)/(−1); z = 3`), general o explícita. De cada una se escriben las formas marcadas en
+  las opciones o, si la fila lleva flecha, lo que pide: `→ explícita, general` (también `pendiente`,
+  `punto`, `directores` o `todas`). Con una letra en los coeficientes se halla su valor para que la recta
+  tenga una pendiente o pase por un punto: `4x − ky − 7 = 0, pendiente 3`. Todo se lleva a un punto y un
+  director exactos (`leerRectaR`, `leerEcuacionR`) y `piezasRectas` escribe el pasaje de una forma a otra;
+  si una componente del director es 0, la coordenada queda constante, y si la recta es vertical dice que no
+  tiene pendiente. Al lado de las cuentas de cada recta (debajo, en una hoja A4) va su gráfico
+  (`graficoRecta`, con `dibujarGraficoV`): el punto, el director sobre la recta y desde el origen, los
+  puntos con t = −1, 1 y 2, el triángulo de la pendiente, el ángulo, la otra recta y, en el espacio, la
+  proyección sobre el plano xy. Admite la cámara libre, una por gráfico (`opciones.vistas`, `variasCamaras`).
+  **Posición relativa de dos rectas**: cada fila compara dos rectas, del plano o del espacio, separadas con
+  `|` (`P₁(1; 2; 3), v = (2; −1; 4) | P₂(3; 0; 11), w = (4; −2; 8)`); cada una se da con un punto y un vector,
+  dos puntos o su ecuación en cualquier forma. Busca k con w = k · v; si son paralelas, reemplaza un punto de
+  una en la otra (coincidentes o distintas); si no, calcula v · w e iguala las paramétricas con parámetros t y
+  s: despeja con dos ecuaciones y la tercera dice si son secantes (y en qué punto) o alabeadas
+  (`clasificarPR`, `piezasPosRectas`). Con una flecha se pide solo una parte: `→ paralelas`, `→ ortogonales`,
+  `→ intersección`. El gráfico (`graficoPosRectas`) muestra las dos rectas con sus directores, el punto común
+  con la escuadra si son perpendiculares y, en las alabeadas, el segmento más corto entre las dos. Los
+  generadores con un gráfico por fila se anotan en `GRAFICOS_FILA`, de donde los toma la cámara libre.
+  **Ecuación del plano**: cada fila es un plano, dado por tres puntos (`A(2; 0; 0), B(0; −1; 0), C(0; 0; 7)`),
+  un punto y un vector normal (`P(3; −4; 2), n = (1; 1; 1)`), un punto y dos vectores, un punto y un plano
+  paralelo (`P(1; 2; 3) ∥ 2x + y − z = 4`) o una recta perpendicular (`⊥`, con la recta en cualquiera de sus
+  formas), o una ecuación. Se escriben las formas marcadas (cartesiana, segmentaria, vectorial,
+  paramétricas), un vector normal, los cortes con los ejes u otro punto del plano; o, con una flecha, lo que
+  pide la fila. Después de la flecha también van puntos: `A(−5; 3; n)` halla n para que pertenezca al plano y
+  `M(2; −6; −1)` verifica si pertenece. Por tres puntos P, Q, R la normal es PQ × QR, desarrollado, y se
+  simplifica si tiene un factor común; la ecuación sale de n · PX = 0, y termina como ax + by + cz = d o
+  igualada a 0 (`forma`). El gráfico (`graficoPlano`) usa los planos translúcidos de los sistemas
+  (`dibujarSis`) con la normal y su escuadra (si es muy larga, n/2, n/3...), los vectores, los cortes con los
+  ejes y, para un punto que no pertenece, la perpendicular hasta el plano. Con la cámara libre, la primera
+  vista se elige para que el plano no se vea de canto (`vistaPlano`).
+  **¿Es un espacio vectorial?**: cada fila es una cuaterna de conjuntos de números, `(ℝ, +, ℚ, ·)`, o un conjunto con
+  sus operaciones: `(x₁; x₂) + (y₁; y₂) = (x₁ + y₁ + 2; x₂ + y₂ − 3), α · (x₁; x₂) = (αx₁; αx₂)`, con el conjunto
+  adelante si hace falta (`ℝ⁺: x + y = x · y, α · x = x^α`). La operación que no se escribe es la usual; también van
+  solos `ℝ³`, `M₂ₓ₂`, `P₂`, `F(A; ℝ)` y `{a}`. En una cuaterna se mira si los escalares son un cuerpo, si el conjunto con la
+  suma es un grupo conmutativo y si el producto es cerrado. Con operaciones escritas se prueban los diez axiomas de la
+  teoría (`axiomasAX`): los dos miembros se desarrollan con letras y, si no son iguales, se da un ejemplo con números;
+  el neutro y el opuesto salen de un sistema (`resolverAX`). Con `axiomas: "fallan"` solo se desarrollan los que no se
+  cumplen, y con `signos: "circulos"` las operaciones se escriben ⊕ y ⊙. Lo que no se puede decidir se avisa en la fila.
+  **Propiedades de los espacios vectoriales**: demuestra diez propiedades (`PROPS_EV`: 0 · v = 0, (−1) · v = −v,
+  α · v = 0 ⇒ α = 0 ∨ v = 0...) en cadena, con el axioma o la propiedad que se usa en cada paso. Se escriben con cualquier
+  letra, con los botones numerados o con su número. Opcionalmente demuestra antes las propiedades que se usan
+  (`previas`) y escribe los axiomas al principio.
+  **Espacios vectoriales**: los otros cinco generadores de la sección tienen el mismo motor (`piezasEV`, `generarEV`). Los vectores se
+  separan con comas y pueden ser de ℝ² a ℝ⁶ (`(1; 1; 2)`), matrices (`[1 3; 8 1]`) o polinomios
+  (`1 − x + 2x²`), con nombre si se quiere (`u = (3; 1)`); todos los de una fila tienen que ser del mismo
+  espacio. Las matrices y los polinomios se pasan a sus coordenadas (`coordsEV`) y el sistema se resuelve
+  con el desarrollo de Gauss-Jordan (`desarrolloSistema`, con `sinSol`).
+  **Combinación lineal**: después de una flecha van los vectores que se quieren escribir con los otros
+  (`u = (4; 2), v = (−3; 1) → w = (3; 9), (11; 3)`). Plantea w = α₁ · u + α₂ · v, iguala componente a
+  componente, resuelve y verifica la combinación hallada; si el sistema es incompatible, no es combinación
+  lineal, y si tiene infinitas soluciones da una como ejemplo.
+  **Dependencia e independencia lineal**: iguala la combinación al vector nulo. Si la única solución es la
+  trivial, el conjunto es L.I.; si no, es L.D. y escribe uno de los vectores con los otros. Al final dice si
+  se podía ver con una propiedad (está el vector nulo, hay más vectores que componentes...).
+  **Subespacio generado**: plantea el sistema con un vector genérico ((x; y; z), o x₁, x₂...), escalona y, de las
+  filas de ceros, saca las ecuaciones que cumplen los vectores de Gen(A) (`condicionesEV`); da también la
+  forma de los vectores y la interpretación geométrica. Con una flecha averigua si un vector pertenece:
+  `(1; 2; 3) → (2; 4; 6)`.
+  **Base y dimensión**: con un conjunto de vectores dice si es base del espacio (comparando con la dimensión o,
+  con `criterio`, por la definición: si genera y si es L.I.) y halla una base de Gen(A) quitando los vectores
+  de las incógnitas libres, con su dimensión; con una flecha, las coordenadas de un vector en la base:
+  `(1; 1), (3; 1) → (5; 3)`. Con un subespacio dado por condiciones (`(x; y; z) / x + y = 0, y − z = 0`) o por la
+  forma de sus vectores (`(a; a + b; b)`, `[0 a; b 0]`) despeja, separa lo que tiene cada letra y la saca como
+  factor (`baseSubEV`, `baseDeSub`).
+  **Subespacios vectoriales**: cada fila es un conjunto, con la forma de sus vectores y, después de una barra entre
+  espacios, las condiciones (`(x₁; x₂; x₃) / x₁ · x₂ = 0`; en ℝ² y ℝ³ alcanza con `y = 2x` o `y ≥ 0`). Se lee en
+  `leerSubEV`, con expresiones en varias letras (POL), y `decidirEV` dice si es subespacio: lo es si las condiciones
+  son ecuaciones lineales homogéneas. Si lo es, se demuestra con el vector nulo, la suma y el producto por un
+  escalar, o con α · u + β · v (`metodoSub`); si no, se muestra que falta el vector nulo o se busca un contraejemplo
+  con números enteros chicos (`contraejemploEV`); si no aparece ninguno, la fila lo avisa en lugar de decidir.
+  Opcionalmente halla también una base y la dimensión. El gráfico (`graficoSE`) muestra la recta, el plano, la
+  región o la curva, y los vectores del contraejemplo.
+  En ℝ² y ℝ³ los otros cuatro dibujan el gráfico al lado (`graficoEV`): los vectores, la recta o el plano que
+  generan y los sumandos de la combinación lineal. En el espacio admite la cámara libre y la primera vista
+  evita que el plano se vea de canto (`vistaEV`).
+  **Aplicaciones lineales**: seis generadores con el mismo motor (`piezasAL`, `generarAL`, que usa las piezas de
+  `piezasEV`). Cada fila es una función, `f(x₁; x₂) = (x₁ + 2x₂; −x₂; x₁ − x₂)`, con `f: ℝ² → ℝ³ /` adelante si se quiere.
+  *¿Es una aplicación lineal?*: la demostración, con la suma y el producto por un escalar o con α · u + β · v, o
+  por qué no lo es: no lleva el vector nulo al nulo, o un contraejemplo con números enteros (`contraejemploAL`).
+  *Núcleo, imagen y clasificación*: N(f) e I(f) (la imagen, con un sistema o con las imágenes de la base canónica),
+  una base y la dimensión de cada uno y si es mono, epi, iso, endo o automorfismo; opcionalmente, la demostración de
+  que son subespacios. Después de una flecha, un conjunto para ver si genera y si es base: `→ N: (0; −1; 1)`,
+  `→ I: (1; 2), (−2; 1)`, o `→ f:` si lo que importa son sus imágenes.
+  *Hallar f a partir de imágenes*: con `f(1; 2) = 3, f(2; 2) = −1` halla la regla (teorema fundamental); si hay
+  condiciones de más ve si existe, y si faltan avisa que hay infinitas. `→ (3; 3)` pide la imagen de un vector.
+  *Matriz asociada*: `f(...) = (...), A = {(2; 0), (1; 2)}, B = {...} → (2; 2)`; la base que no se escribe es la
+  canónica, y con la flecha se calcula la imagen de un vector con la matriz.
+  *Transformaciones (gráfico)*: en qué se transforman la cuadrícula y una figura (el cuadrado o el cubo unitario, una
+  letra F o los vértices que se den después de una flecha), qué es geométricamente (`geometriaAL`) y qué pasa con las
+  áreas. El deslizador «Transformación» (`avance`) muestra las posiciones intermedias, (1 − t) · I + t · M, en vivo mientras se arrastra (como ε y δ en el límite: `ui.desliz` usa `panel.parametroCambio`, y todo el arrastre es un solo Ctrl+Z).
+  De ℝ² en ℝ², con el gráfico seleccionado, también se mueve con dos manijas (`manijas`) en las puntas de las
+  imágenes de e₁ y e₂: cada una va por el camino recto de e_i (0 %) a f(e_i) (100 %), que se ve punteado mientras
+  se arrastra, y el punto del camino más cercano al puntero da el avance. El marco del codominio, invisible, guarda
+  los caminos en fracciones del marco (`customData.pizarra.manija.avance`); si f(e_i) = e_i, esa manija no está.
+  Con dimensiones hasta 3, los cinco dibujan el dominio y el codominio uno al lado del otro (`graficoAL`), con cada
+  vector y su imagen del mismo color; en el espacio, cada gráfico tiene su cámara (`camarasAL`).
+  *Dibujar y transformar* (`dibujoAL`): se define una aplicación lineal de ℝ² en ℝ, ℝ² o ℝ³ y lo que se dibuja a mano
+  dentro del marco del dominio (lápiz, líneas, flechas, rectángulos, rombos, elipses y textos) aparece
+  transformado en el codominio a medida que se lo dibuja; si se mueve, se cambia o se borra, la imagen también, y al mover
+  el gráfico o cambiar la función o la escala, lo dibujado va con él. Lo hace `espejo`: cada marco guarda en
+  `customData.pizarra.espejo` dónde están el origen y los vectores de la base, y las imágenes son elementos bloqueados con
+  id «al-…» que entran en el mismo Ctrl+Z que el trazo original. Lo que se sale del marco del codominio se recorta.
+  Los textos se transforman letra por letra (`imagenTexto`, con los contornos sacados de un lienzo) o, con «Textos: Se
+  copian», quedan derechos y los nombres llevan prima (A → A′).
+  **Teoría de grafos**: seis generadores con el mismo motor (`ESPEC_G` tiene lo que resuelve cada
+  uno). El grafo (hasta 12 vértices, dirigido o no) se escribe con sus conjuntos (`V = {A, B, C}; E =
+  {AB, {B, C}}`; con paréntesis, `(1, 2)`, las aristas tienen sentido), solo con las aristas
+  (`e1: v1v2, e2: v2v2`), con los vecinos (`A: B, C; B: C`), con su matriz o como `K5`. Los vértices
+  se ubican solos buscando la menor cantidad de cruces (o en círculo, en dos filas o con uno en el
+  centro), o donde se indique (`A (0, 0); B (2, 1)`), para copiar una figura; las aristas paralelas
+  se curvan y los nombres se ponen donde no tapen nada. El enunciado da los conjuntos o el dibujo.
+  *Representación y grados*: V y E, una a tres representaciones, vértices aislados, lazos, paralelas,
+  grados (de entrada y de salida si es dirigido), suma de los grados y vértice de mayor grado.
+  *Matrices*: de adyacencia y de incidencia, y el grafo a partir de una de ellas (si la de adyacencia no
+  es simétrica, es dirigido). *Completo y complemento*: Kₙ, n(n − 1)/2 y las aristas que faltan.
+  *Caminos, ciclos y circuitos*: después del grafo, una fila por pedido (`camino simple de A a F de
+  longitud 5`, `ciclo que pase por A y C`, `circuito de longitud 9`, `todos los ciclos`); cada uno se
+  marca y se numera en un dibujo, y si no existe lo dice. *Conexo y euleriano*: componentes, vértices
+  de grado impar y un camino. *Cantidad de caminos*: potencias de la matriz de adyacencia y cuáles son
+  los caminos entre los pares que se indiquen. Siguen la teoría de la materia: un lazo suma 1 al grado
+  y las aristas paralelas son un solo 1 en la matriz de adyacencia (se cambia en las opciones), y un
+  camino euleriano tiene que pasar por todos los vértices. Todos tienen «Practicar».
+  **Cálculo → Definición de límite (ε–δ)** (`limite`, `generarLimite`): una función (con la sintaxis de
+  `analisis.js`; lo que no lee, como `sen(x)/x`, se traduce directo a JavaScript con `jsMatematico`), el punto a,
+  el límite L (vacío: se calcula con valores de x cada vez más cerca de a, `lateralL`) y si es bilateral o
+  lateral. Se grafica f con las rectas x = a ± δ (azul) y y = L ± ε (rojo) y sus bandas, y el tramo de la curva con
+  0 < |x − a| < δ queda verde donde |f(x) − L| < ε y rojo donde no; debajo, la definición con los valores, si el δ
+  sirve y el mayor δ que sirve (`deltaMaxL`, por bisección: numérico, se marca «aproximado» si no es una fracción
+  simple). Si los límites laterales son distintos lo dice. **ε y δ son parámetros que se arrastran**: con los
+  deslizadores del panel (`ui.parametro`) o con las manijas que aparecen sobre el gráfico seleccionado (`manijas`:
+  dos azules al pie de x = a ± δ y dos rojas a la derecha de y = L ± ε), y todo el dibujo se recalcula en vivo. El
+  dibujo marca su zona con un rectángulo invisible (`customData.pizarra.manija.plano`, con la ventana), así las
+  manijas siguen al gráfico aunque se mueva o se achique. Mientras se arrastra, los redibujos van con
+  `captureUpdate: "NEVER"`; al soltar, `aplicar` repone el dibujo de antes del arrastre (`reponer`) y redibuja desde
+  él con IMMEDIATELY, así todo el arrastre es un solo paso de Ctrl+Z (con EVENTUALLY, Excalidraw deshace mal un
+  reemplazo de elementos). La ventana no depende de ε ni de δ, para que el dibujo no salte al moverlos.
+  Con «δ automático» (`deltaAuto`), δ es el mayor que sirve para ε, escrito como en el texto (`deltaLindoL`: una
+  fracción chica, o hacia abajo con 3 decimales, así sigue sirviendo); si ninguno sirve, el más chico, y si sirve
+  cualquiera, el que llena la ventana. El deslizador de δ queda desactivado mostrando el calculado (`ui.parametro`
+  con `auto`, que se vuelve a leer cuando cambia ε: `panel.refrescarAutomaticos`) y las manijas de δ no están; al
+  desactivarlo, δ se queda con el último automático.
+  **Cálculo → Definición de derivada (h → 0)** (`derivada`, `generarDerivada`): una función (como en el límite:
+  `funcionLimite`) y el punto x₀. Se grafican f, la secante por P = (x₀; f(x₀)) y Q = (x₀ + h; f(x₀ + h)) (violeta),
+  la tangente en P (verde, de trazos, encima de la secante para que se vea cómo se juntan) y los incrementos h y
+  f(x₀ + h) − f(x₀); debajo, f′(x₀) = lím (f(x₀ + h) − f(x₀))/h, la pendiente de la secante con los valores, la de la
+  tangente con su ecuación, la diferencia entre las dos y, opcional, una tabla del cociente con h = ±1, ±0,1, … ±0,0001.
+  f′(x₀) es el límite numérico del cociente (`lateralL` por cada lado); si no es derivable dice por qué: derivadas
+  laterales distintas (|x| en 0), cociente que tiende a infinito (∛x en 0: tangente vertical) o f no continua; en un
+  borde del dominio cuenta el único lado que hay (√x en 0: tangente vertical por derecha). En `op.h` va |h| y en
+  `op.signo` el lado de Q («h > 0» / «h < 0»). h se cambia con el deslizador, con la manija violeta «Q», que va
+  sobre la curva (`manijas`, marco con `customData.pizarra.manija.derivada`), o con **«▶ Hacer tender h a 0»**
+  (`ui.animar`): h baja de forma geométrica hasta casi 0 en unos 4,5 s, redibujando en vivo como un arrastre
+  (`panel.parametroCambio`), y toda la animación es un solo Ctrl+Z; otro clic la detiene donde esté.
+  **Cálculo → Teorema del valor medio** (`valorMedio`, `generarValorMedio`): una función (`funcionLimite`) y dos
+  puntos a < b. Se grafican f, la secante por A = (a; f(a)) y B = (b; f(b)) (violeta), las tangentes paralelas a ella
+  (verdes) en cada c ∈ (a; b) con f′(c) = (f(b) − f(a))/(b − a), y una tangente móvil (naranja; verde cuando queda
+  paralela: a menos del 0,6 % de un c se pone en c). Debajo: el teorema, la pendiente de la secante (si f(a) = f(b), dice
+  que es el de Rolle), si se cumplen las hipótesis, la pendiente de la tangente móvil comparada con m y los valores de
+  c. Los c salen de `cortesRH` aplicada a f′ (`derivadaVM`, cinco puntos sin salirse de (a; b)); si f′ = m en todo un
+  tramo (una recta), son infinitos. `malosVM` busca dónde f no está definida, no es continua o no es derivable, viendo
+  si el cambio de pendiente no tiende a 0 al achicar el intervalo: ahí el teorema no asegura nada (|x| en [−1; 2]), en
+  los extremos alcanza con la continuidad (√x en 0). La tangente móvil va en `op.t`, como porcentaje de [a; b]: se mueve
+  con el deslizador, con la manija «T» o con **«▶ Recorrer la curva»** (`ui.animar` con `lineal`, un solo Ctrl+Z; con `paradas` se
+  detiene un momento en cada c); con
+  «Mostrar cada c recién cuando la tangente lo encuentra» (`op.descubrir`) solo se ven los c que ya pasó. A y B también
+  se arrastran sobre la curva (marco con `customData.pizarra.manija.valorMedio`), sin cruzarse ni salir de la ventana;
+  si el eje x era automático, al arrastrarlos queda fijo. Los campos del panel con `arrastra` se actualizan con la manija.
+  **Cálculo → Sumas de Riemann** (`riemann`, `generarRiemann`): una función y el intervalo [a; b] (con π, se escribe
+  π: `textoPiR`). [a; b] se divide en n subintervalos de ancho Δx = (b − a)/n (escrito como fracción si no es un
+  decimal corto) y sobre cada uno va un rectángulo de altura f(cᵢ), con cᵢ en el extremo izquierdo, el punto medio o
+  el derecho, o el mínimo o el máximo de f en el subintervalo (sumas inferior y superior, muestreando: `sumaRiemannR`).
+  Los rectángulos van encima de la cuadrícula y debajo de los ejes y la curva (amarillos; rojos los que quedan debajo
+  del eje x, que restan) y, cuando son muy finos, sin borde. Debajo: Δx, Sₙ = Σ f(cᵢ) · Δx y la integral como su límite,
+  la suma término a término (con más de 6, los tres primeros y el último), Sₙ comparada con la integral (Simpson con
+  4000 subintervalos: `integralR`, escrita exacta si es un decimal corto o una fracción chica) y, opcional, una tabla
+  con n = 1, 2, 5, … 1000. f tiene que estar definida en todo [a; b]. n (1 a 200) se cambia con el deslizador o con
+  **«▶ Aumentar n»** (`ui.animar` con `entero`, que ahora también sube): n crece de forma geométrica hasta 200 en
+  unos 6 s y toda la animación es un solo Ctrl+Z.
+  **Matemática discreta → Funciones → Recta horizontal (inyectividad)** (`rectaH`, `generarRectaH`): la prueba de
+  la recta horizontal. Una función (`funcionLimite`) y, opcional, su dominio (`leerRestriccion`: `[0, ∞)`, `x ≥ 1`;
+  se cruza con los tramos de la función: `cruzarTramosRH`). Se grafica f y la recta y = k; cada punto donde la recta
+  corta el gráfico (`cortesRH`: cambios de signo de f − k con bisección, sin contar los saltos, y tangencias, como x²
+  con k = 0) lleva una cruz y una guía de trazos hasta el eje x, con su nombre debajo (x₁, x₂...). La recta va verde
+  si corta en un punto, roja si corta en dos o más y azul si no corta (los tres colores se eligen en «Color de la recta», `ui.colores`,
+  con la paleta de las filas: `op.colorUno`, `op.colorVarios` y `op.colorNinguno`); si contiene un tramo del gráfico (f constante),
+  ese tramo se resalta y son infinitos puntos. Debajo: la definición de inyectiva y de la prueba, los cortes con sus
+  valores (exactos si son decimales cortos o fracciones chicas, si no ≈ con 3 decimales), f(x₁) = f(x₂) = k con
+  x₁ ≠ x₂ y la conclusión: si alguna recta horizontal corta dos veces (`inyectivaRH` prueba primero k «lindos», para
+  que el contraejemplo se escriba con números exactos; si la recta de ahora ya sirve, usa esa), f no es inyectiva.
+  Con «Contraejemplo con tabla de verdad» (`op.tablaCE`), como en el análisis de funciones: «Para x₁ = a, x₂ = b,
+  se tiene:» y los renglones de f(a) = f(b) → a = b (`tablaCERH`, `tablaRH`): con f, con la fórmula reemplazada
+  (`sustituirRH`, solo si no es por tramos) y con los valores, y debajo V → F: F. Si la recta contiene un tramo, el
+  contraejemplo son sus extremos. Es en tiempo real: si la recta de ahora corta dos o más veces, el contraejemplo
+  son sus dos primeros cortes (x₁ y x₂) y cambia al moverla; si corta una vez o ninguna, es el de `inyectivaRH`. Con
+  cortes aproximados («Para x₁ ≈ −0,581, x₂ ≈ 2,581») la tabla va con los nombres, f(x₁) = f(x₂) → x₁ = x₂, sin la
+  fórmula reemplazada.
+  Todo es numérico, en la ventana del gráfico. k se cambia con el deslizador (`ui.parametro` con `conSigno`: acepta 0
+  y negativos), con la manija «k» a la derecha de la recta (`manijas`, marco con `customData.pizarra.manija.rectaH`)
+  o con **«▶ Barrer el gráfico»** (`ui.animar` con `lineal`: de abajo hacia arriba a velocidad pareja, de a un paso,
+  en 7 s; un solo Ctrl+Z).
+  Los generadores con `reutilizar: true` (este, la derivada, el teorema del valor medio, las sumas de Riemann, la recta horizontal, «Dibujar y transformar», donde se cambia f con trazos encima, y «Transformaciones (gráfico)», donde se arrastra el avance) no
+  tiran el dibujo entero en cada redibujo: `reutilizar`
+  deja tal cual los elementos que no cambiaron (ejes, números, curva, cuadrícula: Excalidraw no los vuelve a pintar
+  ni a mandar a la sala) y los que cambiaron toman el id de uno viejo del mismo estilo, con una versión más y sin su
+  `index` (si conservara el del viejo, al deshacer quedaría a su altura: el tramo coloreado debajo de la curva). Así
+  un arrastre deja unos pocos elementos borrados en vez de cientos y no se traba con escenas grandes. El ancla va
+  siempre con id nuevo, porque el panel y la mano reconocen un redibujo cuando cambia el ancla.
+  Uno de los generadores de Matemática discreta genera una recta real con intervalos (fracciones, π, √, ∞, uniones). Se inserta como elementos nativos agrupados
+  (flecha, marcas, rayado, corchetes/paréntesis y textos), así que se sincroniza
+  con la sala y se puede editar. Las opciones quedan en `customData` del grupo:
+  al seleccionar la recta con el panel abierto, se regenera en vivo. Con el panel
+  cerrado, al seleccionar un dibujo generado se abre su panel (solo cuando la
+  selección pasa a otro dibujo; se desactiva en Preferencias → «Abrir la
+  herramienta al seleccionar un dibujo», activada por defecto; el interruptor es
+  otro `OPS` en el submenú Preferencias del build, `assets/index-*.js`). Escape
+  cierra el panel de generadores y el de Hojas A4, salvo que haya algo encima
+  (selector de color, menú, diálogo de Excalidraw, texto o línea a medio hacer).
+  Los elementos se crean en orden de "dibujo" (útil para animar la escena, por
+  ejemplo con excalidraw-animate): recta y graduación (más el marco de la
+  referencia); luego, por cada conjunto, su línea en la referencia y, por cada
+  intervalo, sus extremos escritos y el intervalo (signo izquierdo, rayado de
+  izquierda a derecha, signo derecho); por último la operación y su resultado.
+  La recta tiene un estilo alternativo, "Líneas": cada conjunto es una línea
+  horizontal de su color por encima de la recta (una altura por conjunto), con
+  puntos llenos/vacíos en los extremos y flecha hacia ∞.
+  El mismo panel tiene un segundo generador, **Funciones**: cada fila es una
+  función anónima de JavaScript (`x => x**2 - 3`, con `Math` disponible sin
+  prefijo) que se grafica sobre ejes cartesianos con cuadrícula, dominio y rango
+  configurables. Las curvas son elementos `line` (muestreo + Douglas-Peucker) que
+  se cortan en asíntotas, saltos y puntos no definidos. Cada función puede
+  tener un dominio propio (desigualdad o intervalos) donde se grafica, con los
+  extremos marcados como punto lleno (incluido) o vacío (excluido). También puede
+  tener valores de x a marcar: antes de su curva se dibujan, por cada valor,
+  líneas de trazos grises desde los ejes y una cruz del color de la función en
+  (x, f(x)), simulando el graficado manual con tabla de valores. El código de las
+  funciones se ejecuta en la página y viaja dentro del dibujo (`customData`) a
+  las otras ventanas de la sala.
+  Con un gráfico seleccionado aparece debajo una barra con la **mano** (arrastrar lo
+  desplaza; la rueda o dos dedos hacen zoom), alejar, acercar y volver a la vista
+  original. Durante el gesto se dibuja en un lienzo propio encima de la pizarra y al
+  terminar se redibuja una sola vez: es un solo paso de Ctrl+Z. Las otras ventanas de
+  la sala lo ven moverse en vivo: por el canal de la cámara (`grafico-vista`) se les
+  manda solo la vista, unas 15 veces por segundo, y cada una la dibuja encima del
+  gráfico hasta que llega el definitivo. La vista se guarda en `opciones.vista`, sin tocar los ejes
+  escritos en el panel (si se cambian, se descarta). El tamaño del dibujo no cambia.
+  Un tercer generador, **Lógica proposicional**, arma tablas de verdad de expresiones
+  de lógica proposicional: se elige la cantidad de variables (1 a 5) y sus
+  nombres, y cada fila es una expresión (¬ ∧ ∨ ⊻ → ↔, con equivalentes en ASCII
+  como `~ & | -> <->`). Agrega columnas intermedias en el orden en que se
+  resuelve, puede clasificar cada expresión (tautología, contradicción,
+  contingencia) o dejar vacías las columnas calculadas para completar.
+  También simplifica cada expresión (Quine-McCluskey sobre la tabla: forma
+  normal disyuntiva o conjuntiva mínima) y dibuja su circuito de
+  interruptores (∧ en serie, ∨ en paralelo; →, ↔, ⊻ y las negaciones de
+  expresiones compuestas se reescriben antes, con De Morgan), con interruptores
+  abiertos/cerrados o con espacios en blanco con la variable escrita.
+  **Álgebra de Boole** usa las mismas variables en notación de Boole
+  (`AB + A'C`, `⊕`, `⊙`) o por índices (`m(1, 3, 5)`, `M(0, 2)`): tabla de
+  verdad, formas canónicas Σm y ΠM, mapa de Karnaugh (hasta 4 variables,
+  agrupando unos o ceros, con los grupos de colores, partidos si dan la vuelta)
+  y la simplificada. Dibuja el circuito lógico de la expresión escrita y/o de
+  la simplificada con una sola entrada por variable: una línea vertical por
+  variable (y por su negada, que sale de un NOT), puntos en las bifurcaciones
+  y saltos donde dos cables se cruzan sin unirse.
+  El cuarto, **Conjuntos**, hace cálculos de teoría de conjuntos sobre un
+  universo finito (por extensión) o ℕ, ℤ, ℚ, ℝ. Cada fila es un conjunto por
+  extensión (`{1, 2, ..., 10}`), por comprensión (una función de JavaScript
+  que recibe cada elemento de U y devuelve verdadero o falso, `x => x % 2 == 0`;
+  los conjuntos de filas anteriores se usan como funciones: `x => A(x) && !B(x)`)
+  o una operación con las filas anteriores (∪ ∩ − Δ, complemento `A'`, ×,
+  `P(A)`, paréntesis). Con la opción «Aplicar una función a los elementos»
+  (apagada por defecto) cada fila tiene un campo «Elementos»: la función que se
+  aplica a cada elemento, como función anónima (vacío = la identidad): con
+  `x => 2*x` queda `{2x / x ∈ ℕ}`, con `x => x**2` y `x => x <= 6`, `{x² / x ∈ ℕ ∧ x ≤ 6}`; las
+  imágenes de un conjunto infinito se calculan a medida que se recorre U.
+  Cada conjunto se escribe por extensión con un límite de
+  elementos y puntos suspensivos; los universos infinitos se recorren en orden
+  (ℚ por altura |p| + q, hasta 20000 elementos), y en ℝ los conjuntos que no
+  se pueden listar se escriben por comprensión.
+  **Diagramas de Venn** (`GEN.venn`) dibuja 2, 3 o 4 conjuntos (círculos; con 4,
+  elipses giradas) dentro de un rectángulo que es el universo, con el nombre de cada
+  uno junto a su contorno. Cada fila es un dato `expresión = número`: cardinal de un
+  conjunto (`|A| = 23`, también `n(A)`), de una intersección (`|A ∩ B| = 11`, que
+  incluye la zona común), de cualquier expresión (`∪ ∩ − Δ '`, con `y`, `o`, `sin`,
+  `pero no` como sinónimos; ∩ antes que ∪, − y Δ), de una zona (`solo A`,
+  `solo A y B`, `A y B pero no C`, `los tres`, `ninguno`) o del universo (`U = 38`);
+  `solo A = x` le pone nombre a una zona. Cada zona (máscara de bits de los conjuntos
+  que la contienen) es una incógnita y cada dato una ecuación lineal; se resuelve por
+  sustitución (ecuaciones con una sola incógnita, en el orden de las filas: son los
+  pasos que se escriben, `|R| = 23 ⇒ y = 23 − 3 − 9 − 5 = 6`) y lo que queda por
+  eliminación de Gauss. Avisa en la fila si un dato no cierra (zonas negativas, no
+  enteras, sumas que no coinciden) y en la última si faltan datos; `GEN.venn.avisos(op)`
+  devuelve esos avisos y el importador de soluciones los agrega a los suyos (cualquier
+  generador puede definir `avisos`). «Planteo» escribe en cada zona su dato o su
+  variable y «Resuelto» los valores. Para imprimir en blanco y negro, cada contorno
+  tiene un trazo distinto (lleno, rayas, puntos, rayas grueso); los colores son
+  opcionales. Los números de cada zona van en el punto más alejado de sus bordes
+  (muestreo en una grilla). Opciones (`op`):
+  `nombres` ("A, B, C", 2 a 4), `filas` ([{ texto }] o, desde un `solucion.json`,
+  también strings), `variables` ("x, y, z, w, v, t": nombres para las zonas sin
+  dato, primero las de un conjunto, después las de dos, tres..., la de afuera al
+  final), `mostrar` ("planteo" | "resuelto"), `tamano` ("chico" | "medio" |
+  "grande"), `tamTexto` (S, M, L, XL), `fuente` ("normal" | "mano" | "codigo"),
+  `cardinales` ("no" | "datos" | "todos": `|A| = 23` en lugar del nombre),
+  `trazos` ("distintos" | "iguales"), `colores`, `datos` (lista de datos),
+  `referencias` (qué zona es cada variable), `ecuaciones` (las del planteo),
+  `pasos` (la resolución, solo en «Resuelto»), `variableYValor` (`x = 6` en la zona),
+  `textos` ("derecha" | "debajo": dónde van datos, referencias y ecuaciones; la
+  resolución va siempre debajo) y `titulos` («Diagrama de Venn»).
+  El quinto, **Relaciones**, define conjuntos finitos y relaciones binarias
+  `R ⊆ A × B` por extensión (`{(1, a), (2, b)}`) o por comprensión
+  (`(x, y) => x < y`, pudiendo usar conjuntos `A(x)` y relaciones `R(x, y)` de
+  filas anteriores). Cada relación se dibuja como gráfico cartesiano, diagrama
+  sagital y grafo dirigido (con lazos y flechas curvas si están los dos
+  sentidos); opcionalmente escribe dominio, imagen y propiedades (reflexiva,
+  simétrica, antisimétrica, transitiva, con contraejemplos). «¿Es función?» (`esFuncion`)
+  revisa los pares que no están en A × B, la existencia y la unicidad y, si es función,
+  dice si es inyectiva, sobreyectiva y biyectiva (`funcionTipo`).
+  **Estructuras** define operaciones binarias por fila (`x * y = x + y - 3`,
+  con el conjunto en «en»; el símbolo es lo que está entre las dos variables)
+  y desarrolla ley de composición interna, asociatividad, conmutatividad,
+  neutro, inverso y la distributividad de la primera sobre la segunda: título,
+  definición general, la expresión original (sin cuantificadores) y los
+  reemplazos con la definición, sin resolver. En
+  cada paso se reemplazan todas las operaciones de más adentro (operandos
+  compuestos entre paréntesis), hasta que no queda ninguna. Con «Resolver»
+  (por defecto) cada propiedad sigue hasta decidir si se cumple: los miembros
+  se desarrollan (distributiva, términos semejantes) y se comparan, con
+  contraejemplo si no son iguales; en el neutro y el inverso se despeja e (o x',
+  con e ya reemplazado) operando en ambos miembros con tachado, factor común y
+  división (con la condición, x ≠ −1); con e elevado a una potencia se igualan
+  los coeficientes de cada potencia de x. La L.C.I., el neutro y el inverso se
+  controlan en el conjunto (ℕ desde 1, ℕ₀, ℤ, ℚ, ℝ, con ⁺ o sin elementos:
+  ℝ − {−1}) con justificación o contraejemplo, y con las cinco propiedades
+  marcadas cierra con la clasificación (semigrupo, monoide, grupo abeliano).
+  Solo resuelve definiciones polinómicas (se puede dividir por números; `x/y`,
+  `sin`, `|x|` quedan sin resolver, con un aviso). Es `analizarEst`. En
+  «Practicar» (`aleatorioEstructuras`) los ejercicios están elegidos para que la
+  resolución llegue a resultados variados (grupo en ℝ − {a} o ℚ − {0}, monoide,
+  semigrupo sin neutro, sin L.C.I., no asociativa, terna con distributiva que se
+  cumple o no), fijan la conmutativa y «Resolver», y el enunciado pide además
+  indicar qué estructura es.
+  **Combinatoria** resuelve un cálculo por fila (`6 V 2`, `6 C 2`, `P 5`,
+  `3 VR 2`, `4 CR 2`, `PR 6; 3, 2`): nombre, fórmula general, reemplazo con
+  factoriales y resolución paso a paso, simplificando
+  (`6 · 5 · 4! / 4!`, tachando lo que se cancela) o desarrollando los
+  factoriales completos; fracciones con barra o en una línea, pasos uno
+  debajo de otro o en un renglón (cálculos exactos con BigInt, hasta 30!).
+  **Expresiones combinatorias** resuelve por fila una expresión o una igualdad a
+  verificar (`V^4_3 + 3V^4_2 = V^5_3`, `C(5, 2)`, `(5 2)`, `P_5`, `8!/6!`): definición
+  de cada número combinatorio, cuentas dentro de los factoriales, propiedad
+  `n! = n · (n − 1)!` tachando lo que se simplifica, `0! = 1`, desarrollo de los
+  factoriales y las cuentas de a una (también con fracciones); en una igualdad
+  resuelve cada miembro y los compara (✓ o ✗ dibujados). Notación `V⁴₃`, `V₄,₃` o
+  `V(4, 3)` y, opcional, el número combinatorio (n sobre k).
+  Con una incógnita (una letra minúscula: `V^x_2 = 30`, `C^x_{x-2} = 10`,
+  `P_{x+1} = 6P_{x-1}`) resuelve la ecuación: condición (natural, k ≤ n...),
+  simplificación de ambos miembros, división por lo que no puede ser 0,
+  polinomio, resolvente con bifurcación o factor común (o probando valores),
+  descarte de las raíces que no cumplen la condición, `S = {…}` y verificación.
+  Una generalización como `V^k_3 + 3V^k_2 = V^{k+1}_3` queda como identidad (0 = 0).
+  **MCM y MCD** toma una lista de números por fila (`12, 18, 30`), los
+  descompone en factores primos con la tabla de divisiones sucesivas, escribe
+  cada factorización y calcula el MCD (comunes con el menor exponente) y el
+  MCM (comunes y no comunes con el mayor exponente).
+  **Identidad de Bézout** toma dos números naturales por fila (`252, 198`), hace el
+  algoritmo de Euclides y escribe el mcd como `a · s + b · t`: despejando los restos y
+  sustituyendo hacia atrás (un paso por renglón: reemplazar, distributiva, agrupar, con la
+  nota de cada paso en su color) y/o con la tabla del algoritmo extendido (q, r, s, t), con
+  verificación.
+  **División de polinomios** toma una división por fila (`(2k² + 13k + 18) : (k + 2)`) y la
+  hace con el divisor en la caja y el cociente debajo, paso a paso hasta el resto; al final
+  escribe dividendo = (divisor)(cociente) + resto.
+  **Sucesiones aritméticas y geométricas** toma por fila los datos (`a0 = 200, r = 3`,
+  `a2 = 10; a5 = 80`; `r` geométrica y `d` aritmética, como en Argentina) y, en
+  «Calcular», lo que se pide: `a1`, `a6`, `an`, `S6`, `S∞`, inecuaciones como
+  `an > 100000` o `Sn ≤ 5000` y ecuaciones como `an = 486`. Calcula la razón (con dos
+  términos) y el primer término, y resuelve cada pedido paso a paso con la nota antes
+  del paso (fórmula general en su renglón y después los reemplazos; la nota y lo
+  aplicado en el mismo color; sumar y dividir en ambos miembros explícito, con
+  lo que se cancela tachado); las inecuaciones con potencias con logaritmos (o igualando exponentes) y la
+  suma de una aritmética con la resolvente, y termina en los naturales con verificación
+  (racionales exactos con BigInt). Primer término a₁ o a₀ (opción).
+  **Inducción matemática** toma por fila el término general de una sucesión
+  (`5^(n − 1)`, `2n − 1`, `1/(n(n + 1))`; potencias con `^`, `²` o `ⁿ`, factorial
+  con `!`) y, en «Suma», la fórmula de la suma de los n primeros términos
+  (`1/4(5^n − 1)`, que se lee (1/4)·(5ⁿ − 1)). Escribe la igualdad a demostrar
+  con los primeros términos (las potencias quedan como `5²`, opcional), el paso 1
+  (n = 1, con las cuentas de a una y la marca dibujada), la hipótesis de
+  inducción (n = k, en un recuadro) y el paso 3 (n = k + 1), con llaves sobre los
+  k primeros términos y el término k + 1, y la flecha «Aplicar hipótesis de
+  inducción» al renglón donde se reemplazan por S(k) (lo lineal en k se
+  simplifica: `5^((k + 1) − 1)` pasa a `5^k`). Con «Resolver el paso 3»
+  (activada por defecto) sigue trabajando el miembro izquierdo hasta llegar a
+  S(k + 1), con el miembro derecho repetido sin tocar en cada renglón (tal como
+  quedó al reemplazar n = k + 1: el izquierdo termina con «Escribir k + 2 =
+  (k + 1) + 1» si hace falta), la nota antes de cada
+  paso, la marca y «por inducción, vale para todo n ∈ ℕ». Estrategias
+  (`resolverInd`): si S es c·(…) se reescribe a(k + 1) = c·(a(k + 1)/c) y se saca
+  factor común c; si es (…)/d, se multiplica y divide a(k + 1) por d y se suman
+  las fracciones; con potencias b^(k+m) (también con un polinomio en k delante,
+  como (k − 1)·2^(k+1)) se llevan a la misma potencia, se saca factor común, se
+  suma y las b del coeficiente pasan a la potencia (producto de potencias de igual
+  base: 2·2^(k+1) = 2^(k+2)); con (−1)^k todo se lleva a la potencia de −1 de
+  S(k + 1) ((−1)^(k+1) = −(−1)^(k+2)), se saca factor común y lo de adentro se
+  resuelve como polinomio (los coeficientes quedan como están escritos, por
+  ejemplo k(k + 1)/2, para poder sacar factor común (k + 1)); con potencias en el denominador (1/2^k, (k + 2)/2^k)
+  se llevan al denominador más grande, se suman las fracciones y se simplifica; con
+  polinomios, factor común (lo que queda se factoriza según S(k + 1)) o
+  desarrollar y sumar los términos semejantes; con k en el denominador, común
+  denominador, sumar, factorizar el numerador y simplificar; con potencias por
+  una fracción con k en el denominador (sumas telescópicas como
+  Σ k·2^k/((k + 1)(k + 2)) = 2^(n+1)/(n + 2) − 1), común denominador, sumar, el
+  numerador se resuelve con las potencias y se simplifica; con factoriales,
+  factor común (k + 1)! y m·(m − 1)! = m!. Cada renglón se controla con números
+  (k = 1…9, fracciones exactas): si alguno no da lo mismo, o no hay estrategia
+  (por ejemplo con dos potencias con k en un mismo término, como 2ⁿ·3ⁿ), se corta y queda «(El resto queda para completar a
+  mano)». Si la
+  fórmula no vale para algún n de 1 a 8, lo avisa debajo de la fila.
+  También demuestra divisibilidad (`pasosDivInd`): la expresión en el término y
+  `divisible por 3` en «Suma» (o `4^n − 1 divisible por 3`, `3 | 4^n − 1` en el
+  término). Por defecto («Divisibilidad: P(k) ⟶ P(k + 1)», `pasosDivPropInd`) se
+  escribe la proposición abierta P(n): ∃k ∈ ℤ / f(n) = d·k; el paso 1 reemplaza
+  P(1), hace las cuentas en el miembro izquierdo, divide por d en ambos miembros
+  (tachado) y verifica k entero; el paso 2 (P(k) ⟶ P(k + 1), con flecha dibujada)
+  escribe la hipótesis P(k): ∃p ∈ ℤ / f(k) = d·p (recuadro) y la tesis
+  P(k + 1): ∃q ∈ ℤ / f(k + 1) = d·q, y la demostración parte de la hipótesis:
+  multiplica ambos miembros por bᵅ (la potencia que más crece), distributiva,
+  producto de potencias de igual base, exponente como en P(k + 1), suma o resta
+  en ambos miembros lo que falta, semejantes, escribe el izquierdo como en
+  P(k + 1), factor común d y «= d(entero)» (sin potencias, suma f(k + 1) − f(k)).
+  Desigualdades (`pasosDesInd`): en el término `2^n > n^2` (o `2^n > n^2, n ≥ 5`,
+  `n! > 2^n para n ≥ 4`; el n inicial también en «Suma»: `n ≥ 5`). El lado que
+  crece más (n! o una potencia c·b^(αn + β)) va a la izquierda (si hace falta se
+  da vuelta la desigualdad); el otro es un polinomio o una potencia. P(n) con
+  la desigualdad; paso 1 con P(n₀) y las cuentas en los dos miembros; paso 2
+  P(k) ⟶ P(k + 1): desde la hipótesis multiplica ambos miembros por bᵅ (o por
+  k + 1, definición de factorial) y queda f(k + 1) > M·g(k); «Falta ver que
+  M·g(k) ≥ g(k + 1)»: la diferencia (polinomio) se desarrolla, se escribe con
+  factor común k (Horner: k(k − 2) − 1) y se acota de a una operación desde
+  k ≥ n₀; se suma g(k + 1) en ambos miembros (tachado) y por transitividad
+  queda la tesis. Con g potencia se compara M con Bᵞ. Si alguna cota da
+  negativa (3ⁿ > n² desde n = 1) o los dos lados son polinomios, queda para
+  completar a mano.
+  La otra forma de divisibilidad («Desarrollar f(k + 1)», `pasosDivInd`): paso 1 con las cuentas y «= 3·1»; hipótesis f(k) = 3q, q ∈ ℤ (en un
+  recuadro) con la potencia de mayor crecimiento despejada (sumar/restar el
+  resto en ambos miembros, tachado); paso 3 con potencias de igual base
+  (4^(k+1) = 4·4^k), la hipótesis reemplazada, la distributiva, los semejantes y
+  el factor común d (sirve con varias potencias, como 11^(n+2) + 12^(2n+1) por
+  133, y con un polinomio, como 3^(2n+2) − 8n − 9 por 64). Sin potencias
+  (n³ + 2n) se desarrolla f(k + 1) y se agrupa f(k). Cada renglón se controla
+  con BigInt (q = f(k)/d); si lo que sobra no es múltiplo de d (n³ − n por 6),
+  queda para completar a mano. Los
+  exponentes son un ítem propio de `dibujarBloqueF` (`{ sup: [...] }`, más chico
+  y subido), que también admite el miembro izquierdo como ítems y llaves por
+  encima de los términos (`arriba`).
+  **Números complejos** define un número por fila en forma binómica
+  (`3 + 4i`), par ordenado (`(3; 4)`, con punto y coma), polar (`[5; 53,13°]`, `5∠30°`) o
+  trigonométrica (`5(cos 30° + i sen 30°)`), u operaciones entre filas
+  (`z₁ · z₂`), o expresiones con números escritos ahí mismo y potencias de
+  exponente entero (`1/(1 + i)`, `(2 + i)^2`, `i^7`). Escribe el pasaje a las formas elegidas paso a paso (módulo con
+  `√(a² + b²)`, argumento con `arctg(b/a)` y el ajuste según el cuadrante,
+  `a = ρ · cos φ`...) y las operaciones en forma binómica (distributiva,
+  conjugado) y/o polar. Opcionalmente grafica el plano complejo: cada número
+  como vector desde el origen, el arco de su argumento φ (con la lista de
+  ángulos debajo, y φ₃ = φ₁ ± φ₂ en productos y cocientes) y el paralelogramo
+  de sumas y restas.
+  **Simplificación paso a paso** (en Lógica proposicional, Teoría de conjuntos
+  y Álgebra de Boole, cada una con su notación) usa un mismo motor de leyes:
+  definiciones (→, ↔, ⊕, −, Δ), doble negación, De Morgan, dominación,
+  identidad, idempotencia, complemento, absorción, factor común, consenso y
+  distributiva, en ese orden de preferencia. Cada renglón es la expresión
+  actual con la ley que se le aplica a la derecha, en un color; en el renglón
+  siguiente, lo que cambió va en ese color (el motor marca el subárbol que
+  reemplaza cada ley y la escritura sale en tramos marcados o no). Nombres de
+  las leyes: «Ley de De Morgan», «Ley de involución», «Inversa distributiva
+  (factor común)», «Ley de complemento», «Ley de identidad», etc. Cada paso se verifica con la tabla de verdad. Aclara que es solo un
+  ejemplo y que puede haber simplificaciones más cortas. El consenso se aplica
+  solo si acorta (quita un término o agrega uno que absorbe a otro) y se
+  escribe en un paso o desarrollado con leyes básicas (identidad,
+  complemento, distributiva, absorción); eso se elige en «Configuración
+  avanzada», una sección plegable del panel (`ui.avanzado`).
+  **Plantillas** no se parametriza: se marcan definiciones fijas de
+  uso frecuente (relaciones binarias: reflexiva, simétrica, transitiva,
+  antisimétrica, arreflexiva, asimétrica, atransitiva; estructuras
+  algebraicas: L.C.I., asociativa, neutro, inverso, conmutativa,
+  distributiva; funciones: inyectiva, sobreyectiva, biyectiva, creciente,
+  decreciente, las que nombran A o B como doble implicación
+  `f: A → B es ... ↔ ...`; sucesiones aritméticas y geométricas: definición,
+  término general, término n conociendo aₖ, suma de los n primeros, distancia
+  y razón (una fórmula escrita como `r = √[n−1](aₙ / a₁)` se dibuja con la
+  raíz como línea, el índice como texto aparte y el radicando como fracción);
+  combinatoria: las fórmulas de permutaciones, variaciones y
+  combinaciones, simples y con repetición) y se insertan como texto, una debajo de otra, con el nombre a
+  la izquierda y la fórmula alineada. La pertenencia a R se puede escribir
+  `(x, y) ∈ R` o `x R y`, y los dos operadores de las estructuras
+  algebraicas se eligen (por defecto `*` y `+`); las de combinatoria con
+  repetición se escriben `VR` o `V'`. Cada una de esas opciones se muestra
+  debajo de las casillas de su grupo, bajo el mismo título (`opciones` del grupo
+  en `PLANTILLAS`).
+  Todos los gráficos llevan un título (opción «Títulos», activada por
+  defecto): «Tabla de verdad», «Circuito de interruptores», «Mapa de
+  Karnaugh», «Circuito lógico», «Gráfico cartesiano», «Diagrama sagital»,
+  «Grafo dirigido», «Recta real» y «Gráfico de funciones». Los circuitos de
+  la expresión simplificada lo aclaran: «Circuito de interruptores
+  (simplificado)», «Circuito lógico (simplificado)».
+  Todos los generadores (salvo Plantillas y Expresiones combinatorias, que ya
+  escribe «Demostrar que…» / «Resolver…») tienen la opción «Redactar el
+  enunciado (datos y lo que se pide)»: arriba del dibujo se escribe la consigna
+  armada con las filas y las opciones marcadas, por ejemplo «Factorizar el
+  polinomio P(x) = 6x² − 7x − 3: a) con la fórmula cuadrática; b) completando
+  el cuadrado…» o «Dado el razonamiento p → q, ¬q ∴ ¬p, determinar si es
+  válido…». Cada redacción está en `ENUNCIADOS` (Sucesiones usa la suya, por fila).
+  Los de Álgebra lineal la dibujan ellos (`enunciadoDibujado`), con las matrices y los
+  sistemas: «Dadas las matrices: … Calcular: a) …», «Resolver el siguiente sistema…»; en ellos viene
+  activada (en una solución importada, no).
+  Los exponentes compuestos (`5^(n-1)`, `x^-1`) se dibujan como un texto aparte, más
+  chico y subido (`dibujarEnunciado` / `renglonEn`).
+  Cada generador se define en el objeto `GEN` (contenido, opciones del panel y
+  función de dibujo); el dibujo guarda en su primer elemento las opciones y su
+  distancia al origen, para regenerarlo en el mismo lugar.
+  El botón «Ejemplos ▾» de cada generador abre un menú con varios conjuntos de
+  ejemplos, cada uno con su nombre y lo que inserta (en Inducción, uno por cada
+  caso que sabe resolver el paso 3, y todos juntos). Al elegir uno se carga su
+  contenido (lo demás del contenido vuelve a lo predeterminado, así no quedan
+  filas del ejemplo anterior), se mantiene el aspecto elegido y se inserta como
+  dibujo nuevo. Se maneja también con el teclado (flechas, Enter, Escape). Los
+  conjuntos están en `EJEMPLOS` (`{ nombre, descripcion, op }` por generador).
+  En Álgebra lineal (salvo los grafos) cada ejemplo dice además en qué dimensión
+  es: ℝ², ℝ³ o ℝⁿ en los vectores, rectas, planos y sistemas (según sus
+  incógnitas), el orden de las matrices dadas (2×3) o Pₙ en los polinomios. No se escribe a mano: sale
+  de leer las filas del ejemplo (`DIMENSION_EJ`, `dimensionEj`).
+  Modo «Practicar»: todos los generadores salvo Plantillas tienen arriba dos
+  pestañas, «Resolver» (se escribe lo que se resuelve) y «Practicar» (un ejercicio
+  al azar). Al practicar se elige una semilla (cinco letras y números; vacía = una
+  al azar, con el dado se pide otra) y la dificultad (Fácil, Media, Difícil), y
+  «Insertar ejercicio» inserta el enunciado con la resolución oculta («Ocultar la
+  resolución (solo el enunciado)»; al desmarcarla se dibuja la resolución). El
+  enunciado empieza con «Ejercicio de práctica (semilla S0, dificultad difícil).»
+  mientras las filas sean las que dio la semilla. La misma semilla con la misma
+  dificultad da siempre el mismo ejercicio: el azar es un mulberry32 sembrado con
+  el generador, la dificultad, la versión y la semilla (`azarConSemilla`), así que
+  si se cambia una receta de forma que cambien los ejercicios hay que subir la
+  `versionPractica` de ese generador (Inducción, Raíces n-ésimas, Combinatoria,
+  Funciones, Razonamiento deductivo, Factorización, Análisis de funciones y Estructuras van por la 2), y así no cambian los
+  ejercicios de los demás;
+  `VERSION_PRACTICA` es la de todos. Cada generador tiene su `aleatorio(azar, dificultad)`
+  (`aleatorioRecta`, `aleatorioBoole`...), que devuelve las filas y, si hace
+  falta, opciones que fija el ejercicio (el universo en Conjuntos, las variables
+  en Lógica y Boole, si se agrupan unos o ceros, par o terna en Estructuras); esas
+  opciones están en `contenido`, para que «Restablecer» no las cambie. Las recetas
+  descartan los ejercicios que no sirven para practicar, con el mismo análisis que
+  usa el generador: funciones de Boole constantes o que no se simplifican,
+  conjuntos vacíos o iguales a U, datos de Venn que no se despejan de a una zona,
+  relaciones vacías o con demasiados pares para dibujar. Lo que se dibuja (tabla,
+  mapa, circuitos, diagramas, propiedades) sigue saliendo de las opciones del panel.
+  Con un dibujo generado seleccionado, al final del panel (debajo de la ayuda) está
+  «Animar…», que muestra «Exportar animación»: guarda un `.excalidraw`
+  para el Animador (el fork de excalidraw-animate): el enunciado y después la
+  resolución paso a paso, con «Pausa entre pasos» (en segundos, se recuerda) antes de
+  cada paso. Cada elemento lleva su duración en el id (`-animateDuration:N`, a 33 ms
+  por letra y 400 px/s para los trazos, como los ayudantes del Animador), el primero
+  de cada paso la pausa (`-animateDelay:N`), y el primero y el último de cada paso se
+  llaman «paso N» y «fin paso N» (`customData.name`, para colgarles audios o
+  disparadores). «Copiar animación» pone lo mismo en el portapapeles (como lo copia
+  Excalidraw, `excalidraw/clipboard`; si el navegador no deja usar el portapapeles
+  moderno, con `execCommand("copy")`) para pegarlo en el Animador en modo edición: al
+  pegar, Excalidraw les da ids nuevos a los elementos, así que la duración y la pausa
+  también van en `customData.animateDuration` y `customData.animateDelay`, que el
+  Animador lee cuando el id no las tiene. Al exportar los ids se renuevan (con las referencias entre
+  elementos), se sueltan del marco y se quita `customData.pizarra`. Los pasos: si el
+  generador los marca con `nuevoPaso()` (Combinatoria, División de polinomios y todo
+  lo que se escribe con `dibujarBloqueF`, el renglonador de Expresiones combinatorias,
+  Inducción, Complejos, Análisis y otros: juntan lo de cada paso y lo agregan en
+  orden, primero la nota, después las marcas sobre el renglón anterior que preparan
+  el paso, como los corchetes del factor común, las flechas de la distributiva o la
+  de «Aplicar hipótesis de inducción», y después el renglón; en la división, la nota,
+  el término del cociente, la resta y el resto parcial), cada elemento guarda su paso en
+  `customData.pizarra.paso`; el enunciado se marca con `customData.pizarra.enunciado`
+  (los dibujos insertados antes necesitan «Redibujar»). Si no, `pasosPorRenglones`
+  arma un paso por renglón: junta los elementos cuyas alturas se pisan; los trazos
+  chatos (subrayados, barras de fracción) y las barras finas al costado de varios
+  renglones se suman al renglón que les toca, y los textos más chicos que el
+  principal son índices de su renglón o, separados a la derecha, notas, que van con
+  el paso que sigue en el orden de dibujo.
+
+- Hojas A4 (`app/hojas.js`), para armar material que se va a imprimir (por ejemplo,
+  solucionarios): en el menú de Generadores, sección «Impresión» → «Hojas A4». «Agregar
+  hoja» crea un marco (frame) nativo con proporción A4 (vertical o apaisada) llamado «Hoja N», a la
+  derecha de la última (la primera, en el centro de la vista sin taparse con lo que ya
+  hay). Escala: al 100 % la hoja mide una A4 a 96 ppp (794 × 1123) y el texto M sale de
+  unos 15 pt; al 80 % (predeterminada) mide 1,25 veces más y el texto M sale de unos
+  12 pt. Los márgenes (arriba, abajo, lomo y afuera, en mm; predeterminados 20, 20, 25
+  y 15) y el doble faz (el lomo va a la izquierda en las hojas impares y a la derecha
+  en las pares) se guardan en `customData.pizarraHoja` de cada marco, así los ve toda
+  la sala. Las guías de los márgenes no son elementos: se dibujan en una capa encima
+  del lienzo, así que no se mueven ni se imprimen. Lo que toca una hoja y se sale del
+  área útil se marca en rojo y el panel lo lista («Ver» lo selecciona). «Aplicar a
+  todas» pasa la escala, los márgenes y el doble faz del panel a las hojas existentes;
+  «Renumerar» las numera por su lugar (por filas, de arriba abajo y de izquierda a
+  derecha). «Insertar hoja después» agrega una hoja vacía justo después de la
+  seleccionada (o de la hoja de lo seleccionado), con su tamaño y sus márgenes: ocupa el
+  lugar de la siguiente, cada una de las que siguen pasa al lugar de la que le sigue
+  (con su contenido, así se respeta el acomodo en filas), la última se corre a la
+  derecha y todas suben un número; con doble faz, como cambian de par a impar, su
+  contenido se corre con el área útil para seguir al lomo (lo mismo al insertar hojas
+  con «Repartir en hojas»). Ctrl+Z lo deshace en un paso. «Imprimir / PDF» exporta cada hoja como SVG con la exportación de
+  Excalidraw (recortada al marco, en tema claro, con fuentes e imágenes incrustadas;
+  entran los elementos que tocan la hoja y no están en otro marco, aunque no estén
+  enganchados al marco), las arma en un iframe con `@page` A4 sin márgenes (una página
+  por hoja, opcionalmente numerada) y abre el diálogo de impresión, desde donde se
+  imprime o se guarda como PDF (papel A4, márgenes «Ninguno», escala 100 %). El
+  «Título» del panel es el nombre que propone el PDF. Requiere un cambio en el build
+  (`assets/index-*.js`): `window.__pizarraAPI=this.api,` pasa a ser
+  `window.__pizarraAPI=this.api,window.__pizarraSvg=xE,` (`xE` es la `exportToSvg`
+  interna, la que usa «Exportar imagen» → SVG; el nombre cambia si se recompila). Los
+  ids de cada SVG llevan un prefijo por página, porque los recortes de los marcos usan
+  el id del marco y se pisarían entre hojas.
+  Orientación: las hojas nuevas pueden ser apaisadas, y «Girar hoja» pasa las hojas
+  seleccionadas de vertical a apaisada o al revés. Una hoja apaisada se imprime girada
+  90° a la izquierda dentro de una página vertical, para encuadernarla con las demás: su
+  borde de arriba va al lado izquierdo del papel (el lomo en las hojas impares) y sus
+  márgenes se reparten según ese giro. Si el centro de la vista cae en una hoja, los
+  generadores insertan el dibujo nuevo dentro de ella: al comienzo del área útil o 8 mm
+  debajo de lo que ya tiene, enganchado a su marco (al redibujarlo sigue enganchado).
+  «Repartir en hojas» corta lo seleccionado en renglones (lo que se superpone en
+  vertical va junto; los grupos propios y el texto de sus contenedores no se separan),
+  deja en su hoja lo que entra en el área útil y pasa el resto a las hojas siguientes,
+  al comienzo de su área útil. Usa las hojas siguientes si están vacías; si no, inserta
+  hojas nuevas después y corre a la derecha, con su contenido y renumeradas, las que
+  siguen. El grupo común a toda la selección (un dibujo de los generadores) se parte en
+  un grupo por hoja y deja de estar vinculado a su generador. Lo que anuncia lo que
+  sigue (una nota escrita arriba de su renglón, un título, un subtítulo (en gris, de color o subrayado) o un texto
+  que termina en «:») no queda solo al pie de la hoja, y los grafos y los gráficos de vectores
+  no se parten (`customData.pizarra.junto`, ver `marcarFigura`). Los circuitos tampoco, ni se separan
+  de su título; uno más alto que la hoja se achica entero hasta que entre (`achicarCircuitos`).
+  La línea vertical o la llave que acompaña los pasos de un desarrollo (una homográfica, las
+  propiedades de una estructura) uniría todo lo que abarca: si pasa de media hoja no cuenta
+  para armar los renglones y se corta, con un tramo en cada hoja (`separarGuias`).
+  Los generadores, insertados dentro de una hoja, se acomodan a su ancho
+  (`anchoPara`, que `aplicar` les pasa como `op.anchoHoja`, sin guardarla): las notas que
+  no entran al costado van arriba de su renglón, y las consignas y las frases largas
+  siguen en otro renglón. Una cuenta más ancha que la hoja también sigue abajo, desde el
+  «=» y empezando con su signo (`cortarCuentaF`); lo que no se puede cortar (una matriz,
+  un vector, un renglón con flechas) va con la letra más chica (hasta 12 px con el texto
+  en M o más grande) y, si hace falta, corrido a la izquierda, debajo del primer miembro.
+  Si no entran los dos miembros de una ecuación, se achica todo el desarrollo
+  (`tamBloqueF`). Con lo que todavía se pasa (`acomodarEnHoja`, sobre el dibujo ya hecho):
+  las partes que van una al lado de la otra (las cuentas y el gráfico, los diagramas de una
+  relación; `APILAR`) pasan abajo, los textos y las notas largas siguen en otro renglón, y
+  el resto (una tabla, una recta, un gráfico) se achica, a lo sumo al 40 % de su tamaño. En valor absoluto y
+  en las inecuaciones las notas van arriba de cada renglón (`op.apretar`). Una tabla de
+  verdad muy ancha puede no entrar igual: se marca en rojo.
+  El gráfico de funciones se dibuja directamente más angosto y guarda ese ancho en su ancla
+  (`datos.anchoHoja`), así la mano mueve y hace zoom sobre las mismas medidas.
+  Cabecera y pie de página: «Crear cabecera y pie» agrega dos marcos especiales
+  («Cabecera» y «Pie de página», con `customData.pizarraBanda`) del ancho del área útil
+  del papel y del alto elegido (predeterminados 15 y 12 mm), arriba de la Hoja 1. Se
+  arman con un contenido inicial (el título y una línea; una línea y «Hoja {n} de {total}» centrado)
+  y se dibujan con las herramientas de la pizarra. Se repiten en todas las hojas, salvo
+  en la primera si está marcada «Sin cabecera ni pie en la primera hoja (portada)»: se
+  descuentan del área útil (con 4 mm de separación), en la pizarra se ven como una imagen
+  tenue en cada hoja (generada con la misma exportación a SVG, en segundo plano) y al
+  imprimir se pegan en cada página. Siguen al papel: en una hoja apaisada quedan sobre su
+  borde derecho, girados. En sus textos, `{n}` se reemplaza por el número de hoja,
+  `{total}` por la cantidad de hojas y `{titulo}` por el título del panel. Con pie de
+  página, el número centrado de «Numerar las páginas» no se agrega.
+  Cabeceras por parte: «Cabecera nueva desde esta hoja» copia la cabecera de la hoja
+  seleccionada (o la que se está mirando) en un marco nuevo arriba de ella, con
+  `pizarraBanda.desde` = el id de esa hoja; vale desde esa hoja hasta la anterior a la
+  próxima cabecera con `desde` (así un cuadernillo lleva una cabecera por trabajo
+  práctico). Sigue a su hoja aunque se inserten o se renumeren hojas; se quita borrando
+  su marco. Lo mismo vale para el pie. «Sin cabecera en esta hoja» marca
+  `pizarraHoja.sinBandas` (carátula, hojas en blanco): sin cabecera, pie ni número.
+  El contenido sigue a su hoja: si una hoja (o la cabecera o el pie) se mueve sin su
+  contenido, como al alinear o distribuir con Ctrl+Shift+flechas, lo enganchado a su
+  marco y lo suelto cuyo centro estaba en ella se mueve lo mismo. Ese ajuste no queda
+  como un paso aparte del historial: al deshacer, el contenido vuelve con la hoja.
+  Marcadores del PDF: un marcador es un texto de una hoja con
+  `customData.pizarraMarcador` (`{ nivel: 1..4, imprime }`); su texto es el título que
+  aparece en el panel de marcadores del lector de PDF y lleva a su página, a la altura
+  del texto (con hojas apaisadas, según cómo queda impreso). «Agregar marcador» convierte
+  en marcadores los textos seleccionados (o los de las formas seleccionadas), que se
+  siguen imprimiendo; sin selección crea uno violeta en el margen de la hoja que se está
+  mirando, que no se imprime ni cuenta como fuera del área útil (doble clic para escribir
+  su título). En la pizarra cada marcador lleva una cinta dibujada a su izquierda (en
+  rojo si está fuera de las hojas, y entonces no va al PDF). El panel los lista en el
+  orden del documento (por hoja y de arriba abajo), con «Ver», ← → para el nivel (un
+  marcador cuelga del anterior de nivel menor) y ✕ para quitarlo. El diálogo de impresión
+  no pone marcadores, así que se agregan después: «Agregar marcadores y enlaces a un
+  PDF…» pide el PDF guardado desde «Imprimir / PDF» (tiene que tener una página por
+  hoja), le arma el índice (`/Outlines`, con `PageMode /UseOutlines` para que el lector
+  abra el panel), los enlaces y el título con [pdf-lib](https://github.com/Hopding/pdf-lib) (`app/vendor/pdf-lib.min.js`,
+  que se carga recién al usarlo) y lo guarda con «Guardar como» (Chrome, Edge) o como
+  descarga. Todo pasa en el navegador: no usa el servidor.
+  Enlaces del índice: un elemento con `customData.pizarraEnlace` (`{ a: id del texto
+  marcador, fila, pagina }`) es parte de un renglón del índice de un cuadernillo; en el
+  PDF cada renglón (los elementos con la misma `fila` en una hoja) pasa a ser una
+  anotación `/Link` sin borde que lleva al marcador. El que tiene `pagina: true` es el
+  número de página: antes de imprimir se actualiza solo con la página actual de su
+  marcador (por si se agregaron o se sacaron hojas). Con `{ url, fila }` el enlace lleva a una
+  dirección de internet (los códigos QR de una solución, bloque `qr`, que se dibujan con
+  rectángulos y `app/vendor/qrcode.js`, cargado recién cuando hace falta).
+  PDF sin diálogo: `__pizarraHojas.prepararImpresion()` pone las páginas en el documento
+  (solo se ven al imprimir) para que un Chrome sin ventana las pase a PDF con `printToPDF`, y
+  `marcarBytes(bytes, titulo)` le agrega marcadores y enlaces; lo usa
+  `herramientas/pdf-cuadernillo.mjs` del repositorio de solucionarios.
+- Importar solución (`app/solucionario.js`): en el menú de Generadores, sección
+  «Impresión» → «Importar solución (.json)». Lee una resolución escrita en el formato
+  `unzip.mat/solucion@1` (documentado en el repositorio de solucionarios, `FORMATO.md`)
+  y la dibuja en hojas A4 nuevas, a la derecha de lo que ya hay, con los márgenes, la
+  escala y el doble faz del panel de Hojas A4. Los pasos se dibujan con los mismos
+  renglones que los generadores (`dibujarBloqueF`: notas antes de cada paso,
+  fracciones, raíces dibujadas, marcas, llaves, ramas y recuadros), y los gráficos con
+  el generador que corresponda, vinculados a él. Cada pieza (título, enunciado, bloque
+  de pasos, gráfico) se corta en renglones (lo que se superpone en vertical va junto) y
+  los renglones se reparten en las hojas. Un título o un enunciado nunca queda solo al
+  pie de una hoja. Al terminar, un aviso muestra los errores del archivo (con la ruta
+  del campo) o los renglones que se salen del área útil. Ctrl+Z lo deshace en un paso.
+  Desde código: `await window.__pizarraSolucionario.importar(objetoOTexto)` devuelve
+  `{ ok, hojas, elementos, avisos, errores }`. Para esto `generadores.js` expone
+  `window.__pizarraGeneradores` (constantes, `texto`, `trazo`, `dibujarBloqueF`, `GEN`…)
+  y `window.__pizarraHojas` suma `marco`, `areaUtil`, `hojasDe`, `bandasDe` y
+  `separacion`.
+  Todo lo importado lleva en `customData.pizarraSolucion` la clave de la solución
+  (materia · institución · año · TP de su `meta`, o el título), y con
+  `importar(sol, { reemplazar: true })` lo importado antes con la misma clave se borra.
+- Puente para programas locales (`servidor.js` + `app/solucionario.js`): lo usa el
+  servidor MCP de los solucionarios para dibujar en la pizarra abierta. Un programa de
+  esta PC hace `POST /puente/pedido` con `{ accion, datos }`; el servidor se lo pasa
+  (por Server-Sent Events, `GET /puente/eventos`) a la ventana que se usó por última
+  vez (cada ventana avisa con `POST /puente/foco` al tocarla), que contesta con
+  `POST /puente/respuesta` y el servidor le devuelve esa respuesta al programa (espera
+  hasta 60 s). Acciones: `importar` (`{ solucion, reemplazar, ver, ancho }`, con `ver`
+  devuelve un PNG de cada hoja nueva), `ver` (`{ hojas: [n…], ancho }`) y `estado`.
+  Las imágenes salen de la misma exportación SVG que «Imprimir / PDF». Solo con el
+  servidor local, que escucha en 127.0.0.1; en la versión online no hay puente.
+
+- Los archivos `.excalidraw` (y la escena incrustada en PNG/SVG) se guardan sin los
+  elementos borrados. Excalidraw los conserva marcados con `isDeleted` para el
+  deshacer y la colaboración, pero en el archivo solo ocupan lugar (un archivo
+  llegó a pesar 6 MB con 2400 elementos borrados). El filtro se aplica solo a la
+  copia que se escribe, así que la escena en memoria y Ctrl+Z no cambian. Cambio
+  en el build (`assets/index-*.js`), en `serializeAsJSON`: `elements:e` pasa a ser
+  `elements:i==="local"?e.filter(x=>!x.isDeleted):e`.
+- La escena se guarda en IndexedDB (`unzip-escena`) en vez de localStorage, que
+  admite ~5 millones de caracteres por sitio: un cuadernillo entero (461 hojas,
+  43 000 elementos) ocupa unos 34 millones y Excalidraw avisaba «Browser storage
+  quota exceeded. Changes will not be saved». `app/almacen.js` intercepta
+  `localStorage.getItem/setItem/removeItem` de la clave `excalidraw`, así que el
+  bundle no cambia; mientras la escena entra, también deja una copia en
+  localStorage (al arrancar se usa la más nueva). Para leer la escena antes de que
+  arranque la app, en `index.html` el `<script type="module">` del bundle se
+  reemplazó por `<script src="./almacen.js" data-app="./assets/index-*.js">`, que
+  lo carga después (si se recompila, hay que repetir ese reemplazo).
+- Sin servicios externos: se quitó la analítica (Simple Analytics), el CDN de fuentes de Excalidraw, Google Fonts y la redirección a Excalidraw+. Estos cambios se hicieron directamente sobre `app/index.html` y `app/assets/*.css` (no están en el diff). La fuente de la interfaz (Assistant) usa solo el peso Regular local.
+- **Análisis de funciones** (`app/analisis.js` hace las cuentas exactas; el dibujo está en
+  `generadores.js`): dominio, imagen, C⁰, C⁺, C⁻, crecimiento, paridad, inyectividad y
+  sobreyectividad, con definición, demostración y ejemplo con tabla de verdad. Familias:
+  polinómicas (hasta grado 8) y racionales (con la derivada), exponenciales, logarítmicas,
+  con una raíz (k·ⁿ√g(x) + v o k/ⁿ√g(x) + v), con valor absoluto (se separan en casos por el
+  signo de lo de adentro) y por tramos, separados con «;»: `x² si x < 0; x − 1 si x ≥ 0`.
+  Los valores son exactos (fracciones, √, ∛, logaritmos); solo las raíces de un polinomio
+  que no se pueden escribir así van aproximadas, con ≈. «Lugar del gráfico» lo pone al lado
+  o debajo del resumen (para una hoja A4). Al repartir en hojas, el estudio se corta antes
+  de un título, un intervalo, una demostración o un ejemplo.
+  Con dominio ℕ (desde 1), ℕ₀, ℤ, ℤ − {0} o un conjunto finito (`analizarDiscreta`, `leerDiscreto`)
+  el estudio es otro: los primeros valores, la imagen por extensión ({3, 4, 5, …}), la
+  inyectividad y la sobreyectividad (con demostración o contraejemplo) y un gráfico de puntos.
+  Ahí los dos tramos pueden ser `n/2 si n es par; (1 − n)/2 si n es impar`. Si algo se
+  comprobó solo con los primeros valores, un aviso lo dice.
+- **Operaciones con funciones** (`operar` en `app/analisis.js`; el dibujo, `generarOperaciones`
+  en `generadores.js`): las filas son las funciones y en «Operaciones» van las cuentas,
+  separadas con «;»: evaluar (`f(2)`, `3f(−1) + 5h(2)`, `(f ∘ g)(2)`), componer con su dominio
+  (`f ∘ g`), operar con las fórmulas (`2f(x) + g(x)`), la inversa con su verificación y el
+  gráfico con y = x (`f⁻¹`), ecuaciones (`f(x) = 11`) y preimágenes (`f⁻¹({4, 5})`,
+  `f⁻¹((0, 4] ∪ {5})`). También con funciones por tramos. Va una operación por renglón, en
+  los dos miembros. La inversa se despeja si x aparece una sola vez (después de completar
+  cuadrados o de dividir, si hace falta); con otras inyectivas (x³ + x) solo dice que existe.
+  El dominio de cada función puede ser ℕ, ℤ o finito (la preimagen, valor por valor).
+
+El detalle exacto del código fuente está en [`cambios-al-codigo.diff`](cambios-al-codigo.diff).
+
+## Uso
+
+Requiere [Node.js](https://nodejs.org) (LTS).
+
+```bash
+npm install
+npm start
+```
+
+Abre <http://localhost:3000>. En Windows también sirve `Iniciar pizarra.bat`.
+Instrucciones completas en [LEEME.txt](LEEME.txt).
+
+### Ejecutable de Windows (`unzip.mat.exe`)
+
+Un solo archivo (~110 MB) con Node, `servidor.js` y toda la carpeta `app/` adentro
+([Node SEA](https://nodejs.org/api/single-executable-applications.html)): doble clic,
+sin instalar nada y sin internet. Hace lo mismo que `Iniciar pizarra.bat` (sesión
+nueva, link copiado, navegador abierto); si ya hay uno abierto, solo abre una sesión
+nueva, y si el puerto 3000 está ocupado por otro programa prueba el siguiente.
+
+- Armarlo a mano (Windows, Node 24+): `npm install` y `npm run exe` → `dist/unzip.mat.exe`
+  y su SHA-256 (script: [`build/armar-exe.mjs`](build/armar-exe.mjs)).
+- Publicarlo: al subir un tag `v*` (`git tag v1.2.0` y `git push github v1.2.0`), el
+  workflow [`.github/workflows/exe.yml`](.github/workflows/exe.yml) lo arma en Windows
+  y lo sube a un Release. La versión online muestra en el menú principal «Descargar
+  para Windows (sin internet)», que apunta a `releases/latest/download/unzip.mat.exe`.
+- No está firmado: Windows SmartScreen avisa la primera vez («Más información» →
+  «Ejecutar de todas formas»).
+- `servidor.js` sigue funcionando igual con `node servidor.js`; con `--abrir` además
+  abre una sesión nueva como el ejecutable.
+
+### Versión web (GitHub Pages)
+
+La carpeta `app/` también funciona como sitio estático: el workflow
+[`.github/workflows/pages.yml`](.github/workflows/pages.yml) la publica en GitHub
+Pages en cada push a `main` (en el repo: Settings → Pages → Source: «GitHub Actions»).
+Las rutas son relativas, así que funciona en `usuario.github.io/nombre-del-repo/`.
+
+Sin `servidor.js` no hay colaboración entre ventanas, cámara remota ni imágenes
+compartidas: `app/entorno.js` define `window.PIZARRA_SIN_SERVIDOR = true` y oculta
+esos botones. `servidor.js` sirve ese mismo archivo con la bandera en `false`.
+Dibujar, guardar, exportar y todos los generadores funcionan igual.
+
+## Estructura
+
+- `app/` — build compilado de Excalidraw (con las modificaciones).
+- `app/entorno.js` — detecta si hay servidor y oculta la marca y los enlaces de Excalidraw/Excalidraw+.
+- `app/hojas.js` — hojas A4 con márgenes para preparar material imprimible.
+- `app/formato.js` — color, fuente o tamaño solo para la parte seleccionada de un texto.
+- `app/solucionario.js` — importa resoluciones en JSON (`unzip.mat/solucion@1`) a hojas A4.
+- `app/almacen.js` — guarda la escena en IndexedDB (sin el límite de localStorage) y arranca la app.
+- `app/vendor/pdf-lib.min.js` — pdf-lib 1.17.1 (MIT), para agregar los marcadores a un PDF (se carga a los pocos segundos de abrir la pizarra).
+- `app/vendor/qrcode.js` — qrcode-generator 2.0.4 (MIT), para los códigos QR de las soluciones.
+- `servidor.js` — servidor HTTP + Socket.IO.
+- `build/armar-exe.mjs` — arma `dist/unzip.mat.exe` (`npm run exe`).
+- `nueva-sesion.js` — genera el link de una sesión compartida nueva (lo usa `Iniciar pizarra.bat`).
+- `cambios-al-codigo.diff` — parche sobre el código fuente de Excalidraw.
+
+## Licencia
+
+MIT. Incluye el copyright original de Excalidraw; ver [LICENSE](LICENSE) y [NOTICE.md](NOTICE.md).

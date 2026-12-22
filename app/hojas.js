@@ -1393,7 +1393,7 @@
 
   // ------------------------------------------------------------- impresion
   // Cada hoja se exporta como SVG con la exportacion de Excalidraw
-  // (window.__pizarraSvg, ver README): recortada al marco, en tema claro, con
+  // (window.__pizarraSvg, ver DESARROLLO.md): recortada al marco, en tema claro, con
   // las fuentes y las imagenes incrustadas. Entran los elementos que tocan la
   // hoja y no estan en otro marco. Las paginas se arman en un iframe con
   // @page A4 sin margenes y se abre el dialogo de impresion del navegador
