@@ -4556,7 +4556,7 @@
   // (en s) de la barra de apertura del valor absoluto de mas a la izquierda y
   // de la que lo cierra, o { error }.
   function leerEcuacionAbs(txt) {
-    var t = String(txt || "").trim();
+    var t = raicesTx(txt).trim();
     if (!t) return { error: "Escribí la ecuación, por ejemplo: |x + 7/4| = 9/4" };
     t = t.replace(/<=/g, "≤").replace(/>=/g, "≥").replace(/!=/g, "≠").replace(/[-–]/g, "−").replace(/\*/g, "·")
       .replace(/\^(\d+)/g, function (_, d) { return d.split("").map(function (c) { return SUPER[c]; }).join(""); })
@@ -4647,14 +4647,16 @@
   // valor exacto (SumaC) }: el signo y las comparaciones con 0 se miran en n, como
   // siempre, y las cuentas van con x. Hacerlas a mano con n y d perdería la raíz
   function exFr(a) { return a.x || (a.d === 1 ? a.n : ARIT_EX_C.div(a.n, a.d)); }
+  // (con la marca de error de cada generador: matrices, polinomios, inducción y sucesiones)
+  function fallaRaiz(m) { throw { errorM: m, msjAbs: m, msjInd: m, msjSuc: m }; }
   function frEx(v) {
     if (Number.isInteger(v)) return { n: v, d: 1 };
     if (v instanceof SumaC) return v.l.length === 1 && !v.l[0].k ? fr(Number(v.l[0].n), Number(v.l[0].d)) : { n: +v, d: 1, x: v };
-    fallaM(v instanceof RaizC ? "No se puede seguir en forma exacta: queda una raíz adentro de otra" : "No se puede seguir en forma exacta: las raíces quedan demasiado largas");
+    fallaRaiz(v instanceof RaizC ? "No se puede seguir en forma exacta: queda una raíz adentro de otra" : "No se puede seguir en forma exacta: las raíces quedan demasiado largas");
   }
   // ⁿ√v
   function raizFr(v, n) {
-    if (v.n < 0 && n % 2 === 0) fallaM("No hay raíz cuadrada real de un número negativo");
+    if (v.n < 0 && n % 2 === 0) fallaRaiz("No hay raíz cuadrada real de un número negativo");
     return v.n < 0 ? frNeg(raizFr(frNeg(v), n)) : frEx(ARIT_EX_C.pot(exFr(v), 1, n));
   }
   // suma sin denominador, 1 + √2: como factor va entre paréntesis
@@ -4670,6 +4672,15 @@
   function frValor(a) { return a.n / a.d; }
   function frTexto(a) { return a.x ? textoExC(a.x) : (a.n < 0 ? "−" : "") + Math.abs(a.n) + (a.d === 1 ? "" : "/" + a.d); }
   function frFactor(a) { return frEsSuma(a) ? "(" + frTexto(a) + ")" : frTexto(a); }
+  // coeficiente de una letra: 3, √2, (7/4), (2√3/3), (1 + √2)
+  function frCoef(a) { var t = frTexto(a); return /[ \/]/.test(t) ? "(" + t + ")" : t; }
+  // un número sumado después de otro término: « + 1 + √2», « − 1 − √2», « + √2 − 3»
+  function frSumado(a) { var t = frTexto(a); if (a.n < 0 && t[0] === "(") return " − " + frTexto(frNeg(a)); return t[0] === "−" ? " − " + t.slice(1) : " + " + t; }
+  // las raíces escritas en una expresión con letras: √2, √[3]2
+  function raicesTx(t) {
+    return String(t === undefined || t === null ? "" : t).replace(/sqrt/gi, "√").replace(/cbrt/gi, "√[3]").replace(/∛/g, "√[3]").replace(/∜/g, "√[4]")
+      .replace(/√\s+/g, "√").replace(/√\s*\[\s*(\d+)\s*\]\s*/g, "√[$1]");
+  }
   function errAbs(m) { throw { msjAbs: m }; }
 
   // Expresion lineal en la variable `vari` -> lista de terminos { c, x }
@@ -4708,7 +4719,7 @@
         var c = t[i];
         if (c === "·" || c === "×") { i++; r = mult(r, unario()); }
         else if (c === "/" || c === ":") { i++; r = dividir(r, unario()); }
-        else if (c && /[A-Za-z0-9(\[{]/.test(c)) r = mult(r, potencia()); // 2x, 2(x − 1)
+        else if (c && /[A-Za-z0-9(\[{√]/.test(c)) r = mult(r, potencia()); // 2x, 2(x − 1), 2√3
         else return r;
       }
     }
@@ -4737,6 +4748,15 @@
         return r;
       }
       if (c === "|") errAbs("Hay más de un valor absoluto: para resolver se admite uno solo");
+      if (c === "√") {
+        i++;
+        var mi = /^\[(\d+)\]/.exec(t.slice(i));
+        if (mi) i += mi[0].length;
+        if (mi && !(+mi[1] >= 2 && +mi[1] <= 24)) errAbs("El índice de la raíz tiene que ser de 2 a 24");
+        var dr = juntarLineal(atomo());
+        if (dr.some(function (m) { return m.x; })) errAbs("No puede haber una " + vari + " adentro de una raíz");
+        return [{ c: raizFr(dr[0].c, mi ? +mi[1] : 2), x: 0 }];
+      }
       var m = /^(\d+)(?:[.,](\d+))?/.exec(t.slice(i));
       if (m) {
         i += m[0].length;
@@ -4773,24 +4793,26 @@
     var s = frTexto(c);
     if (!x) return s;
     if (frUno(c)) return vari;
-    return (c.d === 1 ? s : "(" + s + ")") + vari;
+    return frCoef(c) + vari;
+  }
+  // un término con su signo: el primero (k = 0) o los que siguen
+  function conSignoAbs(m, k, vari) {
+    if (!m.x && m.c.x) return k ? frSumado(m.c) : frTexto(m.c);
+    var neg = m.c.n < 0, s = textoTerminoAbs(neg ? frNeg(m.c) : m.c, m.x, vari);
+    return k ? (neg ? " − " : " + ") + s : (neg ? "−" : "") + s;
   }
   // como textoLineal, pero un segmento por termino; los de grado tachX se tachan
   function segsLineal(T, vari, tachX) {
     if (!T.length) return [{ t: "0" }];
     return T.map(function (m, k) {
-      var neg = m.c.n < 0, s = textoTerminoAbs(neg ? frNeg(m.c) : m.c, m.x, vari);
-      var seg = { t: k ? (neg ? " − " : " + ") + s : (neg ? "−" : "") + s };
+      var seg = { t: conSignoAbs(m, k, vari) };
       if (tachX !== undefined && m.x === tachX) seg.tachar = COLOR_TACHADO;
       return seg;
     });
   }
   function textoLineal(L, vari) {
     if (!L.length) return "0";
-    return L.map(function (m, k) {
-      var neg = m.c.n < 0, s = textoTerminoAbs(neg ? frNeg(m.c) : m.c, m.x, vari);
-      return k ? (neg ? " − " : " + ") + s : (neg ? "−" : "") + s;
-    }).join("");
+    return L.map(function (m, k) { return conSignoAbs(m, k, vari); }).join("");
   }
 
   var COLOR_SUMA = "#2f9e44", COLOR_PRODUCTO = "#9c36b5";
@@ -4826,7 +4848,7 @@
     // escrita en los dos; lo que se cancela, tachado; despues se simplifica
     function sumar(c, x) {
       var neg = c.n < 0, txtT = textoTerminoAbs(neg ? frNeg(c) : c, x, vari);
-      var seg = { t: (neg ? " − " : " + ") + txtT, color: COLOR_SUMA };
+      var seg = { t: (neg ? " − " : " + ") + (!x && frEsSuma(c) ? "(" + txtT + ")" : txtT), color: COLOR_SUMA };
       var lado = function (T) {
         var cancela = T.some(function (m) { return m.x === x && frCero(frSuma(m.c, c)); });
         return cancela ? segsLineal(T, vari, x).concat([{ t: seg.t, color: seg.color, tachar: COLOR_TACHADO }])
@@ -4839,7 +4861,7 @@
       poner(simple(L), simple(R), rel, notaT("Simplificar"));
     }
     // quitar parentesis y juntar semejantes
-    poner(simple(L), simple(R), rel, notaT(/[(\[]/.test(tI + tD) ? "Aplicar la distributiva" : "Ordenar"));
+    poner(simple(L), simple(R), rel, notaT(/[(\[]/.test((tI + tD).replace(/√(\[\d+\])?(\([^()]*\))?/g, "")) ? "Aplicar la distributiva" : /√/.test(tI + tD) ? "Resolver las raíces y ordenar" : "Ordenar"));
     L = juntarLineal(L); R = juntarLineal(R);
     poner(simple(L), simple(R), rel, notaT("Juntar términos semejantes"));
     // las x a la izquierda y los numeros a la derecha
@@ -4849,7 +4871,7 @@
     cR = coefLineal(R);
     if (frCero(cL.a)) {
       // no queda la variable: se cumple siempre o nunca
-      var u = frValor(cL.b), v = frValor(cR.b);
+      var u = frRes(cL.b, cR.b).n, v = 0;
       var ok = { "=": u === v, "<": u < v, ">": u > v, "≤": u <= v, "≥": u >= v }[rel];
       lineas[lineas.length - 1].nota = [{ t: ok ? "Se cumple para todo " + vari : "No se cumple para ningún " + vari, color: COLOR_SUMA }];
       lineas[lineas.length - 1].notaFinal = true;
@@ -4863,8 +4885,8 @@
       var seg, nota;
       if (a.n === -1 && a.d === 1) {
         seg = "·(−1)"; nota = "Multiplicar por −1 en ambos miembros";
-      } else if (a.d === 1) {
-        seg = " : " + (a.n < 0 ? "(" + frTexto(a) + ")" : frTexto(a)); nota = "Dividir por " + frTexto(a) + " en ambos miembros";
+      } else if (a.d === 1 && !/\//.test(frTexto(a))) {
+        seg = " : " + (a.n < 0 ? "(" + frTexto(a) + ")" : frCoef(a)); nota = "Dividir por " + frTexto(a) + " en ambos miembros";
       } else {
         var inv = frDiv(fr(1), a);
         seg = "·(" + frTexto(inv) + ")"; nota = "Multiplicar por " + frTexto(inv) + " en ambos miembros";
@@ -4875,11 +4897,11 @@
       // para lo que se cancela: suma con resta o numerador con denominador);
       // en los demas casos se tachan el coeficiente y lo que lo cancela
       var menosUno = a.n === -1 && a.d === 1;
-      var coefT = menosUno ? "−" : a.d === 1 ? frTexto(a) : "(" + frTexto(a) + ")";
+      var coefT = menosUno ? "−" : frCoef(a);
       var tach = menosUno ? {} : { tachar: COLOR_TACHADO };
       poner([Object.assign({ t: coefT }, tach), { t: vari }, Object.assign({ t: seg, color: COLOR_PRODUCTO }, tach)],
         simple(R).concat([{ t: seg, color: COLOR_PRODUCTO }]), rel2, notas);
-      poner([{ t: vari }], [{ t: frTexto(val) }], rel2, notaT(menosUno ? "Multiplicar" : "Simplificar"));
+      poner([{ t: vari }], [{ t: frTexto(val) }], rel2, notaT(menosUno ? "Multiplicar" : a.x && a.d === 1 && !/\//.test(frTexto(a)) ? "Simplificar (y racionalizar)" : "Simplificar"));
     }
     var x = frValor(val), tx = frTexto(val);
     var tr = {
@@ -5383,7 +5405,7 @@
       else if (esCero(izq)) { lado = der; relP = REL_INV[rel]; inv = true; }
       else lado = null;
       // factorizada: [k](A)(B)
-      var mF = lado && /^([−+]?\s*[0-9/]*)\s*\(([^()]+)\)\s*·?\s*\(([^()]+)\)$/.exec(lado);
+      var mF = lado && /^([−+]?\s*(?:[0-9/]|√(?:\[\d+\])?\d)*)\s*\(([^()]+)\)\s*·?\s*\(([^()]+)\)$/.exec(lado);
       if (mF) {
         var fac = [mF[2], mF[3]].map(function (f) {
           var L = leerLineal(f, v);
@@ -5397,7 +5419,7 @@
         var previos = [];
         if (!frUno(k)) {
           // se divide por el numero de adelante (si es negativo, se invierte)
-          var pre = k.n === -1 && k.d === 1 ? "−" : frTexto(k), rel2 = k.n < 0 ? REL_INV[relP] : relP;
+          var pre = k.n === -1 && k.d === 1 ? "−" : frFactor(k), rel2 = k.n < 0 ? REL_INV[relP] : relP;
           previos.push(LnF(null, null, inv ? "0 " + rel + " " + pre + prod : pre + prod + " " + rel + " 0"));
           dividirPorK2(k, pre, prod, rel, inv, previos);
           return { previos: previos, cab: prod + " " + rel2 + " 0", signos: { A: fac[0], B: fac[1], rel: rel2, vari: v } };
@@ -5424,7 +5446,7 @@
       // de polinomios"), aclarando que hay otros metodos
       var nom = "P(" + v + ")";
       L.push(libreF(LnF(null, null, "Factorizamos " + nom + " = " + poli + " con la fórmula cuadrática")));
-      L.push(libreF(LnF(null, null, "(también se puede completando el cuadrado o por descomposición):")));
+      L.push(libreF(LnF(null, null, a.x || b.x || c0.x ? "(también se puede completando el cuadrado):" : "(también se puede completando el cuadrado o por descomposición):")));
       var form = metodoFormula({ a: a, b: b, c: c0, vari: v }, nom, color || TINTA);
       form[0].corte = true;
       L = L.concat(form);
@@ -5438,7 +5460,8 @@
         return { previos: L, fin: "Conjunto solución: " + (cumple ? "ℝ" : "∅") };
       }
       // las raices, en el mismo orden que la formula (x₁ con +, x₂ con −)
-      var rz = raizRacional(D), den = frMul(fr(2), a), R1, R2;
+      var rz = raizDeF(D, [a, b, c0]), den = frMul(fr(2), a), R1, R2;
+      if (!rz) return { error: "Las raíces de " + poli + " quedan con una raíz adentro de otra: no se pueden escribir en forma simple" };
       if (rz.m === 1) { R1 = { r: frDiv(frSuma(frNeg(b), rz.coef), den) }; R2 = { r: frDiv(frRes(frNeg(b), rz.coef), den) }; }
       else {
         var u = frDiv(frNeg(b), den), w = frDiv(rz.coef, den), sg = w.n < 0 ? -1 : 1;
@@ -5538,7 +5561,7 @@
       var Ntxt = A;
       if (!frCero(k)) {
         // se pasa el numero al otro miembro: m = −k (se suma m en ambos miembros)
-        var m = frNeg(k), mas = m.n > 0, mA = frAbs(m), mT = frTexto(mA);
+        var m = frNeg(k), mas = m.n > 0, mA = frAbs(m), mT = frFactor(mA);
         var sg = mas ? " + " : " − ";
         L.push(LnF(null, null, [F(A), TF(sg, COLOR_SUMA), { frac: [itF(TF(mT, COLOR_SUMA)), itF(TF("1", COLOR_SUMA))] },
           " " + relF + " ", { t: frTexto(k), tachar: COLOR_TACHADO }, { t: sg + mT, color: COLOR_SUMA, tachar: COLOR_TACHADO }],
@@ -7134,7 +7157,7 @@
 
   function normalizarPoli(t) {
     var sup = function (d) { return d.split("").map(function (c) { return SUPER[c]; }).join(""); };
-    return String(t || "").replace(/[-–]/g, "−").replace(/\*/g, "·")
+    return raicesTx(t).replace(/[-–]/g, "−").replace(/\*/g, "·")
       .replace(/\^(\d+)/g, function (_, d) { return sup(d); })
       .replace(/([A-Za-z])(\d+)/g, function (_, l, d) { return l + sup(d); }); // x2 -> x²
   }
@@ -7156,7 +7179,7 @@
   }
 
   // ------------------------------------------------------------ textos
-  function px(v) { return v.n < 0 || v.d !== 1 ? "(" + frTexto(v) + ")" : frTexto(v); } // entre operaciones
+  function px(v) { return v.n < 0 || v.d !== 1 || /[ \/]/.test(frTexto(v)) ? "(" + frTexto(v) + ")" : frTexto(v); } // entre operaciones
   function frAbs(v) { return v.n < 0 ? frNeg(v) : v; }
   function frRes(a, b) { return frSuma(a, frNeg(b)); }
   function frIgual(a, b) { if (a.x || b.x) return frCero(frRes(a, b)); return a.n === b.n && a.d === b.d; }
@@ -7165,20 +7188,21 @@
     var s = frTexto(c);
     if (!g) return s;
     var v = vari + (g === 2 ? "²" : "");
-    return frUno(c) ? v : (c.d === 1 ? s : "(" + s + ")") + v;
+    return frUno(c) ? v : frCoef(c) + v;
   }
-  function conSignoF(c, g, vari) { return (c.n < 0 ? " − " : " + ") + monoF(frAbs(c), g, vari); }
+  function conSignoF(c, g, vari) { return !g && c.x ? frSumado(c) : (c.n < 0 ? " − " : " + ") + monoF(frAbs(c), g, vari); }
   // [[coef, grado], ...] -> "6x² − 7x − 3" (sin los ceros)
   function textoPoli(ts, vari) {
     var t = ts.filter(function (m) { return !frCero(m[0]); });
     if (!t.length) return "0";
     return t.map(function (m, k) {
+      if (!k && !m[1] && m[0].x) return frTexto(m[0]);
       return k ? conSignoF(m[0], m[1], vari) : (m[0].n < 0 ? "−" : "") + monoF(frAbs(m[0]), m[1], vari);
     }).join("");
   }
   function poliF(a, b, c, vari) { return textoPoli([[a, 2], [b, 1], [c, 0]], vari); }
   // factor delante de un parentesis: 6(...), −(...), 1/6(...)
-  function prefijoF(k) { return frUno(k) ? "" : k.n === -1 && k.d === 1 ? "−" : frTexto(k); }
+  function prefijoF(k) { return frUno(k) ? "" : k.n === -1 && k.d === 1 ? "−" : frFactor(k); }
 
   // √n con n entero >= 0 -> { k, m } con n = k²·m
   function raizEntera(n) {
@@ -7192,10 +7216,66 @@
     var r = raizEntera(q.n * q.d);
     return { coef: fr(r.k, q.d), m: r.m };
   }
+  // √q cuando los coeficientes tienen raíces: { coef, m: 1 } con el valor exacto, o
+  // null si queda una raíz adentro de otra, √(1 + √2)
+  function raizDeF(q, coefs) {
+    if (!q.x && !coefs.some(function (c) { return c.x; })) return raizRacional(q);
+    try { return { coef: raizFr(q, 2), m: 1, exacta: true }; } catch (e) {
+      if (!e || !e.msjAbs) throw e;
+      var s = raizSumaF(q);
+      return s && { coef: s, m: 1, exacta: true };
+    }
+  }
+  // √(suma de raíces cuadradas) cuando es otra suma de raíces: √(15 + 2√2 − 4√3 − 4√6)
+  // = 2√3 − 1 − √2. Si s² = q, los conjugados de s (cambiar el signo de √2, de √3…) son
+  // ±√(conjugado de q): se prueban los signos, cada coeficiente de s sale promediando los
+  // conjugados y se acepta solo si al elevarlo al cuadrado da q exactamente
+  function raizSumaF(q) {
+    var l = q.x ? q.x.l : null, ps = [], i;
+    if (!l) return null;
+    var ok = l.every(function (t) {
+      return Object.keys(t.e).every(function (p) {
+        if (ps.indexOf(+p) < 0) ps.push(+p);
+        return t.e[p][0] === 1 && t.e[p][1] === 2;
+      });
+    });
+    if (!ok || ps.length > 3) return null;
+    var N = 1 << ps.length, conj = [];
+    // signo de √(producto de los primos de `m`) en el conjugado `g`
+    var signo = function (g, m) { for (var x = g & m, s = 1; x; x &= x - 1) s = -s; return s; };
+    var masc = function (e) { return Object.keys(e).reduce(function (m, p) { return m | (1 << ps.indexOf(+p)); }, 0); };
+    var raiz = function (m) { return ps.reduce(function (r, p, k) { return m >> k & 1 ? r * p : r; }, 1); };
+    for (var g = 0; g < N; g++) {
+      var v = l.reduce(function (a, t) { var m = masc(t.e); return a + signo(g, m) * Number(t.n) / Number(t.d) * Math.sqrt(raiz(m)); }, 0);
+      if (v < -1e-9) return null;
+      conj.push(Math.sqrt(Math.max(0, v)));
+    }
+    var D = l.reduce(function (d, t) { return d * Number(t.d) / mcd(d, Number(t.d)); }, 1);
+    if (!(D < 1e4)) return null;
+    for (var sg = 0; sg < 1 << (N - 1); sg++) {
+      var ts = [], bien = true;
+      for (var m = 0; m < N && bien; m++) {
+        var c = conj[0];
+        for (i = 1; i < N; i++) c += (sg >> (i - 1) & 1 ? -1 : 1) * signo(i, m) * conj[i];
+        // el denominador de s divide a 2ᵗ·D
+        var z = c / N / Math.sqrt(raiz(m)) * 8 * D, e = {};
+        if (Math.abs(z - Math.round(z)) > 1e-6) { bien = false; break; }
+        ps.forEach(function (p, k) { if (m >> k & 1) e[p] = [1, 2]; });
+        if (Math.round(z)) ts.push(terminoC(BigInt(Math.round(z)), BigInt(8 * D), e));
+      }
+      if (!bien || !ts.length) continue;
+      try {
+        var s = frEx(juntarTermC(ts));
+        if (s.n > 0 && frIgual(frMul(s, s), q)) return s;
+      } catch (e2) { if (!e2 || !e2.msjAbs) throw e2; }
+    }
+    return null;
+  }
   function textoRaizF(r) { // coef·√m, coef > 0
     if (r.m === 1) return frTexto(r.coef);
     return (r.coef.n === 1 ? "" : r.coef.n) + "√" + r.m + (r.coef.d === 1 ? "" : "/" + r.coef.d);
   }
+  function aproxF(v) { return String(Math.round(v * 1e4) / 1e4).replace("-", "−").replace(".", ","); }
   function cuadradoF(t) { return /^\d+$/.test(t) ? t + "²" : "(" + t + ")²"; }
 
   // Raiz: { r } racional o { u, w, m, s } = u + s·w·√m (w > 0)
@@ -7209,7 +7289,7 @@
   }
   function factorX(R, vari, limpio) {
     if (R.r) return limpio ? textoPoli([[fr(1), 1], [frNeg(R.r), 0]], vari)
-      : vari + " − " + (R.r.n < 0 ? "(" + frTexto(R.r) + ")" : frTexto(R.r));
+      : vari + " − " + (R.r.n < 0 || frEsSuma(R.r) ? "(" + frTexto(R.r) + ")" : frTexto(R.r));
     var t = textoRaizX(R);
     if (limpio && /^−[^ ]+$/.test(t)) return vari + " + " + t.slice(1); // x − (−√2) = x + √2
     return vari + " − " + (/^\(/.test(t) || !/[ −]/.test(t) ? t : "(" + t + ")");
@@ -7217,7 +7297,7 @@
   // sin limpiar, el factor a se escribe siempre (tambien 1 y −1)
   function factorizadoX(a, R1, R2, vari, limpio) {
     var f1 = factorX(R1, vari, limpio), f2 = factorX(R2, vari, limpio);
-    return (limpio ? prefijoF(a) : frTexto(a)) + (f1 === f2 ? "(" + f1 + ")²" : dosFactores(f1, f2, vari));
+    return (limpio ? prefijoF(a) : frFactor(a)) + (f1 === f2 ? "(" + f1 + ")²" : dosFactores(f1, f2, vari));
   }
   // el producto de dos factores lineales: con la raíz 0, el factor x va adelante y
   // sin paréntesis (x(x − 7), no (x − 7)(x))
@@ -7691,8 +7771,11 @@
       var ms = medirItsF(it.sup, tamSupF(tam), fuente), sube = supSubeF(tam);
       return { w: ms.w + tam * 0.08, ar: Math.max(lh / 2, sube + ms.ar), ab: Math.max(lh / 2, ms.ab - sube) };
     }
-    return { w: medir(it.t, tam, fuente), ar: lh / 2, ab: lh / 2 };
+    return { w: medirRz(it.t, tam, fuente), ar: lh / 2, ab: lh / 2 };
   }
+  // ancho de un texto con las raíces como las dibuja expandirRaices (√2 ocupa más
+  // que sus dos caracteres): así lo que sigue, un exponente o un paréntesis, no se encima
+  function medirRz(t, tam, fuente) { return typeof t === "string" && t.indexOf("√") >= 0 ? Math.max(medir(t, tam, fuente), medirL(t, tam, fuente)) : medir(t, tam, fuente); }
   // «(», «)», «[» o «]» dibujado entre top y bot, en una franja de ancho pw
   function trazoParenF(ch, x, top, bot, pw, c, agregar) {
     if (ch === "|") {
@@ -7726,7 +7809,7 @@
   function registrarAnclasF(it, x, mid, m, tam, fuente) {
     var poner = function (a, dx) { a.x = x + dx; a.top = mid - m.ar; a.bot = mid + m.ab; a.ok = true; };
     (ANCLAS_F.get(it) || []).forEach(function (a) {
-      poner(a, a.off === null || typeof it.t !== "string" ? (a.fin ? m.w : 0) : medir(it.t.slice(0, a.off), tam, fuente));
+      poner(a, a.off === null || typeof it.t !== "string" ? (a.fin ? m.w : 0) : medirRz(it.t.slice(0, a.off), tam, fuente));
     });
     // parentesis grande: la apertura en su borde izquierdo y el cierre en el derecho
     (it.origenParen || []).forEach(function (o) {
@@ -7741,7 +7824,7 @@
       (ANCLAS_F.get(o.src) || []).forEach(function (a) {
         var off = a.off === null ? (a.fin ? o.src.t.length : 0) : a.off;
         if (off < o.desde || off > o.desde + o.len) return;
-        poner(a, medir(it.t.slice(0, o.en + off - o.desde), tam, fuente));
+        poner(a, medirRz(it.t.slice(0, o.en + off - o.desde), tam, fuente));
       });
     });
   }
@@ -8622,7 +8705,7 @@
       notaF("Identificar a, b y c", TINTA)));
     L.push(LnF(X, "=", FrF(["−", TF("b", COLOR_B), " ± ", RzF([TF("b", COLOR_B), "² − 4·", TF("a", COLOR_A), "·", TF("c", COLOR_C)])],
       ["2·", TF("a", COLOR_A)]), notaF("Fórmula cuadrática", TINTA)));
-    L.push(LnF(X, "=", FrF(["−", TF(px(b), COLOR_B), " ± ", RzF([TF(px(b), COLOR_B), "² − 4·", TF(px(a), COLOR_A), "·",
+    L.push(LnF(X, "=", FrF(["−", TF(px(b), COLOR_B), " ± ", RzF([TF(b.x ? "(" + frTexto(b) + ")" : px(b), COLOR_B), "² − 4·", TF(px(a), COLOR_A), "·",
       TF(px(c), COLOR_C)])], ["2·", TF(px(a), COLOR_A)]), notaF(["Reemplazar a, b y c", "(cada uno en su color)"], TINTA)));
     L.push(LnF(X, "=", FrF([TF(frTexto(mb), COLOR_SUMA), " ± ", RzF([TF(frTexto(b2) + " − " + px(q4), COLOR_SUMA)])],
       TF(frTexto(den), COLOR_SUMA)), notaF("Resolver las operaciones", COLOR_SUMA)));
@@ -8634,23 +8717,31 @@
       L.push(LnF(null, null, TF(nom + " no se puede factorizar en ℝ", color)));
       return L;
     }
-    var rz = raizRacional(D), dTxt = D.d === 1 ? frTexto(D) : "(" + frTexto(D) + ")";
+    var rz = raizDeF(D, [a, b, c]), dTxt = D.d === 1 ? frCoef(D) : "(" + frTexto(D) + ")";
+    if (!rz) {
+      L.push(LnF(null, null, TF("√" + dTxt + " no se puede escribir sin una raíz adentro de otra", COLOR_MAL)));
+      [["₁", 1], ["₂", -1]].forEach(function (q) {
+        L.push(LnF(v + q[0], "≈", aproxF((-frValor(b) + q[1] * Math.sqrt(frValor(D))) / frValor(den))));
+      });
+      return L;
+    }
     if (rz.m === 1) {
       var s = rz.coef;
-      L.push(LnF(X, "=", FrF([frTexto(mb), " ± ", TF(frTexto(s), COLOR_PRODUCTO)], frTexto(den)),
-        notaF("√" + dTxt + " = " + frTexto(s), COLOR_PRODUCTO)));
+      L.push(LnF(X, "=", FrF([frTexto(mb), " ± ", TF(frFactor(s), COLOR_PRODUCTO)], frTexto(den)),
+        notaF(["√" + dTxt + " = " + frTexto(s)].concat(D.x && frEsSuma(s) ? ["porque (" + frTexto(s) + ")² = " + frTexto(D)] : []), COLOR_PRODUCTO)));
       R1 = { r: frDiv(frSuma(mb, s), den) }; R2 = { r: frDiv(frRes(mb, s), den) };
       // num/den = resultado (sin repetir la fraccion si ya es irreducible)
       var cociente = function (num, r) {
-        var mismo = num.d === 1 && den.d === 1 && den.n > 0 && r.n === num.n && r.d === den.n;
-        return [FrF(frTexto(num), frTexto(den))].concat(mismo ? [] : [" = "], mismo ? [] : itF(itemRac(r)));
+        var mismo = num.d === 1 && den.d === 1 && den.n > 0 && r.n === num.n && r.d === den.n ||
+          num.x && !den.x && den.d === 1 && den.n > 1 && frTexto(r) === frFactor(num) + "/" + den.n;
+        return [FrF(frTexto(num), frTexto(den))].concat(mismo ? [] : [" = "], mismo ? [] : itF(r.x ? itsRac(r) : itemRac(r)));
       };
       L[L.length - 1].llave = true;
       if (frCero(s)) {
         L.push(ramaF(v + "₁ = " + v + "₂", pintarS(itF(cociente(mb, R1.r)), COLOR_SUMA), notaF("Una sola raíz (doble)", COLOR_SUMA)));
       } else {
         [[v + "₁", " + ", R1, frSuma(mb, s)], [v + "₂", " − ", R2, frRes(mb, s)]].forEach(function (q, k) {
-          var der = pintarS(itF([FrF(frTexto(mb) + q[1] + frTexto(s), frTexto(den)), " = "].concat(cociente(q[3], q[2].r))), COLOR_SUMA);
+          var der = pintarS(itF([FrF(frTexto(mb) + q[1] + frFactor(s), frTexto(den)), " = "].concat(cociente(q[3], q[2].r))), COLOR_SUMA);
           L.push(ramaF(q[0], der, k ? null : notaF("Calcular las dos raíces", COLOR_SUMA)));
         });
       }
@@ -8674,7 +8765,7 @@
     var valorX = function (R) { return factorX(R, v, false).slice((v + " − ").length); };
     var fac = function (R) { return ["(" + v + " − ", TF(valorX(R), COLOR_PRODUCTO), ")"]; };
     var iguales = valorX(R1) === valorX(R2);
-    L.push(LnF(nom, "=", [TF(frTexto(a), COLOR_PRODUCTO)].concat(fac(R1), iguales ? ["²"] : fac(R2)),
+    L.push(LnF(nom, "=", [TF(frFactor(a), COLOR_PRODUCTO)].concat(fac(R1), iguales ? ["²"] : fac(R2)),
       notaF("Reemplazar a, " + v + "₁ y " + v + "₂", COLOR_PRODUCTO)));
     if (limpio !== crudo) L.push(LnF(nom, "=", limpio, notaF(frUno(a) || (a.n === -1 && a.d === 1)
       ? ["Simplificar: " + frTexto(a) + "(...) = " + (a.n < 0 ? "−" : "") + "(...)"] : "Resolver los signos", COLOR_SUMA)));
@@ -8712,16 +8803,16 @@
       var h2 = frMul(h, h);
       K = frRes(h2, C);
       var notaPot = notaF("Calcular la potencia: " + hs + " = " + frTexto(h2), COLOR_PRODUCTO);
-      if (!frCero(C)) L.push(LnF(null, "=", env([cuad, TF(" − " + frTexto(h2), COLOR_PRODUCTO), masC], true), notaPot));
+      if (!frCero(C)) L.push(LnF(null, "=", env([cuad, TF(" − " + frFactor(h2), COLOR_PRODUCTO), masC], true), notaPot));
       // con distinto denominador, primero se lleva a denominador comun
-      if (!frCero(C) && h2.d !== C.d && (h2.d !== 1 || C.d !== 1)) {
+      if (!frCero(C) && !h2.x && !C.x && h2.d !== C.d && (h2.d !== 1 || C.d !== 1)) {
         var dc = h2.d * C.d / mcdAbs(h2.d, C.d);
         var conDen = function (q) { return Math.abs(q.n) * (dc / q.d) + "/" + dc; };
         L.push(LnF(null, "=", env([cuad, " − ", TF(conDen(h2), COLOR_SUMA), (C.n < 0 ? " − " : " + "), TF(conDen(C), COLOR_SUMA)], true),
           notaF("Denominador común " + dc, COLOR_SUMA)));
       }
-      L.push(LnF(null, "=", env([cuad, frCero(K) ? "" : TF(conSignoF(frNeg(K), 0, v), frCero(C) ? COLOR_PRODUCTO : COLOR_SUMA)], true),
-        frCero(C) ? notaPot : notaF(C.n < 0 ? "Restar" : "Sumar", COLOR_SUMA)));
+      L.push(LnF(null, "=", env([cuad, frCero(K) ? "" : TF(K.x && K.n > 0 && frEsSuma(K) ? " − " + frFactor(K) : conSignoF(frNeg(K), 0, v), frCero(C) ? COLOR_PRODUCTO : COLOR_SUMA)], true),
+        frCero(C) ? notaPot : notaF(K.x && frEsSuma(K) ? "Agrupar los números" : C.n < 0 ? "Restar" : "Sumar", COLOR_SUMA)));
     } else {
       cuad = v + "²"; K = frNeg(C);
     }
@@ -8733,7 +8824,12 @@
       L.push(LnF(null, null, TF(nom + " no se puede factorizar en ℝ", color)));
       return L;
     } else {
-      var rz = raizRacional(K), vT = textoRaizF(rz), vS = cuadradoF(vT);
+      var rz = raizDeF(K, [a, b, c]);
+      if (!rz) {
+        L.push(LnF(null, null, TF("√" + frCoef(K) + " no se puede escribir sin una raíz adentro de otra: se deja hasta acá", COLOR_MAL)));
+        return L;
+      }
+      var vT = rz.m === 1 ? frFactor(rz.coef) : textoRaizF(rz), vS = cuadradoF(rz.m === 1 ? frTexto(rz.coef) : vT);
       var u = textoPoli([[fr(1), 1], [h, 0]], v), dif = "(" + u + " − " + vT + ")(" + u + " + " + vT + ")";
       var c0 = TF(cuad), c1 = TF(vS, COLOR_PRODUCTO);
       L.push(marcarF(LnF(null, "=", env([c0, " − ", c1], true), notaF("Escribir " + frTexto(K) + " como " + vS, COLOR_PRODUCTO)),
@@ -8745,6 +8841,7 @@
         final = pre + dosFactores(textoPoli([[fr(1), 1], [r1, 0]], v), textoPoli([[fr(1), 1], [r2, 0]], v), v);
         // con fracciones, primero el resultado sin simplificar (x − 18/12)
         var dd = h.d * rz.coef.d / mcdAbs(h.d, rz.coef.d);
+        if (h.x || rz.coef.x) dd = 1;
         if (dd !== 1) {
           var sinSimp = function (r) {
             var n = r.n * (dd / r.d);
@@ -8772,8 +8869,35 @@
   }
 
   // ------------------------------------------------------ descomposicion
+  // con raíces en los coeficientes: si se puede sacar una como factor común
+  // (√2x² − 5√2x + 6√2), se descompone lo que queda, que es racional
+  function descomposicionRaices(P, nom, color, op) {
+    var v = P.vari, cs = [P.a, P.b, P.c], L = [LnF(nom, "=", poliF(P.a, P.b, P.c, v))], k = null;
+    if (P.a.x && P.a.x.l.length === 1) {
+      var t = P.a.x.l[0];
+      k = frEx(new SumaC([terminoC(t.n < 0n ? -1n : 1n, 1n, t.e)]));
+    }
+    var q = k && cs.map(function (c) { return frDiv(c, k); });
+    if (!q || q.some(function (c) { return c.x; })) {
+      L.push(libreF(LnF(null, null, TF("Por descomposición se buscan p y q enteros: con estos coeficientes conviene otro método", color))));
+      return L;
+    }
+    var kT = frTexto(k), Q = poliF(q[0], q[1], q[2], v), nQ = /^Q\b/.test(nom) ? "R(" + v + ")" : "Q(" + v + ")";
+    llavesF(L[0], COLOR_PRODUCTO);
+    L.push(LnF(null, "=", sacadoF(kT, Q, COLOR_PRODUCTO), notaF("Sacar factor común " + kT, COLOR_PRODUCTO)));
+    var sub = metodoDescomposicion({ a: q[0], b: q[1], c: q[2], vari: v }, nQ, undefined, op), fin = sub[sub.length - 1];
+    sub[0].corte = true;
+    L = L.concat(sub);
+    if (fin.izq === nQ && fin.rel === "=") {
+      var l = LnF(nom, "=", [TF(kT + (/^\d/.test(String(fin.der[0] && fin.der[0].t || fin.der[0])) ? " · " : ""), COLOR_PRODUCTO)].concat(fin.der), notaF("Volver a multiplicar por " + kT, COLOR_PRODUCTO), color);
+      l.corte = true;
+      L.push(l);
+    }
+    return L;
+  }
   function metodoDescomposicion(P, nom, color, op) {
     var a = P.a, b = P.b, c = P.c, v = P.vari, L = [];
+    if (a.x || b.x || c.x) return descomposicionRaices(P, nom, color, op);
     var b2 = frMul(b, b), q4 = frMul(fr(4), frMul(a, c)), D = frRes(b2, q4), rz = D.n < 0 ? null : raizRacional(D);
     var sePuede = rz && rz.m === 1;
     L.push(LnF(nom, "=", poliF(a, b, c, v)));
@@ -8995,6 +9119,7 @@
   // monomio sin signo como items (las fracciones, con barra)
   function itemsMonoDiv(c, g, v) {
     var a = frAbs(c), p = g ? v + (g > 1 ? superindice(g) : "") : "";
+    if (a.x) return itF(itemRac(a)).concat(p ? [TF(p)] : []);
     if (a.d === 1) return [TF(g && a.n === 1 ? p : a.n + p)];
     return [FrF(String(a.n), String(a.d))].concat(p ? [TF(p)] : []);
   }
@@ -9004,6 +9129,7 @@
     for (var g = co.length - 1; g >= 0; g--) {
       if (frCero(co[g])) continue;
       if (co[g].x && !g && !its.length) return itsRac(co[g]); // 1 − √2
+      if (co[g].x && !g && frEsSuma(co[g])) { its = its.concat(raicesItsC([TF(frSumado(co[g]))])); continue; }
       its.push(TF(co[g].n < 0 ? (its.length ? " − " : "−") : its.length ? " + " : ""));
       if (co[g].x) {
         var ax = frAbs(co[g]);
@@ -9029,8 +9155,9 @@
   function textoPoliDiv(co, v) {
     var t = "";
     for (var g = co.length - 1; g >= 0; g--) if (!frCero(co[g])) {
-      var a = frAbs(co[g]), p = g ? v + (g > 1 ? superindice(g) : "") : "", s = g && frUno(a) ? "" : g ? frFactor(a) : frTexto(a);
-      t += (co[g].n < 0 ? (t ? " − " : "−") : t ? " + " : "") + (g && a.d > 1 ? "(" + s + ")" : s) + p;
+      var a = frAbs(co[g]), p = g ? v + (g > 1 ? superindice(g) : "") : "", s = g && frUno(a) ? "" : g ? frCoef(a) : frTexto(a);
+      if (!g && a.x) { t += t ? frSumado(co[g]) : frTexto(co[g]); continue; }
+      t += (co[g].n < 0 ? (t ? " − " : "−") : t ? " + " : "") + s + p;
     }
     return t || "0";
   }
@@ -9044,7 +9171,7 @@
       // sin los paréntesis que encierran todo
       if (dentro && dentro[1].split("").every(function (c) { prof += c === "(" ? 1 : c === ")" ? -1 : 0; return prof >= 0; })) txt = dentro[1].trim();
       var ts = leerLineal(txt, v, GRADO_DIV).filter(function (m) { return !frCero(m.c); });
-      var conPar = /[(\[{·×]/.test(txt.replace(/\(\s*\d+\s*\/\s*\d+\s*\)/g, ""));
+      var conPar = /[(\[{·×]/.test(txt.replace(/√(\[\d+\])?(\([^()]*\))?/g, "").replace(/\(\s*\d*\s*\/\s*\d+\s*\)/g, ""));
       // estable: los semejantes quedan juntos, en el orden escrito
       var ord = ts.map(function (m, i) { return { m: m, i: i }; })
         .sort(function (a, b) { return b.m.x - a.m.x || a.i - b.i; }).map(function (o) { return o.m; });
@@ -9186,6 +9313,7 @@
       if (!c || frCero(c)) return;
       var its = pintarDiv([TF(c.n < 0 ? (hayTermino ? " − " : "−") : hayTermino ? " + " : "")]
         .concat(itemsMonoDiv(c, g, v)), fila.color);
+      if (!g && c.x && frEsSuma(c)) its = pintarC(raicesItsC([TF(hayTermino ? frSumado(c) : frTexto(c))]), fila.color);
       dibujarItsF(its, xc + pad + anchoParcial, mids[1], fila.color, tam, fuente, enPaso(i + 1));
       hayTermino = true;
       var parcial = E.Q.map(function (cc, gg) { return gg >= g ? cc : fr(0); });
@@ -17168,6 +17296,12 @@
   var SUP_IND = { "⁰": "0", "¹": "1", "²": "2", "³": "3", "⁴": "4", "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9",
     "ⁿ": "n", "⁺": "+", "⁻": "-", "⁽": "(", "⁾": ")", "ᵏ": "k" };
   function errInd(m) { throw { msjInd: m }; }
+  // copia de un árbol (los números con raíces se comparten: no cambian)
+  function copiarInd(n) {
+    var c = {};
+    for (var q in n) c[q] = q === "a" || q === "b" ? copiarInd(n[q]) : n[q];
+    return c;
+  }
   function numInd(v, color) { return { k: "num", v: v, color: color }; }
   function varInd(nom, color) { return { k: "var", nom: nom, color: color }; }
   function opInd(k, a, b) { return { k: k, a: a, b: b }; }
@@ -17182,9 +17316,10 @@
     t = t.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹ⁿ⁺⁻⁽⁾ᵏ]+/g, function (s) {
       return "^(" + s.split("").map(function (c) { return SUP_IND[c]; }).join("") + ")";
     });
+    t = raicesM(t);
     t = t.replace(/[−–—]/g, "-").replace(/[·×∙⋅]/g, "*").replace(/÷/g, "/").replace(/\*\*/g, "^")
       .replace(/[\[{]/g, "(").replace(/[\]}]/g, ")");
-    var toks = [], m, re = /\s*(?:(\d+[.,]\d+)|(\d+)|([A-Za-zα-ωΑ-Ω]+)|([-+*/^()!]))/y, pos = 0;
+    var toks = [], m, re = /\s*(?:(\d+[.,]\d+)|(\d+)|([A-Za-zα-ωΑ-Ω]+)|([-+*/^()!√∛∜]))/y, pos = 0;
     t = t.trim();
     while (pos < t.length) {
       re.lastIndex = pos;
@@ -17213,7 +17348,7 @@
       var a = unario();
       for (;;) {
         if (es("*") || es("/")) { var o = toks[i++].k; a = opInd(o, a, unario()); }
-        else if (es("num") || es("var") || es("(")) a = opInd("*", a, unario());
+        else if (es("num") || es("var") || es("(") || INDICE_M[ver() && ver().k]) a = opInd("*", a, unario());
         else return a;
       }
     }
@@ -17238,6 +17373,11 @@
       i++;
       if (x.k === "num") return numInd(fr(x.v));
       if (x.k === "var") return varInd("n");
+      if (INDICE_M[x.k]) {
+        var ra = atomo();
+        if (tieneVarInd(ra)) errInd("Adentro de una raíz van solo números (√2)");
+        return numInd(raizFr(valInd(ra), INDICE_M[x.k]));
+      }
       if (x.k === "(") {
         var a = expr();
         if (!es(")")) errInd("Falta cerrar un paréntesis");
@@ -17259,7 +17399,7 @@
   // reemplaza la variable por `por` (un arbol); marca las potencias cuyo
   // exponente tenia la variable (en los primeros terminos quedan sin calcular)
   function sustInd(n, por) {
-    if (n.k === "var") { var c = copiar(por); c.sust = true; return c; }
+    if (n.k === "var") { var c = copiarInd(por); c.sust = true; return c; }
     var r = {};
     for (var q in n) r[q] = n[q];
     if (n.k === "^" && tieneVarInd(n.b)) r.expVar = true;
@@ -17303,6 +17443,7 @@
 
   // ------------------------------------------------ escribir (como items)
   function precInd(n) {
+    if (n.k === "num" && n.v.x) { var tn = frTexto(n.v); return tn[0] === "(" || !/ /.test(tn) && /\//.test(tn) ? 3 : / /.test(tn) ? 1 : n.v.n < 0 ? 1.5 : 4; }
     if (n.k === "num") return n.v.n < 0 ? 1.5 : n.v.d !== 1 ? 3 : 9;
     return { "var": 9, "+": 1, "-": 1, neg: 1.5, "*": 2, "/": 3, "^": 4, "!": 5 }[n.k];
   }
@@ -17338,6 +17479,10 @@
   function escribirNodoInd(n) {
     switch (n.k) {
       case "num":
+        if (n.v.x) {
+          var fx = /^(−?)(.+)\/(\d+)$/.exec(frTexto(n.v));
+          return !fx ? [TF(frTexto(n.v))] : (fx[1] ? [TF("−")] : []).concat([FrF(fx[2].replace(/^\((.*)\)$/, "$1"), fx[3])]);
+        }
         var a = Math.abs(n.v.n);
         if (n.v.d === 1) return [TF((n.v.n < 0 ? "−" : "") + a)];
         return (n.v.n < 0 ? [TF("−")] : []).concat([FrF(String(a), String(n.v.d))]);
@@ -17351,7 +17496,7 @@
       case "*":
         var I = entreParInd(n.a, precInd(n.a) < 1.5), D = entreParInd(n.b, precInd(n.b) < 2);
         var pD = primerTexto(D), uI = ultimoTexto(I);
-        var punto = /^[0-9−]/.test(pD) || (/[A-Za-z]$/.test(uI) && /^[A-Za-z]/.test(pD));
+        var punto = /^[0-9−√]/.test(pD) || (/[A-Za-z]$/.test(uI) && /^[A-Za-z]/.test(pD));
         return I.concat(punto ? [TF("·")] : [], D);
       case "/": return [FrF(escribirInd(n.a, true), escribirInd(n.b, true))];
       case "^": return entreParInd(n.a, precInd(n.a) < 9).concat([SupF(apretarInd(escribirInd(n.b, true)))]);
@@ -17369,7 +17514,7 @@
     if (n.b) r.b = terminoInd(n.b, potencias);
     delete r.color;
     var hijosNum = (!r.a || r.a.k === "num") && (!r.b || r.b.k === "num");
-    if (potencias && r.k === "^" && r.expVar && hijosNum && r.a.v.d === 1 && Math.abs(r.a.v.n) >= 2 &&
+    if (potencias && r.k === "^" && r.expVar && hijosNum && r.a.v.d === 1 && (r.a.v.x || Math.abs(r.a.v.n) >= 2) &&
         r.b.v.d === 1 && r.b.v.n >= 2) {
       r.a = numInd(r.a.v); r.b = numInd(r.b.v);
       return r;
@@ -17395,7 +17540,7 @@
   }
   // resuelve las operaciones listas de prioridad p (el resultado, en color)
   function reducirInd(n, p, hechas) {
-    if (esValorInd(n)) { var c = copiar(n); delete c.color; return c; }
+    if (esValorInd(n)) { var c = copiarInd(n); delete c.color; return c; }
     if ((!n.a || esValorInd(n.a)) && (!n.b || esValorInd(n.b)) && PRIO_IND[n.k] === p) {
       hechas.push(n.k);
       return numInd(valInd(n), p === 1 ? COLOR_SUMA : COLOR_PRODUCTO);
@@ -17463,7 +17608,7 @@
   function textoPlanoInd(n) { return planoItsInd(escribirInd(n)); }
   // cada parte lineal en k se escribe simplificada: (k + 1) − 1 = k, 2(k + 1) − 1 = 2k + 1
   function simplificarInd(n, nom) {
-    if (n.k === "num" || n.k === "var") { var c = copiar(n); delete c.color; delete c.sust; return c; }
+    if (n.k === "num" || n.k === "var") { var c = copiarInd(n); delete c.color; delete c.sust; return c; }
     // solo sumas y restas (2(k + 1) − 1 = 2k + 1); 1/2(k + 1) queda asi
     var p = n.k === "+" || n.k === "-" || n.sust ? poliInd(n) : null;
     if (p && gradoInd(p) <= 1) {
@@ -17526,7 +17671,7 @@
       case "neg": return "−" + par(n.a, precInd(n.a) < 2);
       case "*":
         var I = par(n.a, precInd(n.a) < 1.5), D = par(n.b, precInd(n.b) < 2);
-        var punto = /^[0-9−]/.test(D) || /\//.test(I) || (/[A-Za-z]$/.test(I) && /^[A-Za-z]/.test(D));
+        var punto = /^[0-9−√]/.test(D) || /\//.test(I) || (/[A-Za-z]$/.test(I) && /^[A-Za-z]/.test(D));
         return I + (punto ? "·" : "") + D;
       case "/": return par(n.a, precInd(n.a) < 2) + "/" + par(n.b, precInd(n.b) < 4);
       case "^":
@@ -17629,7 +17774,7 @@
     return c;
   }
   function limpioInd(n) {
-    var c = copiar(n);
+    var c = copiarInd(n);
     (function f(x) { delete x.color; delete x.sust; delete x.marco; delete x.marcoSig; if (x.a) f(x.a); if (x.b) f(x.b); })(c);
     return c;
   }
@@ -17767,6 +17912,9 @@
   // p(k)·b^(k+m) (s = 1) o p(k)/b^(k+m) (s = −1), con b natural o b = −1 (solo
   // arriba) y p un polinomio en k: cp son sus coeficientes y cn como esta escrito
   // (k(k + 1)/2 queda asi, no se desarrolla); null si el termino no tiene esa forma
+  // las potencias se agrupan por el valor de su base; de √2, 1,41…, acá está el exacto
+  var BASES_IND = {};
+  function baseInd(b) { return Number.isInteger(b) ? fr(b) : BASES_IND[b]; }
   function esPotVarInd(n) { return n.k === "^" && tieneVarInd(n.b); }
   function terminoExpInd(t) {
     var c = fr(1), x = t, s = 1, cn = null;
@@ -17793,7 +17941,8 @@
     }
     if (x.k !== "^" || x.a.k !== "num" || x.a.v.d !== 1) return null;
     var b = x.a.v.n;
-    if (!(b >= 2 || (b === -1 && s > 0))) return null;
+    if (x.a.v.x) { if (b < 1) return null; BASES_IND[b] = x.a.v; }
+    if (!(b >= 2 || x.a.v.x || (b === -1 && s > 0))) return null;
     var p = poliInd(x.b);
     if (!p || gradoInd(p) !== 1 || !frUno(p[1]) || p[0].d !== 1) return null;
     return { cp: (cn ? poliInd(cn) : [fr(1)]).map(function (q) { return frMul(q, c); }),
@@ -17813,6 +17962,14 @@
   function porP(p, q) { return p.map(function (c) { return frMul(c, q); }); }
   // cuantas veces divide b a todos los coeficientes (enteros)
   function bEnP(cp, b) {
+    if (!Number.isInteger(b)) {
+      // √2 = (√2)¹, 2 = (√2)²: la menor potencia que deja coeficientes enteros
+      for (var e = 1, q = baseInd(b); e <= 6; e++, q = frMul(q, baseInd(b))) {
+        if (cp.some(function (c) { return c.n; }) && cp.every(function (c) { var z = frDiv(c, q); return !z.x && z.d === 1; })) return e;
+      }
+      return 0;
+    }
+    if (cp.some(function (c) { return c.x; })) return 0;
     if (b < 2 || cp.some(function (c) { return c.d !== 1; })) return 0;
     var nz = cp.filter(function (c) { return c.n; });
     if (!nz.length) return 0;
@@ -17822,7 +17979,7 @@
   }
   // el polinomio como nodo, con el signo afuera si empieza negativo: −(k + 3)
   function cnDePInd(cp) { return negP(cp) ? negarInd(polyNodoInd(cp.map(frNeg), "k")) : polyNodoInd(cp, "k"); }
-  function potEnteraInd(b, j) { var r = fr(1); for (var i = 0; i < j; i++) r = frMul(r, fr(b)); return r; }
+  function potEnteraInd(b, j) { var r = fr(1); for (var i = 0; i < j; i++) r = frMul(r, baseInd(b)); return r; }
   // una suma va entre parentesis dentro de otra suma: 2ᵏ((k − 1) + (k + 1))
   function entreParSumaInd(n) {
     if (n.k !== "+" && n.k !== "-") return n;
@@ -17848,7 +18005,7 @@
     });
     if (ts.some(function (t) { return t.malo; })) return null;
     var pasos = [];
-    var potN = function (b, m) { return opInd("^", numInd(fr(b)), linealInd([fr(m), fr(1)], "k")); };
+    var potN = function (b, m) { return opInd("^", numInd(baseInd(b)), linealInd([fr(m), fr(1)], "k")); };
     // coeficiente·potencia (con (−1)ᵏ, la potencia primero) o coeficiente/potencia;
     // el signo afuera, asi se escribe restando
     var conCoef = function (cn, x, s, b) {
@@ -17916,7 +18073,7 @@
             t.nodo = pintInd(conCoef(impar ? escalarInd(fr(-1), t.cn) : t.cn, potN(b, m0), 1, b), COLOR_PRODUCTO);
             return "Escribir " + linInd(potN(b, t.m)) + " = " + (impar ? "−" : "") + linInd(potN(b, m0));
           }
-          var bd = d === 1 ? numInd(fr(b)) : opInd("^", numInd(fr(b)), numInd(fr(d)));
+          var bd = d === 1 ? numInd(baseInd(b)) : opInd("^", numInd(baseInd(b)), numInd(fr(d)));
           var x = opInd("*", bd, potN(b, m0));
           t.nodo = pintInd(conCoef(t.cn, x, 1, b), COLOR_PRODUCTO);
           return "Escribir " + linInd(potN(b, t.m)) + " = " + linInd(x);
@@ -17989,7 +18146,7 @@
     });
     var fs = items.filter(function (it) { return it.den; });
     if (items.some(function (it) { return it.malo; }) || fs.length < 2) return null;
-    if (fs.some(function (it) { return it.den.c.d !== 1 || !it.den.c.n; })) return null;
+    if (fs.some(function (it) { return it.den.c.x || it.den.c.d !== 1 || !it.den.c.n; })) return null;
     // comun denominador: el mcm de las constantes y cada factor con su mayor exponente
     var Dc = fr(fs.reduce(function (m, it) { var a = Math.abs(it.den.c.n); return m * a / mcdAbs(m, a); }, 1));
     var Dfs = [];
@@ -18000,7 +18157,7 @@
       });
     });
     var Dn = productoInd(Dc, Dfs);
-    var potN = function (b, m) { return opInd("^", numInd(fr(b)), linealInd([fr(m), fr(1)], "k")); };
+    var potN = function (b, m) { return opInd("^", numInd(baseInd(b)), linealInd([fr(m), fr(1)], "k")); };
     // numerador sobre el comun denominador: coeficiente·potencia·(lo que falta)
     var numer = function (it) {
       var mult = juntarFsInd(Dfs, it.den.fs, -1), cn = escalarInd(frDiv(Dc, it.den.c), it.cn);
@@ -18128,7 +18285,7 @@
   function fraccionesInd(A, ak1, B, paso) {
     var Q = factoresInd(A.den), num2 = ak1.k === "/" ? ak1.a : ak1;
     var Q2 = ak1.k === "/" ? factoresInd(ak1.b) : { c: fr(1), fs: [] };
-    if (Q.c.d !== 1 || Q2.c.d !== 1 || !Q.c.n || !Q2.c.n) return false;
+    if (Q.c.x || Q2.c.x || Q.c.d !== 1 || Q2.c.d !== 1 || !Q.c.n || !Q2.c.n) return false;
     var a = Math.abs(Q.c.n), b = Math.abs(Q2.c.n), Dc = fr(a * b / mcdAbs(a, b));
     var Dfs = Q.fs.map(function (f) { return { n: f.n, e: f.e, key: f.key }; });
     Q2.fs.forEach(function (f) {
@@ -18172,7 +18329,7 @@
     return r;
   }
   function sinColorInd(n) {
-    var c = copiar(n);
+    var c = copiarInd(n);
     (function f(x) { delete x.color; delete x.marco; delete x.marcoSig; if (x.a) f(x.a); if (x.b) f(x.b); })(c);
     return c;
   }
@@ -18276,7 +18433,7 @@
       for (var d = 1; d * d <= m; d++) if (m % d === 0) { l.push(d); if (d * d !== m) l.push(m / d); }
       return l;
     };
-    for (var vuelta = 0; vuelta < 8 && gradoInd(q) >= 1; vuelta++) {
+    for (var vuelta = 0; vuelta < 8 && gradoInd(q) >= 1 && !q.some(function (x) { return x.x; }); vuelta++) {
       // coeficientes enteros
       var den = q.reduce(function (m, x) { return m * x.d / mcdAbs(m, x.d); }, 1);
       var z = q.map(function (x) { return x.n * (den / x.d); });
@@ -18362,6 +18519,8 @@
     partes.forEach(function (q) { num = sumaP(num, q.frac ? q.p : mul(q.p, pDen)); });
     return { num: num, den: den };
   }
+  function enteroInd(v) { return !v.x && v.d === 1; }
+  function tieneRaizInd(n) { return n.k === "num" && !!n.v.x || !!n.a && tieneRaizInd(n.a) || !!n.b && tieneRaizInd(n.b); }
   function multInd(lst) {
     var r = null;
     lst.forEach(function (x) { if (x && !(x.k === "num" && frUno(x.v))) r = r ? opInd("*", r, x) : x; });
@@ -18399,11 +18558,11 @@
       return abajo.k === "num" && frUno(abajo.v) ? arriba : opInd("/", arriba, abajo);
     };
     if (D && (G.length || fD.c.n !== 1 || fN.c.d !== 1)) {
-      paso(pintInd(armar(fr(c.n), fsN, fr(c.d), fsD), COLOR_PRODUCTO),
+      paso(pintInd(armar(c.x ? c : fr(c.n), fsN, fr(c.d), fsD), COLOR_PRODUCTO),
         [G.length ? "Simplificar " + linInd(productoInd(fr(1), G)) : "Simplificar"], COLOR_PRODUCTO);
     }
     // juntar: k!·(k + 1) = (k + 1)! y bᵏ·b = bᵏ⁺¹ (primero se ordenan los factores)
-    var cn = fr(c.n), orden = [], notas = [], nuevos = [], usados = {}, juntar = false;
+    var cn = c.x ? c : fr(c.n), orden = [], notas = [], nuevos = [], usados = {}, juntar = false;
     fsN.forEach(function (f) {
       if (usados[f.key]) return;
       if (f.e === 1 && f.n.k === "!") {
@@ -18418,14 +18577,14 @@
           return;
         }
       }
-      if (f.e === 1 && f.n.k === "^" && f.n.a.k === "num" && f.n.a.v.d === 1 && f.n.a.v.n >= 2 && cn.n % f.n.a.v.n === 0) {
-        var b = f.n.a.v.n, pE = poliInd(f.n.b);
+      if (f.e === 1 && f.n.k === "^" && f.n.a.k === "num" && f.n.a.v.d === 1 && (f.n.a.v.x ? enteroInd(frDiv(cn, f.n.a.v)) : !cn.x && f.n.a.v.n >= 2 && cn.n % f.n.a.v.n === 0)) {
+        var b = f.n.a.v, pE = poliInd(f.n.b);
         var E = pE && gradoInd(pE) <= 1 ? linealInd(sumaP(pE, [fr(1)]), "k") : opInd("+", f.n.b, numInd(fr(1)));
-        cn = fr(cn.n / b); juntar = true;
-        orden.push(f.n, numInd(fr(b)));
+        cn = frDiv(cn, b); juntar = true;
+        orden.push(f.n, numInd(b));
         var np = opInd("^", f.n.a, E);
         nuevos.push(pintInd(np, COLOR_PRODUCTO));
-        notas.push("Producto de potencias", "de igual base: " + linInd(opInd("*", f.n, numInd(fr(b)))) + " = " + linInd(np));
+        notas.push("Producto de potencias", "de igual base: " + linInd(opInd("*", f.n, numInd(b))) + " = " + linInd(np));
         return;
       }
       var x = f.e === 1 ? f.n : opInd("^", f.n, numInd(fr(f.e)));
@@ -19030,6 +19189,8 @@
     var A = leerInd(D.izq, "el miembro izquierdo"), B = leerInd(D.der, "el miembro derecho");
     if (A.error) return { error: A.error };
     if (B.error) return { error: B.error };
+    if (tieneRaizInd(A.arbol)) return { error: "Con raíces se demuestran sumas y productorias, no desigualdades" };
+    if (tieneRaizInd(B.arbol)) return { error: "Con raíces se demuestran sumas y productorias, no desigualdades" };
     var f = A.arbol, g = B.arbol, rel = D.rel, lf = ladoInd(f), lg = ladoInd(g);
     // el lado que crece mas va a la izquierda
     var crece = function (l) { return !l ? 0 : l.tipo === "pot" ? l.rango + Math.pow(l.t.b, l.t.al) / 1e6 : l.rango; };
@@ -19210,8 +19371,8 @@
       L.push(LnF(escribirInd(difN), relc, [TF("0")], notaF(h.length > 1 ? (v > 0 ? "Como " + v + " > 0" : "Es mayor o igual que 0")
         : "Es " + (v > 0 ? "positivo" : "cero"), TINTA)));
       var gIts = entreParInd(gK1n, precInd(gK1n) <= 1.5);
-      L.push(LnF(escribirInd(A).concat(tachS([TF(" − ")].concat(gIts)), tachS([TF(" + ", COLOR_SUMA)].concat(gIts.map(function (x) { var c = copiar(x); c.color = COLOR_SUMA; return c; })))),
-        relc, [TF("0 "), TF("+ ", COLOR_SUMA)].concat(escribirInd(gK1n, true).map(function (x) { var c = copiar(x); c.color = COLOR_SUMA; return c; })),
+      L.push(LnF(escribirInd(A).concat(tachS([TF(" − ")].concat(gIts)), tachS([TF(" + ", COLOR_SUMA)].concat(gIts.map(function (x) { var c = copiarInd(x); c.color = COLOR_SUMA; return c; })))),
+        relc, [TF("0 "), TF("+ ", COLOR_SUMA)].concat(escribirInd(gK1n, true).map(function (x) { var c = copiarInd(x); c.color = COLOR_SUMA; return c; })),
         notaF("Sumar " + linInd(gK1n) + " en ambos miembros", COLOR_SUMA)));
       L.push(LnF(escribirInd(A), relc, escribirInd(gK1n, true), notaF("Simplificar", TINTA)));
     } else {
@@ -19263,6 +19424,7 @@
     if (D) {
       var F = leerInd(D.expr, "la expresión");
       if (F.error) return { error: F.error };
+      if (tieneRaizInd(F.arbol)) return { error: "La divisibilidad es entre enteros: la expresión no puede tener raíces" };
       if (D.d < 2) return { error: "El divisor tiene que ser 2 o más", enSuma: !/divisible|m[uú]ltiplo|div|[|∣]/i.test(fila.texto || "") };
       try {
         for (var xd = 1; xd <= 6; xd++) {
@@ -19371,7 +19533,7 @@
     marcarF(lTe, m0.de, mk.a, ["Aplicar hipótesis de inducción"], COLOR_HI);
     L.push(lTe);
     // los k primeros terminos pasan a ser S(k); lo lineal en k, simplificado
-    var SkHi = copiar(Sk);
+    var SkHi = copiarInd(Sk);
     SkHi.color = COLOR_HI;
     // el miembro derecho queda como se escribio al reemplazar n = k + 1 (no se toca);
     // la version simplificada solo guia los pasos del izquierdo
@@ -19459,22 +19621,40 @@
     return { n: n / g, d: d / g };
   }
   var R0S = rq(0), R1S = rq(1);
-  function rSu(a, b) { return rq(a.n * b.d + b.n * a.d, a.d * b.d); }
-  function rRe(a, b) { return rq(a.n * b.d - b.n * a.d, a.d * b.d); }
-  function rPo(a, b) { return rq(a.n * b.n, a.d * b.d); }
-  function rDi(a, b) { return rq(a.n * b.d, a.d * b.n); }
-  function rNe(a) { return { n: -a.n, d: a.d }; }
+  // con raíces, { n: ±1n (el signo), d: 1n, x: el valor exacto (SumaC) }: las cuentas van con x
+  function rEx(v) {
+    if (v === null) errSuc("No se puede seguir en forma exacta: las raíces quedan demasiado largas");
+    if (v instanceof RaizC) errSuc("No se puede seguir en forma exacta: queda una raíz adentro de otra");
+    if (!(v instanceof SumaC)) return rq(v);
+    return v.l.length === 1 && !v.l[0].k ? rq(v.l[0].n, v.l[0].d) : { n: v < 0 ? -1n : 1n, d: 1n, x: v };
+  }
+  function exS(a) { return a.x || racionalC(a.n, a.d); }
+  function rSu(a, b) { if (a.x || b.x) return rEx(sumaExC(exS(a), exS(b))); return rq(a.n * b.d + b.n * a.d, a.d * b.d); }
+  function rRe(a, b) { if (a.x || b.x) return rSu(a, rNe(b)); return rq(a.n * b.d - b.n * a.d, a.d * b.d); }
+  function rPo(a, b) { if (a.x || b.x) return rEx(porExC(exS(a), exS(b))); return rq(a.n * b.n, a.d * b.d); }
+  function rDi(a, b) { if (a.x || b.x) return rEx(porExC(exS(a), invExC(exS(b)))); return rq(a.n * b.d, a.d * b.n); }
+  function rNe(a) { return a.x ? rEx(porExC(-1, a.x)) : { n: -a.n, d: a.d }; }
   function rAb(a) { return a.n < 0n ? rNe(a) : a; }
   function rSg(a) { return a.n > 0n ? 1 : a.n < 0n ? -1 : 0; }
   function rCm(a, b) { return rSg(rRe(a, b)); }
-  function rEq(a, b) { return a.n === b.n && a.d === b.d; }
-  function rPot(a, k) { return k >= 0 ? rq(a.n ** BigInt(k), a.d ** BigInt(k)) : rPot(rDi(R1S, a), -k); }
+  function rEq(a, b) { if (a.x || b.x) return !!a.x && !!b.x && rCm(a, b) === 0; return a.n === b.n && a.d === b.d; }
+  // 1 + √2: con exponentes grandes ya no se puede saber el signo con seguridad
+  var MAX_POT_SUMA_SUC = 60;
+  function rPot(a, k) {
+    if (a.x) {
+      if (a.x.l.length > 1 && Math.abs(k) > MAX_POT_SUMA_SUC) errSuc("Con una razón como " + txR(a) + " se llega hasta el exponente " + MAX_POT_SUMA_SUC);
+      return rEx(potExC(a.x, k, 1));
+    }
+    return k >= 0 ? rq(a.n ** BigInt(k), a.d ** BigInt(k)) : rPot(rDi(R1S, a), -k);
+  }
+  // un número con raíz que se escribe como suma (1 + √2): entre paréntesis si es un factor
+  function sumaRaizS(a) { return !!a.x && / /.test(textoExC(a.x)) && !/^\(/.test(textoExC(a.x)); }
   function log10B(b) {
     var s = (b < 0n ? -b : b).toString();
     return s.length <= 15 ? Math.log10(Number(s)) : Math.log10(Number(s.slice(0, 15))) + s.length - 15;
   }
-  function logR(a) { return log10B(a.n) - log10B(a.d); } // a > 0
-  function flR(a) { return a.n === 0n ? 0 : rSg(a) * Math.pow(10, logR(rAb(a))); }
+  function logR(a) { return a.x ? Math.log10(+a.x) : log10B(a.n) - log10B(a.d); } // a > 0
+  function flR(a) { return a.x ? +a.x : a.n === 0n ? 0 : rSg(a) * Math.pow(10, logR(rAb(a))); }
   // raiz m-esima exacta de un natural, o null
   function raizNatB(n, m) {
     if (n < 2n) return n;
@@ -19493,6 +19673,10 @@
     return rq(BigInt(m[1] + f), 10n ** BigInt(f.length));
   }
   function leerNumSuc(s) {
+    if (/[√∛∜]/.test(raicesM(s))) {
+      var fx = frDeTextoM(String(s).replace(/\d{1,3}(?:\.\d{3})+(?!\d)/g, function (m) { return m.replace(/\./g, ""); }));
+      return fx && (fx.x ? rEx(fx.x) : rq(fx.n, fx.d));
+    }
     var t = String(s).replace(/[−–]/g, "-").replace(/\s+/g, "").replace(/^\((.*)\)$/, "$1"), neg = false;
     if (t[0] === "-") { neg = true; t = t.slice(1); } else if (t[0] === "+") t = t.slice(1);
     var p = t.split("/");
@@ -19506,6 +19690,7 @@
   // ---- como se escriben los numeros
   // decimal si es finito y corto (0,5; 1,25), entero con puntos de miles, o null
   function decimalR(a) {
+    if (a.x) return null;
     var neg = a.n < 0n, n = neg ? -a.n : a.n;
     if (a.d === 1n) return (neg ? "−" : "") + miles(n);
     for (var k = 1; k <= 4; k++) {
@@ -19518,8 +19703,15 @@
     return null;
   }
   // para las notas (texto plano)
-  function txR(a) { return decimalR(a) || (a.n < 0n ? "−" : "") + miles(a.n < 0n ? -a.n : a.n) + "/" + miles(a.d); }
+  function txR(a) { return a.x ? textoExC(a.x) : decimalR(a) || (a.n < 0n ? "−" : "") + miles(a.n < 0n ? -a.n : a.n) + "/" + miles(a.d); }
   function itR(a, color) {
+    if (a.x) {
+      var tx = textoExC(a.x), fx = /^(−?)(.+)\/(\d+)$/.exec(tx);
+      if (!fx) return [TF(tx, color)];
+      var fr1 = FrF([TF(fx[2].replace(/^\((.*)\)$/, "$1"), color)], [TF(fx[3], color)]);
+      if (color) fr1.color = color;
+      return fx[1] ? [TF("−", color), fr1] : [fr1];
+    }
     var t = decimalR(a);
     if (t) return [TF(t, color)];
     var f = FrF(miles(a.n < 0n ? -a.n : a.n), miles(a.d));
@@ -19527,13 +19719,15 @@
     return a.n < 0n ? [TF("−", color), f] : [f];
   }
   // entre parentesis si es negativo (despues de una operacion)
-  function itRp(a, color) { return a.n < 0n ? [TF("(", color)].concat(itR(a, color), [TF(")", color)]) : itR(a, color); }
+  function itRp(a, color) { return a.n < 0n || sumaRaizS(a) ? [TF("(", color)].concat(itR(a, color), [TF(")", color)]) : itR(a, color); }
+  // primer factor de un producto: (1 + √2) · r
+  function itRf(a, color) { return sumaRaizS(a) ? itRp(a, color) : itR(a, color); }
   // como base de una potencia: tambien las fracciones van entre parentesis
   function itRb(a, color) { return a.n < 0n || !decimalR(a) ? [TF("(", color)].concat(itR(a, color), [TF(")", color)]) : itR(a, color); }
   // « + 3» o « − 3» (el signo en negro y el numero en su color)
-  function sumaIts(a, color) { return [TF(a.n < 0n ? " − " : " + ")].concat(itR(rAb(a), color)); }
+  function sumaIts(a, color) { return [TF(a.n < 0n ? " − " : " + ")].concat(itRf(rAb(a), color)); }
   // lo que se suma o resta en los dos miembros: el signo tambien en el color del paso
-  function sumaOp(a, color) { return [TF(a.n < 0n ? " − " : " + ", color)].concat(itR(rAb(a), color)); }
+  function sumaOp(a, color) { return [TF(a.n < 0n ? " − " : " + ", color)].concat(itRf(rAb(a), color)); }
   function aprox(x) {
     var s = Math.abs(x).toFixed(4).replace(/\.?0+$/, ""), p = s.split(".");
     return (x < 0 && s !== "0" ? "−" : "") + miles(p[0]) + (p[1] ? "," + p[1] : "");
@@ -19565,7 +19759,7 @@
     if (c1.n !== 0n) {
       var ab = rAb(c1);
       if (c1.n < 0n) its.push(TF("−"));
-      if (!rEq(ab, R1S)) its = its.concat(itR(ab));
+      if (!rEq(ab, R1S)) its = its.concat(itRf(ab));
       its.push(TF("n"));
     }
     if (c0.n !== 0n || !its.length) its = its.length ? its.concat(sumaIts(c0)) : itR(c0);
@@ -19579,7 +19773,7 @@
       var ab = rAb(t[0]);
       if (its.length) its.push(TF(t[0].n < 0n ? " − " : " + "));
       else if (t[0].n < 0n) its.push(TF("−"));
-      if (!rEq(ab, R1S) || !t[1]) its = its.concat(itR(ab));
+      if (!rEq(ab, R1S) || !t[1]) its = its.concat(itRf(ab));
       if (t[1]) its.push(TF(t[1]));
     });
     return its.length ? its : [TF("0")];
@@ -19596,7 +19790,7 @@
   // partes separadas por «;» o por una coma seguida de una letra (las comas
   // decimales, como en 0,5, no parten)
   function partirSuc(t) {
-    return String(t || "").split(/;|,(?=\s*[A-Za-zÀ-ÿ∞])/).map(function (s) { return s.trim(); }).filter(Boolean);
+    return raicesM(t || "").split(/;|,(?=\s*[A-Za-zÀ-ÿ∞])/).map(function (s) { return s.trim(); }).filter(Boolean);
   }
   function leerDatosSuc(txt, op) {
     var t = String(txt || "").trim();
@@ -19782,10 +19976,10 @@
       } else L.push(cajaS(LnF(q, "=", itR(C.r, color)), color));
       return L;
     }
-    L.push(LnF(itR(tj.v, cA), "=", itR(ti.v, cA).concat([TF(" · ")], potS([TF(q)], m)), notaF("Reemplazar los datos", cA)));
+    L.push(LnF(itR(tj.v, cA), "=", itRf(ti.v, cA).concat([TF(" · ")], potS([TF(q)], m)), notaF("Reemplazar los datos", cA)));
     var c = rDi(tj.v, ti.v);
     L.push(LnF([FrDivF(itR(tj.v), itR(ti.v, COLOR_PRODUCTO))], "=",
-      [FrDivF(tachS(itR(ti.v)).concat([TF(" · ")], potS([TF(q)], m)), tachS(itR(ti.v, COLOR_PRODUCTO)))],
+      [FrDivF(tachS(itRf(ti.v)).concat([TF(" · ")], potS([TF(q)], m)), tachS(itR(ti.v, COLOR_PRODUCTO)))],
       notaDividir("Dividir por " + txR(ti.v) + " en ambos miembros")));
     L.push(LnF(itR(c), "=", potS([TF(q)], m), notaF("Simplificar", TINTA)));
     if (m > 1) {
@@ -19801,10 +19995,15 @@
   // r = raiz m-esima de c, exacta y racional (si m es par, la positiva)
   function raizRazonSuc(c, m) {
     if (m === 1) return c;
-    var neg = c.n < 0n;
+    var neg = c.n < 0n, val = function () {
+      var v = potExC(exS(rAb(c)), 1, m);
+      if (!(v instanceof SumaC || typeof v === "number")) errSuc("La razón sería la raíz de índice " + m + " de " + txR(c) + ", que queda con una raíz adentro de otra");
+      return neg ? rNe(rEx(v)) : rEx(v);
+    };
     if (neg && m % 2 === 0) errSuc("La potencia de exponente " + m + " no puede ser negativa: no hay ninguna razón real");
+    if (c.x) return val();
     var n = raizNatB(neg ? -c.n : c.n, m), d = raizNatB(c.d, m);
-    if (n === null || d === null) errSuc("La razón sería la raíz de índice " + m + " de " + txR(c) + ", que no es racional");
+    if (n === null || d === null) return val();
     return rq(neg ? -n : n, d);
   }
 
@@ -19862,9 +20061,9 @@
     lineasFormulaTerminoS(C, k, L);
     if (C.tipo === "g") {
       var qm = rPot(C.r, m);
-      L.push(LnF(null, "=", itR(C.A, cA).concat([TF(" · ")], potS(itRb(C.r, cA), [TF(ep)])), reem));
-      if (e) L.push(LnF(null, "=", itR(C.A).concat([TF(" · ")], potS(itRb(C.r), [TF(String(m), COLOR_SUMA)])), notaF("Restar en el exponente", COLOR_SUMA)));
-      L.push(LnF(null, "=", itR(C.A).concat([TF(" · ")], itRp(qm, COLOR_PRODUCTO)), notaF("Calcular la potencia", COLOR_PRODUCTO)));
+      L.push(LnF(null, "=", itRf(C.A, cA).concat([TF(" · ")], potS(itRb(C.r, cA), [TF(ep)])), reem));
+      if (e) L.push(LnF(null, "=", itRf(C.A).concat([TF(" · ")], potS(itRb(C.r), [TF(String(m), COLOR_SUMA)])), notaF("Restar en el exponente", COLOR_SUMA)));
+      L.push(LnF(null, "=", itRf(C.A).concat([TF(" · ")], itRp(qm, COLOR_PRODUCTO)), notaF("Calcular la potencia", COLOR_PRODUCTO)));
       L.push(cajaS(LnF(null, "=", itR(v, color), notaF("Multiplicar", COLOR_PRODUCTO)), color));
       return v;
     }
@@ -19882,7 +20081,7 @@
     if (C.tipo === "g") {
       var exp = e ? "n − 1" : "n";
       L.push(LnF(an, "=", ae.concat([TF(" · ")], potS([TF(q)], exp)), notaF("Término general de una geométrica", TINTA)));
-      L.push(cajaS(LnF(an, "=", itR(C.A, color).concat([TF(" · ", color)], potS(itRb(C.r, color), exp, color)), reem), color));
+      L.push(cajaS(LnF(an, "=", itRf(C.A, color).concat([TF(" · ", color)], potS(itRb(C.r, color), exp, color)), reem), color));
       return L;
     }
     L.push(LnF(an, "=", ae.concat([TF(" + " + (e ? "(n − 1)" : "n") + " · " + q)]), notaF("Término general de una aritmética", TINTA)));
@@ -19912,16 +20111,16 @@
       var formula = function (exp) { return ae.concat([TF(" · "), FrF(potS([TF(q)], exp).concat([TF(" − 1")]), q + " − 1")]); };
       L.push(LnF(Sn, "=", formula("n"), notaF("Suma de los n primeros términos de una geométrica", TINTA)));
       L.push(LnF(Sk, "=", formula(kA), notaF("Reemplazar n = " + k, cA)));
-      L.push(LnF(null, "=", itR(C.A, cA).concat([TF(" · "), FrF(potS(itRb(C.r, cA), k).concat([TF(" − 1")]),
+      L.push(LnF(null, "=", itRf(C.A, cA).concat([TF(" · "), FrF(potS(itRb(C.r, cA), k).concat([TF(" − 1")]),
         itR(C.r, cA).concat([TF(" − 1")]))]), notaF("Reemplazar " + nomS("a", e) + " = " + txR(C.A) + " y " + q + " = " + txR(C.r), cA)));
-      if (k > 1) L.push(LnF(null, "=", itR(C.A).concat([TF(" · "), FrF(itR(qk, COLOR_PRODUCTO).concat([TF(" − 1")]),
+      if (k > 1) L.push(LnF(null, "=", itRf(C.A).concat([TF(" · "), FrF(itR(qk, COLOR_PRODUCTO).concat([TF(" − 1")]),
         itR(C.r).concat([TF(" − 1")]))]), notaF("Calcular la potencia", COLOR_PRODUCTO)));
-      L.push(LnF(null, "=", itR(C.A).concat([TF(" · "), FrF(itR(num, COLOR_SUMA), itR(den, COLOR_SUMA))]),
+      L.push(LnF(null, "=", itRf(C.A).concat([TF(" · "), FrF(itR(num, COLOR_SUMA), itR(den, COLOR_SUMA))]),
         notaF("Restar en el numerador y en el denominador", COLOR_SUMA)));
       // dividir (si la fraccion cambia: 728/2 = 364; 63/1 = 63)
-      if (!(rEq(num, rq(cociente.n)) && rEq(den, rq(cociente.d))))
-        L.push(LnF(null, "=", itR(C.A).concat([TF(" · ")], itRp(cociente, COLOR_PRODUCTO)),
-          notaF(cociente.d === 1n ? "Dividir" : "Simplificar", COLOR_PRODUCTO)));
+      if (cociente.x || !(rEq(num, rq(cociente.n)) && rEq(den, rq(cociente.d))))
+        L.push(LnF(null, "=", itRf(C.A).concat([TF(" · ")], itRp(cociente, COLOR_PRODUCTO)),
+          notaF(den.x ? "Dividir (y racionalizar)" : cociente.d === 1n ? "Dividir" : "Simplificar", COLOR_PRODUCTO)));
       L.push(cajaS(LnF(null, "=", itR(S, color), notaF("Multiplicar", COLOR_PRODUCTO)), color));
       return L;
     }
@@ -19941,7 +20140,7 @@
       notaF("Reemplazar n = " + k, cA)));
     L.push(LnF(null, "=", [FrF([TF("(")].concat(itR(C.A, cA), [TF(" + ")], itRp(au, cA), [TF(") · " + k)]), "2")],
       notaF("Reemplazar " + nomS("a", e) + " = " + txR(C.A) + " y " + nomS("a", u) + " = " + txR(au), cA)));
-    L.push(LnF(null, "=", [FrF(itR(p, COLOR_SUMA).concat([TF(" · " + k)]), "2")], notaF("Sumar", COLOR_SUMA)));
+    L.push(LnF(null, "=", [FrF(itRf(p, COLOR_SUMA).concat([TF(" · " + k)]), "2")], notaF("Sumar", COLOR_SUMA)));
     L.push(LnF(null, "=", [FrF(itR(pr, COLOR_PRODUCTO), "2")], notaF("Multiplicar", COLOR_PRODUCTO)));
     L.push(cajaS(LnF(null, "=", itR(S, color), notaF("Dividir", COLOR_PRODUCTO)), color));
     return L;
@@ -19962,7 +20161,7 @@
     L.push(LnF(null, "=", [FrF(itR(C.A, cA), [TF("1 − ")].concat(itRp(C.r, cA)))],
       notaF("Reemplazar " + nomS("a", e) + " = " + txR(C.A) + " y " + q + " = " + txR(C.r), cA)));
     L.push(LnF(null, "=", [FrF(itR(C.A), itR(den, COLOR_SUMA))], notaF("Restar", COLOR_SUMA)));
-    L.push(cajaS(LnF(null, "=", itR(S, color), notaF("Dividir", COLOR_PRODUCTO)), color));
+    L.push(cajaS(LnF(null, "=", itR(S, color), notaF(den.x ? "Dividir (y racionalizar)" : "Dividir", COLOR_PRODUCTO)), color));
     return L;
   }
 
@@ -20034,10 +20233,10 @@
     } else if (esA && C.tipo === "g") {
       var expT = e ? "n − 1" : "n", pot = potS(itRb(r), expT);
       L.push(LnF(pintarS(ae.concat([TF(" · ")], potS([TF(q)], expT)), cA), rel, itR(X), notaF("Reemplazar aₙ por el término general", cA)));
-      L.push(LnF(itR(A, cA).concat([TF(" · ")], potS(itRb(r, cA), expT)), rel, itR(X), reem));
+      L.push(LnF(itRf(A, cA).concat([TF(" · ")], potS(itRb(r, cA), expT)), rel, itR(X), reem));
       var c = rDi(X, A), rel1 = A.n < 0n ? INV_SUC[rel] : rel;
       if (!rEq(A, R1S)) {
-        L.push(LnF([FrDivF(tachS(itR(A)).concat([TF(" · ")], pot), tachS(itR(A, COLOR_PRODUCTO)))], rel1, [FrDivF(itR(X), itR(A, COLOR_PRODUCTO))],
+        L.push(LnF([FrDivF(tachS(itRf(A)).concat([TF(" · ")], pot), tachS(itR(A, COLOR_PRODUCTO)))], rel1, [FrDivF(itR(X), itR(A, COLOR_PRODUCTO))],
           notaDividir("Dividir por " + txR(A) + " en ambos miembros", rel, A.n < 0n)));
         L.push(LnF(pot, rel1, itR(c), notaF("Simplificar", TINTA)));
       }
@@ -20066,13 +20265,13 @@
       var K = rDi(A, rRe(r, R1S)), qn = potS(itRb(r), "n");
       L.push(LnF(pintarS(ae.concat([TF(" · "), FrF(potS([TF(q)], "n").concat([TF(" − 1")]), q + " − 1")]), cA), rel, itR(X),
         notaF("Reemplazar Sₙ por la fórmula de la suma", cA)));
-      L.push(LnF(itR(A, cA).concat([TF(" · "), FrF(potS(itRb(r, cA), "n").concat([TF(" − 1")]), itR(r, cA).concat([TF(" − 1")]))]), rel, itR(X), reem));
-      var conK = rEq(K, R1S) ? [] : itR(K, COLOR_PRODUCTO).concat([TF(" · ")]);
+      L.push(LnF(itRf(A, cA).concat([TF(" · "), FrF(potS(itRb(r, cA), "n").concat([TF(" − 1")]), itR(r, cA).concat([TF(" − 1")]))]), rel, itR(X), reem));
+      var conK = rEq(K, R1S) ? [] : itRf(K, COLOR_PRODUCTO).concat([TF(" · ")]);
       L.push(LnF(conK.concat([TF("(")], qn, [TF(" − 1)")]), rel, itR(X),
-        notaF("Calcular " + txR(A) + " : " + txR(rRe(r, R1S)) + " = " + txR(K), COLOR_PRODUCTO)));
+        notaF("Calcular " + txR(A) + " : " + (sumaRaizS(rRe(r, R1S)) ? "(" + txR(rRe(r, R1S)) + ")" : txR(rRe(r, R1S))) + " = " + txR(K), COLOR_PRODUCTO)));
       var rel1g = K.n < 0n ? INV_SUC[rel] : rel, cK = rDi(X, K);
       if (!rEq(K, R1S)) {
-        L.push(LnF([FrDivF(tachS(itR(K)).concat([TF(" · (")], qn, [TF(" − 1)")]), tachS(itR(K, COLOR_PRODUCTO)))], rel1g,
+        L.push(LnF([FrDivF(tachS(itRf(K)).concat([TF(" · (")], qn, [TF(" − 1)")]), tachS(itR(K, COLOR_PRODUCTO)))], rel1g,
           [FrDivF(itR(X), itR(K, COLOR_PRODUCTO))], notaDividir("Dividir por " + txR(K) + " en ambos miembros", rel, K.n < 0n)));
         L.push(LnF(qn.concat([TF(" − 1")]), rel1g, itR(cK), notaF("Simplificar", TINTA)));
       }
@@ -20102,14 +20301,16 @@
         L.push(libreF(LnF(null, null, [TF("Δ < 0: no hay raíces")], notaF(["El polinomio tiene siempre", "el signo de " + txR(a2)], TINTA))));
         R = { valor: 0, rel: rel };
       } else {
-        var rD = raizNatB(D.n, 2), rDd = raizNatB(D.d, 2), exacta = rD !== null && rDd !== null;
+        var rD = D.x ? null : raizNatB(D.n, 2), rDd = D.x ? null : raizNatB(D.d, 2), sD = rD !== null && rDd !== null ? rq(rD, rDd) : null;
+        if (!sD && (D.x || a2.x || b2.x)) { var vD = potExC(exS(D), 1, 2); if (vD instanceof SumaC || typeof vD === "number") sD = rEx(vD); }
+        var exacta = !!sD;
         var x1 = (-flR(b2) - Math.sqrt(flR(D))) / (2 * flR(a2)), x2 = (-flR(b2) + Math.sqrt(flR(D))) / (2 * flR(a2));
         var lr = LnF([TF("n"), { sub: itF("1,2") }], "=", [FrF(itR(rNe(b2)).concat([TF(" ± "), { raiz: itR(D) }]), itR(rPo(rq(2), a2)))],
           notaF("Resolvente", TINTA));
         L.push(corteS(lr));
         var xs = [x1, x2].sort(function (u, v) { return u - v; });
         var tx = function (x, k) {
-          if (exacta) return itR(rDi(rSu(rNe(b2), rPo(rq(k ? 1 : -1), rq(rD, rDd))), rPo(rq(2), a2)));
+          if (exacta) return itR(rDi(rSu(rNe(b2), rPo(rq(k ? 1 : -1), sD)), rPo(rq(2), a2)));
           return [TF(aprox(x) + "…")];
         };
         var ls = [TF("n"), { sub: itF("1") }, TF(exacta ? " = " : " ≈ ")].concat(tx(xs[0], a2.n > 0n ? 0 : 1),
@@ -20176,6 +20377,18 @@
       return out;
     }
     var Tn = C.A.n, Td = C.A.d, Sn = 0n, i;
+    if (C.A.x || C.r.x) {
+      if (C.r.x && C.r.x.l.length > 1 && N > MAX_POT_SUMA_SUC) errSuc("Con una razón como " + txR(C.r) + " se llega hasta el exponente " + MAX_POT_SUMA_SUC);
+      var tx = C.A, sx = R0S;
+      for (i = 0; ; i++) {
+        sx = rSu(sx, tx);
+        var n3 = esA ? C.e + i : i + 1;
+        if (n3 >= desde) out.push(esA ? tx : sx);
+        if (n3 >= N) break;
+        tx = rPo(tx, C.r);
+      }
+      return out;
+    }
     // termino i (desde 0) = Tn/Td con Td = A.d · r.d^i; S_(i+1) = Sn/Td
     for (i = 0; ; i++) {
       Sn = Sn * C.r.d + Tn;
@@ -41413,10 +41626,14 @@
     return x.dimension;
   }
 
-  // álgebra lineal: los números también pueden llevar raíces
+  // álgebra lineal, polinomios, inecuaciones, sucesiones e inducción: los números también pueden llevar raíces
   ("matrices ecMatriciales cofactores determinantes propDeterminantes rango invertibles igualdadMatrices sistemas cramer combLineal depLineal " +
-    "subGenerado baseDim subEspacios apLineal nucleoImagen teoremaAL matrizAL verAL").split(" ").forEach(function (k) {
+    "subGenerado baseDim subEspacios apLineal nucleoImagen teoremaAL matrizAL verAL " +
+    "valorAbsoluto inecuaciones2 racionales factorizacion divPolinomios sucesiones induccion").split(" ").forEach(function (k) {
     GEN[k].simbolos = (GEN[k].simbolos || []).concat([["√", "√", "Raíz cuadrada: √2, 2√3/3, (1 + √2)/2, √(3/2). También ∛2"]]);
+    if (/^(valorAbsoluto|inecuaciones2|racionales|factorizacion|divPolinomios|sucesiones|induccion)$/.test(k)) {
+      GEN[k].ayuda += " Los números pueden llevar raíces: √2, 2√3/3, (1 + √2)" + (/^(sucesiones|induccion)$/.test(k) ? "." : "x (√2x es √2 · x).");
+    }
   });
 
   function ej(nombre, descripcion, op) { return { nombre: nombre, descripcion: descripcion, op: op }; }
@@ -42534,6 +42751,16 @@
     { nombre: "A", texto: "√2 1; 1 √2" }, { texto: "(1 + √2)A" }, { texto: "|A|" }, { texto: "A⁻¹" }]) }));
   EJEMPLOS.sistemas.push(ej("Con raíces", "Coeficientes irracionales: la solución es (√2; 1)", { filas: filasEj(["√2x + y = 3; x − √2y = 0"]) }));
   EJEMPLOS.combLineal.push(ej("Con raíces", "(2; 1) con (√2; 1) y (0; √3)", { filas: filasEj(["(√2; 1), (0; √3) → (2; 1)"]) }));
+  EJEMPLOS.valorAbsoluto.push(ej("Con raíces", "|√2x − 1| ≤ 3: extremos −√2 y 2√2", { filas: filasEj(["|√2x − 1| ≤ 3"], ROSA) }));
+  EJEMPLOS.inecuaciones2.push(ej("Con raíces", "x² − (1 + √2)x + √2 ≤ 0", { filas: filasEj(["x² − (1 + √2)x + √2 ≤ 0"], ROSA) }));
+  EJEMPLOS.racionales.push(ej("Con raíces", "(√3x − 3)/(x + √2) ≥ 0", { filas: filasEj(["(√3x − 3)/(x + √2) ≥ 0"], ROSA) }));
+  EJEMPLOS.factorizacion.push(ej("Coeficientes con raíces", "x² − (1 + √2)x + √2 y √2x² − 5√2x + 6√2", {
+    filas: filasEj([{ nombre: "", texto: "x² − (1 + √2)x + √2" }, { nombre: "", texto: "√2x² − 5√2x + 6√2" }]) }));
+  EJEMPLOS.divPolinomios.push(ej("Con raíces", "(x³ − 2√2) : (x − √2)", { filas: filasEj(["(x³ − 2√2) : (x − √2)"]) }));
+  EJEMPLOS.sucesiones.push(ej("Razón irracional", "a₁ = 3, a₃ = 6: la razón es √2", {
+    filas: filasEj([{ texto: "a1 = 3; a3 = 6", pedidos: "a6, an, S6" }]) }));
+  EJEMPLOS.induccion.push(ej("Con raíces", "√2 + (√2)² + … + (√2)ⁿ = (2 + √2)((√2)ⁿ − 1)", {
+    filas: filasEj([{ texto: "(√2)^n", suma: "(2 + √2)((√2)^n − 1)" }]) }));
   Object.keys(EJEMPLOS).forEach(function (k) { GEN[k].ejemplos = EJEMPLOS[k]; });
 
   // orden de las pestanas del panel (la primera es la que se abre por defecto)

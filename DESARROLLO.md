@@ -161,6 +161,13 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   paréntesis); `P.num(v, color, par)` pone los paréntesis de una suma si se le pasa `par`, aunque sea `false`. Una raíz
   adentro de otra (√(1 + √2)) da un aviso. Con parámetro, si el determinante tiene coeficientes irracionales las raíces
   se dan exactas cuando se reconocen y se comprueban (`raizExacta`), y si no, con ≈.
+  También en valor absoluto, inecuaciones (2.º grado y racionales), factorización, división de polinomios, sucesiones e
+  inducción. En los de polinomios la lee `leerLineal` (√2x es (√2)x; una raíz con la variable da error) y `raizDeF` busca
+  √Δ: si queda anidada prueba con `raizSumaF` (otra suma de raíces, comprobada al cuadrado); si no se puede,
+  factorización muestra las raíces con ≈ y las inecuaciones avisan. Sucesiones usa su propia forma, `{ n: ±1n, d: 1n, x }`
+  (`rEx`), y si la razón entre dos términos es una raíz sigue con ella; con una razón como 1 + √2 el exponente llega hasta
+  `MAX_POT_SUMA_SUC`. En inducción sirven sumas y productorias; la divisibilidad y las desigualdades avisan que no llevan
+  raíces. Los errores de raíz salen de `fallaRaiz`, que lleva la marca de todos (`errorM`, `msjAbs`, `msjInd`, `msjSuc`).
   **Operaciones con matrices**: cada fila es una matriz con su nombre (`1 0; 2 −1`: filas
   con «;», elementos con espacios; enteros, fracciones o decimales) o una operación con
   las de arriba (`A − 2C`, `C · (A + B)`, `C.(A+B)`, `Aᵗ`, `A²`, `−A`, `A⁻¹`). La inversa
