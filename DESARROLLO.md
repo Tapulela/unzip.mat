@@ -153,6 +153,14 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   pasa a la siguiente («Álgebra lineal», «Cálculo» y vuelta a empezar); cada materia tiene sus secciones (en
   Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Vectores» → Operaciones con vectores, Módulo, versor y ángulos, Hallar un vector o una componente, y Puntos y vectores (gráfico); «Rectas y planos» → Ecuaciones de una recta, Posición relativa de dos rectas y Ecuación del plano; «Espacios vectoriales» → ¿Es un espacio vectorial?, Propiedades, Subespacios vectoriales, Combinación lineal, Dependencia lineal, Subespacio generado y Base y dimensión; «Aplicaciones lineales» → ¿Es una aplicación lineal?, Núcleo, imagen y clasificación, Hallar f a partir de imágenes, Matriz asociada, Transformaciones (gráfico) y Dibujar y transformar; «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud; en Cálculo, «Límites» → Definición de límite (ε–δ), «Derivadas» → Definición de derivada (h → 0) y Teorema del valor medio, e «Integrales» → Sumas de Riemann) y «Otros» está en
   todas. La materia elegida se recuerda (`localStorage`, `pizarra-materia`).
+  **Raíces en los datos** (todos los de álgebra lineal con números: matrices, sistemas, espacios vectoriales y
+  aplicaciones lineales): √2, 2√3/3, (1 + √2)/2, √(3/2), ∛2, ∜2. No hay opción: si los datos no tienen raíces, todo
+  sigue igual. Los números son los `fr` de siempre; uno irracional es `{ n: decimal, d: 1, x: SumaC }`, y `frSuma`,
+  `frMul`, `frDiv`, `frNeg` y `frIgual` operan con `x`. **Nunca hacer cuentas a mano con `n` y `d`**: se perdería la raíz
+  (mirar el signo o el 0 en `n` sí vale). Se dibujan con `itsRac` (solo) o `itemRac` (como factor: 1 + √2 va entre
+  paréntesis); `P.num(v, color, par)` pone los paréntesis de una suma si se le pasa `par`, aunque sea `false`. Una raíz
+  adentro de otra (√(1 + √2)) da un aviso. Con parámetro, si el determinante tiene coeficientes irracionales las raíces
+  se dan exactas cuando se reconocen y se comprueban (`raizExacta`), y si no, con ≈.
   **Operaciones con matrices**: cada fila es una matriz con su nombre (`1 0; 2 −1`: filas
   con «;», elementos con espacios; enteros, fracciones o decimales) o una operación con
   las de arriba (`A − 2C`, `C · (A + B)`, `C.(A+B)`, `Aᵗ`, `A²`, `−A`, `A⁻¹`). La inversa
@@ -526,6 +534,16 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   y negativos), con la manija «k» a la derecha de la recta (`manijas`, marco con `customData.pizarra.manija.rectaH`)
   o con **«▶ Barrer el gráfico»** (`ui.animar` con `lineal`: de abajo hacia arriba a velocidad pareja, de a un paso,
   en 7 s; un solo Ctrl+Z).
+  **«Valores exactos» en cálculo** (`op.exacto`, apagado por defecto; límite, derivada, valor medio, Riemann y recta
+  horizontal). Lo numérico se calcula igual que siempre y después `exactarLimite`, `exactarDerivada`, `exactarValorMedio`,
+  `exactarRiemann` o `exactarRectaH` cambia cada número por su valor exacto (con la aritmética de los complejos,
+  `ARIT_EX_C`). `formulaExL` lee la fórmula y da su valor y su derivada exactos en un punto (y resuelve un 0/0 simple con
+  las derivadas); un cero hallado por bisección pasa por `reconocerL`, que propone candidatos (racionales, soluciones de
+  ecuaciones de segundo grado, también en x², y ⁿ√(a/b)) y **solo acepta uno si, reemplazado, da exactamente 0**: el
+  parecido decimal no alcanza. La integral es exacta para polinomios de grado hasta 5 (regla de Boole). Lo demás
+  (logaritmos, exponenciales, funciones por tramos, ángulos no notables, expresiones de más de 24 caracteres) queda con decimales
+  y ≈ (`igualL`). Las tablas con h → 0 y n → ∞ van siempre en decimales. Los textos con raíces se miden con `medirL`.
+  `funcionLimite` acepta coeficientes irracionales (√2·x), que `analisis.js` no lee.
   Los generadores con `reutilizar: true` (este, la derivada, el teorema del valor medio, las sumas de Riemann, la recta horizontal, «Dibujar y transformar», donde se cambia f con trazos encima, y «Transformaciones (gráfico)», donde se arrastra el avance) no
   tiran el dibujo entero en cada redibujo: `reutilizar`
   deja tal cual los elementos que no cambiaron (ejes, números, curva, cuadrícula: Excalidraw no los vuelve a pintar
@@ -798,6 +816,20 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   como vector desde el origen, el arco de su argumento φ (con la lista de
   ángulos debajo, y φ₃ = φ₁ ± φ₂ en productos y cocientes) y el paralelogramo
   de sumas y restas.
+  Con «Valores exactos» (`op.exacto`, apagado por defecto; también en las raíces
+  n-ésimas) las cuentas no pasan por decimales. `herramientasC` suma a `H` la
+  aritmética (`H.mas`, `H.por`, `H.div`, `H.raiz`, `H.pot`, `H.cos`...): la de
+  siempre (`ARIT_DEC_C`) o la exacta (`ARIT_EX_C`). Un valor exacto es un entero,
+  una `SumaC` (Σ racional · Π pᵉ, con BigInt; escritura única y cerrada para las
+  cuatro operaciones, con el inverso racionalizado) o una `RaizC` (c · ⁿ√x, para
+  las raíces anidadas que no se simplifican: √(4 + 2√2)). Los dos tipos tienen
+  `valueOf`: se comparan y grafican como un número, pero **las cuentas nuevas
+  tienen que ir con `H`**, porque `a * b` da un decimal. Seno y coseno son
+  exactos en los múltiplos de 15°; con los demás ángulos, con π o si la expresión
+  se hace demasiado larga (`MAX_TERM_C`, `MAX_GRUPO_C`), la cuenta sigue en
+  decimales y se escribe con ≈. En el gráfico, los valores exactos largos se
+  rotulan aproximados. `evaluar(s, A)` acepta la aritmética y raíces con índice
+  (`√[3](2)`).
   **Simplificación paso a paso** (en Lógica proposicional, Teoría de conjuntos
   y Álgebra de Boole, cada una con su notación) usa un mismo motor de leyes:
   definiciones (→, ↔, ⊕, −, Δ), doble negación, De Morgan, dominación,

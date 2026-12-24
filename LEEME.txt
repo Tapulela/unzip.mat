@@ -955,6 +955,19 @@ NUMEROS COMPLEJOS (prototipo)
   lineas de trazos (en las restas, tambien el vector −z₂). Opciones del
   grafico: angulos, paralelogramo, cuadricula, tamaño, ubicacion y "Solo el
   grafico" (sin los pasos).
+- "Valores exactos, con raíces" (apagado por defecto; tambien esta en las
+  raices n-esimas): las cuentas se hacen con fracciones y raices, sin
+  redondear. Con z₁ = 1/2 + √3/2 i, (z₁² + 1) / z₁ da 1. Se pueden escribir
+  raices de otro indice: √[3](2) o ∛2. Quedan con decimales, y con ≈, los
+  angulos que no son notables (los multiplos de 15° si lo son) y lo que sale
+  de ellos. En el grafico, un valor exacto muy largo va aproximado.
+  La misma opcion esta en Calculo (definicion de limite, definicion de
+  derivada, teorema del valor medio, sumas de Riemann) y en la prueba de la
+  recta horizontal: c = 2√3/3 en vez de c ≈ 1,155.
+  En matrices, sistemas, espacios vectoriales y aplicaciones lineales no hay
+  opcion: se escriben las raices en los datos (√2, 2√3/3, (1 + √2)/2, ∛2; hay
+  un boton √) y todo el desarrollo sale exacto. Una raiz adentro de otra no
+  se admite. Delante de una matriz, (1 + √3)/2 se escribe 1/2(1 + √3)A.
 - Opciones: formas a escribir (binomica, par ordenado, polar,
   trigonometrica), producto y cociente en binomica / polar / ambas, angulos
   en grados o radianes, argumento entre 0 y 360° o entre −180° y 180°,
