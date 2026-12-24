@@ -786,7 +786,12 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   (`3 + 4i`), par ordenado (`(3; 4)`, con punto y coma), polar (`[5; 53,13°]`, `5∠30°`) o
   trigonométrica (`5(cos 30° + i sen 30°)`), u operaciones entre filas
   (`z₁ · z₂`), o expresiones con números escritos ahí mismo y potencias de
-  exponente entero (`1/(1 + i)`, `(2 + i)^2`, `i^7`). Escribe el pasaje a las formas elegidas paso a paso (módulo con
+  exponente entero (`1/(1 + i)`, `(2 + i)^2`, `i^7`) o fraccionario
+  (`(1 + i)^(1/2)`, `z₁^(-2/3)`, `^0,5`; `pasosPotenciaFracC`). Con exponente
+  p/q (irreducible, q ≤ 12) escribe los q valores con De Moivre y los dibuja
+  (los que no son el principal, de trazos); la fila y las operaciones que
+  siguen toman el valor principal (k = 0), que depende del rango elegido para
+  el argumento (`valoresFracC`). Escribe el pasaje a las formas elegidas paso a paso (módulo con
   `√(a² + b²)`, argumento con `arctg(b/a)` y el ajuste según el cuadrante,
   `a = ρ · cos φ`...) y las operaciones en forma binómica (distributiva,
   conjugado) y/o polar. Opcionalmente grafica el plano complejo: cada número

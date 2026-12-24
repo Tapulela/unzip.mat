@@ -14163,11 +14163,14 @@
   // (z₁ + z₂) · z₃, 3z₁ − z₂... (· y / antes que + y −; 2z₁ es 2 · z₁).
   // Tambien con numeros complejos escritos ahi mismo, en cualquier forma, y con
   // potencias de exponente entero: 1/(1 + i), (2 + i)², [2; 30°] · (1 − i).
+  // El exponente fraccionario p/q, (1 + i)^(1/2), tiene q valores: se escriben
+  // todos y la fila (y las cuentas que siguen) toma el principal, k = 0, con el
+  // argumento en el rango elegido (`normal`, de herramientasC).
   // Devuelve null si es un numero en forma trigonometrica mal escrito, { error },
   // { num } si al final es un solo numero, o { pasos: [operaciones en el orden
   // en que se hacen], texto }. Los numeros escritos son hojas con `lit`.
   var SIMBOLOS_OP_C = { "+": "+", "-": "−", "−": "−", "·": "·", "*": "·", "×": "·", "/": "/", "÷": "/", ":": "/" };
-  function leerExpresionC(t, defs) {
+  function leerExpresionC(t, defs, normal) {
     var toks = [], i = 0, m;
     t = t.replace(/−|–/g, "-").replace(/\*\*/g, "^").replace(/sqrt/gi, "√");
     var reNum = /^\d+(?:[.,]\d+)?/, reNom = new RegExp("^" + NOMBRE_C);
@@ -14197,6 +14200,11 @@
         toks.push({ k: "lit", lit: literal(parseFloat(m[0].replace(",", ".")), 0, m[0].replace(".", ",")) });
         i += m[0].length; continue;
       }
+      if ((m = RE_EXP_FRAC_C.exec(resto))) {
+        var ef = fraccionExpC(m);
+        if (ef.error) return ef;
+        toks.push({ k: "pot", n: ef.p, q: ef.q }); i += m[0].length; continue;
+      }
       if ((m = /^\^\s*(?:\(\s*(-?\d+)\s*\)|(-?\d+))/.exec(resto))) {
         toks.push({ k: "pot", n: parseInt(m[1] || m[2], 10) }); i += m[0].length; continue;
       }
@@ -14204,7 +14212,7 @@
         toks.push({ k: "pot", n: parseInt(m[0].replace("⁻", "-").replace(/[⁰¹²³⁴-⁹]/g, function (d) { return "⁰¹²³⁴⁵⁶⁷⁸⁹".indexOf(d); }), 10) });
         i += m[0].length; continue;
       }
-      if (c === "^") return { error: "El exponente tiene que ser un número entero" };
+      if (c === "^") return { error: "El exponente tiene que ser un número entero o una fracción entre paréntesis, como ^(1/2)" };
       if ((m = reNom.exec(resto))) {
         if (/^(cos|sen|sin)$/i.test(m[0])) return null;
         toks.push(m[0] === "i" ? { k: "lit", lit: literal(0, 1, "i") } : { k: "nom", txt: m[0] });
@@ -14275,9 +14283,9 @@
       }
       var b = atomo();
       while (toks[pos] && toks[pos].k === "pot") {
-        var n = toks[pos++].n;
-        if (Math.abs(n) > 50) err("El exponente tiene que estar entre −50 y 50");
-        b = { pot: b, n: n };
+        var n = toks[pos].n, den = toks[pos++].q || 1;
+        if (Math.abs(n) > 50) err(den > 1 ? "El numerador del exponente tiene que estar entre −50 y 50" : "El exponente tiene que estar entre −50 y 50");
+        b = { pot: b, n: n, q: den };
       }
       return b;
     }
@@ -14307,7 +14315,7 @@
     // texto de un nodo (con parentesis donde hacen falta)
     function texto(n, padre, der) {
       if (n.hoja) return padre === "/" && der ? divisorC(n.hoja.nombre) : padre || !n.hoja.lit ? n.hoja.nombre : n.hoja.txt;
-      if (n.pot) return basePotC(n.pot.hoja ? n.pot.hoja.nombre : n.pot.mod ? texto(n.pot) : "(" + texto(n.pot) + ")") + supC(n.n);
+      if (n.pot) return basePotC(n.pot.hoja ? n.pot.hoja.nombre : n.pot.mod ? texto(n.pot) : "(" + texto(n.pot) + ")") + supFracC(n.n, n.q);
       if (n.mod) return "|" + texto(n.mod) + "|";
       var t2 = texto(n.a, n.s, false) + " " + n.s + " " + texto(n.b, n.s, true);
       var bajo = n.s === "+" || n.s === "−", padreAlto = padre === "·" || padre === "/";
@@ -14324,6 +14332,13 @@
       }
       if (n.pot) {
         var base = calcular(n.pot);
+        if (n.q > 1) {
+          if (n.n < 0 && Math.hypot(base.re, base.im) < EPS_C) err("No se puede dividir por 0 (" + base.nombre + " = 0)");
+          var w0 = valoresFracC(base, n.n, n.q, normal).w[0], pf = { forma: "op", op: { a: base, n: n.n, q: n.q, s: "^" },
+            re: w0.re, im: w0.im, nombre: basePotC(base.nombre) + supFracC(n.n, n.q) };
+          pasos.push(pf);
+          return pf;
+        }
         if (n.n < 0) {
           // z⁻ⁿ = 1 / zⁿ
           if (Math.hypot(base.re, base.im) < EPS_C) err("No se puede dividir por 0 (" + base.nombre + " = 0)");
@@ -14375,6 +14390,41 @@
   }
   // 2i como divisor va entre parentesis: 1 / (2i)
   function divisorC(t) { return /^[^()]*[^()\s]i$/.test(t) ? "(" + t + ")" : t; }
+  // exponente p/q: ^(1/2), ^(−2/3), ^(0,5) o ^0,5
+  var RE_EXP_FRAC_C = /^\^\s*(?:\(\s*(-?\d+)\s*\/\s*(\d+)\s*\)|\(\s*(-?\d+[.,]\d+)\s*\)|(-?\d+[.,]\d+))/;
+  // una sola potencia de un real, 16^(1/4): no es el numero 2, tiene cuatro valores
+  var RE_REAL_FRAC_C = /^(?:\d+(?:[.,]\d+)?|\([^()]*\))\s*(\^.*)$/;
+  function realFracC(t) {
+    var m = RE_REAL_FRAC_C.exec(String(t).replace(/[−–]/g, "-").replace(/\*\*/g, "^").trim()), e = m && RE_EXP_FRAC_C.exec(m[1]);
+    if (!e || e[0].length !== m[1].length) return false;
+    var f = fraccionExpC(e);
+    return !!f.error || f.q > 1;
+  }
+  // p/q irreducible con q > 0 (2/4 es 1/2; 4/2 es el entero 2)
+  function fraccionExpC(m) {
+    var p, q, d = m[3] || m[4];
+    if (d) { d = d.replace(",", ".").split("."); q = Math.pow(10, d[1].length); p = parseInt(d[0] + d[1], 10); }
+    else { p = parseInt(m[1], 10); q = parseInt(m[2], 10); }
+    if (!q) return { error: "El denominador del exponente no puede ser 0" };
+    var a = Math.abs(p), b = q;
+    while (b) { var c = a % b; a = b; b = c; }
+    p = p / a || 0; q /= a;
+    if (q > 12) return { error: "El denominador del exponente puede ser como máximo 12 (hay un valor por cada raíz)" };
+    return { p: p, q: q };
+  }
+  // los q valores de z^(p/q): [ρ^(p/q); p · (φ + k · 2π) / q], k = 0..q − 1
+  function valoresFracC(z, p, q, normal) {
+    var rho = z.rho !== undefined ? z.rho : Math.hypot(z.re, z.im), w = [];
+    if (rho < EPS_C) return { rho: 0, phi: 0, r: 0, w: [{ re: 0, im: 0, ang: 0, phi: 0 }] };
+    var phi = normal(z.rho !== undefined ? z.phi : Math.atan2(z.im, z.re)), r = Math.pow(rho, p / q);
+    for (var k = 0; k < q; k++) {
+      var ang = p * (phi + 2 * Math.PI * k) / q;
+      w.push({ re: r * Math.cos(ang), im: r * Math.sin(ang), ang: ang, phi: normal(ang) });
+    }
+    return { rho: rho, phi: phi, r: r, w: w };
+  }
+  // el exponente fraccionario se escribe ^(p/q); itsC lo dibuja chico y subido
+  function supFracC(p, q) { return q > 1 ? "^(" + String(p).replace("-", "−") + "/" + q + ")" : supC(p); }
   function supC(n) { return (n < 0 ? "⁻" : "") + superindice(Math.abs(n)); }
   // nombre como base de una potencia: z₁, 2 e i solos; lo demas entre parentesis
   function basePotC(nombre) {
@@ -14388,7 +14438,7 @@
 
   // filas: numeros y operaciones, con sus valores y errores
   function analizarComplejos(op) {
-    var defs = {}, filas = [];
+    var defs = {}, filas = [], normal = herramientasC(op).normal;
     var reOp = new RegExp("^(" + NOMBRE_C + ")\\s*([+\\-−·*×/÷:])\\s*(" + NOMBRE_C + ")$");
     op.filas.forEach(function (f, i) {
       var nombre = String(f.nombre || "").trim() || nombreComplejo(i), clave = normNombreC(nombre);
@@ -14414,7 +14464,7 @@
         }
       } else {
         // un numero escrito, o una expresion con numeros o filas
-        var c = leerComplejo(t), ex = c.error && t ? leerExpresionC(t, defs) : null;
+        var c = leerComplejo(t), ex = t && (c.error || realFracC(t)) ? leerExpresionC(t, defs, normal) : null;
         if (ex && ex.error) r.errores.push(ex.error);
         else if (ex && ex.num) {
           r.re = ex.num.re; r.im = ex.num.im; r.forma = ex.num.forma;
@@ -14530,7 +14580,16 @@
       t = t.slice(m.index + m[0].length);
     }
     if (t) out.push(TF(t, color));
-    return out;
+    // exponentes fraccionarios: z₁^(1/2)
+    return [].concat.apply([], out.map(function (it) {
+      if (typeof it.t !== "string" || it.t.indexOf("^(") < 0) return [it];
+      return it.t.split(/\^\(([^()]*)\)/).map(function (p, k) {
+        if (k % 2 === 0) return p ? TF(p, color) : null;
+        var s = SupF(p);
+        if (color) s.color = color;
+        return s;
+      }).filter(Boolean);
+    }));
   }
   // Los cocientes escritos con / pasan a fracciones con raya. El numerador es
   // el producto que hay a la izquierda, (2 + i) · (1 + i) / ..., y el
@@ -14584,7 +14643,7 @@
       l = [].concat.apply([], l.map(function (a, k) {
         var sig = l[k + 1];
         return a.g && a.abre.c === "(" && a.g.length === 1 && a.g[0].fr && !letra(l[k - 1]) &&
-          !(sig && sig.c && /[⁰¹²³⁴-⁹⁻]/.test(sig.c)) ? a.g : [a];
+          !(sig && (sig.c && /[⁰¹²³⁴-⁹⁻]/.test(sig.c) || sig.it && sig.it.sup)) ? a.g : [a];
       }));
       for (var k = 0; k < l.length; k++) {
         if (l[k].c !== "/") continue;
@@ -14638,7 +14697,7 @@
   // un renglon suelto, con las fracciones con raya; devuelve cuanto ocupa de alto
   function renglonC(t, x, y, color, tam, fuente, agregar) {
     var lh = tam * fuente.lh, its = fraccionesC(itsC(t));
-    if (!its.some(function (it) { return it.frac; })) { agregar(texto(x, y, t, tam, fuente, color, "left")); return lh; }
+    if (!its.some(function (it) { return it.frac || it.sup; })) { agregar(texto(x, y, t, tam, fuente, color, "left")); return lh; }
     var m = medirItsF(its, tam, fuente);
     dibujarItsF(its, x, y + m.ar, color, tam, fuente, agregar);
     return m.ar + m.ab + lh * 0.25;
@@ -14646,10 +14705,14 @@
   // la cadena en varios renglones: «izq = parte 1», «= parte 2»..., con la
   // nota de cada paso (en el renglón anterior, como en los otros desarrollos)
   function lineasCadenaC(c, colorFin) {
+    // z₁^(1/2) nombrado en una nota: con el exponente dibujado
+    var nota = function (t) {
+      return Array.isArray(t) ? t.map(nota) : typeof t === "string" && t.indexOf("^(") >= 0 ? { t: t, its: itsC(t) } : t;
+    };
     return c.partes.map(function (p, k) {
       var its = p.its || itsC(p.t, p.nota ? p.color : undefined);
       if (k === c.partes.length - 1 && colorFin) its = pintarS(its, colorFin);
-      return LnF(k ? null : fraccionesC(itsC(c.izq)), p.ap ? "≈" : "=", fraccionesC(its), p.nota ? notaF(p.nota, p.colorNota || p.color || TINTA) : null);
+      return LnF(k ? null : fraccionesC(itsC(c.izq)), p.ap ? "≈" : "=", fraccionesC(its), p.nota ? notaF(nota(p.nota), p.colorNota || p.color || TINTA) : null);
     });
   }
   // módulo: fórmula, reemplazo, potencias, suma y raíz
@@ -14814,6 +14877,44 @@
     return out;
   }
 
+  // potencia de exponente p/q: siempre en polar (De Moivre), con los q valores.
+  // Un bloque con `lineas`: textos, cadenas y { bloque: renglones de dibujarBloqueF }
+  function pasosPotenciaFracC(r, H) {
+    var A = r.op.a, p = r.op.n, q = r.op.q, V = valoresFracC(A, p, q, H.normal), cA = COLOR_REEMPLAZO, cP = COLOR_PRODUCTO;
+    var izq = basePotC(A.nombre) + supFracC(p, q), titulo = "Potencia de exponente fraccionario";
+    if (V.rho < EPS_C) return [{ titulo: titulo, lineas: [cadenaC(izq, [{ t: "0", color: cP, nota: "0 elevado a un exponente positivo es 0" }])] }];
+    var L = [], m = Math.abs(p), listaK = "0, 1" + (q > 3 ? ", …, " + (q - 1) : q === 3 ? ", 2" : "");
+    var por = p === 1 ? "" : p === -1 ? "−" : H.n(p) + " · ";
+    L.push("Tiene " + q + " valores, uno para cada k = " + listaK + ":");
+    L.push(cadenaC("wₖ", [{ t: H.polarTxt("ρ" + supFracC(p, q), por + "(φ + k · " + H.vuelta + ") / " + q), colorNota: TINTA,
+      nota: ["Fórmula de De Moivre: el módulo se eleva a la " + H.n(p) + "/" + q, "y el argumento, con cada vuelta, se multiplica por " + H.n(p) + "/" + q] }]));
+    // modulo: ρ^(p/q) = √[q](ρᵖ), y con p < 0, su inverso
+    var inv = function (t) { return p < 0 ? "1 / " + t : t; }, raiz = function (t) { return inv("√" + (q > 2 ? "[" + q + "]" : "") + "(" + t + ")"); };
+    var rm = Math.pow(V.rho, m), rhoT = /,/.test(H.n(V.rho)) ? "(" + H.n(V.rho) + ")" : H.n(V.rho);
+    L.push(cadenaC("ρ" + supFracC(p, q), [
+      { t: raiz("ρ" + (m > 1 ? supC(m) : "")), colorNota: TINTA, nota: "Módulo: el denominador del exponente es el índice" },
+      { t: raiz(m > 1 ? rhoT + supC(m) : H.n(V.rho)), ap: !H.ex(V.rho), color: cA, nota: "Reemplazar ρ = " + H.n(V.rho) },
+      m > 1 ? { t: raiz(H.n(rm)), ap: !H.ex(rm), color: cP, nota: "Calcular la potencia" } : null,
+      { t: H.n(V.r), ap: !H.ex(V.r), color: cP, nota: p < 0 ? "Calcular la raíz y dividir" : "Calcular la raíz" }]));
+    // argumentos: un renglón por k, llevado a una vuelta si se pasa
+    var LA = V.w.map(function (w, k) {
+      var suma = V.phi + 2 * Math.PI * k, eq = function (ok) { return TF(ok ? " = " : " ≈ "); };
+      var ap = H.angEx(V.phi) && H.angEx(suma), f = V.phi < -EPS_C ? "(" + H.ang(V.phi, true) + ")" : H.ang(V.phi, true);
+      var der = [TF(por + "(" + f + " + " + k + " · " + H.vuelta + ") / " + q, cA)];
+      if (k) der = der.concat([eq(ap), TF(por), TF(suma < -EPS_C ? "(" + H.ang(suma, true) + ")" : H.ang(suma, true), COLOR_SUMA), TF(" / " + q)]);
+      der = der.concat([eq(H.angEx(w.ang)), TF(H.ang(w.ang), cP)]);
+      if (Math.abs(w.ang - w.phi) > EPS_C) der.push(TF(", equivale a " + H.ang(w.phi)));
+      return LnF("φ" + subindice(k), "=", fraccionesC(der), k ? null : notaF(["Reemplazar φ = " + H.ang(V.phi) + " y k = " + listaK + ";", "sumar y " + (m > 1 || p < 0 ? "multiplicar por " + H.n(p) + "/" + q : "dividir")], cA));
+    });
+    L.push({ bloque: LA });
+    var escrito = function (w) {
+      return (H.ex(V.r) && H.angEx(w.phi) ? " = " : " ≈ ") + H.polar(V.r, w.phi) + (H.ex(w.re) && H.ex(w.im) ? " = " : " ≈ ") + H.binom(w.re, w.im);
+    };
+    V.w.forEach(function (w, k) { L.push("w" + subindice(k) + escrito(w)); });
+    L.push("Valor principal (k = 0): " + izq + escrito(V.w[0]));
+    return [{ titulo: titulo, lineas: L, polar: { rho: V.r, phi: V.w[0].phi } }];
+  }
+
   // pasos de una operacion: [{ titulo, cadena (en varios renglones) }]
   function pasosOperacionC(r, H, op) {
     var bloques = pasosBaseOperacionC(r, H, op);
@@ -14826,7 +14927,7 @@
     return bloques;
   }
   function pasosBaseOperacionC(r, H, op) {
-    if (r.op.s === "^") return pasosPotenciaC(r, H, op);
+    if (r.op.s === "^") return r.op.q > 1 ? pasosPotenciaFracC(r, H) : pasosPotenciaC(r, H, op);
     var A = r.op.a, B = r.op.b, s = r.op.s, out = [];
     // un binomio o un negativo va entre parentesis; 3, i o 2i, no
     var par = function (re, im) { var x = H.binom(re, im); return /[+−]/.test(x) ? "(" + x + ")" : x; };
@@ -14969,13 +15070,13 @@
       (r.pasosPrevios || []).forEach(function (q, k) {
         (q.forma === "mod" ? pasosModuloC(q, H) : pasosOperacionC(q, H, op)).forEach(function (b) {
           bloques.push({ titulo: "Paso " + (k + 1) + ": " + b.titulo.charAt(0).toLowerCase() + b.titulo.slice(1),
-            lineas: [b.cadena], varias: true });
+            lineas: b.lineas || [b.cadena], varias: true });
         });
       });
       var nPrev = (r.pasosPrevios || []).length;
       (r.modulo ? pasosModuloC(r.modulo, H) : pasosOperacionC(r, H, op)).forEach(function (b) {
         if (nPrev) b.titulo = "Paso " + (nPrev + 1) + ": " + b.titulo.charAt(0).toLowerCase() + b.titulo.slice(1);
-        bloques.push({ titulo: b.titulo, lineas: [b.cadena], varias: true });
+        bloques.push({ titulo: b.titulo, lineas: b.lineas || [b.cadena], varias: true });
         if (b.polar) { pol = b.polar; pol.ap = !H.ex(pol.rho) || !H.angEx(pol.phi); hecho.polar = true; }
         else hecho.binomica = true;
       });
@@ -15044,7 +15145,15 @@
     if (!nums.length) return;
     var tamN = Math.max(12, Math.round(tam * 0.7)), lhN = tamN * fuente.lh;
     var restas = op.paralelogramo ? nums.filter(function (r) { return r.forma === "op" && r.op && !(r.pasosPrevios || []).length && r.op.s === "−"; }) : [];
-    var pts = [[0, 0]].concat(nums.map(function (r) { return [r.re, r.im]; }),
+    // los otros valores de una potencia de exponente fraccionario (w₁, w₂...)
+    var otros = [];
+    nums.forEach(function (r) {
+      if (r.forma !== "op" || !r.op || !(r.op.q > 1)) return;
+      valoresFracC(r.op.a, r.op.n, r.op.q, H.normal).w.forEach(function (w, k) {
+        if (k) otros.push({ re: w.re, im: w.im, nombre: "w" + subindice(k), color: r.color });
+      });
+    });
+    var pts = [[0, 0]].concat(nums.concat(otros).map(function (r) { return [r.re, r.im]; }),
       restas.map(function (r) { return [-r.op.b.re, -r.op.b.im]; }),
       // los sumandos escritos en la expresion tambien se dibujan
       [].concat.apply([], (op.paralelogramo ? nums : []).map(function (r) {
@@ -15147,6 +15256,7 @@
         phiDe(r.nombre), tamN, fuente, color, Math.cos(m) >= 0 ? "left" : "right"));
       leyenda.push({ t: phiDe(r.nombre) + rel + (H.angEx(phi) ? " = " : " ≈ ") + H.ang(phi), color: color });
     });
+    otros.forEach(function (w) { vector(w.re, w.im, w.color, true); etiqueta(w.re, w.im, w.nombre, w.color); });
     // lista de los angulos, debajo del grafico
     var yl = top + Ht + lhN + 10;
     leyenda.forEach(function (l) {
@@ -15175,9 +15285,10 @@
         (r.forma !== "op" && op.titulos ? "   (" + NOMBRES_FORMA[r.forma] + ")" : ""), ox, y, r.color, tam, fuente, agregar) + 8;
       var x = ox + sangria;
       desarrollarComplejo(r, H, op).forEach(function (b) {
-        if (op.titulos) { agregar(texto(x, y, b.titulo, tamTit, fuente, GUIA, "left")); y += lhTit + 4; }
+        if (op.titulos) y += renglonC(b.titulo, x, y, GUIA, tamTit, fuente, agregar) + 4;
         b.lineas.forEach(function (l, k) {
           var ultima = k === b.lineas.length - 1;
+          if (l.bloque) { y = dibujarBloqueF(l.bloque, x, y, op, agregar) + 4; return; }
           if (typeof l === "string") y += renglonC(l, x, y, ultima ? color || TINTA : TINTA, tam, fuente, agregar) + 4;
           else escribirCadena(l, x, true, ultima ? color : null); // un paso por renglon
         });
@@ -20310,7 +20421,9 @@
         if (!t || erroresComplejo(t, op, i).length) return;
         var n = f.nombre || nombreComplejo(i);
         if (leerComplejo(t).error) ops.push(n + " = " + legibleEn(t.replace(/z(\d)/g, function (m, d) { return "z" + subindice(d); })
-          .replace(/\^\s*(?:\(\s*(-?\d+)\s*\)|(-?\d+))/g, function (m, d, e) { return supC(+(d || e)); })));
+          .replace(/\^\s*(?:\(\s*(-?\d+)\s*\)|(-?\d+))/g, function (m, d, e, en, todo) {
+            return /^[.,]\d/.test(todo.slice(en + m.length)) ? m : supC(+(d || e)); // ^0,5 no es ⁰,5
+          }).replace(/\^\s*([−-]?\d+[.,]\d+)/g, "^($1)")));
         else nums.push(n + " = " + legibleEn(t).replace(/^\(\s*([^;,()]+?)\s*[,;]\s*([^;,()]+?)\s*\)$/, "($1; $2)"));
       });
       if (!nums.length && !ops.length) return [];
@@ -38951,13 +39064,17 @@
       simbolos: [["i", "i", "Unidad imaginaria"], ["°", "°", "Grados (sin ° el ángulo va en radianes)"],
         ["π", "π", "Pi, para ángulos en radianes: π/4"], ["∠", "∠", "Forma polar: 5∠30°"],
         ["cos + i sen", "(cos  + i sen )", "Forma trigonométrica: 5(cos 30° + i sen 30°)"],
-        ["√", "√", "Raíz: √3/2"], ["·", " · ", "Producto"], ["/", " / ", "Cociente"], ["x²", "^2", "Potencia de exponente entero: (2 + i)^2"]],
+        ["√", "√", "Raíz: √3/2"], ["·", " · ", "Producto"], ["/", " / ", "Cociente"], ["x²", "^2", "Potencia de exponente entero: (2 + i)^2"],
+        ["x^(1/n)", "^(1/2)", "Potencia de exponente fraccionario: (1 + i)^(1/2), z₁^(−2/3)"]],
       ayuda: "Cada fila es un número complejo en cualquier forma: binómica 3 + 4i, par ordenado (3; 4) " +
         "(se separa con punto y coma, porque la coma es para los decimales: (0,5; 2)), polar [5; 53,13°] o 5∠53,13°, trigonométrica 5(cos 30° + i sen 30°). " +
         "Los ángulos con ° van en grados; sin °, en radianes (π/4). O una operación entre filas de arriba: " +
         "z₁ + z₂, z₁ − z₂, z₁ · z₂, z₁ / z₂ (se puede escribir z1 en vez de z₁), o con varias operaciones y " +
         "números reales: 2 · z₁ / z₂, (z₁ + z₂) · z₃, |z₁| / |z₂|. También con números complejos escritos ahí mismo y " +
-        "potencias de exponente entero: 1/(1 + i), (2 + i)^2, i^7, z₁^−1 + 3i (cada operación y cada módulo se resuelven en un paso aparte). Se escribe el pasaje a las " +
+        "potencias de exponente entero: 1/(1 + i), (2 + i)^2, i^7, z₁^−1 + 3i (cada operación y cada módulo se resuelven en un paso aparte). " +
+        "El exponente también puede ser una fracción, entre paréntesis: (1 + i)^(1/2), z₁^(−2/3). Tiene tantos valores como el denominador " +
+        "(hasta 12, con la fracción simplificada): se escriben todos, y para seguir operando se usa el principal (k = 0), " +
+        "que depende del rango elegido para el argumento. Se escribe el pasaje a las " +
         "formas elegidas paso a paso, con el módulo y el argumento (arctg(b/a) según el cuadrante). " +
         "Seleccioná un cálculo ya insertado para editarlo.",
       erroresFila: erroresComplejo,
@@ -41335,6 +41452,9 @@
       ej("Expresiones con números complejos", "1/(1 + i), (2 + i)² e i⁷", { filas: [
         { nombre: "z₁", texto: "1/(1 + i)", color: COLORES[0] }, { nombre: "z₂", texto: "(2 + i)^2", color: COLORES[1] },
         { nombre: "z₃", texto: "i^7", color: COLORES[2] }] }),
+      ej("Exponentes fraccionarios", "z₁^(1/2) y z₁^(2/3), con todos sus valores", { filas: [
+        { nombre: "z₁", texto: "8i", color: COLORES[0] }, { nombre: "z₂", texto: "z₁^(1/2)", color: COLORES[1] },
+        { nombre: "z₃", texto: "z₁^(2/3)", color: COLORES[2] }] }),
       ej("Pasaje entre formas", "Binómica, polar y trigonométrica", { filas: [
         { nombre: "z₁", texto: "3 + 4i", color: COLORES[0] }, { nombre: "z₂", texto: "[2; 30°]", color: COLORES[1] },
         { nombre: "z₃", texto: "2(cos 45° + i sen 45°)", color: COLORES[2] }] }),

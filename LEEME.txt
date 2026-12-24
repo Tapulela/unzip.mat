@@ -916,6 +916,14 @@ NUMEROS COMPLEJOS (prototipo)
   Tambien con modulos: |z₁| / |z₂|, |z₁ + z₂|, 2|z₁|. Cada modulo es un paso
   ("Módulo de z₁": |z₁| = √(a² + b²) = ... = 5) y las cuentas entre numeros
   reales se hacen directo (5 / 1,41 ≈ 3,54).
+- Potencias: (2 + i)^2, i^7, z₁^-1, y con exponente fraccionario entre
+  parentesis: (1 + i)^(1/2), z₁^(-2/3) (tambien ^0,5). Ojo: z₁^1/2 sin
+  parentesis es z₁ dividido 2. Con exponente fraccionario hay tantos valores
+  como el denominador (hasta 12, con la fraccion simplificada: 2/4 es 1/2):
+  se escriben y se grafican todos, y para seguir operando se usa el principal
+  (k = 0). El principal depende del rango elegido para el argumento (0 a 360°
+  o −180° a 180°), y puede no ser la raiz real: (-8)^(1/3) da 1 + 1,73i, y −2
+  es otro de los tres valores.
 - Para cada numero escribe el pasaje a las formas marcadas, paso a paso,
   con un paso por renglon y los "=" alineados:
       ρ = |z| = √(a² + b²)
