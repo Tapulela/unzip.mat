@@ -819,7 +819,12 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   el argumento (`valoresFracC`). Escribe el pasaje a las formas elegidas paso a paso (módulo con
   `√(a² + b²)`, argumento con `arctg(b/a)` y el ajuste según el cuadrante,
   `a = ρ · cos φ`...) y las operaciones en forma binómica (distributiva,
-  conjugado) y/o polar. Opcionalmente grafica el plano complejo: cada número
+  conjugado) y/o polar. Regla general de todos los generadores: la distributiva entre dos
+  sumas entre paréntesis va en dos pasos, `(a + b)(c + d) = a(c + d) + b(c + d) = …`. El
+  renglón del medio y sus flechas los agrega `dosPasosDistF` (en `dibujarBloqueF`) cuando la
+  nota del paso siguiente dice «distributiva» o «Resolver los productos»: un generador nuevo
+  solo escribe el producto y el desarrollo. En un cociente, el numerador y el denominador
+  avanzan a la par, un paso por renglón. Opcionalmente grafica el plano complejo: cada número
   como vector desde el origen, el arco de su argumento φ (con la lista de
   ángulos debajo, y φ₃ = φ₁ ± φ₂ en productos y cocientes) y el paralelogramo
   de sumas y restas.

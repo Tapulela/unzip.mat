@@ -942,7 +942,8 @@ NUMEROS COMPLEJOS (prototipo)
   angulo directamente, sin arctg. Usa ≈ cuando hay redondeo.
 - Las operaciones se escriben en varios renglones con los "=" alineados:
   suma y resta en forma binomica; producto y cociente en binomica (con la
-  distributiva e i² = −1, o multiplicando por el conjugado), en polar
+  distributiva en dos pasos, (a + bi)(c + di) = a(c + di) + bi(c + di),
+  e i² = −1, o multiplicando por el conjugado), en polar
   ([ρ₁ · ρ₂; φ₁ + φ₂]) o en las dos. El resultado se puede pasar a las otras
   formas.
 - "Graficar en el plano complejo" (activado por defecto) dibuja, a la

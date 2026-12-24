@@ -8210,7 +8210,14 @@
         var tt = texto(t[0], t[1]);
         return sigPlano.indexOf(tf + "·" + tt) >= 0 || sigPlano.indexOf(tt + "·" + tf) >= 0;
       });
+      // «(λ + 3) · [(λ − 2) · (λ − 2) − 4]» → «(λ + 3) · [λ² − 4λ + 4 − 4]»: el factor
+      // sigue multiplicando al corchete, lo que se distribuyo es lo de adentro
+      if (fa < p && !entero && (partes(fa, fb).length > 1 || /[(\[]/.test(texto(p + 1, q - 1)))
+        && (sigPlano.indexOf(tf + "·(") >= 0 || sigPlano.indexOf(tf + "·[") >= 0)) return;
       res.push({ factor: (entero ? [[fa, fb]] : partes(fa, fb)).map(rango), suma: ts.map(rango),
+        // dos sumas entre parentesis que se multiplican: (ver dosPasosDistF)
+        dos: !entero && fa < p && p0 === p && partes(fa, fb).length > 1 ? { t1: partes(fa, fb), bloque: rango([p, q]), cs: cs,
+          letras: /[A-Za-zα-ω√]/.test(texto(fa, fb)) && /[A-Za-zα-ω√]/.test(texto(p, q)) } : null,
         fa: fa, fb: fb, desde: desde, hasta: hasta, p: p, q: q, bloque: bloque, cruza: fa < p0 && p0 < p ? p0 : null });
     });
     // un paso, una distributiva: si el factor de un producto tiene adentro otro
@@ -8232,7 +8239,7 @@
           // el corchete ya no es un factor entero: lo cruza el de la izquierda
           || o.cruza !== null && o.cruza !== undefined && m.fa === o.cruza);
       });
-    }).map(function (m) { return { factor: m.factor, suma: m.suma }; });
+    });
   }
   // FACTOR COMUN, marcado aunque el generador no lo indique: si la nota del
   // paso siguiente dice «factor común», llaves sobre los terminos del renglon
@@ -8293,10 +8300,98 @@
     return marcas.length ? { color: color, marcas: marcas } : null;
   }
 
+  // REGLA (todos los generadores): la distributiva entre dos sumas entre
+  // parentesis se hace en dos pasos, no todo junto:
+  //   (a + b) · (c + d) = a · (c + d) + b · (c + d) = a · c + a · d + b · c + b · d
+  // Los generadores pueden escribir el producto y en el renglon siguiente el
+  // desarrollo, con «distributiva» en la nota: aca se agrega el renglon del
+  // medio, con las flechas de cada paso.
+  // Tambien si el paso se llama «Resolver los productos» o parecido (solo con
+  // letras o raices en los dos factores: (5 − 3) · (2 + 1) es una cuenta).
+  function notaProductosF(nota) {
+    return (nota || []).some(function (t) { return /(resolver|hacer) los productos|resolver cada paréntesis|^desarrollar$|^desarrollar y/i.test(t.t || ""); });
+  }
+  function dosPasosDistF(lineas0) {
+    var res = [], lineas = lineas0.slice();
+    lineas.forEach(function (l, i) {
+      var sig = lineas[i + 1], color = sig && notaDistributivaF(sig.nota), otra = sig && !color && notaProductosF(sig.nota);
+      if (otra) color = COLOR_PRODUCTO;
+      if (!color || sig.sub || sig.corte || sig.rama || sig.notaAca || l.libre || l.marcar || l.reemplazos || sig.sumar) { res.push(l); return; }
+      var sp = planoDistF(sig), marcas = [];
+      // la lista con sus productos de dos sumas abiertos (tambien los de los numeradores)
+      var abrir = function (lst, enNum) {
+        var ms = productosDistF(lst, sp).filter(function (m) { return m.dos && (!otra || m.dos.letras); });
+        // «(a)(b)(c)»: de a un producto por vez
+        ms = ms.filter(function (m, k) { return !ms.slice(0, k).some(function (o) { return o.hasta >= m.desde; }); });
+        // lo que ya estaba queda sin el color del paso (tambien el denominador)
+        var limpio = function (it) {
+          var c = Object.assign({}, it);
+          if (c.color === color) delete c.color;
+          if (c.barra === color) delete c.barra;
+          if (c.frac) c.frac = c.frac.map(function (q) { return q.map(limpio); });
+          if (Array.isArray(c.sup)) c.sup = c.sup.map(limpio);
+          if (Array.isArray(c.raiz)) c.raiz = c.raiz.map(limpio);
+          return c;
+        };
+        ms.forEach(function (m) { marcas.push({ factor: [m.dos.bloque], suma: m.factor, enNum: enNum }); });
+        var dentro = lst.map(function (it) {
+          var c = limpio(it);
+          if (it.frac) c.frac = [abrir(it.frac[0], true), c.frac[1]];
+          return c;
+        });
+        if (!ms.length) return dentro;
+        var cs = ms[0].dos.cs, out = [];
+        // los items entre dos caracteres (con a > b, ninguno)
+        var tramo = function (a, b, pinta) {
+          for (var k = a; k <= b; k++) {
+            var c = cs[k], u = out[out.length - 1];
+            if (c.opaco) out.push(pinta ? pintarS([dentro[c.it]], color)[0] : dentro[c.it]);
+            else if (k > a && !cs[k - 1].opaco && cs[k - 1].it === c.it) u.t += c.c;
+            else out.push(Object.assign({}, dentro[c.it], { t: c.c }, pinta ? { color: color } : {}));
+          }
+        };
+        var pos = 0;
+        ms.forEach(function (m) {
+          tramo(pos, m.desde - 1);
+          var antes = cs.slice(0, m.desde).map(function (c) { return c.opaco ? "□" : c.c; }).join("").replace(/\s+$/, "").slice(-1);
+          var tras = cs.slice(m.hasta + 1).map(function (c) { return c.opaco ? "□" : c.c; }).join("").replace(/^\s+/, "").charAt(0);
+          var punto = m.p > m.fb + 1 ? " · " : "";
+          // el producto sigue multiplicado, o lo resta un «−»: entre corchetes
+          var corch = antes && !/[+(\[=<>≤≥≡|]/.test(antes) || antes === "+" && cs[m.dos.t1[0][0]].c === "−" || tras && !/[+−)\]=<>≤≥≡|,;]/.test(tras);
+          if (corch) out.push(TF("[", color));
+          m.dos.t1.forEach(function (t, j) {
+            if (j) out.push(TF(" " + cs[t[0] - 2].c + " ", color));
+            tramo(t[0], t[1], true);
+            // un numero o una fraccion pegados al parentesis se leen bien; con « · », como estaba
+            if (punto) out.push(TF(punto, color));
+            tramo(m.p, m.q, true);
+          });
+          if (corch) out.push(TF("]", color));
+          pos = m.hasta + 1;
+        });
+        tramo(pos, cs.length - 1);
+        return out;
+      };
+      var izq = Array.isArray(l.izq) ? abrir(l.izq, false) : l.izq, der = abrir(l.der, false);
+      if (!marcas.length) { res.push(l); return; }
+      // «Resolver los productos»: el segundo paso tambien es la distributiva
+      if (otra) sig = lineas[i + 1] = Object.assign({}, sig, { nota: notaF("Aplicar la distributiva", color).concat(sig.nota) });
+      res.push(Object.assign({}, l, { distDos: { color: color, marcas: marcas } }));
+      // en una cadena de igualdades el renglon nuevo es igual al anterior; en una
+      // ecuacion o inecuacion (los dos miembros en cada renglon), la misma relacion
+      var medio = LnF(sig.izq ? izq : null, sig.izq || l.rel === null ? l.rel : "=", der,
+        notaF(sig.nota.some(function (t) { return /^numerador/i.test(t.t || ""); }) ? "Numerador: aplicar la distributiva" : "Aplicar la distributiva", color));
+      // si queda otro producto de dos sumas, sigue en el renglon que se agrego
+      res = res.concat(marcas.length < 9 ? dosPasosDistF([medio, sig]).slice(0, -1) : [medio]);
+    });
+    return res;
+  }
+
   // Dibuja las lineas con los "=" alineados; la nota de cada paso va a la
   // derecha del renglon anterior (la expresion actual), antes del paso.
   var NOTA_COL_N = 0;
   function dibujarBloqueF(lineas, x, y, op, agregarFuera) {
+    lineas = dosPasosDistF(lineas);
     // en una hoja A4, lo que empieza muy a la derecha (al costado de un gráfico) baja
     // después a su propio renglón (acomodarEnHoja): tiene todo el ancho
     if (op.anchoHoja && op.notasMax - x < op.anchoHoja * 0.6) op = Object.assign({}, op, { notasMax: x + op.anchoHoja });
@@ -8344,7 +8439,7 @@
     });
     // las flechas y los corchetes de cada paso salen de los renglones enteros
     var marcasL = new Map();
-    lineas.forEach(function (l, i) { marcasL.set(l, { fcom: factorComunF(l, lineas[i + 1]), dist: distributivaF(l, lineas[i + 1]) }); });
+    lineas.forEach(function (l, i) { marcasL.set(l, { fcom: factorComunF(l, lineas[i + 1]), dist: l.distDos || distributivaF(l, lineas[i + 1]) }); });
     if (op.anchoHoja) lineas = entrarEnHoja(lineas);
     // en una hoja A4, la cuenta que no entra sigue en otro renglón, desde el «=»; lo
     // que no se puede cortar (una matriz, un vector, un renglón con flechas) va con la
@@ -15440,6 +15535,38 @@
     });
     return bloques;
   }
+  // (a + bi) · (c + di), después de la distributiva: los productos escritos, los
+  // productos hechos y con i² = −1 reemplazado (null si no hay i²). Si queda un
+  // solo producto no hay nada que distribuir: null
+  function etapasProductoC(a, b, c, d, H) {
+    var fa = [[a, 0], [b, 1]], fb = [[c, 0], [d, 1]], prods = [];
+    var fac = function (x) {
+      if (!x[1]) return H.p(x[0]);
+      var t = H.imag(x[0]); return x[0] < 0 ? "(" + t + ")" : t;
+    };
+    fa.forEach(function (x) {
+      fb.forEach(function (y) { if (Math.abs(x[0]) > EPS_C && Math.abs(y[0]) > EPS_C) prods.push([x, y]); });
+    });
+    if (prods.length < 2) return null;
+    var term = function (v, pot) { return pot === 0 ? H.n(v) : pot === 1 ? H.imag(v) : H.imag(v) + "²"; };
+    var junta = function (lst) {
+      return lst.map(function (t, k) { return k ? (t[0] === "−" ? " − " + t.slice(1) : " + " + t) : t; }).join("");
+    };
+    var ts = prods.map(function (q) { return [H.por(q[0][0], q[1][0]), q[0][1] + q[1][1]]; });
+    var res = { productos: prods.map(function (q) { return fac(q[0]) + " · " + fac(q[1]); }).join(" + "),
+      multiplicado: junta(ts.map(function (x) { return term(x[0], x[1]); })),
+      ap: ts.some(function (x) { return !H.ex(x[0]); }), sinI2: null, itsSinI2: null };
+    if (ts.some(function (x) { return x[1] === 2; })) {
+      var txts = ts.map(function (x) { return x[1] === 2 ? H.n(H.neg(x[0])) : term(x[0], x[1]); });
+      res.sinI2 = junta(txts);
+      res.itsSinI2 = [];
+      txts.forEach(function (t, k) {
+        var neg = t[0] === "−", col = ts[k][1] === 2 ? COLOR_PROP : undefined;
+        res.itsSinI2.push(TF(k ? (neg ? " − " : " + ") : "", col), TF(k && neg ? t.slice(1) : t, col));
+      });
+    }
+    return res;
+  }
   function pasosBaseOperacionC(r, H, op) {
     if (r.op.s === "^") return r.op.q > 1 ? pasosPotenciaFracC(r, H) : pasosPotenciaC(r, H, op);
     var A = r.op.a, B = r.op.b, s = r.op.s, out = [];
@@ -15473,37 +15600,12 @@
           nota: (s === "+" ? "Sumar" : "Restar") + " las partes reales y las imaginarias" });
       } else if (s === "·") {
         // propiedad distributiva, i² = −1
-        var fa = [[A.re, 0], [A.im, 1]], fb = [[B.re, 0], [B.im, 1]], prods = [];
-        var fac = function (x) {
-          if (!x[1]) return H.p(x[0]);
-          var t = H.imag(x[0]); return x[0] < 0 ? "(" + t + ")" : t;
-        };
-        fa.forEach(function (x) {
-          fb.forEach(function (y) { if (Math.abs(x[0]) > EPS_C && Math.abs(y[0]) > EPS_C) prods.push([x, y]); });
-        });
-        if (prods.length > 1) {
-          p.push({ t: prods.map(function (q) { return fac(q[0]) + " · " + fac(q[1]); }).join(" + "), ap: apOps, color: cP,
-            nota: "Aplicar la distributiva" });
-          var term = function (v, pot) {
-            return pot === 0 ? H.n(v) : pot === 1 ? H.imag(v) : H.imag(v) + "²";
-          };
-          var junta = function (lst) {
-            return lst.map(function (t, k) { return k ? (t[0] === "−" ? " − " + t.slice(1) : " + " + t) : t; }).join("");
-          };
-          var ts = prods.map(function (q) { return [H.por(q[0][0], q[1][0]), q[0][1] + q[1][1]]; });
-          p.push({ t: junta(ts.map(function (x) { return term(x[0], x[1]); })), ap: ts.some(function (x) { return !H.ex(x[0]); }),
-            color: cP, nota: "Multiplicar" });
-          if (ts.some(function (x) { return x[1] === 2; })) {
-            // solo el término con i² cambia: va en el color del paso
-            var txts = ts.map(function (x) { return x[1] === 2 ? H.n(H.neg(x[0])) : term(x[0], x[1]); });
-            var its2 = [];
-            txts.forEach(function (t, k) {
-              var neg = t[0] === "−", sep = k ? (neg ? " − " : " + ") : "", cuerpo = k && neg ? t.slice(1) : t;
-              its2.push(TF(sep, ts[k][1] === 2 ? COLOR_PROP : undefined), TF(cuerpo, ts[k][1] === 2 ? COLOR_PROP : undefined));
-            });
-            p.push({ t: junta(txts), its: its2, ap: ts.some(function (x) { return !H.ex(x[0]); }), color: COLOR_PROP,
-              nota: "Reemplazar i² = −1" });
-          }
+        var ep = etapasProductoC(A.re, A.im, B.re, B.im, H);
+        if (ep) {
+          p.push({ t: ep.productos, ap: apOps, color: cP, nota: "Aplicar la distributiva" });
+          p.push({ t: ep.multiplicado, ap: ep.ap, color: cP, nota: "Multiplicar" });
+          // solo el término con i² cambia: va en el color del paso
+          if (ep.sinI2) p.push({ t: ep.sinI2, its: ep.itsSinI2, ap: ep.ap, color: COLOR_PROP, nota: "Reemplazar i² = −1" });
         }
       } else {
         // por el conjugado del divisor: (c + di)(c − di) = c² + d²
@@ -15518,25 +15620,44 @@
         // el denominador; despues el denominador, un paso por renglon: distribuir
         // la potencia (di)² = d² · i², reemplazar i² = (−1), resolver las
         // potencias, el producto y la suma
-        var numT = par(nr, ni), apN = !H.ex(nr) || !H.ex(ni), apD = apN || !H.ex(B.re) || !H.ex(B.im);
-        var fr = function (den) { return numT + " / " + den; };
-        var notaNum = "Numerador: distributiva (i² = −1)";
+        // El numerador avanza a la par: la distributiva (en dos pasos, ver
+        // dosPasosDistF), los productos, i² = −1 y las partes agrupadas
+        var numT = par(nr, ni), apN = !H.ex(nr) || !H.ex(ni), apB = !H.ex(B.re) || !H.ex(B.im), apD = apN || apB;
+        var en = divReal ? null : etapasProductoC(A.re, A.im, B.re, H.neg(B.im), H);
+        var apE = apB || apOps || !!en && en.ap;
+        // cada paso: numerador, denominador y sus notas (null: ese no cambia)
+        var pasoD = function (num, den, nNum, nDen, ap, color) {
+          var notas = nNum && nDen ? ["Numerador: " + nNum].concat(nDen.map(function (t, k) { return k ? t : "Denominador: " + t; }))
+            : nDen ? [nDen[0].charAt(0).toUpperCase() + nDen[0].slice(1)].concat(nDen.slice(1)) : nNum.charAt(0).toUpperCase() + nNum.slice(1);
+          p.push({ t: num + " / " + den, ap: ap, color: color || cP, nota: notas });
+        };
+        var nProd = en && "(" + en.productos + ")", nMult = en && "(" + en.multiplicado + ")", nSin = en && (en.sinI2 ? "(" + en.sinI2 + ")" : nMult);
+        // reemplazar i² = −1 en el numerador: solo cambia ese término
+        var sinI2 = function (den, itsDen) {
+          p.push({ t: nSin + " / " + den, ap: apE, color: COLOR_PROP, nota: "Reemplazar i² = −1",
+            its: (en.sinI2 ? [TF("(")].concat(en.itsSinI2, [TF(")")]) : [TF(nMult)]).concat([TF(" / ")], itsDen) });
+        };
+        var distrib = "distributiva" + (en ? "" : " (i² = −1)");
         if (!divReal && Math.abs(B.re) < EPS_C) {
           // divisor imaginario puro (2i): no hay diferencia de cuadrados
-          p.push({ t: fr(H.p(d)), ap: apD, color: cP, nota: [notaNum, "Denominador: multiplicar (i² = −1)"] });
+          pasoD(en ? nProd : numT, H.p(d), en ? distrib : "multiplicar (i² = −1)", ["multiplicar (i² = −1)"], en ? apE : apD);
+          if (en) {
+            pasoD(nMult, H.p(d), "multiplicar", null, apE);
+            if (en.sinI2) sinI2(H.p(d), [TF(H.p(d))]);
+            pasoD(numT, H.p(d), "agrupar las partes reales y las imaginarias", null, apD);
+          }
         } else if (!divReal) {
-          var m = H.abs(B.im), uno = Math.abs(m - 1) < EPS_C;
-          p.push({ t: fr("(" + H.sq(B.re) + " − " + (uno ? "i²" : "(" + H.imag(m) + ")²") + ")"), ap: apD, color: cP,
-            nota: [notaNum, "Denominador: diferencia de cuadrados", "(c + di)(c − di) = c² − (di)²"] });
-          if (!uno) p.push({ t: fr("(" + H.sq(B.re) + " − " + H.sq(m) + " · i²)"), ap: apD, color: cP,
-            nota: "Distribuir la potencia: (di)² = d² · i²" });
-          p.push({ t: fr("(" + H.sq(B.re) + " − " + (uno ? "" : H.sq(m) + " · ") + "(−1))"), ap: apD, color: cP,
-            nota: "Reemplazar i² = (−1)" });
-          p.push({ t: fr("(" + H.n(re2) + " − " + (uno ? "" : H.p(im2) + " · ") + "(−1))"), ap: apD, color: cP,
-            nota: "Resolver las potencias" });
-          p.push({ t: fr("(" + H.n(re2) + " + " + H.n(im2) + ")"), ap: apD, color: cP,
-            nota: uno ? "−(−1) = +1" : "Resolver el producto" });
-          p.push({ t: fr(H.p(d)), ap: apD, color: cS, nota: "Resolver la suma" });
+          var m = H.abs(B.im), uno = Math.abs(m - 1) < EPS_C, c2 = H.sq(B.re), m2 = uno ? "" : H.sq(m) + " · ";
+          pasoD(en ? nProd : numT, "(" + c2 + " − " + (uno ? "i²" : "(" + H.imag(m) + ")²") + ")", distrib,
+            ["diferencia de cuadrados", "(c + di)(c − di) = c² − (di)²"], en ? apE : apD);
+          if (en || !uno) pasoD(en ? nMult : numT, "(" + c2 + " − " + m2 + "i²)", en ? "multiplicar" : null,
+            uno ? null : ["distribuir la potencia: (di)² = d² · i²"], en ? apE : apD);
+          if (en) sinI2("(" + c2 + " − " + m2 + "(−1))", [TF("(" + c2 + " − " + m2), TF("(−1)", COLOR_PROP), TF(")")]);
+          else pasoD(numT, "(" + c2 + " − " + m2 + "(−1))", null, ["reemplazar i² = (−1)"], apD);
+          pasoD(numT, "(" + H.n(re2) + " − " + (uno ? "" : H.p(im2) + " · ") + "(−1))", en ? "agrupar las partes reales y las imaginarias" : null,
+            ["resolver las potencias"], apD);
+          pasoD(numT, "(" + H.n(re2) + " + " + H.n(im2) + ")", null, [uno ? "−(−1) = +1" : "resolver el producto"], apD);
+          pasoD(numT, H.p(d), null, ["resolver la suma"], apD, cS);
         }
         if (Math.abs(d - 1) > EPS_C) {
           var parte = function (v) { return H.m(v) + "/" + H.p(d); };
