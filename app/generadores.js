@@ -9246,7 +9246,7 @@
     });
     return out;
   }
-  function terminosDiv(co) { return co.filter(function (c) { return !frCero(c); }).length; }
+  function cuantosTerminosDiv(co) { return co.filter(function (c) { return !frCero(c); }).length; }
   function textoPoliDiv(co, v) {
     var t = "";
     for (var g = co.length - 1; g >= 0; g--) if (!frCero(co[g])) {
@@ -9323,12 +9323,12 @@
       if (sig) { if (op.bajar) bajo = Math.min(bajo, sig.g - E.gD); bajo = Math.min(bajo, sig.g); }
       else bajo = 0;
       var hay = false;
-      if (op.ceros && !(i === ult && !terminosDiv(E.R))) { s.celdas[p.g] = { signo: "", its: [TF("0")] }; hay = true; }
+      if (op.ceros && !(i === ult && !cuantosTerminosDiv(E.R))) { s.celdas[p.g] = { signo: "", its: [TF("0")] }; hay = true; }
       for (var h = p.g - 1; h >= bajo; h--) {
         var c = p.despues[h];
         if (!frCero(c)) { poner(s, h, c, !hay); hay = true; }
       }
-      if (i === ult) { s.final = true; if (!terminosDiv(E.R)) s.celdas[0] = { signo: "", its: [TF("0")] }; else s.color = COLOR_RESTO_DIV; }
+      if (i === ult) { s.final = true; if (!cuantosTerminosDiv(E.R)) s.celdas[0] = { signo: "", its: [TF("0")] }; else s.color = COLOR_RESTO_DIV; }
     });
     return filas;
   }
@@ -9387,7 +9387,7 @@
         var yr = mids[i] + f.ab + aire;
         agregar(trazo([[f.x0 - tam * 0.2, yr], [Math.max(f.x1, der[f.hasta]) + tam * 0.4, yr]], { strokeColor: TINTA, strokeWidth: 2 }));
       }
-      if (f.final && !terminosDiv(E.R) && op.marcarResto) {
+      if (f.final && !cuantosTerminosDiv(E.R) && op.marcarResto) {
         // resto 0: arco y circulito debajo
         var cx = der[0] - medir("0", tam, fuente) / 2, ya = mids[i] + lh * 0.52, r = tam * 0.6, rc = tam * 0.17;
         agregar(trazo([[cx - r, ya - r * 0.45], [cx - r * 0.75, ya + r * 0.05], [cx, ya + r * 0.35], [cx + r * 0.75, ya + r * 0.05],
@@ -9433,15 +9433,15 @@
         ]);
       });
       agregar = enPaso(pasosDiv.length - 1);
-      nota(mids[filas.length - 1], terminosDiv(E.R)
+      nota(mids[filas.length - 1], cuantosTerminosDiv(E.R)
         ? [{ t: "El grado del resto es menor que el del divisor: se termina", color: COLOR_RESTO_DIV }]
         : [{ t: "Resto 0: la división es exacta", color: TINTA }]);
       yy = Math.max(yy, finN);
     }
     if (op.final) {
       var its = [TF("(", COLOR_DIVISOR)].concat(divisor, [TF(")", COLOR_DIVISOR), TF("(", fila.color)], cociente, [TF(")", fila.color)]);
-      if (terminosDiv(E.R)) {
-        var una = terminosDiv(E.R) === 1, neg = una && E.R.some(function (c) { return c.n < 0; });
+      if (cuantosTerminosDiv(E.R)) {
+        var una = cuantosTerminosDiv(E.R) === 1, neg = una && E.R.some(function (c) { return c.n < 0; });
         var rs = pintarDiv(itemsPoliDiv(neg ? E.R.map(frNeg) : E.R, v), COLOR_RESTO_DIV);
         its.push(TF(neg ? " − " : " + "));
         its = its.concat(una ? rs : [TF("(", COLOR_RESTO_DIV)].concat(rs, [TF(")", COLOR_RESTO_DIV)]));
