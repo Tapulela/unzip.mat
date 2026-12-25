@@ -769,6 +769,13 @@ INECUACIONES GENERALES (prototipo)
 - No resuelve: dos incognitas, sen/cos/tg unidas a otra con "y" u "o", ni las
   que tienen infinitos intervalos que no se repiten (x · sen(x) > 1). Lo avisa.
 
+- La tabla de signos tambien se puede elegir en "Metodo" en las inecuaciones
+  de segundo grado, racionales, exponenciales y con valor absoluto (donde
+  siguen estando los casos, o despejar, que es lo de fabrica). Las ecuaciones
+  con valor absoluto (=) siguen por casos. En las exponenciales con n en los
+  naturales, al final se eligen los naturales del conjunto. Con valor absoluto,
+  la tabla resuelve tambien las que tienen x²: |x² − 4| < 3.
+
 INECUACIONES DE SEGUNDO GRADO (prototipo)
 - En el menu del boton, en "Sistemas numericos" → "Inecuaciones",
   elegi "Inecuaciones de segundo grado".
@@ -812,6 +819,8 @@ INECUACIONES RACIONALES (prototipo)
   (13/((x − 6)(x + 7)) > 0), su signo dice el que tiene que tener el
   denominador, y sigue con la regla de los signos. Si quedan mas de dos
   factores, o alguno no es lineal, se resuelve con la tabla de signos.
+- "Practicar": en media y dificil, la mitad de las veces salen con
+  fracciones en los dos miembros.
 - Si el numero no es 0: se suma (o resta) en ambos miembros (+ 2/1 en
   verde), se suman las fracciones con el denominador comun, se aplica la
   distributiva y se juntan los semejantes, cada paso anunciado a la

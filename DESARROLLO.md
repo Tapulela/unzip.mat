@@ -767,6 +767,9 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   módulos, trigonométricas) y siempre se compara con la búsqueda numérica de `cerosNumIg`: un candidato que no anula a f se
   descarta, y un cero que el despeje no encontró se agrega con ≈. El signo justo en un borde sale de `signoPtIg`, no de
   `numLm` (√ de −1e−16 da NaN). Con sen, cos y tg se trabaja en un período (`periodoIg`) y `enredarIg` junta los extremos.
+  El mismo método se elige en los otros tipos con `op.metodo` (`"propio"` o `"tabla"`): `conTablaIg` decide fila por fila
+  (las ecuaciones con valor absoluto y la plantilla no van por la tabla), `generarPorTablaIg` la dibuja y `erroresTablaIg`
+  da sus avisos. En las exponenciales con n en ℕ se agrega el final de `resolverExponencial` (los naturales y la verificación).
   **Inecuaciones racionales** (`racionales`): una fracción lineal/lineal contra un número la resuelve
   `leerInecuacionRacional`; las demás (fracciones en los dos miembros o sumadas) van a `racionalVariasF`, que reduce a una
   sola fracción con los pasos de las generales (`restarMiembroIg`, `unaFraccionIg`). Si quedan dos factores lineales usa la
@@ -982,7 +985,7 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   el generador, la dificultad, la versión y la semilla (`azarConSemilla`), así que
   si se cambia una receta de forma que cambien los ejercicios hay que subir la
   `versionPractica` de ese generador (Inducción, Raíces n-ésimas, Combinatoria,
-  Funciones, Razonamiento deductivo, Factorización, Análisis de funciones y Estructuras van por la 2), y así no cambian los
+  Funciones, Razonamiento deductivo, Factorización, Análisis de funciones, Estructuras e Inecuaciones racionales van por la 2), y así no cambian los
   ejercicios de los demás;
   `VERSION_PRACTICA` es la de todos. Un generador puede sumar opciones a la práctica con
   `opcionesPractica` ([[clave, título, valores]]; en Reglas de derivación, la regla y la cantidad de

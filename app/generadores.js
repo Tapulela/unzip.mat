@@ -5167,6 +5167,7 @@
     op.filas.forEach(function (fila) {
       var a = leerEcuacionAbs(fila.texto);
       if (a.error) return;
+      if (conTablaIg(op, fila.texto)) { y = generarPorTablaIg(op, fila, ox, y, agregar) + lh * 0.5; return; }
       if (op.modoAbs !== "plantilla") {
         y = generarAbsResuelta(op, a, fila, ox, y, agregar) + lh * 2;
         return;
@@ -5499,6 +5500,7 @@
     op.filas.forEach(function (fila) {
       var I = leerInecuacion2(fila.texto, fila.color);
       if (I.error) return;
+      if (conTablaIg(op, fila.texto)) { y = generarPorTablaIg(op, fila, ox, y, agregar) + lh * 0.5; return; }
       var c = { tam: tam, fuente: fuente, lh: lh, paso: lh * 1.15, tamN: TAM_NOTA[op.tamTexto] || 16, op: op,
         color: op.colorLineas ? fila.color : TINTA, agregar: agregar };
       if (I.previos.length) y = dibujarBloqueF(I.previos, ox, y, op, agregar) + lh * 0.8;
@@ -5672,8 +5674,8 @@
       if (I.error) return;
       var c = { tam: tam, fuente: fuente, lh: lh, paso: lh * 1.15, tamN: TAM_NOTA[op.tamTexto] || 16, op: op,
         color: op.colorLineas ? fila.color : TINTA, agregar: agregar };
-      if (I.general) {
-        y = generarInecGeneral(Object.assign({}, op, { filas: [fila], metodo: "general", tabla: true }), ox, y, agregar) + lh * 0.5;
+      if (I.general || conTablaIg(op, fila.texto)) {
+        y = generarPorTablaIg(op, fila, ox, y, agregar) + lh * 0.5;
         return;
       }
       y = dibujarBloqueF(I.previos, ox, y, op, agregar) + lh;
@@ -21321,6 +21323,14 @@
     op.filas.forEach(function (fila) {
       var R = resolverExponencial(fila.texto, op, fila.color);
       if (R.error) return;
+      if (conTablaIg(op, fila.texto)) {
+        y = generarPorTablaIg(op, fila, ox, y, agregar);
+        // con n en los naturales, de los intervalos se quedan los naturales (y la verificación)
+        var k = R.L.findIndex(function (l) { return l.naturales !== undefined; });
+        if (k >= 0) y = dibujarBloqueF([libreF(LnF(null, null, "De ese conjunto, los naturales:"))].concat(R.L.slice(k)), ox, y - lh, op, agregar) + lh * 1.5;
+        y += lh * 0.5;
+        return;
+      }
       y = dibujarBloqueF(R.L, ox, y, op, agregar) + lh * 2;
     });
     return y;
@@ -22333,6 +22343,35 @@
       return izquierda ? num + " " + REL_INV[r] + " " + frac : frac + " " + r + " " + num;
     }
     return "(2x + 1)/(3 − 4x) < −2";
+  }
+
+  // la práctica de las racionales: fácil, la de arriba; en media y difícil, la mitad de las
+  // veces, con fracciones en los dos miembros. Media: k/(x + p) rel k/(x + q) (queda un
+  // número en el numerador: regla de los signos); difícil: m/(x + p) rel n/(x + q), que se
+  // anula en un entero (tres factores: tabla de signos), o (ax + b)/(x + q) rel (cx + d)/(x + q).
+  // Aparte, para no cambiar los ejercicios de las inecuaciones generales.
+  function aleatorioRacionalesDobles(azar, dificultad) {
+    if (dificultad === "facil" || azar.entero(0, 1)) return aleatorioRacionales(azar, dificultad);
+    function sinCero(min, max) { var n = 0; while (!n) n = azar.entero(min, max); return n; }
+    var rel = azar.elegir(["<", ">", "≤", "≥"]), mismo = dificultad === "dificil" && azar.entero(0, 2) === 0;
+    var F = function (a, b, q) { return (a ? "(" + textoFactorLineal(a, b) + ")" : b) + "/(" + textoFactorLineal(1, q) + ")"; };
+    for (var vuelta = 0; vuelta < 1000; vuelta++) {
+      var p = sinCero(-9, 9), q = sinCero(-9, 9), m, n;
+      if (mismo) {
+        var a = azar.entero(2, 6), b = sinCero(-9, 9), c = azar.entero(1, a - 1), d = sinCero(-9, 9);
+        // el numerador, (a − c)x + (b − d), sin factor común y distinto del denominador
+        if (b === d || mcd(a - c, Math.abs(b - d)) !== 1 || b - d === (a - c) * q || b === a * q || d === c * q) continue;
+        return F(a, b, q) + " " + rel + " " + F(c, d, q);
+      }
+      if (p === q) continue;
+      m = azar.entero(1, 6);
+      if (dificultad === "media") return F(0, m, p) + " " + rel + " " + F(0, m, q);
+      n = azar.entero(1, 6);
+      var cero = (n * p - m * q) / (m - n);
+      if (m === n || cero % 1 || Math.abs(cero) > 12) continue;
+      return F(0, m, p) + " " + rel + " " + F(0, n, q);
+    }
+    return "1/(x − 6) > 1/(x + 7)";
   }
 
   // inecuación exponencial al azar. Fácil: bˣ rel c, la mitad con c potencia de b;
@@ -42704,6 +42743,18 @@
     });
     return y;
   }
+  // ---- la tabla de signos como método a elegir en los otros tipos de inecuaciones
+  // (op.metodo === "tabla"; el de siempre es "propio"). Las ecuaciones con valor absoluto
+  // no tienen signo que mirar: siguen con sus casos.
+  function conTablaIg(op, txt) {
+    return !!op && op.metodo === "tabla" && op.modoAbs !== "plantilla" && /[<>≤≥]/.test(txt);
+  }
+  function erroresTablaIg(t) { return erroresIg(t, { metodo: "general" }); }
+  function generarPorTablaIg(op, fila, x, y, agregar) {
+    return generarInecGeneral(Object.assign({}, op, { filas: [fila], metodo: "general", tabla: true }), x, y, agregar);
+  }
+  var METODOS_IG = [["propio", "Por casos"], ["tabla", "Tabla de signos", "Los ceros separan la recta en intervalos: en cada uno se prueba un valor y se mira el signo"]];
+
   var erroresVistosIg = {}; // el panel los pide con cada tecla y para cada fila
   function erroresIg(t, op) {
     var k = (op && op.metodo) + "|" + t;
@@ -45201,7 +45252,7 @@
       clave: "pizarra-generador-valor-absoluto",
       defecto: {
         filas: [{ texto: "|x + 7/4| = 9/4", color: "#e64980" }],
-        modoAbs: "resolver", casos: "noEstricto", renglones: 4, notas: true, recta: true,
+        modoAbs: "resolver", metodo: "propio", casos: "noEstricto", renglones: 4, notas: true, recta: true,
         tamTexto: "L", fuente: "codigo", colorLineas: true, estiloRecta: "rayado",
         semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
@@ -45215,10 +45266,11 @@
         "dos casos del valor absoluto de más a la izquierda (E ≥ 0 → |E| = E y E < 0 → |E| = −(E)). " +
         "«Plantilla» deja espacio debajo de cada caso para resolverlo en clase; «Resolver paso a paso» resuelve " +
         "la condición y el caso (lineales, hasta 3 valores absolutos: si queda otro, se vuelve a separar en casos) escribiendo cada paso de la propiedad " +
-        "uniforme en color, interseca y da el conjunto solución. Seleccioná una ya insertada para editarla.",
+        "uniforme en color, interseca y da el conjunto solución. En las inecuaciones se puede elegir el método «Tabla de signos»: se buscan los ceros y se prueba un valor en cada intervalo (también con x²: |x² − 4| < 3). Seleccioná una ya insertada para editarla.",
       erroresFila: function (t, op) {
         var a = leerEcuacionAbs(t);
         if (a.error) return [a.error];
+        if (conTablaIg(op, t)) return erroresTablaIg(t);
         if (op && op.modoAbs !== "plantilla") {
           var r = resolverAbs(a, op.casos === "estricto");
           if (r.error) return [r.error];
@@ -45232,11 +45284,13 @@
         ui.arriba(function () {
           // «modoAbs» (y no «modo»): las opciones guardadas antes, con la plantilla
           // por defecto, no cuentan como elegidas; resolver es lo de fabrica
-          ui.seg("Modo", "modoAbs", [["resolver", "Resolver paso a paso"], ["plantilla", "Plantilla"]], true);
+          ui.seg("Modo", "modoAbs", [["resolver", "Resolver paso a paso"], ["plantilla", "Plantilla"]], "filas");
+          var tabla = op.modoAbs !== "plantilla" && op.metodo === "tabla";
+          if (op.modoAbs !== "plantilla") ui.seg("Método (en las inecuaciones)", "metodo", METODOS_IG, "filas");
           ui.seg("Casos", "casos", [["noEstricto", "E ≥ 0 y E < 0"], ["estricto", "E > 0 y E ≤ 0"]]);
           if (op.modoAbs !== "plantilla") {
             ui.chk("Escribir qué se hizo en cada paso", "notas");
-            ui.chk("Recta real en cada caso", "recta");
+            ui.chk(tabla ? "Recta real" : "Recta real en cada caso", "recta");
             ui.seg("Estilo de la recta", "estiloRecta", [["rayado", "Rayado [ ]"], ["lineas", "Líneas ●—○"]]);
           } else {
             ui.campos("Espacio para resolver", [
@@ -45257,7 +45311,7 @@
       clave: "pizarra-generador-inecuaciones2",
       defecto: {
         filas: [{ texto: "0 < (5x − 2)(3 − 6x)", color: "#e64980" }],
-        notas: true, recta: true, colorLineas: true, tamTexto: "L", fuente: "codigo", estiloRecta: "rayado",
+        metodo: "propio", notas: true, recta: true, colorLineas: true, tamTexto: "L", fuente: "codigo", estiloRecta: "rayado",
         semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
       contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
@@ -45270,16 +45324,17 @@
         "(puede tener un número adelante: 2(x − 1)(x + 3) ≤ 0), o desarrollada, x² − 5x + 6 ≤ 0 (se factoriza con la fórmula " +
         "cuadrática; también con raíces irracionales). Con la regla de los signos se separa en dos casos (+·+ ∨ −·− o +·− ∨ −·+); en cada uno se " +
         "resuelven las dos inecuaciones lineales paso a paso, se intersecan y al final se unen. " +
-        "Seleccioná una ya insertada para editarla.",
-      erroresFila: function (t) { var I = leerInecuacion2(t); return I.error ? [I.error] : []; },
+        "Con el método «Tabla de signos» se buscan los puntos críticos y se prueba un valor en cada intervalo. Seleccioná una ya insertada para editarla.",
+      erroresFila: function (t, op) { var I = leerInecuacion2(t); return I.error ? [I.error] : conTablaIg(op, t) ? erroresTablaIg(t) : []; },
       posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 250 }; },
       generar: generarInecuaciones2,
-      opciones: function (ui) {
+      opciones: function (ui, op) {
         var tam = Object.keys(TAMANOS).map(function (k) { return [k, k]; });
         ui.arriba(function () {
+          ui.seg("Método", "metodo", METODOS_IG, "filas");
           ui.chk("Escribir qué se hizo en cada paso", "notas");
-          ui.chk("Recta real en cada caso", "recta");
-          ui.seg("Estilo de la recta", "estiloRecta", [["rayado", "Rayado [ ]"], ["lineas", "Líneas ●—○"]]);
+          ui.chk(op.metodo === "tabla" ? "Recta real" : "Recta real en cada caso", "recta");
+          if (op.metodo !== "tabla") ui.seg("Estilo de la recta", "estiloRecta", [["rayado", "Rayado [ ]"], ["lineas", "Líneas ●—○"]]);
         });
         ui.seg("Texto", "tamTexto", tam);
         ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
@@ -45293,11 +45348,12 @@
       clave: "pizarra-generador-racionales",
       defecto: {
         filas: [{ texto: "(2x + 1)/(3 − 4x) < −2", color: "#e64980" }],
-        notas: true, recta: true, colorLineas: true, tamTexto: "L", fuente: "codigo", estiloRecta: "rayado",
+        metodo: "propio", notas: true, recta: true, colorLineas: true, tamTexto: "L", fuente: "codigo", estiloRecta: "rayado",
         semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
       contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
-      aleatorio: aleatorioRacionales,
+      versionPractica: 2, // 2: fracciones en los dos miembros
+      aleatorio: aleatorioRacionalesDobles,
       agregarFila: "+ Inecuación",
       placeholder: "Ej: (2x + 1)/(3 − 4x) < −2  ·  1/(x − 6) > 1/(x + 7)",
       simbolos: [["/", "/", "Fracción: (2x + 1)/(3 − 4x)"], ["−", " − ", "Resta"], ["<", " < ", "Menor"], [">", " > ", "Mayor"],
@@ -45307,16 +45363,17 @@
         "otro miembro, se suman las fracciones con el denominador común y se simplifica el numerador; después, con la " +
         "regla de los signos (+/+ ∨ −/− o +/− ∨ −/+, el denominador nunca 0) se resuelven los dos casos paso a paso, " +
         "se intersecan y se unen. También puede haber fracciones en los dos miembros, 1/(x − 6) > 1/(x + 7), o sumadas: se pasa todo " +
-        "a un miembro y se escribe una sola fracción; si quedan más de dos factores (o alguno no es lineal), se resuelve con la tabla de signos. Seleccioná una ya insertada para editarla.",
-      erroresFila: function (t) { var I = leerInecuacionRacional(t); return I.error ? [I.error] : []; },
+        "a un miembro y se escribe una sola fracción; si quedan más de dos factores (o alguno no es lineal), se resuelve con la tabla de signos. Con el método «Tabla de signos» se buscan los puntos críticos y se prueba un valor en cada intervalo. Seleccioná una ya insertada para editarla.",
+      erroresFila: function (t, op) { var I = leerInecuacionRacional(t); return I.error ? [I.error] : conTablaIg(op, t) ? erroresTablaIg(t) : []; },
       posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 250 }; },
       generar: generarRacionales,
-      opciones: function (ui) {
+      opciones: function (ui, op) {
         var tam = Object.keys(TAMANOS).map(function (k) { return [k, k]; });
         ui.arriba(function () {
+          ui.seg("Método", "metodo", METODOS_IG, "filas");
           ui.chk("Escribir qué se hizo en cada paso", "notas");
-          ui.chk("Recta real en cada caso", "recta");
-          ui.seg("Estilo de la recta", "estiloRecta", [["rayado", "Rayado [ ]"], ["lineas", "Líneas ●—○"]]);
+          ui.chk(op.metodo === "tabla" ? "Recta real" : "Recta real en cada caso", "recta");
+          if (op.metodo !== "tabla") ui.seg("Estilo de la recta", "estiloRecta", [["rayado", "Rayado [ ]"], ["lineas", "Líneas ●—○"]]);
         });
         ui.seg("Texto", "tamTexto", tam);
         ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
@@ -45370,7 +45427,7 @@
       clave: "pizarra-generador-exponenciales",
       defecto: {
         filas: [{ texto: "1 − (1 − 0,01)^n ≥ 0,9", color: "#e64980" }],
-        conjunto: "auto", logaritmo: "log", notas: true, verificar: true, tamTexto: "L", fuente: "codigo",
+        metodo: "propio", conjunto: "auto", logaritmo: "log", notas: true, verificar: true, tamTexto: "L", fuente: "codigo",
         semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
       },
       contenido: ["filas", "conjunto", "semilla", "dificultad", "practica", "soloEnunciado"],
@@ -45383,15 +45440,16 @@
         "1000 · 1,05^n > 2000, 3 · 2^(2x − 1) − 5 < 91, (1/2)^x ≤ 8. Se hacen las cuentas entre números, se despeja la potencia y se " +
         "resuelve igualando las bases o, si no se puede, con logaritmos; al dividir por un número negativo (como log 0,99) se " +
         "invierte la desigualdad. Decimales con coma (0,01); el punto es de miles (1.000). Con n, m o k la solución se busca en los naturales " +
-        "y se verifica en el borde; con x, en los reales (se cambia en «Conjunto»). Seleccioná una ya insertada para editarla.",
-      erroresFila: function (t, op) { var R = resolverExponencial(t, op); return R.error ? [R.error] : []; },
+        "y se verifica en el borde; con x, en los reales (se cambia en «Conjunto»). Con el método «Tabla de signos» se busca el cero y se prueba un valor en cada intervalo. Seleccioná una ya insertada para editarla.",
+      erroresFila: function (t, op) { var R = resolverExponencial(t, op); return R.error ? [R.error] : conTablaIg(op, t) ? erroresTablaIg(t) : []; },
       posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 250 }; },
       generar: generarExponenciales,
-      opciones: function (ui) {
+      opciones: function (ui, op) {
         var tam = Object.keys(TAMANOS).map(function (k) { return [k, k]; });
         ui.arriba(function () {
+          ui.seg("Método", "metodo", [["propio", "Despejar"], METODOS_IG[1]], "filas");
           ui.seg("Conjunto (auto: n en ℕ, x en ℝ)", "conjunto", [["auto", "Auto"], ["N", "ℕ"], ["N0", "ℕ₀"], ["R", "ℝ"]]);
-          ui.seg("Logaritmo", "logaritmo", [["log", "log"], ["ln", "ln"]]);
+          if (op.metodo !== "tabla") ui.seg("Logaritmo", "logaritmo", [["log", "log"], ["ln", "ln"]]);
           ui.chk("Escribir qué se hace en cada paso", "notas");
           ui.chk("Verificar el resultado (en los naturales)", "verificar");
         });
