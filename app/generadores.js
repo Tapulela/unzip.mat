@@ -5517,13 +5517,16 @@
   // se suman las fracciones con el denominador comun, se aplica la
   // distributiva y se juntan los semejantes. Despues, la regla de los
   // signos con A / B comparado con 0 (el denominador siempre estricto).
-  // Devuelve { previos, cab (items), signos } o { error }.
+  // Devuelve { previos, cab (items), signos } o { error }. Las que no tienen esa
+  // forma (fracciones en los dos miembros, sumas) van a racionalVariasF.
+  // «1/x − 2» no es una fraccion: es una suma (null).
   function partirFraccion(s) {
     var n = 0, p = -1;
     for (var i = 0; i < s.length; i++) {
       if (s[i] === "(" || s[i] === "[") n++;
       else if (s[i] === ")" || s[i] === "]") n--;
       else if ((s[i] === "/" || s[i] === ":") && n === 0) { if (p >= 0) return null; p = i; }
+      else if ((s[i] === "+" || s[i] === "−") && n === 0 && !/(^|[/:·(])$/.test(s.slice(0, i).trim())) return null;
     }
     if (p < 0) return null;
     var sin = function (t) { t = t.trim(); return /^\(.*\)$/.test(t) && partirFraccionBalance(t.slice(1, -1)) ? t.slice(1, -1).trim() : t; };
@@ -5539,6 +5542,63 @@
     return n === 0;
   }
 
+  // Fracciones en los dos miembros o sumadas: 1/(x − 6) > 1/(x + 7), 1/x + 2 ≤ 3/x.
+  // Se pasa todo a un miembro y se escribe una sola fraccion con los pasos de las
+  // inecuaciones generales (…Ig). Si quedan dos factores lineales, la regla de los
+  // signos: A/B, o k/(A·B), que tiene el signo de k·A·B (nunca es 0: siempre
+  // estricta). Si no, { general: true }: la dibuja el metodo general, con la tabla.
+  function racionalVariasF(t, v) {
+    var W = { v: v, sinLim: true }, X = { W: W, per: null }, L = [];
+    try {
+      var p = leerIg(t).partes[0], A = p.A, C = p.B, rel = p.rel;
+      var F = diferenciaIg(A, C);
+      if (!esRacionalIg(F)) return { error: "Tiene que ser racional: solo sumas, productos y cocientes de polinomios (para las demás está «Inecuaciones generales»)" };
+      if (!algunoLm(F, function (n) { return n.k === "/" && tieneXLm(n.b); })) return { error: "Algún denominador tiene que tener " + v + ": (2x + 1)/(3 − 4x) < −2" };
+      var general = function () {
+        var e = erroresIg(t, { metodo: "general" });
+        return e.length ? { error: e[0] } : { general: true };
+      };
+      var linea = function (nota) { L.push(LnF(itsLm(A, W), rel, itsLm(C, W), nota ? notaF(nota, TINTA) : null)); };
+      linea();
+      if (!tieneXLm(A)) { var z = A; A = C; C = z; rel = REL_INV[rel]; F = diferenciaIg(A, C); linea("Leerla al revés"); }
+      if (!esNLm(C, 0)) {
+        restarMiembroIg(A, rel, C, W, L);
+        L.push(LnF(itsLm(F, W), rel, "0", notaF("Simplificar", TINTA)));
+      }
+      var U = unaFraccionIg(W, F), J = juntarLm(factoresLm(U.E));
+      U.L.forEach(function (l) { L.push(LnF(l.der, rel, "0", l.nota)); });
+      // los factores, como texto lineal (null si alguno no es lineal o esta elevado)
+      var lineal = function (q) {
+        var P = q.e === 1 && poliLm(q.b);
+        if (!P || P.length !== 2) return null;
+        var a = { c: P[1], x: 1 }, b = { c: P[0], x: 0 };
+        if (frCero(b.c)) return { t: textoLineal([a], v), cero: fr(0) };
+        // en el orden en que quedo escrito: 3 − 4x
+        var primero = q.b.k === "+" && !tieneXLm(q.b.l[0]);
+        return { t: textoLineal(primero ? [b, a] : [a, b], v), cero: frDiv(frNeg(b.c), a.c) };
+      };
+      var fn = J.n.map(lineal), fd = J.d.map(lineal);
+      // un factor que se cancelo tambien deja su restriccion: va por el general
+      var fuera = puntosFueraIg(dominioIg(F, X)).length;
+      if (fn.concat(fd).indexOf(null) >= 0 || fn.length + fd.length !== 2 || !fd.length || fuera !== fd.length || J.c.x || J.c.d !== 1) return general();
+      var signos, cab;
+      if (fn.length) {
+        if (!frUno(J.c)) return general();
+        signos = { A: fn[0].t, B: fd[0].t, rel: rel, vari: v, cociente: true };
+        cab = [FrF(fn[0].t, fd[0].t), " " + rel + " 0"];
+      } else {
+        var pos = J.c.n > 0, mayor = rel === ">" || rel === "≥", relP = mayor === pos ? ">" : "<";
+        L.push(LnF(null, null, "", notaF(["Como " + frTexto(J.c) + (pos ? " > 0" : " < 0") + ", el denominador", "tiene que ser " + (relP === ">" ? "positivo" : "negativo")], COLOR_PRODUCTO)));
+        signos = { A: fd[0].t, B: fd[1].t, rel: relP, vari: v };
+        cab = "(" + fd[0].t + ")(" + fd[1].t + ") " + relP + " 0";
+      }
+      L.push(libreF(LnF(null, null, (fd.length > 1 ? "Restricciones: " : "Restricción: ") + fd.map(function (f) {
+        return f.t + " ≠ 0" + (f.t === v ? "" : "  ⇒  " + v + " ≠ " + frTexto(f.cero));
+      }).join("   y   "))));
+      return { previos: L, cab: cab, signos: signos };
+    } catch (e) { return { error: msjIg(e) }; }
+  }
+
   function leerInecuacionRacional(txt) {
     var t = normalizarPoli(txt).replace(/<=/g, "≤").replace(/>=/g, "≥").replace(/\s+/g, " ").trim();
     if (!t) return { error: "Escribí la inecuación, por ejemplo: (2x + 1)/(3 − 4x) < −2" };
@@ -5551,10 +5611,13 @@
     var v = letras[0];
     try {
       var tieneX = function (L) { return L.some(function (m) { return m.x && !frCero(m.c); }); };
+      var esLineal = function (s) { try { leerLineal(s, v); return true; } catch (e) { if (e && e.msjAbs) return false; throw e; } };
+      var numero = function (s) { return esLineal(s) && !tieneX(leerLineal(s, v)); };
+      var simple = function (f) { return f && esLineal(f[0]) && esLineal(f[1]); };
       var fI = partirFraccion(izq), fD = partirFraccion(der), frac, otro, inv = false;
-      if (fI && !tieneX(leerLineal(der, v))) { frac = fI; otro = der; }
-      else if (fD && !tieneX(leerLineal(izq, v))) { frac = fD; otro = izq; inv = true; }
-      else return { error: "De un lado va la fracción (2x + 1)/(3 − 4x) y del otro un número" };
+      if (simple(fI) && numero(der)) { frac = fI; otro = der; }
+      else if (simple(fD) && numero(izq)) { frac = fD; otro = izq; inv = true; }
+      else return racionalVariasF(t, v);
       var LA = leerLineal(frac[0], v), LB = leerLineal(frac[1], v);
       if (!tieneX(LB)) return { error: "El denominador tiene que tener " + v + " (si no, es una inecuación lineal)" };
       var A = textoLineal(juntarLineal(LA), v), B = textoLineal(juntarLineal(LB), v);
@@ -5609,6 +5672,10 @@
       if (I.error) return;
       var c = { tam: tam, fuente: fuente, lh: lh, paso: lh * 1.15, tamN: TAM_NOTA[op.tamTexto] || 16, op: op,
         color: op.colorLineas ? fila.color : TINTA, agregar: agregar };
+      if (I.general) {
+        y = generarInecGeneral(Object.assign({}, op, { filas: [fila], metodo: "general", tabla: true }), ox, y, agregar) + lh * 0.5;
+        return;
+      }
       y = dibujarBloqueF(I.previos, ox, y, op, agregar) + lh;
       var R;
       try { R = resolverSignos(I.signos); } catch (e) { if (e && e.msjAbs) return; throw e; }
@@ -42339,11 +42406,23 @@
     var lin = prueba(function () { return resolverLineal(poli.replace(/\s*([<>≤≥])\s*/, " $1 "), v); });
     if (lin) return { tipo: "lineal", lineal: lin };
     if (prueba(function () { return !leerInecuacion2(t).error; })) return { tipo: "de segundo grado", generar: generarInecuaciones2, op: base };
-    if (prueba(function () { return !leerInecuacionRacional(t).error; })) return { tipo: "racional", generar: generarRacionales, op: base };
+    if (prueba(function () { var r = leerInecuacionRacional(t); return !r.error && !r.general; })) return { tipo: "racional", generar: generarRacionales, op: base };
     if (prueba(function () { return !resolverExponencial(t, base, TINTA).error; })) return { tipo: "exponencial", generar: generarExponenciales, op: base };
     return null;
   }
 
+  // A − B sin hacer ninguna cuenta
+  function diferenciaIg(A, Bb) {
+    return esNLm(Bb, 0) ? A : { k: "+", l: (A.k === "+" ? A.l : [A]).concat([Bb.k === "+" ? { k: "*", l: [nLm(-1), Bb] } : prodLm([nLm(-1), Bb])]) };
+  }
+  // el renglón con el segundo miembro restado (o sumado) en los dos, tachado lo que se cancela
+  function restarMiembroIg(A, rel, Bb, W, L) {
+    var neg = negativoLm(Bb), q = neg ? opuestoLm(Bb) : Bb, qi = itsLm(q, W), sg = neg ? " + " : " − ";
+    if (q.k === "+") qi = parLm(qi);
+    var pin = function (its) { return pintarS(its, COLOR_SUMA); }, tch = tachaItsIg;
+    var ag = pin([TF(sg)].concat(qi)), ap = A.k === "+" || !negativoLm(A) ? itsLm(A, W) : itsLm(A, W);
+    L.push(LnF(unirLm(ap.concat(ag)), rel, unirLm(tch(itsLm(Bb, W)).concat(tch(ag))), notaF([(neg ? "Sumar " : "Restar ") + "lo mismo en ambos miembros"], COLOR_SUMA)));
+  }
   // ---- el desarrollo del método general de una inecuación: agrega bloques a B
   function desarrolloIg(p, v, op, color, B, conS) {
     var W = { v: v, sinLim: true }, A = p.A, Bb = p.B, rel = p.rel, L = [], X = { W: W, per: null };
@@ -42352,7 +42431,7 @@
     var frase = function (its, c) { L.push(libreF(LnF(null, null, itF(its), null, c))); };
     linea(A, rel, Bb);
     if (!tieneXLm(A)) { var z = A; A = Bb; Bb = z; rel = REL_INV[rel]; linea(A, rel, Bb, "Leerla al revés"); }
-    var F = esNLm(Bb, 0) ? A : { k: "+", l: (A.k === "+" ? A.l : [A]).concat([Bb.k === "+" ? { k: "*", l: [nLm(-1), Bb] } : prodLm([nLm(-1), Bb])]) };
+    var F = diferenciaIg(A, Bb);
     var racional = esRacionalIg(F) && !algunoLm(F, function (n) { return n.k === "^" && enteroLm(n.b) > 8; });
     if (algunoLm(F, function (n) { return n.k === "f" && /^(sen|cos|tg)$/.test(n.f) && tieneXLm(n); })) X.per = periodoIg(F, W);
     var conds = condsIg(F), D = dominioIg(F, X), ven = X.per && X.per.ven;
@@ -42374,11 +42453,7 @@
     // todo en un miembro
     if (!esNLm(Bb, 0)) {
       if (!racional && conds.length) { titulo("Todo en un miembro: f(" + v + ") " + rel + " 0"); linea(A, rel, Bb); }
-      var neg = negativoLm(Bb), q = neg ? opuestoLm(Bb) : Bb, qi = itsLm(q, W), sg = neg ? " + " : " − ";
-      if (q.k === "+") qi = parLm(qi);
-      var pin = function (its) { return pintarS(its, COLOR_SUMA); }, tch = tachaItsIg;
-      var ag = pin([TF(sg)].concat(qi)), ap = A.k === "+" || !negativoLm(A) ? itsLm(A, W) : itsLm(A, W);
-      L.push(LnF(unirLm(ap.concat(ag)), rel, unirLm(tch(itsLm(Bb, W)).concat(tch(ag))), notaF([(neg ? "Sumar " : "Restar ") + "lo mismo en ambos miembros"], COLOR_SUMA)));
+      restarMiembroIg(A, rel, Bb, W, L);
       if (!racional) linea(F, rel, nLm(0), "Simplificar");
     }
     var E = F, filas, aux = [];
@@ -42627,6 +42702,7 @@
       });
       y += lh * 1.5;
     });
+    return y;
   }
   var erroresVistosIg = {}; // el panel los pide con cada tecla y para cada fila
   function erroresIg(t, op) {
@@ -45223,14 +45299,15 @@
       contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
       aleatorio: aleatorioRacionales,
       agregarFila: "+ Inecuación",
-      placeholder: "Ej: (2x + 1)/(3 − 4x) < −2",
+      placeholder: "Ej: (2x + 1)/(3 − 4x) < −2  ·  1/(x − 6) > 1/(x + 7)",
       simbolos: [["/", "/", "Fracción: (2x + 1)/(3 − 4x)"], ["−", " − ", "Resta"], ["<", " < ", "Menor"], [">", " > ", "Mayor"],
         ["≤", " ≤ ", "Menor o igual"], ["≥", " ≥ ", "Mayor o igual"]],
       ayuda: "Cada fila es una inecuación racional: una fracción con numerador y denominador lineales y del otro lado " +
         "un número, (2x + 1)/(3 − 4x) < −2 (la fracción puede ir a cualquier lado). Si el número no es 0 se pasa al " +
         "otro miembro, se suman las fracciones con el denominador común y se simplifica el numerador; después, con la " +
         "regla de los signos (+/+ ∨ −/− o +/− ∨ −/+, el denominador nunca 0) se resuelven los dos casos paso a paso, " +
-        "se intersecan y se unen. Seleccioná una ya insertada para editarla.",
+        "se intersecan y se unen. También puede haber fracciones en los dos miembros, 1/(x − 6) > 1/(x + 7), o sumadas: se pasa todo " +
+        "a un miembro y se escribe una sola fracción; si quedan más de dos factores (o alguno no es lineal), se resuelve con la tabla de signos. Seleccioná una ya insertada para editarla.",
       erroresFila: function (t) { var I = leerInecuacionRacional(t); return I.error ? [I.error] : []; },
       posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 250 }; },
       generar: generarRacionales,
@@ -47571,6 +47648,8 @@
       ej("Comparada con 0", "(x − 1)/(x + 2) ≥ 0", { filas: filasEj(["(x − 1)/(x + 2) ≥ 0"], ROSA) }),
       ej("Comparada con 1", "(3x − 1)/(x + 4) > 1", { filas: filasEj(["(3x − 1)/(x + 4) > 1"], ROSA) }),
       ej("Menor o igual que 0", "(x + 3)/(2 − x) ≤ 0", { filas: filasEj(["(x + 3)/(2 − x) ≤ 0"], ROSA) }),
+      ej("Fracciones en los dos miembros", "1/(x − 6) > 1/(x + 7)", { filas: filasEj(["1/(x − 6) > 1/(x + 7)"], ROSA) }),
+      ej("Con tabla de signos", "2/(x + 1) ≤ 1/(x − 3): quedan tres factores", { filas: filasEj(["2/(x + 1) ≤ 1/(x − 3)"], ROSA) }),
     ],
     exponenciales: [
       ej("Cuántos intentos hacen falta", "1 − (1 − 0,01)ⁿ ≥ 0,9: probabilidad de al menos un éxito", { filas: filasEj(["1 − (1 − 0,01)^n ≥ 0,9"], ROSA) }),

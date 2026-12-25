@@ -805,7 +805,13 @@ INECUACIONES RACIONALES (prototipo)
 - Cada fila es una fraccion con numerador y denominador lineales (el
   denominador con x) comparada con un numero: (2x + 1)/(3 − 4x) < −2,
   (x − 1)/(x + 2) ≥ 0, 3 > (x + 1)/x (la fraccion puede ir de cualquier
-  lado).
+  lado). Tambien con fracciones en los dos miembros o sumadas:
+  1/(x − 6) > 1/(x + 7), 1/x + 2 ≤ 3/x.
+- Con fracciones en los dos miembros se pasa todo a un miembro y se
+  escribe una sola fraccion. Si el numerador queda en un numero
+  (13/((x − 6)(x + 7)) > 0), su signo dice el que tiene que tener el
+  denominador, y sigue con la regla de los signos. Si quedan mas de dos
+  factores, o alguno no es lineal, se resuelve con la tabla de signos.
 - Si el numero no es 0: se suma (o resta) en ambos miembros (+ 2/1 en
   verde), se suman las fracciones con el denominador comun, se aplica la
   distributiva y se juntan los semejantes, cada paso anunciado a la
