@@ -995,6 +995,22 @@ CALCULO DE LIMITES PASO A PASO
 - Si un limite no sale con estas tecnicas, la fila lo avisa.
 - "Practicar" inventa ejercicios de tres dificultades.
 
+DERIVADA POR DEFINICION
+- En el menu del boton, con la materia "Calculo", en "Derivadas", elegi
+  "Derivada por definicion".
+- Cada fila es una funcion. Con "En el punto" vacio se calcula la funcion
+  derivada f'(x); con un numero (2, −1/2, √2, π), la derivada en ese punto.
+- Escribe la definicion, calcula f(x + h), reemplaza y resuelve el limite
+  del cociente, sin reglas de derivacion ni L'Hopital.
+- Funcion derivada: polinomios, cocientes de polinomios, raices, y
+  exponenciales, logaritmos, sen, cos y tg con argumento de primer grado
+  (3sen(2x) + 1). Otras, como sen(x²), no: la fila lo avisa.
+- En un punto, tambien valor absoluto y funciones por tramos
+  (x² si x < 1; 2x − 1 si x ≥ 1): calcula las derivadas laterales y dice
+  si es derivable.
+- Opciones: incremento h o Δx, y en un punto, la definicion con x → a.
+- "Practicar" inventa ejercicios de tres dificultades.
+
 RAICES N-ESIMAS DE UN NUMERO COMPLEJO (prototipo)
 - En el menu del boton, en "Numeros complejos", elegi "Raices n-esimas".
 - Cada fila es un numero complejo en cualquier forma (8i, 1 + i, (3; 4),

@@ -8303,8 +8303,9 @@
     var color = sig && notaDistributivaF(sig.nota);
     if (!color) return null;
     var sp = planoDistF(sig), marcas = [];
+    // izqFija: el primer miembro es un nombre, «f(x + h)», no un producto
     var tope = [l.der].concat(Array.isArray(l.izq) ? [l.izq] : []);
-    (Array.isArray(l.izq) ? listasDistF(l.izq) : []).concat(listasDistF(l.der)).forEach(function (lst) {
+    (Array.isArray(l.izq) && !l.izqFija ? listasDistF(l.izq) : []).concat(listasDistF(l.der)).forEach(function (lst) {
       var enNum = tope.indexOf(lst) < 0; // la lista es el numerador de una fraccion
       productosDistF(lst, sp).forEach(function (m) { m.enNum = enNum; marcas.push(m); });
     });
@@ -8383,7 +8384,7 @@
         tramo(pos, cs.length - 1);
         return out;
       };
-      var izq = Array.isArray(l.izq) ? abrir(l.izq, false) : l.izq, der = abrir(l.der, false);
+      var izq = Array.isArray(l.izq) && !l.izqFija ? abrir(l.izq, false) : l.izq, der = abrir(l.der, false);
       if (!marcas.length) { res.push(l); return; }
       // «Resolver los productos»: el segundo paso tambien es la distributiva
       if (otra) sig = lineas[i + 1] = Object.assign({}, sig, { nota: notaF("Aplicar la distributiva", color).concat(sig.nota) });
@@ -21125,6 +21126,12 @@
     calcLimite: function (op) {
       var L = (op.filas || []).filter(function (f) { return String(f.texto || "").trim() && !leerLimiteLm(f).error; }).map(textoLimiteLm);
       return pedirEn(L.length > 1 ? "calcular los siguientes límites" : "calcular el límite de", L);
+    },
+
+    derivadaDef: function (op) {
+      var L = [];
+      (op.filas || []).forEach(function (f, i) { if (String(f.texto || "").trim() && !leerDerivadaDd(f, i).error) L.push(textoDerivadaDd(f, i)); });
+      return pedirEn("calcular, usando la definición, la derivada de", L);
     },
 
     divPolinomios: function (op) {
@@ -38636,9 +38643,11 @@
   function algunoLm(n, p) { return p(n) || hijosLm(n).some(function (h) { return algunoLm(h, p); }); }
   function claveLm(n) {
     if (n.k === "n") return n.v.x ? "x" + frTexto(n.v) : n.v.n + "/" + n.v.d;
-    if (n.k === "c") return n.c;
+    if (n.k === "c") return n.ref ? "[" + n.c + "]" : n.c; // la x de f, fija mientras h → 0
     if (n.k === "x") return "x";
-    return n.k + (n.f || "") + (n.base || "") + (n.i || "") + "(" + hijosLm(n).map(claveLm).join(",") + ")";
+    var hs = hijosLm(n).map(claveLm);
+    if (n.k === "+") hs.sort(); // 1 + x y x + 1 son el mismo factor
+    return n.k + (n.f || "") + (n.base || "") + (n.i || "") + "(" + hs.join(",") + ")";
   }
   function igualLm(a, b) { return claveLm(a) === claveLm(b); }
 
@@ -38751,7 +38760,7 @@
         for (var i = 0; i < e; i++) { if (enD && frCero(t.v)) fallaLm("División por cero"); R.c = enD ? frDiv(R.c, t.v) : frMul(R.c, t.v); }
       } else if (t.k === "*") t.l.forEach(function (q) { ver(q, enD, e); });
       else if (t.k === "/") { ver(t.a, enD, e); ver(t.b, !enD, e); }
-      else if (t.k === "^" && enteroLm(t.b) > 0 && !(t.a.k === "c")) ver(t.a, enD, e * enteroLm(t.b));
+      else if (t.k === "^" && enteroLm(t.b) > 0 && (t.a.k !== "c" || t.a.ref)) ver(t.a, enD, e * enteroLm(t.b));
       else (enD ? R.d : R.n).push({ b: t, e: e });
     })(E, false, 1);
     return R;
@@ -38843,7 +38852,7 @@
   function numLm(n, x) {
     switch (n.k) {
       case "n": return frValor(n.v);
-      case "c": return n.c === "e" ? Math.E : Math.PI;
+      case "c": return n.ref ? n.ref.v : n.c === "e" ? Math.E : Math.PI;
       case "x": return x;
       case "+": return n.l.reduce(function (s, t) { return s + numLm(t, x); }, 0);
       case "*": return n.l.reduce(function (s, t) { return s * numLm(t, x); }, 1);
@@ -39205,7 +39214,9 @@
   function itsLm(n, W) {
     var its = crudoLm(n, W);
     if (n.col) its = its.map(function (it) { return it.color ? it : Object.assign({}, it, { color: n.col }); });
-    if (n.tach) its = its.map(function (it) { return typeof it.t === "string" ? Object.assign({}, it, { tachar: n.tach }) : it; });
+    if (n.tach) its = its.map(function tacha(it) { // también las fracciones: (1/2)x²
+      return typeof it.t === "string" ? Object.assign({}, it, { tachar: n.tach }) : it.frac ? Object.assign({}, it, { frac: it.frac.map(function (q) { return q.map(tacha); }) }) : it;
+    });
     return unirLm(its);
   }
   function unirLm(its) {
@@ -39238,7 +39249,7 @@
         return r;
       case "*":
         var k0 = n.l[0]; // π/2, 3e²/4
-        if (k0.k === "n" && !k0.v.x && k0.v.d !== 1 && !k0.col && n.l.slice(1).every(function (t) { return t.k === "c" || t.k === "^" && !tieneXLm(t.a); })) {
+        if (k0.k === "n" && !k0.v.x && k0.v.d !== 1 && !k0.col && n.l.slice(1).every(function (t) { return t.k === "c" && !t.ref || t.k === "^" && !tieneXLm(t.a) && !t.a.ref; })) {
           v = FrF(itsLm(prodLm([nLm(Math.abs(k0.v.n))].concat(n.l.slice(1))), W), [TF(String(k0.v.d))]);
           return k0.v.n < 0 ? [TF("−"), v] : [v];
         }
@@ -39251,7 +39262,8 @@
           if (i && !(i === 1 && esNLm(ant, -1) && !ant.tach)) {
             var alto = function (q) { return q.k === "/" || q.k === "n" && q.v.d !== 1; };
             var esX = function (q) { return q.k === "x" || q.k === "^" && q.a.k === "x"; }, valor = W.val && (esX(t) || esX(ant) && !(sig.t && sig.t[0] === "(")); // 4 · (1/2)²
-            var junto = valor || i && t.k === "/" && negativoLm(t) || t.k === "r" && t.i !== 2 ? false : t.k === "f" && t.f !== "abs" && ant.k !== "n" ? false : sig.t && sig.t[0] === "(" && !(ant.k === "f" && ant.f !== "abs") && ant.k !== "raw" || !alto(ant) && (ant.k === "n" || ant.k === "c" || ant.k === "x" || ant.k === "^") && !(sig.t && /^[\d−]/.test(sig.t)) && !alto(t)
+            var mismaBase = t.k === "^" && !tieneXLm(t.a) && igualLm(t.a, ant.k === "^" ? ant.a : ant); // eˣ · eʰ
+            var junto = valor || mismaBase || i && t.k === "/" && negativoLm(t) || t.k === "r" && t.i !== 2 ? false : t.k === "f" && t.f !== "abs" && ant.k !== "n" ? false : sig.t && sig.t[0] === "(" && !(ant.k === "f" && ant.f !== "abs") && ant.k !== "raw" || !alto(ant) && (ant.k === "n" || ant.k === "c" || ant.k === "x" || ant.k === "^") && !(sig.t && /^[\d−]/.test(sig.t)) && !alto(t)
               || alto(ant) && ant.k === "n" && !alto(t) && !(sig.t && /^[\d−]/.test(sig.t));
             if (!junto) r.push(TF(" · "));
           }
@@ -39479,16 +39491,17 @@
       var cn = J.c.x ? J.c : fr(J.c.n), cd = J.c.x ? fr(1) : fr(J.c.d), N = prodLm([nLm(cn)].concat(arma(J.n))), D = prodLm([nLm(cd)].concat(arma(J.d)));
       return esNLm(D, 1) ? N : { k: "/", a: N, b: D };
     };
-    var sueltos = [], cuad = true, abre = false;
+    var sueltos = [], cuad = true, abre = false, plano = true; // plano: (h + 2) − 2, sin nada que multiplicar
     cual.b.l.forEach(function (t) {
       if (!algunoLm(t, function (z) { return z.k === "+"; })) { sueltos.push(t); return; }
       abre = true;
+      if (t.k !== "+") plano = false;
       var q = coefLm(t).r;
       if (!(q.k === "^" && enteroLm(q.b) === 2 && q.a.k === "+" && q.a.l.length === 2)) cuad = false;
       var d = expandirLm(t);
       sueltos = sueltos.concat(d.k === "+" ? d.l : [d]);
     });
-    if (abre) pasoLm(C, fila(pintaLm({ k: "+", l: sueltos }, CPLm)), P, cuad ? "Cuadrado del binomio: (a + b)² = a² + 2ab + b²" : E.k === "/" && J.n.indexOf(cual) >= 0 ? "Numerador: aplicar la distributiva" : "Aplicar la distributiva", CPLm);
+    if (abre) pasoLm(C, fila(pintaLm({ k: "+", l: sueltos }, CPLm)), P, plano ? "Sacar el paréntesis" : cuad ? "Cuadrado del binomio: (a + b)² = a² + 2ab + b²" : E.k === "/" && J.n.indexOf(cual) >= 0 ? "Numerador: aplicar la distributiva" : "Aplicar la distributiva", CPLm);
     var S = dePoliLm(poliLm(cual.b)), F = fila(S);
     if (sueltos.length > terminosLm(poliLm(cual.b))) pasoLm(C, fila(pintaLm(S, CSLm)), P, "Resolver las sumas y restas", CSLm);
     return F;
@@ -40374,6 +40387,663 @@
     return R("(1/x − 1/" + k + ")/(x − " + k + ")", k);
   }
 
+  // ============================ CÁLCULO: DERIVADA POR DEFINICIÓN, PASO A PASO
+  // Cada fila es una función y, optativo, el punto: sin punto se calcula la función
+  // derivada f′(x); con punto, f′(a). Se escribe la definición, se calcula f(x + h), se
+  // reemplaza y se resuelve el límite del cociente. Los árboles y los renglones son los de
+  // los límites (…Lm); acá la variable del límite es h y la x de f queda como una constante
+  // con nombre ({ k: "c", c: "x", ref }: `ref.v` es el valor con que se la evalúa).
+  //   · polinomios, cocientes de polinomios y raíces: polinomios en X y h (listas de { c, i, j }:
+  //     c · Xⁱ · hʲ), se cancelan los términos sin h y se saca factor común h
+  //   · c · g(mx + n) + k, con g exponencial, logaritmo, sen, cos o tg: su propiedad y el límite notable
+  //   · con punto, todo lo demás (valor absoluto, por tramos, raíces en un punto): el motor de límites,
+  //     sin L'Hôpital, porque usaría la derivada que se está buscando
+  // El resultado se compara con la derivada numérica antes de dibujarlo.
+  var P0Dd = { a: { k: "n", v: fr(0) }, lado: 0 };
+  function sumaDd(l) { return !l.length ? nLm(0) : l.length === 1 ? l[0] : { k: "+", l: l }; }
+  // reemplaza la variable por S sin hacer ninguna cuenta: 3(x + h)² − 1
+  function ponerDd(n, S) {
+    if (n.k === "x") return S;
+    if (n.l) return Object.assign({}, n, { l: n.l.map(function (t) { return ponerDd(t, S); }) });
+    if (n.k === "/" || n.k === "^") return Object.assign({}, n, { a: ponerDd(n.a, S), b: ponerDd(n.b, S) });
+    return n.a ? Object.assign({}, n, { a: ponerDd(n.a, S) }) : n;
+  }
+  // entre paréntesis, solo para escribirlo: −(−2), −(x + 1)
+  function entreParDd(n, W, color) {
+    var its = itsLm(n, W);
+    return { k: "raw", its: [TF("(", color)].concat(its, [TF(")", color)]) };
+  }
+  // el renglón sin sus colores ni tachados, para ver si dos dicen lo mismo
+  function planoDd(its) {
+    return JSON.stringify(unirLm(JSON.parse(sinColorLm(its))), function (k, v) { return Array.isArray(v) && v.length && v.every(function (q) { return q && typeof q === "object" && !Array.isArray(q); }) ? unirLm(v) : v; });
+  }
+  // «− n» como término de una suma
+  function menosDd(n, W) {
+    return n.k === "+" || negativoLm(n) ? { k: "*", l: [nLm(-1), entreParDd(n, W)] } : prodLm([nLm(-1), n]);
+  }
+
+  // ---- lectura: { v, E | tramos, a (nodo) o null, nombre } o { error }
+  function leerDerivadaDd(fila, i) {
+    try {
+      var t = String(fila.texto || "").trim(), W = {}, R = { nombre: String(fila.nombre || "").trim() || nombreDd(i || 0) };
+      if (!t) fallaLm("Escribí la función, por ejemplo x² − 3x");
+      var m = /^([a-zA-Z])\s*\(\s*([a-zA-Z])\s*\)\s*=\s*(.+)$/.exec(t);
+      if (m) { if (!String(fila.nombre || "").trim()) R.nombre = m[1]; W.v = m[2]; t = m[3]; }
+      else t = t.replace(/^y\s*=\s*/, "");
+      if (/\bsi\b/.test(t)) {
+        var L = leerLimiteLm({ texto: t, punto: "0" });
+        if (L.error) fallaLm(L.error);
+        R.tramos = L.tramos; W.v = L.v;
+      } else {
+        if (/[=<>≤≥≠;]/.test(t)) fallaLm("Escribí solo la función, sin «" + /[=<>≤≥≠;]/.exec(t)[0] + "»");
+        R.E = (function raices(n) { // x^(1/2) = √x
+          n = conHijosLm(n, raices);
+          return n.k === "^" && tieneXLm(n.a) && n.b.k === "n" && !n.b.v.x && n.b.v.n === 1 && n.b.v.d > 1 ? raizLm(n.a, n.b.v.d) : n;
+        })(leerExprLm(t, W));
+      }
+      R.v = W.v || "x";
+      if (R.v === "h") fallaLm("La h se usa para el incremento: escribí la función con otra variable");
+      var p = String(fila.punto === undefined || fila.punto === null ? "" : fila.punto).trim().replace(/^[A-Za-z]\s*(₀|0)?\s*=\s*/, "");
+      R.a = null;
+      if (p) {
+        var Q = leerPuntoLm(p);
+        if (Q.inf || Q.lado) fallaLm("El punto tiene que ser un número: 2, −1/2, √2, π");
+        R.a = Q.a;
+      }
+      return R;
+    } catch (e) {
+      var msj = e && (e.msjLm || e.msjAbs);
+      if (!msj) throw e;
+      return { error: msj };
+    }
+  }
+  function nombreDd(i) { return "fgpqrstuw"[i % 9]; } // sin la h, que es el incremento
+
+  // ---- polinomios en X y h: listas de { c, i, j }
+  function tDd(D, c, i, j) { // con un punto numérico, Xⁱ se calcula
+    if (D.num) { for (; i > 0; i--) c = frMul(c, D.X.v); }
+    return { c: c, i: i, j: j };
+  }
+  function limpiaDd(l) { return l.filter(function (t) { return !frCero(t.c); }); }
+  function nodoDd(D, t) {
+    var l = [nLm(t.c)];
+    if (t.i) l.push(t.i === 1 ? D.X : { k: "^", a: D.X, b: nLm(t.i) });
+    if (t.j) l.push(xALm(t.j));
+    return prodLm(l);
+  }
+  function arbolDd(D, l) { return sumaDd(l.map(function (t) { return nodoDd(D, t); })); }
+  function porDd(A, B) {
+    var r = [];
+    A.forEach(function (a) { B.forEach(function (b) { r.push({ c: frMul(a.c, b.c), i: a.i + b.i, j: a.j + b.j }); }); });
+    return r;
+  }
+  function negDd(l) { return l.map(function (t) { return { c: frNeg(t.c), i: t.i, j: t.j }; }); }
+  function mismoDd(a, b) { return a.i === b.i && a.j === b.j; }
+  function juntaDd(l) {
+    var r = [];
+    l.forEach(function (t) {
+      var u = r.filter(function (q) { return mismoDd(q, t); })[0];
+      if (u) u.c = frSuma(u.c, t.c); else r.push({ c: t.c, i: t.i, j: t.j });
+    });
+    return limpiaDd(r);
+  }
+  function deXDd(D, p) { // p(X), de mayor a menor
+    var r = [];
+    for (var g = p.length - 1; g >= 0; g--) r.push(tDd(D, p[g], g, 0));
+    return limpiaDd(r);
+  }
+  function newtonDd(D, k) { // (X + h)ᵏ
+    var r = [], c = 1;
+    for (var j = 0; j <= k; j++) { r.push(tDd(D, fr(c), k - j, j)); c = c * (k - j) / (j + 1); }
+    return limpiaDd(r);
+  }
+  function abiertoDd(D, p) { // p(X + h), con todos sus términos
+    var r = [];
+    for (var g = p.length - 1; g >= 0; g--) if (!frCero(p[g])) r = r.concat(newtonDd(D, g).map(function (t) { return { c: frMul(p[g], t.c), i: t.i, j: t.j }; }));
+    return r;
+  }
+  function notaPotDd(p) { // cómo se abren las potencias de p(x + h)
+    var ks = [];
+    p.forEach(function (c, g) { if (g > 1 && !frCero(c)) ks.push(g); });
+    return ks.map(function (g) {
+      return g === 2 ? "Cuadrado del binomio: (a + b)² = a² + 2ab + b²" : g === 3 ? "Cubo del binomio: (a + b)³ = a³ + 3a²b + 3ab² + b³" : "Binomio de Newton: (a + b)" + superindice(g);
+    });
+  }
+  // los renglones de p(x + h), desde el reemplazo hasta la suma sin paréntesis; `env`
+  // pone lo que rodea al polinomio (una raíz, un denominador). Devuelve los términos
+  function abrirPoliDd(D, p, env, fila) {
+    var gs = [], g, fin = abiertoDd(D, p);
+    for (g = p.length - 1; g >= 0; g--) if (!frCero(p[g])) gs.push(g);
+    var cero = D.num && frCero(D.X.v), uno = function (c) { return frUno(c); };
+    if (!cero && gs.some(function (q) { return q > 1; })) {
+      var l = [];
+      gs.forEach(function (q) {
+        var c = nLm(p[q]);
+        if (!q) { l.push(c); return; }
+        var A = arbolDd(D, newtonDd(D, q)), M = q > 1 ? pintaLm(A, CPLm) : A;
+        if (uno(p[q])) l = l.concat(A.l.map(function (t) { return q > 1 ? pintaLm(t, CPLm) : t; }));
+        else l.push({ k: "*", l: [c, M] });
+      });
+      fila(env(sumaDd(l)), notaPotDd(p), CPLm);
+    }
+    if (!cero && gs.some(function (q) { return q && !uno(p[q]); }))
+      fila(env(arbolDd(D, fin)), gs.every(function (q) { return !q || uno(p[q]) || frIgual(p[q], fr(-1)); }) ? "Sacar el paréntesis" : "Aplicar la distributiva", CPLm);
+    var junto = juntaDd(fin);
+    if (junto.length < fin.length) fila(env(arbolDd(D, junto)), "Resolver las sumas y restas", CSLm);
+    return junto;
+  }
+
+  // el numerador L (términos sueltos, ya escritos en el último renglón con `env`): tacha los
+  // opuestos y junta los semejantes
+  function cancelarDd(D, C, L, env) {
+    var van = L.map(function () { return false; });
+    L.forEach(function (a, i) {
+      if (van[i]) return;
+      for (var j = i + 1; j < L.length; j++) if (!van[j] && mismoDd(a, L[j]) && frIgual(a.c, frNeg(L[j].c))) { van[i] = van[j] = true; return; }
+    });
+    var queda = L;
+    if (van.indexOf(true) >= 0) {
+      rehacerLm(C, env(sumaDd(L.map(function (t, i) { var n = nodoDd(D, t); return van[i] ? tachaLm(n) : n; }))), P0Dd);
+      queda = L.filter(function (t, i) { return !van[i]; });
+      pasoLm(C, env(arbolDd(D, queda)), P0Dd, "Cancelar los términos opuestos", COLOR_TACHADO);
+    }
+    var junto = juntaDd(queda);
+    if (junto.length < queda.length) pasoLm(C, env(pintaLm(arbolDd(D, junto), CSLm)), P0Dd, "Sumar los términos semejantes", CSLm);
+    return junto;
+  }
+  // queda c · N/(h · dens), con todos los términos de N con h: factor común, simplificar y
+  // resolver el límite
+  function sacarHDd(D, C, N, c, dens) {
+    var H = XLm, W = C.W, conC = function (l) { return prodLm([nLm(c)].concat(l)); };
+    if (!N.length) { pasoLm(C, nLm(0), P0Dd, "0 dividido un número distinto de 0 es 0", CFLm); return desarrollarLm(C, nLm(0), P0Dd); }
+    var den = function (h) { return dens.length ? prodLm([h].concat(dens)) : h; };
+    var G = N.map(function (t) { return { c: t.c, i: t.i, j: t.j - 1 }; }), g = arbolDd(D, G), num;
+    if (N.length > 1) {
+      var par = entreParDd(g, W, CPLm);
+      pasoLm(C, { k: "/", a: conC([pintaLm(H, CPLm), par]), b: den(H) }, P0Dd, "Sacar factor común " + W.v, CPLm);
+      num = conC([Object.assign(tachaLm(H), { col: CPLm }), par]);
+    } else if (N[0].j === 1) {
+      var cx = nodoDd(D, G[0]);
+      num = esNLm(cx, 1) && frUno(c) ? tachaLm(H) : prodLm([nLm(c), cx, tachaLm(H)]);
+    }
+    if (num) rehacerLm(C, { k: "/", a: num, b: den(tachaLm(H)) }, P0Dd);
+    var E = conC([g]);
+    if (dens.length) E = divLm(E, prodLm(dens));
+    pasoLm(C, E, P0Dd, "Simplificar " + W.v, COLOR_TACHADO);
+    return desarrollarLm(C, E, P0Dd);
+  }
+
+  // ---- cada familia: f(x + h) con D.fila y el límite con el contexto C
+  // [F − (G)]/h, con F y G listas de términos de X y h
+  function restaDd(D, C, F, G, env) {
+    var g = arbolDd(D, G), L = F.concat(negDd(G)), W = C.W;
+    D.cadena(C, env({ k: "+", l: F.map(function (t) { return nodoDd(D, t); }).concat([menosDd(g, W)]) }));
+    if (G.length > 1 || G.length && negativoLm(g)) pasoLm(C, env(arbolDd(D, L)), P0Dd, "Sacar el paréntesis", CPLm);
+    return cancelarDd(D, C, L, env);
+  }
+  function sobreHDd(n) { return { k: "/", a: n, b: XLm }; }
+
+  function poliDd(D, p) {
+    var F = abrirPoliDd(D, p, function (n) { return n; }, D.fila), C = D.C(), G = juntaDd(deXDd(D, p));
+    if (!F.length) F = [{ c: fr(0), i: 0, j: 0 }];
+    if (!G.length) G = [{ c: fr(0), i: 0, j: 0 }];
+    return sacarHDd(D, C, restaDd(D, C, F, G, sobreHDd), fr(1), []);
+  }
+
+  // un cociente de polinomios como { n, d } (o null)
+  function racionalDd(n) {
+    var P = function (A, B, s) { // A + s·B o A·B
+      return poliLm(s ? { k: "+", l: [dePoliLm(A), { k: "*", l: [nLm(s), dePoliLm(B)] }] } : { k: "*", l: [dePoliLm(A), dePoliLm(B)] });
+    };
+    var p = poliLm(n), A, B, igual = function (a, b) { return claveLm(dePoliLm(a)) === claveLm(dePoliLm(b)); };
+    if (p) return { n: p, d: [fr(1)] };
+    if (n.k === "+") return n.l.map(racionalDd).reduce(function (r, q) {
+      if (!r || !q) return null;
+      if (igual(r.d, q.d)) return { n: P(r.n, q.n, 1), d: r.d };
+      return { n: P(P(r.n, q.d), P(q.n, r.d), 1), d: P(r.d, q.d) };
+    });
+    if (n.k === "*") return n.l.map(racionalDd).reduce(function (r, q) { return r && q && { n: P(r.n, q.n), d: P(r.d, q.d) }; });
+    if (n.k === "/") { A = racionalDd(n.a); B = racionalDd(n.b); return A && B && B.n.length ? { n: P(A.n, B.d), d: P(A.d, B.n) } : null; }
+    if (n.k === "^" && enteroLm(n.b) > 0) { A = racionalDd(n.a); return A && { n: poliLm(potLm(dePoliLm(A.n), n.b)), d: poliLm(potLm(dePoliLm(A.d), n.b)) }; }
+    return null;
+  }
+  function fraccionDd(D, Q) {
+    var gn = Q.n.length - 1, gd = Q.d.length - 1, W = D.W;
+    if (gn + gd > 4 || gn > 3 || gd > 3) fallaLm("El desarrollo de este cociente es demasiado largo: probá con el punto, o con polinomios de menor grado");
+    var N = deXDd(D, Q.n), Dn = deXDd(D, Q.d), Nh = abiertoDd(D, Q.n), Dh = abiertoDd(D, Q.d), S = D.S;
+    // con grado 1 se abre el paréntesis en f(x + h); las potencias quedan como están
+    var escrito = function (p, L) { return p.length > 2 ? ponerDd(dePoliLm(p), S) : arbolDd(D, L); };
+    var n = arbolDd(D, N), d = arbolDd(D, Dn), nh = escrito(Q.n, Nh), dh = escrito(Q.d, Dh), dist = [Q.n, Q.d].some(function (p) { return p.length === 2 && !frUno(p[1]); });
+    if (dist) D.fila({ k: "/", a: nh, b: dh }, "Aplicar la distributiva", CPLm);
+    else D.fila({ k: "/", a: nh, b: dh });
+    var C = D.C();
+    var f0 = divLm(n, d), dens = [d, dh];
+    D.cadena(C, sobreHDd({ k: "+", l: [{ k: "/", a: nh, b: dh }, negativoLm(f0) ? menosDd(f0, W) : { k: "*", l: [nLm(-1), f0] }] }));
+    var prod = function (a, b) { return a.k === "n" || b.k === "n" ? prodLm([a, b]) : { k: "*", l: [].concat(a.k === "*" ? a.l : [a], b.k === "*" ? b.l : [b]) }; };
+    // Nh · D − N · Dh (con un número en N, −3(x + h))
+    var par = function (a, b) {
+      var A = prod(a, d), cte = n.k === "n", B = prod(n, b);
+      if (cte && b.k === "+") return { k: "+", l: [A, frIgual(n.v, fr(1)) ? { k: "*", l: [nLm(-1), b] } : { k: "*", l: [nLm(frNeg(n.v)), b] }] };
+      return { k: "+", l: [A, cte && negativoLm(B) ? negarLm(B) : negativoLm(B) ? menosDd(B, W) : { k: "*", l: [nLm(-1)].concat(B.k === "*" ? B.l : [B]) }] };
+    };
+    var D2 = prodLm(dens), todo = { k: "/", a: null, b: prodLm([XLm].concat(dens)) };
+    var env = function (z) { return Object.assign({}, todo, { a: z }); };
+    pasoLm(C, sobreHDd({ k: "/", a: par(nh, dh), b: D2, barra: true }), P0Dd, "Sacar denominador común", CSLm);
+    pasoLm(C, env(par(nh, dh)), P0Dd, "Escribir como una sola fracción", CFLm);
+    if (Q.n.length > 2 || Q.d.length > 2) pasoLm(C, env(par(arbolDd(D, Nh), arbolDd(D, Dh))), P0Dd, notaPotDd(Q.n).concat(notaPotDd(Q.d)).filter(function (t, i, l) { return l.indexOf(t) === i; }), CPLm);
+    var A = porDd(Nh, Dn), B = porDd(N, Dh), L = A.concat(negDd(B)), cte = n.k === "n", unidad = cte && frIgual(frAbs(n.v), fr(1));
+    if (!cte) pasoLm(C, env({ k: "+", l: A.map(function (t) { return nodoDd(D, t); }).concat([menosDd(arbolDd(D, B), W)]) }), P0Dd, "Numerador: aplicar la distributiva", CPLm);
+    var signo = cte && !unidad || cte && d.k === "+" && !frUno(n.v) && !unidad;
+    pasoLm(C, env(arbolDd(D, L)), P0Dd, signo ? "Numerador: aplicar la distributiva" : "Sacar el paréntesis", CPLm);
+    return sacarHDd(D, C, cancelarDd(D, C, L, env), fr(1), dens);
+  }
+
+  // c · √p(x) + k (también cúbicas)
+  function raizDd(D, q) {
+    var p = q.p, i = q.r.i, rz = function (n) { return { k: "r", a: n, i: i }; }, W = D.W;
+    var F = abrirPoliDd(D, p, function (n) { return D.arma(q, rz(n)); }, D.fila), G = deXDd(D, p);
+    var C = D.C(), A = rz(arbolDd(D, F)), B = rz(arbolDd(D, G));
+    arranqueDd(D, C, q, A, B);
+    var c = nLm(q.c), f = function (z, col) { return { k: "/", a: prodLm([c].concat(z)), b: prodLm([XLm, col ? pintaLm(conj, col) : conj]) }; };
+    var res = { k: "+", l: [A, negarLm(B)] }, conj = i === 2 ? { k: "+", l: [A, B] } : { k: "+", l: [cuadradoLm(A, 2), { k: "*", l: [A, B] }, cuadradoLm(B, 2)] };
+    if (!frUno(q.c)) pasoLm(C, sobreHDd({ k: "*", l: [pintaLm(c, CPLm), res] }), P0Dd, "Sacar factor común " + frTexto(q.c), CPLm);
+    pasoLm(C, f([res, pintaLm(conj, CPLm)], CPLm), P0Dd, i === 2 ? "Multiplicar y dividir por el conjugado" : ["Multiplicar y dividir por el factor que", "completa la diferencia de cubos"], CPLm);
+    var env = function (z) { return f([z]); };
+    pasoLm(C, env(pintaLm({ k: "+", l: [cuadradoLm(A, i), { k: "*", l: [nLm(-1), cuadradoLm(B, i)] }] }, CSLm)), P0Dd,
+      i === 2 ? "Diferencia de cuadrados: (a − b)(a + b) = a² − b²" : "Diferencia de cubos: (a − b)(a² + ab + b²) = a³ − b³", CSLm);
+    var g = arbolDd(D, G), L = F.concat(negDd(G));
+    pasoLm(C, env({ k: "+", l: F.map(function (t) { return nodoDd(D, t); }).concat([menosDd(g, W)]) }), P0Dd, "Simplificar la raíz con la potencia", CNLm);
+    if (g.k === "+" || negativoLm(g)) pasoLm(C, env(arbolDd(D, L)), P0Dd, "Sacar el paréntesis", CPLm);
+    return sacarHDd(D, C, cancelarDd(D, C, L, env), q.c, [conj]);
+  }
+
+  // f = c · g + k: el cociente [c·A + k − (c·B + k)]/h hasta que se va la k
+  // (A y B pueden ser sumas, solo si c = 1)
+  function arranqueDd(D, C, q, A, B) {
+    var W = C.W, c = nLm(q.c), K = nLm(q.k), hayK = !frCero(q.k), plano = function (n) { return n.k === "+" ? n.l : [n]; };
+    var a = plano(prodLm([c, A])), cb = prodLm([c, B]), nada = esNLm(cb, 0), b = nada ? [] : plano(cb);
+    var G = sumaDd(b.concat(hayK ? [K] : [])), resta = nada && !hayK;
+    D.cadena(C, sobreHDd({ k: "+", l: a.concat(hayK ? [K] : [], [resta ? { k: "*", l: [nLm(-1), entreCeroDd()] } : menosDd(G, W)]) }));
+    var suelto = a.concat(b.map(negarLm)), fin = sobreHDd(sumaDd(suelto));
+    if (hayK) {
+      var con = function (f) { return sobreHDd(sumaDd(a.concat([f(K)], b.map(negarLm), [f(negarLm(K))]))); };
+      pasoLm(C, con(function (n) { return n; }), P0Dd, "Sacar el paréntesis", CPLm);
+      rehacerLm(C, con(tachaLm), P0Dd);
+      pasoLm(C, fin, P0Dd, "Cancelar los términos opuestos", COLOR_TACHADO);
+    } else if (resta) pasoLm(C, fin, P0Dd, null, CSLm);
+    else if (negativoLm(G) || G.k === "+") pasoLm(C, fin, P0Dd, "Sacar el paréntesis", CPLm);
+    return fin;
+  }
+  function entreCeroDd() { return { k: "raw", its: [TF("0")] }; }
+  // el producto con los límites notables ya reemplazados y el resultado
+  function notableDd(C, mk, valor, notas) {
+    pasoLm(C, mk, P0Dd, notas, CFLm);
+    if (tieneXLm(valor)) return desarrollarLm(C, valor, P0Dd);
+    var u = C.L[C.L.length - 1], its = itsLm(valor, C.W);
+    if (planoDd(u.der) === planoDd(its)) u.der = unirLm(its); // 2ˣ · ln(2): ya es el resultado
+    finalLm(C, { t: "v", v: valor });
+    return { t: "v", v: valor };
+  }
+  function unoDd(n) { return pintaLm(nLm(n), CFLm); }
+
+  // u(x + h) = u + mh: abre el argumento en f(x + h)
+  function argumentoDd(D, q, g) {
+    var U = q.u0, H = prodLm([nLm(q.m), XLm]), cero = esNLm(U, 0);
+    var arg = cero ? H : { k: "+", l: (U.k === "+" ? U.l : [U]).concat([H]) };
+    D.fila(D.arma(q, g(arg)), cero || D.S.k === "x" ? "Ordenar los términos" : "Aplicar la distributiva en el argumento", CPLm);
+    return { U: U, H: H, cero: cero, arg: arg };
+  }
+  function expDd(D, q) {
+    var b = q.r.a, W = D.W, g = function (n) { return { k: "^", a: b, b: n }; }, o = argumentoDd(D, q, g);
+    var U = potLm(b, o.U), eH = g(o.H), A = o.cero ? eH : { k: "*", l: (U.k === "*" ? U.l : [U]).concat([eH]) };
+    if (!o.cero) D.fila(D.arma(q, A), "Producto de potencias de igual base", CFLm);
+    var C = D.C(), cU = porLm([nLm(q.c), U]), m = nLm(q.m), menos1 = { k: "+", l: [eH, nLm(-1)] };
+    arranqueDd(D, C, q, A, U);
+    if (!esNLm(cU, 1)) pasoLm(C, sobreHDd({ k: "*", l: [pintaLm(cU, CPLm), entreParDd(menos1, W, CPLm)] }), P0Dd, notaConLm("Sacar factor común ", cU, W), CPLm);
+    var coc = { k: "/", a: menos1, b: o.H }, uno = frUno(q.m), esE = b.k === "c" && b.c === "e", ln = funLm("ln", b);
+    var fs = (esNLm(cU, 1) ? [] : [cU]).concat(uno ? [] : [pintaLm(m, CPLm)]);
+    if (fs.length) pasoLm(C, { k: "*", l: fs.concat([uno ? coc : pintaLm(coc, CPLm)]) }, P0Dd, uno ? "Separar el límite notable" : "Multiplicar y dividir por " + frTexto(q.m), CPLm);
+    return notableDd(C, sumaDd([fs.length ? { k: "*", l: fs.map(sinMarcasLm).concat([esE ? unoDd(1) : pintaLm(ln, CFLm)]) } : esE ? unoDd(1) : pintaLm(ln, CFLm)]),
+      porLm([m, cU, ln]), [esE ? "Límite notable: (eᵘ − 1)/u → 1" : "Límite notable: (aᵘ − 1)/u → ln(a)"].concat(uno ? [] : [notaConLm("con u = ", o.H, W, " → 0")]));
+  }
+  function logDd(D, q) {
+    var W = D.W, g = function (n) { return Object.assign({}, q.r, { a: n }); }, o = argumentoDd(D, q, g), C = D.C(), V = o.U, no = q.r.f;
+    var gV = funLm(no, V, q.r.base), c = nLm(q.c), A = g(o.arg), B = esNLm(gV, 0) ? gV : g(V), conC = function (l) { return prodLm([c].concat(l)); };
+    arranqueDd(D, C, q, A, B);
+    var cero = esNLm(gV, 0);
+    if (!cero) {
+      if (!frUno(q.c)) pasoLm(C, sobreHDd({ k: "*", l: [pintaLm(c, CPLm), { k: "+", l: [A, negarLm(B)] }] }), P0Dd, "Sacar factor común " + frTexto(q.c), CPLm);
+      pasoLm(C, sobreHDd(conC([pintaLm(g({ k: "/", a: o.arg, b: V }), CFLm)])), P0Dd, "Resta de logaritmos: " + no + "(a) − " + no + "(b) = " + no + "(a/b)", CFLm);
+    }
+    var u = divLm(o.H, V), fin = g({ k: "+", l: [nLm(1), u] }), k = divLm(nLm(q.m), V), ck = porLm([c, k]);
+    if (!cero) pasoLm(C, sobreHDd(conC([fin])), P0Dd, "Repartir el denominador", CSLm);
+    var coc = { k: "/", a: fin, b: u }, base = q.r.base || (no === "log" ? 10 : 0), inv = base ? divLm(nLm(1), funLm("ln", nLm(base))) : nLm(1), fs = frUno(q.c) ? [] : [c];
+    if (!esNLm(k, 1)) fs.push(k);
+    if (!esNLm(k, 1)) pasoLm(C, { k: "*", l: (frUno(q.c) ? [] : [c]).concat([pintaLm(k, CPLm), pintaLm(coc, CPLm)]) }, P0Dd, notaConLm("Multiplicar y dividir por ", k, W), CPLm);
+    else if (fs.length) pasoLm(C, { k: "*", l: fs.concat([coc]) }, P0Dd, "Separar el límite notable", CPLm);
+    var val = base ? pintaLm(inv, CFLm) : unoDd(1);
+    return notableDd(C, fs.length ? { k: "*", l: fs.concat([val]) } : val, porLm([ck, inv]),
+      [notaItsF(base ? [TF("Límite notable: " + no + "(1 + u)/u → "), FrF("1", "ln(" + base + ")")] : [TF("Límite notable: ln(1 + u)/u → 1")])].concat(esNLm(u, 0) || u.k === "x" ? [] : [notaConLm("con u = ", u, W, " → 0")]));
+  }
+  function trigoDd(D, q) {
+    var W = D.W, f = q.r.f, g = function (n) { return { k: "f", f: f, a: n }; }, o = argumentoDd(D, q, g), c = nLm(q.c), m = nLm(q.m);
+    var F = function (z, n) { return { k: "f", f: z, a: n }; }, sH = F("sen", o.H), cH = F("cos", o.H), s0 = funLm("sen", o.U), c0 = funLm("cos", o.U);
+    var men = function (n) { return prodLm([nLm(-1), n]); }, seno = f === "sen", conM = frUno(q.m) ? [] : [m], C;
+    if (f === "tg") {
+      var t0 = funLm("tg", o.U), cA = F("cos", o.arg); // la resta de tangentes
+      C = D.C();
+      arranqueDd(D, C, q, g(o.arg), t0);
+      if (!frUno(q.c) && !esNLm(t0, 0)) pasoLm(C, sobreHDd({ k: "*", l: [pintaLm(c, CPLm), { k: "+", l: [g(o.arg), negarLm(t0)] }] }), P0Dd, "Sacar factor común " + frTexto(q.c), CPLm);
+      var dn = esNLm(c0, 1) ? [cA] : [cA, c0];
+      pasoLm(C, { k: "/", a: prodLm([c, pintaLm(sH, CFLm)]), b: prodLm([XLm].concat(dn.map(function (z) { return pintaLm(z, CFLm); }))) }, P0Dd,
+        o.cero ? "tg(u) = sen(u)/cos(u)" : notaItsF([TF("tg(a) − tg(b) = "), FrF("sen(a − b)", "cos(a) · cos(b)")]), CFLm);
+      var k = { k: "/", a: porLm([c, m]), b: prodLm(dn) };
+      pasoLm(C, { k: "*", l: [k, pintaLm({ k: "/", a: sH, b: o.H }, CPLm)] }, P0Dd, conM.length ? "Multiplicar y dividir por " + frTexto(q.m) : "Separar el límite notable", CPLm);
+      pasoLm(C, k, P0Dd, "Límite notable: sen(u)/u → 1", CFLm);
+      return desarrollarLm(C, k, P0Dd);
+    }
+    // g(u + mh) = p · cos(mh) + r · sen(mh), y g(u) = p
+    var p = seno ? s0 : c0, r = seno ? c0 : men(s0), U = o.U, por = function (l) { return prodLm(l.filter(function (z) { return !esNLm(z, 1); })); };
+    if (!o.cero) {
+      var crudo = seno ? [{ k: "*", l: [F("sen", U), cH] }, { k: "*", l: [F("cos", U), sH] }] : [{ k: "*", l: [F("cos", U), cH] }, { k: "*", l: [nLm(-1), F("sen", U), sH] }];
+      D.fila(D.arma(q, { k: "+", l: crudo }), seno ? "sen(a + b) = sen(a) · cos(b) + cos(a) · sen(b)" : "cos(a + b) = cos(a) · cos(b) − sen(a) · sen(b)", CFLm);
+    }
+    var hayP = !esNLm(p, 0), hayR = !esNLm(r, 0), ts = [], u1 = { k: "+", l: [cH, nLm(-1)] };
+    if (hayP) ts.push(por([p, cH]));
+    if (hayR) ts.push(por([r, sH]));
+    var A = sumaDd(ts);
+    if (!o.cero) D.fila(D.arma(q, A), "Reemplazar los valores del seno y del coseno", CSLm);
+    C = D.C();
+    arranqueDd(D, C, q, A, p);
+    var conC = function (n) { return frUno(q.c) ? n : prodLm([c, n]); };
+    if (!frUno(q.c) && hayP) pasoLm(C, sobreHDd({ k: "*", l: [pintaLm(c, CPLm), { k: "+", l: ts.concat([negarLm(p)]) }] }), P0Dd, "Sacar factor común " + frTexto(q.c), CPLm);
+    if (hayP && !esNLm(p, 1)) pasoLm(C, sobreHDd(conC(sumaDd([{ k: "*", l: (p.k === "*" ? p.l : [p]).concat([entreParDd(u1, W, CPLm)]) }].concat(hayR ? [ts[1]] : [])))), P0Dd, notaConLm("Sacar factor común ", p, W), CPLm);
+    var fila = function (mm, x, y, den) { // p·m·x + r·m·y
+      var l = [];
+      if (hayP) l.push(por([p].concat(mm, [den ? { k: "/", a: x, b: den } : x])));
+      if (hayR) l.push(por([r].concat(mm, [den ? { k: "/", a: y, b: den } : y])));
+      return conC(sumaDd(l));
+    };
+    if (hayP && hayR) pasoLm(C, fila([], u1, sH, XLm), P0Dd, "Separar en dos fracciones", CSLm);
+    else if (!conM.length && !(esNLm(hayP ? p : r, 1) && frUno(q.c))) pasoLm(C, fila([], u1, sH, XLm), P0Dd, "Separar el límite notable", CPLm);
+    if (conM.length) pasoLm(C, fila([pintaLm(m, CPLm)], u1, sH, pintaLm(o.H, CPLm)), P0Dd, "Multiplicar y dividir por " + frTexto(q.m), CPLm);
+    var notas = (hayP ? ["(cos(u) − 1)/u → 0"] : []).concat(hayR ? ["sen(u)/u → 1"] : []);
+    notas[0] = (notas.length > 1 ? "Límites notables: " : "Límite notable: ") + notas[0];
+    // (por() saca los 1: acá se quieren ver)
+    var vl = [];
+    if (hayP) vl.push(prodLm((esNLm(p, 1) ? [] : [p]).concat(conM, [unoDd(0)])));
+    if (hayR) vl.push(prodLm((esNLm(r, 1) ? [] : [r]).concat(conM, [unoDd(1)])));
+    return notableDd(C, conC(sumaDd(vl)), porLm([c, m, r]), notas);
+  }
+
+  // √(mh)/h: con h afuera de la raíz no hay conjugado que sirva; mh = (√(mh))²
+  function raizDeHDd(C, E) {
+    var q = coefLm(E.a), r = q.r, p = r && r.k === "r" && poliLm(r.a);
+    if (!p || p.length !== 2 || !frCero(p[0])) return E;
+    var m = nLm(p[1]), i = r.i, u = itsLm(r.a, C.W), rz = itsLm(r, C.W);
+    C.notaPend = notaF(notaItsF([FrF("0", "0"), TF(": indeterminado")]), CILm);
+    C.notaPend[0].previa = true;
+    pasoLm(C, { k: "/", a: prodLm([nLm(frMul(q.c, p[1])), r]), b: pintaLm(cuadradoLm(r, i), CPLm) }, P0Dd,
+      (frUno(p[1]) ? [] : ["Multiplicar y dividir por " + frTexto(p[1])]).concat([notaItsF(unirLm(u.concat([TF(" = (")], rz, [TF(")" + superindice(i))])))]), CPLm);
+    return pasoLm(C, { k: "/", a: porLm([nLm(q.c), m]), b: i === 2 ? r : cuadradoLm(r, i - 1) }, P0Dd, "Simplificar la raíz", COLOR_TACHADO);
+  }
+
+  // E = c · g(…) + k: { c, k, r, t: "raiz" | "exp" | "log" | "trigo", p | m, n, u } o null
+  function familiaDd(E) {
+    var ts = E.k === "+" ? E.l : [E], con = ts.filter(tieneXLm), k = sumaLm(ts.filter(function (t) { return !tieneXLm(t); }));
+    if (con.length !== 1 || k.k !== "n") return null;
+    if (con[0].k === "/" && con[0].b.k === "n") con = [porLm([nLm(frDiv(fr(1), con[0].b.v)), con[0].a])];
+    var q = coefLm(con[0]), r = q.r;
+    if (!r) return null;
+    var R = { c: q.c, k: k.v, r: r }, u;
+    if (r.k === "r") { R.t = "raiz"; R.p = poliLm(r.a); return R.p && r.i <= 3 && R.p.length <= 4 ? R : null; }
+    if (r.k === "^" && !tieneXLm(r.a)) { R.t = "exp"; u = r.b; }
+    else if (r.k === "f" && /^(ln|log)$/.test(r.f)) { R.t = "log"; u = r.a; }
+    else if (r.k === "f" && /^(sen|cos|tg)$/.test(r.f)) { R.t = "trigo"; u = r.a; }
+    else return null;
+    // el argumento, de primer grado (puede llevar π: x + π/2)
+    var l = (u.k === "+" ? u.l : [u]), x = l.filter(tieneXLm), px = x.length === 1 && poliLm(x[0]);
+    if (!px || px.length !== 2 || !frCero(px[0])) { px = poliLm(u); if (!px || px.length !== 2) return null; }
+    R.m = px[1]; R.u = u;
+    return R;
+  }
+  var MSJ_FAM_DD = "Sin punto se pueden derivar por definición polinomios, cocientes de polinomios, raíces y c · g(mx + n) + k, con g exponencial, logaritmo, seno, coseno o tangente";
+
+  // { L: renglones, r } o { error }
+  function resolverDerivadaDd(fila, op, color, i) {
+    var R = leerDerivadaDd(fila, i);
+    if (R.error) return R;
+    try { return desarrollarDd(R, op, color); } catch (e) {
+      var msj = e && (e.msjLm || e.msjAbs || e.errorM);
+      if (!msj) throw e;
+      return { error: msj.replace(/ \(probá[^)]*\)$/, "") };
+    }
+  }
+  function valorDd(R, x) {
+    if (!R.tramos) return numLm(R.E, x);
+    var t = R.tramos.filter(function (q) { return q.vale(x); })[0];
+    return t ? numLm(t.E, x) : NaN;
+  }
+  function derNumDd(R, x) {
+    var d = function (h) { return (valorDd(R, x + h) - valorDd(R, x - h)) / (2 * h); };
+    // en un punto puede cambiar la fórmula (la derivada segunda salta): h bien chico
+    return R.a ? d(1e-6) : (4 * d(5e-4) - d(1e-3)) / 3;
+  }
+  function desarrollarDd(R, op, color) {
+    var esA = !!R.a, inc = op.incremento === "dx" ? "Δx" : "h", v = R.v, W = { v: inc, env: null }, Wx = { v: v }, L = [];
+    var ref = { v: 0 }, X = esA ? R.a : { k: "c", c: v, ref: ref }, f = R.nombre, xa = esA && op.forma === "xa";
+    var opL = { lhopital: "nunca", reemplazo: false }, aux = [];
+    var puntos = [0.7390851, 1.7182818, 2.6457513, 3.8729833, 5.1961524, 7.4161984, 12.328828, -0.5772157, -1.4142136, -2.7182818, -4.5825757, -9.4339811];
+    var ok = [];
+    if (!esA) {
+      if (R.tramos || algunoLm(R.E, function (n) { return n.k === "f" && n.f === "abs" && tieneXLm(n); })) fallaLm("Para una función por tramos o con valor absoluto, escribí el punto donde se deriva");
+      ok = puntos.filter(function (x) { return isFinite(derNumDd(R, x)); });
+      if (!ok.length) fallaLm("La función no está definida en los números reales");
+      ref.v = ok[0];
+    }
+    var suelto = function (its, corte) { var l = libreF(LnF(null, null, unirLm(itF(its)))); if (corte) l.corte = true; L.push(l); return l; };
+    var aIts = itsLm(X, W), con = function (its) { return [TF(f + "(")].concat(its, [TF(")")]); }, fa = con(aIts);
+    var h0 = esA && esNLm(X, 0), S = h0 ? XLm : { k: "+", l: (X.k === "+" ? X.l : [X]).concat([XLm]) };
+    var masH = con(aIts.concat([TF(" + " + inc)])), fah = con(itsLm(S, W));
+    var prima = [TF(f + "′(")].concat(aIts, [TF(")")]);
+    var suelta = function (E) { return itsLm(E, Wx); };
+    var igualA = function (izq, der, nota) { var l = LnF(izq, "=", der, nota); l.izqFija = true; L.push(l); };
+
+    // la función y la definición
+    if (R.tramos) suelto([TF(f + "(" + v + ") = "), { matriz: R.tramos.map(function (t) {
+      return [suelta(t.E), [TF("si ")].concat([].concat.apply([], t.cond.map(function (c) { return typeof c === "string" ? [TF(" " + c + " ")] : suelta(c); })))];
+    }), delim: "{", alinear: ["i", "i"] }]);
+    else suelto([TF(f + "(" + v + ") = ")].concat(suelta(R.E)));
+    var PX = { a: X, lado: 0 };
+    if (op.definicion !== false) {
+      var ld = suelto([].concat(prima, [TF(" = ")], xa
+        ? itLimLm(PX, Wx).concat([FrF([TF(f + "(" + v + ") − ")].concat(fa), itsLm({ k: "+", l: [XLm, h0 ? { k: "*", l: [nLm(-1), entreCeroDd()] } : menosDd(X, Wx)] }, Wx))])
+        : itLimLm(P0Dd, W).concat([FrF(masH.concat([TF(" − ")], fa), [TF(inc)])])));
+      ld.corte = true;
+    }
+
+    // el valor en el punto
+    var E = R.E, dos = null, val = null, num = esA && X.k === "n";
+    if (esA) {
+      var x0 = numLm(X, 0), en = R.tramos ? R.tramos.filter(function (t) { return t.vale(x0); })[0] : { E: R.E };
+      if (en) { try { val = enLm(en.E, X); } catch (e) { if (!e || !(e.msjLm || e.msjAbs)) throw e; } }
+      if (!val || !isFinite(numLm(val, 0))) fallaLm(f + " no está definida en " + v + " = " + (X.k === "n" ? frTexto(X.v) : "ese punto") + ": no se puede derivar ahí");
+      if (R.tramos) {
+        dos = [-1, 1].map(function (s) { return R.tramos.filter(function (t) { return t.vale(x0 + s * 1e-7); })[0]; });
+        if (!dos[0] || !dos[1]) fallaLm(f + " tiene que estar definida a los dos lados de " + v + " = " + (X.k === "n" ? frTexto(X.v) : "ese punto"));
+        E = dos[0].E;
+        if (dos[0] === dos[1] || claveLm(dos[0].E) === claveLm(dos[1].E)) dos = null;
+      }
+      suelto(["Calcular "].concat(fa, xa || dos ? [TF(":")] : [TF(" y ")].concat(masH, [TF(":")])), true);
+      var cuenta = unirLm(itsLm(en.E, { v: v, val: X, cv: CPLm })), vIts = unirLm(itsLm(val, W));
+      igualA(fa, planoDd(cuenta) === planoDd(vIts) || !tieneXLm(en.E) ? vIts : cuenta.concat([TF(" = ")], vIts));
+    }
+
+    var D = { X: X, S: S, W: W, num: num, primera: true };
+    D.fila = function (n, nota, col) { // un renglón de f(x + h)
+      var its = unirLm(itsLm(n, W)), u = L[L.length - 1];
+      if (!D.primera && u && planoDd(u.der) === planoDd(its)) return;
+      igualA(D.primera ? fah : null, its, D.primera || !nota || !nota.length ? null : notaF(nota, col));
+      D.primera = false;
+    };
+    D.arma = function (q, g) { // c · g + k, con g en lugar de la función
+      var t = prodLm([nLm(q.c), g]);
+      return frCero(q.k) ? t : { k: "+", l: (t.k === "+" ? t.l : [t]).concat([nLm(q.k)]) };
+    };
+    D.C = function () { return { L: L, W: W, op: opL, color: color || TINTA, aux: aux, nuevo: false }; };
+    D.cadena = function (C, n) { // f′(x) = lím [f(x + h) − f(x)]/h, ya reemplazado
+      suelto("Reemplazar en la definición:", true);
+      igualA(prima, unirLm(filaLimLm(n, P0Dd, W)));
+      if (op.reemplazo !== false) {
+        C.notaPend = notaF(notaItsF([FrF("0", "0"), TF(": indeterminado")]), CILm);
+        C.notaPend[0].previa = true;
+      }
+      C.visto = n;
+    };
+
+    var r, C, p = !R.tramos && poliLm(E), q = !p && !R.tramos && familiaDd(E), Q = null, motor = false;
+    if (xa || dos || esA && !(p && num) && !(q && q.t !== "raiz")) motor = true;
+    if (!motor) {
+      if (q && q.u) {
+        q.u0 = enLm(q.u, X);
+        if (q.t === "log" && !(numLm(q.u0, 0) > 0)) fallaLm("El logaritmo no está definido ahí");
+      }
+      if (p && !esA && claveLm(dePoliLm(p)) !== claveLm(E) && p.length) L[0].der = L[0].der.concat([TF(" = ")], suelta(dePoliLm(p)));
+      if (!p && !q) {
+        Q = racionalDd(E);
+        if (!Q || !Q.n.length) fallaLm(MSJ_FAM_DD);
+        var fq = divLm(dePoliLm(Q.n), dePoliLm(Q.d));
+        if (sinColorLm(unirLm(suelta(fq))) !== sinColorLm(unirLm(suelta(E)))) L[0].der = L[0].der.concat([TF(" = ")], suelta(fq));
+      }
+      if (!esA) suelto(["Calcular "].concat(masH, [TF(":")]), true);
+      D.fila(ponerDd(p ? (p.length ? dePoliLm(p) : nLm(0)) : Q ? fq : E, pintaLm(S, CPLm)));
+      r = p ? poliDd(D, p) : Q ? fraccionDd(D, Q) : q.t === "raiz" ? raizDd(D, q) : q.t === "exp" ? expDd(D, q) : q.t === "log" ? logDd(D, q) : trigoDd(D, q);
+    } else {
+      C = D.C();
+      var P = xa ? PX : P0Dd, w = xa ? Wx : W, den = xa ? sumaLm([XLm, negarLm(X)]) : XLm;
+      C.W = { v: w.v, env: null };
+      var cociente = function (G) { // [G − f(a)]/h: como se escribe y como se resuelve
+        G = xa ? G : ordenarLm(enLm(G, S));
+        var cero = esNLm(val, 0), ver = { k: "/", a: cero ? G : { k: "+", l: (G.k === "+" ? G.l : [G]).concat([menosDd(val, w)]) }, b: den };
+        return { ver: ver, E: { k: "/", a: ordenarLm(sumaLm([G, negarLm(val)])), b: den } };
+      };
+      if (dos) {
+        var Cs = dos.map(function (t) { return cociente(t.E); });
+        suelto([TF("La fórmula cambia en " + v + " = ")].concat(aIts, [TF(": se calculan las derivadas laterales.")]), true);
+        r = lateralesLm(C, P, Cs.map(function (z) { return z.E; }), [FrF((xa ? con([TF(v)]) : masH).concat([TF(" − ")], fa), itsLm(den, w))], suelto, true);
+      } else {
+        var Co = cociente(E);
+        if (!xa) {
+          D.fila(ponerDd(E, pintaLm(S, CPLm)));
+          D.fila(ordenarLm(enLm(E, S)), "Resolver", CSLm);
+        }
+        D.cadena(C, { k: "raw", its: [] });
+        L.pop();
+        igualA(prima, unirLm(filaLimLm(Co.ver, P, C.W)));
+        C.notaPend = null; C.visto = Co.ver;
+        pasoLm(C, Co.E, P, "Resolver el numerador", CSLm);
+        C.visto = Co.E;
+        r = desarrollarLm(C, xa ? Co.E : raizDeHDd(C, Co.E), P);
+        if (r.t === "lat") r = lateralesLm(C, P, [r.E, r.E], [FrF((xa ? con([TF(v)]) : masH).concat([TF(" − ")], fa), itsLm(den, w))], suelto, false);
+      }
+    }
+    // −6x/x⁴ = −6/x³
+    if (!esA && r.t === "v" && r.v.k === "/") {
+      var simple = porLm([r.v]);
+      if (planoDd(itsLm(simple, W)) !== planoDd(itsLm(r.v, W))) {
+        var ult = L[L.length - 1];
+        ult.caja = null; ult.sepCaja = false;
+        L.push(Object.assign(LnF(null, "=", unirLm(itsLm(simple, W)), notaF("Simplificar", COLOR_TACHADO)), { caja: color || TINTA, sepCaja: true }));
+        r = { t: "v", v: simple };
+      }
+    }
+    // la conclusión
+    var fin = null, donde = [TF(" en " + v + " = ")].concat(aIts);
+    if (r.t === "v") {
+      if (esA && (dos || L[L.length - 1].libre)) {
+        L[L.length - 1].caja = null;
+        fin = suelto([].concat(prima, [TF(" = ")], itsLm(r.v, W)), true);
+        fin.caja = color || TINTA;
+      }
+      if (r.deUnLado) { fin.caja = null; fin.corte = false; suelto([TF("(es la derivada lateral: " + f + " está definida de un solo lado)")]); }
+    } else {
+      L.forEach(function (l) { l.caja = null; });
+      suelto([TF(r.t === "inf" ? "El cociente tiende a infinito: " + f + " no es derivable" : r.t === "dist" && (r.izq.t === "v" && r.der.t === "v") ? "Las derivadas laterales son distintas: " + f + " no es derivable" : f + " no es derivable")]
+        .concat(donde), true).color = CILm;
+    }
+    // el control con la derivada numérica
+    var igual = function (a, b) { return Math.abs(a - b) < 1e-4 * Math.max(1, Math.abs(b)); };
+    if (r.t === "v" && !r.deUnLado) {
+      var bien = esA ? igual(numLm(r.v, 0), derNumDd(R, numLm(X, 0))) : ok.every(function (x) { ref.v = x; return igual(numLm(r.v, 0), derNumDd(R, x)); });
+      if (!bien) fallaLm("No se pudo resolver con las técnicas disponibles");
+    } else if (esA && !dos && r.t !== "v") {
+      var d1 = valorDd(R, x0 + 1e-7) - valorDd(R, x0), d2 = valorDd(R, x0) - valorDd(R, x0 - 1e-7);
+      if (igual(d1 * 1e7, d2 * 1e7) && Math.abs(d1) < 1e-5) fallaLm("No se pudo resolver con las técnicas disponibles");
+    }
+    if (op.reemplazo === false) L.forEach(function (l) { // sin «0/0: indeterminado»
+      if (l.nota) { l.nota = l.nota.filter(function (t) { return !t.previa; }); if (!l.nota.length) l.nota = null; }
+    });
+    if (op.ruffini !== false) aux.forEach(function (z) { ruffiniLm({ W: C ? C.W : W }, z, suelto); });
+    return { L: L, r: r, v: v, a: R.a, nombre: f };
+  }
+
+  function generarDerivadaDef(op, ox, oy, agregar) {
+    var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20, lh = tam * fuente.lh, y = oy, n = 0;
+    var filas = (op.filas || []).filter(function (f) { return String(f.texto || "").trim(); });
+    filas.forEach(function (fila, i) {
+      var R = resolverDerivadaDd(fila, op, fila.color, i);
+      if (R.error) return;
+      var x = ox;
+      if (op.numerar !== false && filas.length > 1) {
+        var letra = "abcdefghijklmnopqrstuvwxyz"[n % 26] + ")", m0 = medirItsF(R.L[0].der, tam, fuente);
+        agregar(texto(ox, y + m0.ar - lh / 2, letra, tam, fuente, TINTA, "left"));
+        x += tam * 2;
+      }
+      n++;
+      y = dibujarBloqueF(R.L, x, y, op, agregar) + lh * 1.3;
+    });
+  }
+  function textoDerivadaDd(fila, i) {
+    var R = leerDerivadaDd(fila, i), t = legibleEn(fila.texto).replace(/^([a-zA-Z]\s*\(\s*[a-zA-Z]\s*\)|y)\s*=\s*/, "");
+    var p = String(fila.punto || "").trim();
+    return R.nombre + "(" + R.v + ") = " + t + (p ? " en " + R.v + " = " + legibleEn(p.replace(/^[A-Za-z]\s*(₀|0)?\s*=\s*/, "")) : "");
+  }
+
+  // derivada al azar. Fácil: polinomios de grado 1 y 2. Media: cúbicas, k/(x + b), raíces.
+  // Difícil: cocientes, 1/x², raíces con coeficiente, sen, cos, eˣ, ln, y derivabilidad en un punto
+  function aleatorioDerivadaDef(azar, dificultad) {
+    var nz = function (a, b) { var n = 0; while (!n) n = azar.entero(a, b); return n; };
+    var P = function (l) { return textoPoliEnteros(l, "x"); }, me = function (n) { return String(n).replace("-", "−"); };
+    var sg = function (n) { return n ? (n < 0 ? " − " + -n : " + " + n) : ""; }, R = function (t, p) { return { texto: t, punto: p === undefined ? "" : me(p) }; };
+    var a, b, c, k, m, enPunto = azar.entero(0, 1) === 1;
+    if (dificultad === "facil") {
+      k = azar.entero(1, 4); a = azar.entero(-3, 3);
+      if (k === 1) return R(P([nz(-9, 9), nz(-6, 6)]));
+      if (k === 2) return R(P([nz(-9, 9), 0, nz(1, 3)]), enPunto ? a : undefined);
+      return R(P([azar.entero(-6, 6), nz(-6, 6), k === 3 ? 1 : nz(-3, 4)]), enPunto ? a : undefined);
+    }
+    if (dificultad === "media") {
+      k = azar.entero(1, 5);
+      if (k === 1) return R(P([azar.entero(-5, 5), nz(-5, 5), 0, azar.elegir([1, 1, 2, -1])]), enPunto ? nz(-2, 2) : undefined);
+      if (k === 2 || k === 3) { b = azar.entero(-5, 5); do a = azar.entero(-3, 3); while (a + b === 0); return R(me(nz(-5, 6)) + "/" + (b ? "(x" + sg(b) + ")" : "x"), enPunto ? a : undefined); }
+      b = azar.entero(-6, 6); m = azar.entero(1, 4);
+      return R("√" + (b ? "(x" + sg(b) + ")" : "x"), enPunto ? m * m - b : undefined);
+    }
+    k = azar.entero(1, 9);
+    if (k === 1) { do { a = nz(1, 4); b = azar.entero(-5, 5); c = nz(-5, 5); } while (a * c === b); return R("(" + P([b, a]) + ")/(x" + sg(c) + ")"); }
+    if (k === 2) return R(me(nz(-4, 4)) + "/x²", enPunto ? nz(-2, 2) : undefined);
+    if (k === 3) return R("√(" + P([nz(-7, 9), azar.entero(2, 6)]) + ")");
+    if (k === 4) { m = azar.entero(1, 4); return R(azar.elegir(["sen", "cos"]) + "(" + (m > 1 ? m : "") + "x)"); }
+    if (k === 5) { m = azar.entero(1, 4); return R("e^" + (m > 1 ? "(" + m + "x)" : "x")); }
+    if (k === 6) { m = azar.entero(1, 4); b = azar.entero(0, 5); return R("ln(" + (m > 1 ? m : "") + "x" + sg(b) + ")"); }
+    if (k === 7) { a = azar.entero(-4, 4); return R("|x" + sg(-a) + "|", a); }
+    // por tramos, continua en a: la mitad de las veces, derivable
+    a = azar.entero(-2, 2); b = azar.entero(-4, 4); c = azar.entero(-4, 4);
+    m = enPunto ? 2 * a + b : 2 * a + b + nz(-3, 3);
+    if (!m) { b += 1; m = enPunto ? 1 : 2; if (!enPunto && 2 * a + b === m) m = 3; }
+    return R(P([c, b, 1]) + " si x < " + me(a) + "; " + P([a * a + b * a + c - m * a, m]) + " si x ≥ " + me(a), a);
+  }
+
   var GEN = {
     recta: {
       titulo: "Recta real",
@@ -40727,6 +41397,68 @@
         ui.seg("Curva", "grosor", [["fino", "Fina"], ["normal", "Normal"], ["grueso", "Gruesa"]]);
         ui.chk("Cuadrícula", "cuadricula");
         ui.chk("Título («Definición de límite»)", "titulos");
+      },
+    },
+
+    derivadaDef: {
+      titulo: "Derivada por definición",
+      dibujo: "desarrollo", femenino: false,
+      clave: "pizarra-generador-derivadaDef",
+      defecto: {
+        filas: [{ nombre: "", texto: "x² − 3x", punto: "", color: COLORES[0] }],
+        incremento: "h", forma: "h", definicion: true, reemplazo: true, ruffini: true, notas: true, numerar: true, titulos: false,
+        tamTexto: "M", fuente: "normal",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
+      },
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioDerivadaDef,
+      agregarFila: "+ Función",
+      placeholder: "Ej: x² − 3x  ·  2/(x + 1)  ·  √(x + 4)  ·  sen(x)  ·  e^(2x)  ·  |x − 1|",
+      nombreFila: { porDefecto: nombreDd, titulo: "Nombre de la función: f, g, p..." },
+      extrasFila: [
+        { clave: "punto", etiqueta: "En el punto",
+          placeholder: "Vacío: la función derivada. Ej: 2, −1/2, √2, π",
+          titulo: "El punto donde se deriva: 2, −1/2, √2, π. Vacío: se calcula la función derivada f′(x)",
+          errores: function (f) {
+            var R = leerDerivadaDd({ texto: "x", punto: f.punto });
+            return R.error ? [R.error] : [];
+          } },
+      ],
+      simbolos: [["x²", "x²", "x al cuadrado (también x^2)"], ["−", " − ", "Resta"], ["/", "/", "Fracción: 2/(x + 1)"],
+        ["^", "^", "Potencia: x^3, 2^x"], ["√", "√(", "Raíz cuadrada: √(x + 1). Cúbica: ∛(x)"], ["| |", "|", "Valor absoluto: |x − 2|"],
+        ["sen", "sen(", "Seno (también cos, tg)"], ["ln", "ln(", "Logaritmo natural (también log)"], ["e", "e^", "Exponencial: e^x"],
+        ["π", "π", "Pi"], ["si", " si x < 1; ", "Por tramos: x² si x < 1; 2x − 1 si x ≥ 1"]],
+      ayuda: "Cada fila es una función. Con «En el punto» vacío se calcula la función derivada f′(x); con un número, la derivada en ese punto. " +
+        "Se escribe la definición, se calcula f(x + h), se reemplaza y se resuelve el límite del cociente, sin reglas de derivación ni L'Hôpital. " +
+        "Función derivada: polinomios, cocientes de polinomios, raíces y exponenciales, logaritmos, sen, cos y tg con argumento de primer grado (3sen(2x) + 1). " +
+        "En un punto, además, valor absoluto y funciones por tramos: se calculan las derivadas laterales y se dice si es derivable. " +
+        "Cada resultado se controla con la derivada numérica: si no se pudo resolver, la fila lo dice. " +
+        "Seleccioná un desarrollo ya insertado para editarlo.",
+      erroresFila: function (t, op, i) {
+        var f = Object.assign({}, op && op.filas[i] || {}, { texto: t }), R = leerDerivadaDd(f, i);
+        if (R.error) return leerDerivadaDd({ texto: "x", punto: f.punto }).error ? [] : [R.error]; // el del punto va en su campo
+        R = resolverDerivadaDd(f, op || {}, TINTA, i);
+        return R.error ? [R.error] : [];
+      },
+      posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 250 }; },
+      generar: function (op, ox, oy, agregar) {
+        conTitulo(op.titulos && "Derivada por definición", TAMANOS[op.tamTexto] || 20, FUENTES[op.fuente] || FUENTES.normal,
+          agregar, function (ag) { generarDerivadaDef(op, ox, oy, ag); });
+      },
+      opciones: function (ui) {
+        var tam = Object.keys(TAMANOS).map(function (k) { return [k, k]; });
+        ui.arriba(function () {
+          ui.seg("Incremento", "incremento", [["h", "h", "f(x + h) − f(x), con h → 0"], ["dx", "Δx", "f(x + Δx) − f(x), con Δx → 0"]]);
+          ui.seg("Definición en un punto", "forma", [["h", "Con el incremento", "lím h→0 (f(a + h) − f(a))/h"], ["xa", "Con x → a", "lím x→a (f(x) − f(a))/(x − a)"]]);
+          ui.chk("Escribir la definición", "definicion");
+          ui.chk("Escribir qué se hace en cada paso", "notas");
+          ui.chk("Marcar la indeterminación 0/0", "reemplazo");
+          ui.chk("Mostrar las cuentas de Ruffini (con x → a)", "ruffini");
+        });
+        ui.chk("Numerar las funciones (a), b), c)...)", "numerar");
+        ui.seg("Texto", "tamTexto", tam);
+        ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
+        ui.chk("Título («Derivada por definición»)", "titulos");
       },
     },
 
@@ -43843,6 +44575,20 @@
       ej("Valores exactos con raíces", "x² en a = √2 con ε = 1/2: el mayor δ es (√10 − 2√2)/2",
         { filas: filasEj([{ nombre: "f", texto: "x²" }]), a: "√2", L: "", lado: "ambos", epsilon: 0.5, deltaAuto: true, exacto: true, xMin: "0", xMax: "3", yMin: "0", yMax: "5" }),
     ],
+    derivadaDef: [
+      ej("Cuadrática: función derivada", "x² − 3x: f′(x) = 2x − 3", { filas: filasEj([{ texto: "x² − 3x", punto: "" }]) }),
+      ej("Cuadrática en un punto", "2x² − 5x + 1 en x = 2: f′(2) = 3", { filas: filasEj([{ texto: "2x² − 5x + 1", punto: "2" }]) }),
+      ej("Cúbica", "x³ + 2x, con el cubo del binomio", { filas: filasEj([{ texto: "x³ + 2x", punto: "" }]) }),
+      ej("Hipérbola", "1/x: denominador común", { filas: filasEj([{ texto: "1/x", punto: "" }]) }),
+      ej("Cociente de polinomios", "(2x + 1)/(x − 3)", { filas: filasEj([{ texto: "(2x + 1)/(x − 3)", punto: "" }]) }),
+      ej("Raíz cuadrada", "√x: conjugado", { filas: filasEj([{ texto: "√x", punto: "" }]) }),
+      ej("Raíz en un punto", "√(x + 5) en x = 4: f′(4) = 1/6", { filas: filasEj([{ texto: "√(x + 5)", punto: "4" }]) }),
+      ej("Seno y coseno", "sen(x) y cos(2x): límites notables", { filas: filasEj([{ texto: "sen(x)", punto: "" }, { texto: "cos(2x)", punto: "" }]) }),
+      ej("Exponencial y logaritmo", "eˣ y ln(x)", { filas: filasEj([{ texto: "e^x", punto: "" }, { texto: "ln(x)", punto: "" }]) }),
+      ej("Valor absoluto: no derivable", "|x − 1| en x = 1: las derivadas laterales son distintas", { filas: filasEj([{ texto: "|x − 1|", punto: "1" }]) }),
+      ej("Función por tramos derivable", "x² si x < 1; 2x − 1 si x ≥ 1, en x = 1", { filas: filasEj([{ texto: "x² si x < 1; 2x − 1 si x ≥ 1", punto: "1" }]) }),
+      ej("Tangente vertical: no derivable", "∛x en x = 0: el cociente tiende a infinito", { filas: filasEj([{ texto: "∛x", punto: "0" }]) }),
+    ],
     derivada: [
       ej("Cuadrática", "x² en x₀ = 1: f′(1) = 2",
         { filas: filasEj([{ nombre: "f", texto: "x²" }]), a: "1", signo: "der", h: 1.5, xMin: "-1", xMax: "3", yMin: "", yMax: "" }),
@@ -44769,7 +45515,7 @@
   Object.keys(EJEMPLOS).forEach(function (k) { GEN[k].ejemplos = EJEMPLOS[k]; });
 
   // orden de las pestanas del panel (la primera es la que se abre por defecto)
-  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "rectaH", "operaciones", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "sistemas", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "baseDim", "espVectorial", "propEspacios", "subEspacios", "apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias", "calcLimite", "limite", "derivada", "valorMedio", "riemann"];
+  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "rectaH", "operaciones", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecuaciones2", "racionales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "sistemas", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "baseDim", "espVectorial", "propEspacios", "subEspacios", "apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias", "calcLimite", "limite", "derivadaDef", "derivada", "valorMedio", "riemann"];
   // nombre e icono (un simbolo) de cada generador en el menu desplegable
   // panel: titulo del panel cuando no es el nombre del item (los items solos
   // en su seccion no repiten el nombre de la seccion)
@@ -44842,6 +45588,7 @@
     grafoPotencias: { nombre: "Cantidad de caminos de una longitud", icono: "Aⁿ" },
     calcLimite: { nombre: "Cálculo de límites paso a paso", panel: "Cálculo de límites", icono: "lím" },
     limite: { nombre: "Definición de límite (ε–δ)", panel: "Definición de límite (ε–δ)", icono: "ε δ" },
+    derivadaDef: { nombre: "Derivada por definición", icono: "f′=" },
     derivada: { nombre: "Definición de derivada (h → 0)", panel: "Definición de derivada", icono: "f′" },
     valorMedio: { nombre: "Teorema del valor medio", icono: "f′(c)" },
     riemann: { nombre: "Sumas de Riemann (área bajo la curva)", panel: "Sumas de Riemann", icono: "Σ∫" },
@@ -44863,7 +45610,7 @@
   };
   var MENU_CALCULO = [
     { grupo: "Límites", seccion: true, items: ["calcLimite", "limite"] },
-    { grupo: "Derivadas", seccion: true, items: ["derivada", "valorMedio"] },
+    { grupo: "Derivadas", seccion: true, items: ["derivadaDef", "derivada", "valorMedio"] },
     { grupo: "Integrales", seccion: true, items: ["riemann"] },
     MENU_OTROS,
   ];

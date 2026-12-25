@@ -498,6 +498,16 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   cualquiera, el que llena la ventana. El deslizador de δ queda desactivado mostrando el calculado (`ui.parametro`
   con `auto`, que se vuelve a leer cuando cambia ε: `panel.refrescarAutomaticos`) y las manijas de δ no están; al
   desactivarlo, δ se queda con el último automático.
+  **Cálculo → Derivada por definición** (`derivadaDef`, `generarDerivadaDef`; las funciones terminan en
+  `Dd` y usan los árboles y renglones de los límites, `Lm`): cada fila es una función (`texto`, `nombre`) y,
+  optativo, el punto (`punto`); vacío, se calcula f′(x). `desarrollarDd` escribe la definición, f(x + h), el cociente
+  y su límite. La variable del límite es h; la x de f queda fija como `{ k: "c", c: "x", ref }`, con `ref.v` el valor
+  con que `numLm` la evalúa. Polinomios (`poliDd`), cocientes (`fraccionDd`) y raíces (`raizDd`) trabajan con listas
+  de términos `{ c, i, j }` = c · Xⁱ · hʲ: se tachan los opuestos (`cancelarDd`) y se saca factor común h (`sacarHDd`).
+  c · g(mx + n) + k (`familiaDd`) va por `expDd`, `logDd` o `trigoDd`, con su límite notable. Con punto, lo demás
+  (valor absoluto, por tramos, x → a) lo resuelve `desarrollarLm` con L'Hôpital en «nunca», porque usaría la
+  derivada que se busca; si los lados difieren, `lateralesLm`. El resultado se compara con la derivada numérica
+  (`derNumDd`, en varios valores de x si es f′(x)) y, si no coincide, la fila da error.
   **Cálculo → Definición de derivada (h → 0)** (`derivada`, `generarDerivada`): una función (como en el límite:
   `funcionLimite`) y el punto x₀. Se grafican f, la secante por P = (x₀; f(x₀)) y Q = (x₀ + h; f(x₀ + h)) (violeta),
   la tangente en P (verde, de trazos, encima de la secante para que se vea cómo se juntan) y los incrementos h y

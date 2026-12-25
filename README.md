@@ -72,7 +72,7 @@ Para empezar un ejercicio propio, escribilo en el panel y tocá «Insertar en el
 | Unidad | Temas |
 | --- | --- |
 | Límites | Cálculo paso a paso (0/0, ∞/∞, ∞ − ∞, 1^∞, límites notables, laterales, L'Hôpital), definición con ε y δ |
-| Derivadas | Definición como límite de la secante, teorema del valor medio |
+| Derivadas | Derivada por definición paso a paso, en un punto o la función derivada; definición como límite de la secante (gráfico), teorema del valor medio |
 | Integrales | Sumas de Riemann |
 
 ## Cómo se hace
