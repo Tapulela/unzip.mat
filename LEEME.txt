@@ -112,12 +112,12 @@ RECTA REAL CON INTERVALOS (prototipo)
       Sistemas numericos (Unidad 5):    Recta real, Combinatoria,
                                         Expresiones combinatorias, MCM y MCD,
                                         Identidad de Bezout,
-                                        Expresiones con valor absoluto,
                                         Factorizacion de polinomios,
                                         Division de polinomios,
-                                        Inecuaciones de segundo grado,
-                                        Inecuaciones racionales,
-                                        Inecuaciones exponenciales,
+                                        Inecuaciones (se despliega al
+                                        tocarla: generales, de segundo grado,
+                                        racionales, exponenciales y
+                                        expresiones con valor absoluto),
                                         Sucesiones aritmeticas y geometricas
       Funciones (Unidad 6):             Grafico de funciones
       Numeros complejos (Unidad 7):     Formas y operaciones, Raices n-esimas
@@ -691,8 +691,8 @@ IDENTIDAD DE BEZOUT (prototipo)
   desarrollo ya insertado se edita en vivo.
 
 EXPRESIONES CON VALOR ABSOLUTO (prototipo)
-- En el menu del boton, en "Sistemas numericos", elegi "Expresiones con
-  valor absoluto".
+- En el menu del boton, en "Sistemas numericos" → "Inecuaciones",
+  elegi "Expresiones con valor absoluto".
 - "Modo": Resolver paso a paso (por defecto, ver mas abajo) o Plantilla
   (arma la plantilla para resolverla en clase). Cada fila es una ecuacion (o inecuacion) con valor absoluto:
       |x + 7/4| = 9/4
@@ -748,9 +748,30 @@ EXPRESIONES CON VALOR ABSOLUTO (prototipo)
   de x + |x − 2| = 4: {3} ∪ ∅ = {3}") y esa es la que se interseca con la
   condicion del caso de arriba. Al final, el conjunto solucion de todo.
 
+INECUACIONES GENERALES (prototipo)
+- En el menu del boton, en "Sistemas numericos" → "Inecuaciones",
+  elegi "Inecuaciones generales".
+- Cada fila es una inecuacion (<, >, ≤ o ≥) con una incognita, de cualquier
+  tipo: lineal, de cualquier grado, con fracciones, valor absoluto, raices,
+  exponenciales, logaritmos, sen, cos, tg y sus combinaciones:
+      x³ − 4x > 0          2/(x − 1) ≤ 3/(x + 2)     √(x + 3) > x − 3
+      ln(x − 1) < 2        4^x − 5 · 2^x + 4 < 0     2sen(x) > 1
+  Tambien dobles (−3 < 2x + 1 ≤ 5) y varias unidas con "y" o con "o"
+  (x > 1 y x² < 9): se resuelve cada una y se intersecan o se unen.
+- "Metodo": Automatico (si la inecuacion es lineal, de segundo grado, racional
+  simple, exponencial o de valor absoluto lineal, usa el desarrollo de ese
+  tipo) o General (siempre con el signo en cada intervalo).
+- Metodo general: condiciones de existencia, todo en un miembro, ceros, tabla
+  de signos con un valor de prueba por intervalo, recta y conjunto solucion.
+  La tabla y la recta se pueden sacar.
+- Si los ceros no se pueden despejar (e^x > x + 2) se buscan con decimales y
+  se avisa. Con sen, cos y tg se estudia un periodo y la solucion lleva k ∈ Z.
+- No resuelve: dos incognitas, sen/cos/tg unidas a otra con "y" u "o", ni las
+  que tienen infinitos intervalos que no se repiten (x · sen(x) > 1). Lo avisa.
+
 INECUACIONES DE SEGUNDO GRADO (prototipo)
-- En el menu del boton, en "Sistemas numericos", elegi "Inecuaciones de
-  segundo grado".
+- En el menu del boton, en "Sistemas numericos" → "Inecuaciones",
+  elegi "Inecuaciones de segundo grado".
 - Cada fila es una inecuacion (<, >, ≤ o ≥):
   - factorizada: (5x − 2)(3 − 6x) > 0, 0 < (5x − 2)(3 − 6x), o con un
     numero adelante: 2(x − 1)(x + 3) ≤ 0 (primero se divide por ese numero;
@@ -779,8 +800,8 @@ INECUACIONES DE SEGUNDO GRADO (prototipo)
   racionales".
 
 INECUACIONES RACIONALES (prototipo)
-- En el menu del boton, en "Sistemas numericos", elegi "Inecuaciones
-  racionales".
+- En el menu del boton, en "Sistemas numericos" → "Inecuaciones",
+  elegi "Inecuaciones racionales".
 - Cada fila es una fraccion con numerador y denominador lineales (el
   denominador con x) comparada con un numero: (2x + 1)/(3 − 4x) < −2,
   (x − 1)/(x + 2) ≥ 0, 3 > (x + 1)/x (la fraccion puede ir de cualquier
@@ -796,8 +817,8 @@ INECUACIONES RACIONALES (prototipo)
   interseccion, la recta real y al final la union.
 
 INECUACIONES EXPONENCIALES (prototipo)
-- En el menu del boton, en "Sistemas numericos", elegi "Inecuaciones
-  exponenciales".
+- En el menu del boton, en "Sistemas numericos" → "Inecuaciones",
+  elegi "Inecuaciones exponenciales".
 - Cada fila es una inecuacion con la incognita una sola vez, en un exponente:
   1 − (1 − 0,01)^n ≥ 0,9; 1000 · 1,05^n > 2000; 3 · 2^(2x − 1) − 5 < 91;
   (1/2)^x ≤ 8; 5/2^n < 0,01. Los decimales van con coma (0,01); el punto es
@@ -1184,6 +1205,8 @@ ENUNCIADO REDACTADO
   y trigonometrica; b) Calcular z₃ = z₁ · z₂; ...".
 - Si se cambian las opciones, la consigna cambia con ellas. En Sucesiones
   el enunciado va dentro de cada sucesion, debajo de su titulo.
+  Las fracciones, (x + 1)/(x − 2), se dibujan con la raya, el numerador arriba
+  y el denominador abajo.
 - Los exponentes compuestos (5^(n-1), 2^(2n+1), x^-1) se dibujan como un
   texto aparte, mas chico y subido: 5 con n−1 arriba.
 

@@ -147,7 +147,7 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   (Tablas de verdad, Simplificación paso a paso, Razonamiento deductivo); «Teoría de conjuntos (Unidad 2)» (Conjuntos, Diagramas de Venn, Relaciones
   binarias, Estructuras algebraicas, Simplificación paso a paso); «Álgebra de
   Boole (Unidad 3)» (Funciones booleanas, Simplificación paso a paso); «Sistemas numéricos (Unidad 5)» (Recta real, Combinatoria, Expresiones combinatorias, MCM y
-  MCD, Identidad de Bézout, Expresiones con valor absoluto, Factorización de polinomios, División de polinomios, Inecuaciones de segundo grado, Inecuaciones racionales, Inecuaciones exponenciales, Sucesiones aritméticas y geométricas, Inducción matemática); «Funciones (Unidad 6)» (Gráfico de funciones, Análisis de funciones, Recta horizontal (inyectividad) y Operaciones con funciones) y «Números complejos
+  MCD, Identidad de Bézout, Factorización de polinomios, División de polinomios, la sección «Inecuaciones», que se despliega ahí mismo (un objeto `{ grupo, icono, items }` entre los `items`; la arma `seccionSub`), con Inecuaciones generales, Inecuaciones de segundo grado, Inecuaciones racionales, Inecuaciones exponenciales y Expresiones con valor absoluto, y después Sucesiones aritméticas y geométricas e Inducción matemática); «Funciones (Unidad 6)» (Gráfico de funciones, Análisis de funciones, Recta horizontal (inyectividad) y Operaciones con funciones) y «Números complejos
   (Unidad 7)» (Formas y operaciones, Raíces n-ésimas). Al elegir uno se abre el panel
   con ese generador. Arriba del menú, un botón muestra la materia («Matemática discreta») y
   pasa a la siguiente («Álgebra lineal», «Cálculo» y vuelta a empezar); cada materia tiene sus secciones (en
@@ -759,6 +759,14 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   **División de polinomios** toma una división por fila (`(2k² + 13k + 18) : (k + 2)`) y la
   hace con el divisor en la caja y el cociente debajo, paso a paso hasta el resto; al final
   escribe dividendo = (divisor)(cociente) + resto.
+  **Inecuaciones generales** (`inecGeneral`; las funciones terminan en `Ig`) toma cualquier inecuación en una variable.
+  `motorIg` reconoce los tipos con método propio y los dibuja con su generador (`generarAbs`, `generarInecuaciones2`,
+  `generarRacionales`, `generarExponenciales`, que devuelven la `y` final); el resto va a `desarrolloIg`, sobre los árboles
+  de los límites (`…Lm`): `condsIg` y `dominioIg` (condiciones de existencia), `cerosIg`, el signo en cada intervalo
+  (`signoEnIg`) y `barrerIg`, que arma el conjunto. `ecIg` despeja los ceros (polinomios, sustitución, logaritmos, raíces,
+  módulos, trigonométricas) y siempre se compara con la búsqueda numérica de `cerosNumIg`: un candidato que no anula a f se
+  descarta, y un cero que el despeje no encontró se agrega con ≈. El signo justo en un borde sale de `signoPtIg`, no de
+  `numLm` (√ de −1e−16 da NaN). Con sen, cos y tg se trabaja en un período (`periodoIg`) y `enredarIg` junta los extremos.
   **Inecuaciones exponenciales** (`exponenciales`; las funciones terminan en `Ex`) toma una inecuación por fila con la
   incógnita una sola vez y en un exponente (`1 − (1 − 0,01)^n ≥ 0,9`, `3 · 2^(2x − 1) − 5 < 91`, `5/2^n < 0,01`).
   `leerMiembroEx` arma un árbol; `plegarEx` hace las cuentas entre números, de adentro hacia afuera (un renglón por
@@ -940,6 +948,9 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   activada (en una solución importada, no).
   Los exponentes compuestos (`5^(n-1)`, `x^-1`) se dibujan como un texto aparte, más
   chico y subido (`dibujarEnunciado` / `renglonEn`).
+  Las fracciones de la consigna (`(x + 1)/(x − 2)`) se dibujan con la raya: `itemsEn` lee la cadena y la pasa a
+  items, y `renglonesItsEn` la corta en renglones. No toma como fracción la barra de «tal que» (la última suelta
+  de una llave y la que sigue a un ∃); `1/2x` es (1/2)x, como en los desarrollos.
   Cada generador se define en el objeto `GEN` (contenido, opciones del panel y
   función de dibujo); el dibujo guarda en su primer elemento las opciones y su
   distancia al origen, para regenerarlo en el mismo lugar.

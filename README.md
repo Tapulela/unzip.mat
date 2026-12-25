@@ -51,7 +51,7 @@ Para empezar un ejercicio propio, escribilo en el panel y tocá «Insertar en el
 | Lógica proposicional | Tablas de verdad, simplificación paso a paso, razonamiento deductivo, cuantificadores |
 | Teoría de conjuntos | Operaciones con conjuntos, diagramas de Venn, relaciones binarias, estructuras algebraicas, simplificación paso a paso |
 | Álgebra de Boole | Funciones booleanas, simplificación paso a paso |
-| Sistemas numéricos | Recta real, combinatoria, MCM y MCD, identidad de Bézout, valor absoluto, factorización y división de polinomios, inecuaciones de segundo grado, racionales y exponenciales, sucesiones aritméticas y geométricas, inducción matemática |
+| Sistemas numéricos | Recta real, combinatoria, MCM y MCD, identidad de Bézout, valor absoluto, factorización y división de polinomios, inecuaciones (generales, de segundo grado, racionales, exponenciales y con valor absoluto), sucesiones aritméticas y geométricas, inducción matemática |
 | Funciones | Gráficos, análisis de funciones, prueba de la recta horizontal, composición, inversa y otras operaciones |
 | Números complejos | Formas y operaciones, raíces n-ésimas |
 
