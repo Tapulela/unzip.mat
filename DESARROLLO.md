@@ -817,7 +817,9 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   (los que no son el principal, de trazos); la fila y las operaciones que
   siguen toman el valor principal (k = 0), que depende del rango elegido para
   el argumento (`valoresFracC`). Escribe el pasaje a las formas elegidas paso a paso (módulo con
-  `√(a² + b²)`, argumento con `arctg(b/a)` y el ajuste según el cuadrante,
+  `√(a² + b²)`, argumento con `arctg(b/a)` y el ajuste según el cuadrante, o el
+  ángulo directo si está sobre un eje; `H.eje` también cuenta como del eje, con ≈,
+  un resultado que solo por el redondeo no da 0 en una parte: `(3 + 4i)/[5; 53,13°]`,
   `a = ρ · cos φ`...) y las operaciones en forma binómica (distributiva,
   conjugado) y/o polar. Regla general de todos los generadores: la distributiva entre dos
   sumas entre paréntesis va en dos pasos, `(a + b)(c + d) = a(c + d) + b(c + d) = …`. El

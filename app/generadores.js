@@ -15002,7 +15002,7 @@
   function valoresFracC(z, p, q, H) {
     var rho = z.rho !== undefined ? z.rho : H.modulo(z.re, z.im), w = [];
     if (rho < EPS_C) return { rho: 0, phi: 0, r: 0, w: [{ re: 0, im: 0, ang: 0, phi: 0 }] };
-    var phi = H.normal(z.rho !== undefined ? z.phi : Math.atan2(z.im, z.re)), r = H.pot(rho, p, q);
+    var phi = z.rho !== undefined ? H.normal(z.phi) : H.arg(z.re, z.im), r = H.pot(rho, p, q);
     for (var k = 0; k < q; k++) {
       var ang = p * (phi + 2 * Math.PI * k) / q;
       w.push({ re: H.por(r, H.cos(ang)), im: H.por(r, H.sen(ang)), ang: ang, phi: H.normal(ang) });
@@ -15122,14 +15122,32 @@
     H.angEx = function (rad) { return grados ? H.ex(rad * 180 / Math.PI) : !!H.piTxt(rad) || H.ex(rad); };
     H.vuelta = grados ? "360°" : "2π";
     H.media = grados ? "180°" : "π";
-    // lleva el angulo al rango elegido: [0, 2π) o (−π, π]
+    // lleva el angulo al rango elegido: [0, 2π) o (−π, π]. Si por el redondeo se
+    // escribiria 360° (o −180°), es 0° (o 180°)
+    var casi = function (rad) { return H.n(grados ? Math.abs(rad) * 180 / Math.PI : Math.abs(rad)) === "0"; };
     H.normal = function (rad) {
       var v = rad % (2 * Math.PI);
-      if (r360) { if (v < -EPS_C) v += 2 * Math.PI; if (Math.abs(v - 2 * Math.PI) < EPS_C) v = 0; }
-      else { if (v <= -Math.PI + EPS_C) v += 2 * Math.PI; if (v > Math.PI + EPS_C) v -= 2 * Math.PI; }
+      if (r360) { if (v < -EPS_C) v += 2 * Math.PI; if (casi(v - 2 * Math.PI)) v = 0; }
+      else { if (v <= -Math.PI + EPS_C) v += 2 * Math.PI; if (v > Math.PI + EPS_C) v -= 2 * Math.PI; if (casi(v + Math.PI)) v = Math.PI; }
       return Math.abs(v) < EPS_C ? 0 : v;
     };
     H.r360 = r360;
+    // el eje sobre el que esta a + bi: { real, phi, ap }, o null si esta en un
+    // cuadrante. Un resultado aproximado cuenta como del eje (ap: con ≈) si la otra
+    // parte se escribe 0 y el angulo, redondeado, es el del eje: (3 + 4i) / [5; 53,13°]
+    // da 1 y b = 0,0000018, que no es «1.er cuadrante». 1 − 0,001i (φ ≈ 359,94°) si lo es.
+    H.eje = function (re, im) {
+      var real = Math.abs(im) <= Math.abs(re), c = real ? im : re, o = real ? re : im;
+      if (Math.abs(o) < EPS_C) return null;
+      var ap = Math.abs(c) >= EPS_C, desvio = Math.atan(c / o);
+      if (ap && (H.n(c) !== "0" || !casi(desvio))) return null;
+      return { real: real, ap: ap, phi: real ? (o > 0 ? 0 : Math.PI) : H.normal(o > 0 ? Math.PI / 2 : -Math.PI / 2) };
+    };
+    // argumento de a + bi, en el rango elegido
+    H.arg = function (re, im) {
+      var e = H.eje(re, im);
+      return e ? e.phi : H.normal(Math.atan2(im, re));
+    };
     // formas escritas
     H.imag = function (v) { // 4i, −2i, i, −i
       var c = Math.abs(Math.abs(v) - 1) < EPS_C ? "" : H.p(H.abs(v));
@@ -15343,16 +15361,15 @@
     L.push(cadenaC("ρ = |z|", partesModuloC(re, im, H)));
     if (rho < EPS_C) {
       L.push(quien + " es 0: su argumento no está definido (se toma φ = 0)");
-      return { lineas: L, rho: 0, phi: 0 };
+      return { lineas: L, rho: 0, phi: 0, ap: false };
     }
-    if (Math.abs(re) < EPS_C) {
-      phi = H.normal(im > 0 ? Math.PI / 2 : -Math.PI / 2);
-      L.push(quien + " está sobre el eje imaginario porque a = 0 y b " + (im > 0 ? "> 0," : "< 0,"));
-      L.push("por lo tanto, su ángulo es: φ = " + H.ang(phi));
-    } else if (Math.abs(im) < EPS_C) {
-      phi = re > 0 ? 0 : Math.PI;
-      L.push(quien + " está sobre el eje real porque b = 0 y a " + (re > 0 ? "> 0," : "< 0,"));
-      L.push("por lo tanto, su ángulo es: φ = " + H.ang(phi));
+    var eje = H.eje(re, im);
+    if (eje) {
+      var ig = eje.ap ? " ≈ " : " = ";
+      phi = eje.phi;
+      L.push(quien + " está sobre el eje " + (eje.real ? "real porque b" + ig + "0 y a " + (re > 0 ? "> 0," : "< 0,")
+        : "imaginario porque a" + ig + "0 y b " + (im > 0 ? "> 0," : "< 0,")));
+      L.push("por lo tanto, su ángulo es: φ" + ig + H.ang(phi));
     } else {
       var cuad = re > 0 ? (im > 0 ? 1 : 4) : (im > 0 ? 2 : 3);
       var suma = cuad === 2 ? Math.PI : cuad === 3 ? (H.r360 ? Math.PI : -Math.PI) : cuad === 4 && H.r360 ? 2 * Math.PI : 0;
@@ -15378,7 +15395,7 @@
         { t: H.ang(phi), ap: !H.angEx(phi), color: suma ? COLOR_SUMA : cP,
           nota: suma ? (suma > 0 ? "Sumar" : "Restar") : "Calcular el arco tangente" }]));
     }
-    return { lineas: L, rho: rho, phi: phi };
+    return { lineas: L, rho: rho, phi: phi, ap: !H.ex(rho) || !H.angEx(phi) || !!eje && eje.ap };
   }
 
   // a y b desde ρ y φ
@@ -15473,7 +15490,7 @@
       });
     }
     if (op.operarEn !== "binomica") {
-      var rho = A.rho !== undefined ? A.rho : H.modulo(A.re, A.im), phi = A.rho !== undefined ? A.phi : H.normal(Math.atan2(A.im, A.re));
+      var rho = A.rho !== undefined ? A.rho : H.modulo(A.re, A.im), phi = A.rho !== undefined ? A.phi : H.arg(A.re, A.im);
       var rr = H.pot(rho, n, 1), ff = n * phi, fn = H.normal(ff);
       var ang = H.ang(phi, true), q2 = [
         { t: H.polarTxt("ρ" + supC(n), n + " · φ"), colorNota: TINTA, nota: ["Fórmula de De Moivre: el módulo se eleva a la " + n, "y el argumento se multiplica por " + n] },
@@ -15672,12 +15689,10 @@
       out.push({ titulo: nombres[s] + " en forma binómica", cadena: cadenaC(izq, p) });
     }
     if (verPol) {
-      var pa = { rho: H.modulo(A.re, A.im), phi: Math.atan2(A.im, A.re) };
-      var pb = { rho: H.modulo(B.re, B.im), phi: Math.atan2(B.im, B.re) };
+      var pa = { rho: H.modulo(A.re, A.im), phi: H.arg(A.re, A.im) };
+      var pb = { rho: H.modulo(B.re, B.im), phi: H.arg(B.re, B.im) };
       if (A.rho !== undefined) pa = { rho: A.rho, phi: A.phi }; // como se escribio
       if (B.rho !== undefined) pb = { rho: B.rho, phi: B.phi };
-      pa.phi = A.rho !== undefined ? pa.phi : H.normal(pa.phi);
-      pb.phi = B.rho !== undefined ? pb.phi : H.normal(pb.phi);
       var por = s === "·", rr = por ? H.por(pa.rho, pb.rho) : H.div(pa.rho, pb.rho), ff = por ? pa.phi + pb.phi : pa.phi - pb.phi;
       var i1 = subindice(1), i2 = subindice(2);
       var q2 = [{ t: H.polarTxt("ρ" + i1 + (por ? " · " : " / ") + "ρ" + i2, "φ" + i1 + (por ? " + " : " − ") + "φ" + i2), colorNota: TINTA,
@@ -15688,10 +15703,10 @@
           ap: !H.ex(pa.rho) || !H.ex(pb.rho) || !H.angEx(pa.phi) || !H.angEx(pb.phi), color: cA,
           nota: "Reemplazar ρ" + i1 + ", ρ" + i2 + ", φ" + i1 + " y φ" + i2 },
         { t: H.polar(rr, ff), ap: !H.ex(rr) || !H.angEx(ff), color: cP, nota: "Calcular" }];
-      var fn = H.normal(ff);
-      if (Math.abs(fn - ff) > EPS_C) q2.push({ t: H.polar(rr, fn), ap: !H.ex(rr) || !H.angEx(fn), color: cS,
+      var fn = H.normal(ff), apN = !H.ex(rr) || !H.angEx(ff) || !H.angEx(fn);
+      if (Math.abs(fn - ff) > EPS_C) q2.push({ t: H.polar(rr, fn), ap: apN, color: cS,
         nota: "Llevar el argumento a una vuelta" });
-      out.push({ titulo: nombres[s] + " en forma polar", cadena: cadenaC(izq, q2), polar: { rho: rr, phi: fn } });
+      out.push({ titulo: nombres[s] + " en forma polar", cadena: cadenaC(izq, q2), polar: { rho: rr, phi: fn, ap: apN } });
     }
     return out;
   }
@@ -15712,7 +15727,7 @@
       (r.modulo ? pasosModuloC(r.modulo, H) : pasosOperacionC(r, H, op)).forEach(function (b) {
         if (nPrev) b.titulo = "Paso " + (nPrev + 1) + ": " + b.titulo.charAt(0).toLowerCase() + b.titulo.slice(1);
         bloques.push({ titulo: b.titulo, lineas: b.lineas || [b.cadena], varias: true });
-        if (b.polar) { pol = b.polar; pol.ap = !H.ex(pol.rho) || !H.angEx(pol.phi); hecho.polar = true; }
+        if (b.polar) { pol = b.polar; pol.ap = pol.ap || !H.ex(pol.rho) || !H.angEx(pol.phi); hecho.polar = true; }
         else hecho.binomica = true;
       });
       if (!op.convertirResultado) return bloques;
@@ -15743,7 +15758,7 @@
         } else {
           var pp = pasosPolarC(r.re, r.im, H, r.nombre);
           L = L.concat(pp.lineas);
-          var ap = !H.ex(pp.rho) || !H.angEx(pp.phi);
+          var ap = pp.ap;
           pol = { rho: pp.rho, phi: pp.phi, ap: ap };
           L.push(f === "polar" ? "z " + (ap ? "≈" : "=") + " " + H.polar(pp.rho, pp.phi)
             : "z = ρ(cos φ + i sen φ) " + (ap ? "≈" : "=") + " " + H.trig(pp.rho, pp.phi));
@@ -15875,7 +15890,7 @@
       var val = H.binom(r.re, r.im), largo = H.exacto && (val.length > 20 || val.indexOf("√[") >= 0);
       etiqueta(r.re, r.im, r.nombre + (largo ? " ≈ " + H.binom(+r.re, +r.im) : " = " + val), color);
       if (!op.angulosC) return;
-      var phi = H.normal(Math.atan2(r.im, r.re));
+      var phi = H.arg(r.re, r.im);
       if (Math.abs(phi) < EPS_C) return;
       // arco desde el semieje real positivo hasta el vector
       var rad = Math.min(lado * (0.08 + 0.05 * k++), lado * 0.42), N = Math.max(8, Math.ceil(Math.abs(phi) / (Math.PI / 24))), arco = [];
@@ -15892,7 +15907,8 @@
       var m = phi / 2, rl = rad + 4;
       agregar(texto(X0 + rl * Math.cos(m), Y0 - rl * Math.sin(m) - (Math.sin(m) >= 0 ? lhN : 0),
         phiDe(r.nombre), tamN, fuente, color, Math.cos(m) >= 0 ? "left" : "right"));
-      leyenda.push({ t: phiDe(r.nombre) + rel + (H.angEx(phi) ? " = " : " ≈ ") + H.ang(phi), color: color });
+      var eje = H.eje(r.re, r.im);
+      leyenda.push({ t: phiDe(r.nombre) + rel + (H.angEx(phi) && !(eje && eje.ap) ? " = " : " ≈ ") + H.ang(phi), color: color });
     });
     otros.forEach(function (w) { vector(w.re, w.im, w.color, true); etiqueta(w.re, w.im, w.nombre, w.color); });
     // lista de los angulos, debajo del grafico
@@ -15995,7 +16011,7 @@
         var pp = pasosPolarC(z.re, z.im, H, nom);
         pp.lineas.forEach(function (l) { if (typeof l === "string") linea(l); else cadena(l); });
         rho = pp.rho; phi = pp.phi;
-        linea(nom + (H.ex(rho) && H.angEx(phi) ? " = " : " ≈ ") + H.polar(rho, phi));
+        linea(nom + (pp.ap ? " ≈ " : " = ") + H.polar(rho, phi));
         y += lh * 0.4;
       }
       if (rho < EPS_C) { linea("Si " + nom + " = 0, su única raíz es 0", color); y += lh; return; }
