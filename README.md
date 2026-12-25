@@ -51,7 +51,7 @@ Para empezar un ejercicio propio, escribilo en el panel y tocá «Insertar en el
 | Lógica proposicional | Tablas de verdad, simplificación paso a paso, razonamiento deductivo, cuantificadores |
 | Teoría de conjuntos | Operaciones con conjuntos, diagramas de Venn, relaciones binarias, estructuras algebraicas, simplificación paso a paso |
 | Álgebra de Boole | Funciones booleanas, simplificación paso a paso |
-| Sistemas numéricos | Recta real, combinatoria, MCM y MCD, identidad de Bézout, valor absoluto, factorización y división de polinomios, inecuaciones de segundo grado y racionales, sucesiones aritméticas y geométricas, inducción matemática |
+| Sistemas numéricos | Recta real, combinatoria, MCM y MCD, identidad de Bézout, valor absoluto, factorización y división de polinomios, inecuaciones de segundo grado, racionales y exponenciales, sucesiones aritméticas y geométricas, inducción matemática |
 | Funciones | Gráficos, análisis de funciones, prueba de la recta horizontal, composición, inversa y otras operaciones |
 | Números complejos | Formas y operaciones, raíces n-ésimas |
 
@@ -72,7 +72,7 @@ Para empezar un ejercicio propio, escribilo en el panel y tocá «Insertar en el
 | Unidad | Temas |
 | --- | --- |
 | Límites | Cálculo paso a paso (0/0, ∞/∞, ∞ − ∞, 1^∞, límites notables, laterales, L'Hôpital), definición con ε y δ |
-| Derivadas | Derivada por definición paso a paso, en un punto o la función derivada; definición como límite de la secante (gráfico), teorema del valor medio |
+| Derivadas | Derivada por definición paso a paso, en un punto o la función derivada; reglas de derivación paso a paso (tabla, producto, cociente, cadena), con práctica por regla; definición como límite de la secante (gráfico), teorema del valor medio |
 | Integrales | Sumas de Riemann |
 
 ## Cómo se hace

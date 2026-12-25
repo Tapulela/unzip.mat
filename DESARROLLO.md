@@ -147,7 +147,7 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   (Tablas de verdad, Simplificación paso a paso, Razonamiento deductivo); «Teoría de conjuntos (Unidad 2)» (Conjuntos, Diagramas de Venn, Relaciones
   binarias, Estructuras algebraicas, Simplificación paso a paso); «Álgebra de
   Boole (Unidad 3)» (Funciones booleanas, Simplificación paso a paso); «Sistemas numéricos (Unidad 5)» (Recta real, Combinatoria, Expresiones combinatorias, MCM y
-  MCD, Identidad de Bézout, Expresiones con valor absoluto, Factorización de polinomios, División de polinomios, Inecuaciones de segundo grado, Inecuaciones racionales, Sucesiones aritméticas y geométricas, Inducción matemática); «Funciones (Unidad 6)» (Gráfico de funciones, Análisis de funciones, Recta horizontal (inyectividad) y Operaciones con funciones) y «Números complejos
+  MCD, Identidad de Bézout, Expresiones con valor absoluto, Factorización de polinomios, División de polinomios, Inecuaciones de segundo grado, Inecuaciones racionales, Inecuaciones exponenciales, Sucesiones aritméticas y geométricas, Inducción matemática); «Funciones (Unidad 6)» (Gráfico de funciones, Análisis de funciones, Recta horizontal (inyectividad) y Operaciones con funciones) y «Números complejos
   (Unidad 7)» (Formas y operaciones, Raíces n-ésimas). Al elegir uno se abre el panel
   con ese generador. Arriba del menú, un botón muestra la materia («Matemática discreta») y
   pasa a la siguiente («Álgebra lineal», «Cálculo» y vuelta a empezar); cada materia tiene sus secciones (en
@@ -508,6 +508,15 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   (valor absoluto, por tramos, x → a) lo resuelve `desarrollarLm` con L'Hôpital en «nunca», porque usaría la
   derivada que se busca; si los lados difieren, `lateralesLm`. El resultado se compara con la derivada numérica
   (`derNumDd`, en varios valores de x si es f′(x)) y, si no coincide, la fila da error.
+  **Cálculo → Reglas de derivación paso a paso** (`reglasDer`, `generarReglasDr`; las funciones terminan en
+  `Dr` y usan los árboles y renglones de los límites, `Lm`, con `W.sinLim` para que no escriban «lím»): el nodo
+  `{ k: "d", a: u }` es (u)′, una derivada pendiente. `expandirDr` hace un paso: `reglaDr` aplica una sola regla a cada
+  derivada pendiente y cada regla lleva su nota y su color. Un polinomio de adentro (el argumento de una cadena, un
+  factor) se deriva de una vez; si es la función entera, término a término. 1/xⁿ y las raíces de índice mayor que 2 se
+  escriben antes como potencias. Sin derivadas pendientes, `terminarDr` simplifica: junta factores con exponentes
+  racionales (`facDr`, `armarDr`), saca factor común (`comunDr`), distribuye (`distDr`) y usa sen² + cos² = 1
+  (`pitagorasDr`). El resultado se compara con la derivada numérica y, si no coincide, la fila da error. Valor absoluto
+  y funciones por tramos no: van por la definición. `aleatorioReglas` arma la práctica según `reglaPractica` y `cantidad`.
   **Cálculo → Definición de derivada (h → 0)** (`derivada`, `generarDerivada`): una función (como en el límite:
   `funcionLimite`) y el punto x₀. Se grafican f, la secante por P = (x₀; f(x₀)) y Q = (x₀ + h; f(x₀ + h)) (violeta),
   la tangente en P (verde, de trazos, encima de la secante para que se vea cómo se juntan) y los incrementos h y
@@ -750,6 +759,16 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   **División de polinomios** toma una división por fila (`(2k² + 13k + 18) : (k + 2)`) y la
   hace con el divisor en la caja y el cociente debajo, paso a paso hasta el resto; al final
   escribe dividendo = (divisor)(cociente) + resto.
+  **Inecuaciones exponenciales** (`exponenciales`; las funciones terminan en `Ex`) toma una inecuación por fila con la
+  incógnita una sola vez y en un exponente (`1 − (1 − 0,01)^n ≥ 0,9`, `3 · 2^(2x − 1) − 5 < 91`, `5/2^n < 0,01`).
+  `leerMiembroEx` arma un árbol; `plegarEx` hace las cuentas entre números, de adentro hacia afuera (un renglón por
+  nivel); `despejarEx` saca de a una las operaciones que rodean a la incógnita y, en la potencia, `potenciaEx` iguala
+  las bases si hay una común (`baseComunEx`: 4ˣ ≥ 8 → 2²ˣ ≥ 2³) o aplica logaritmo (log o ln); con el exponente sigue
+  `despejarEx`. Los números son los racionales exactos de las sucesiones; después del logaritmo el otro miembro sigue
+  exacto (`S.its`) y se aproxima una sola vez, al final. «Conjunto»: ℕ, ℕ₀ o ℝ («Auto»: ℕ con n, m o k; ℝ con otra
+  letra). En los naturales, `naturalesEx` comprueba el borde con la cuenta exacta cuando no es muy larga, y la
+  verificación usa los decimales que hagan falta para que se vea la diferencia. No van raíces, el número e ni la
+  incógnita repetida.
   **Sucesiones aritméticas y geométricas** toma por fila los datos (`a0 = 200, r = 3`,
   `a2 = 10; a5 = 80`; `r` geométrica y `d` aritmética, como en Argentina) y, en
   «Calcular», lo que se pide: `a1`, `a6`, `an`, `S6`, `S∞`, inecuaciones como
@@ -949,7 +968,10 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   `versionPractica` de ese generador (Inducción, Raíces n-ésimas, Combinatoria,
   Funciones, Razonamiento deductivo, Factorización, Análisis de funciones y Estructuras van por la 2), y así no cambian los
   ejercicios de los demás;
-  `VERSION_PRACTICA` es la de todos. Cada generador tiene su `aleatorio(azar, dificultad)`
+  `VERSION_PRACTICA` es la de todos. Un generador puede sumar opciones a la práctica con
+  `opcionesPractica` ([[clave, título, valores]]; en Reglas de derivación, la regla y la cantidad de
+  funciones): se eligen debajo de la dificultad, `aleatorio` las recibe en su tercer argumento, son parte
+  de la semilla y se escriben en el enunciado. Cada generador tiene su `aleatorio(azar, dificultad)`
   (`aleatorioRecta`, `aleatorioBoole`...), que devuelve las filas y, si hace
   falta, opciones que fija el ejercicio (el universo en Conjuntos, las variables
   en Lógica y Boole, si se agrupan unos o ceros, par o terna en Estructuras); esas

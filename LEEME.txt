@@ -117,6 +117,7 @@ RECTA REAL CON INTERVALOS (prototipo)
                                         Division de polinomios,
                                         Inecuaciones de segundo grado,
                                         Inecuaciones racionales,
+                                        Inecuaciones exponenciales,
                                         Sucesiones aritmeticas y geometricas
       Funciones (Unidad 6):             Grafico de funciones
       Numeros complejos (Unidad 7):     Formas y operaciones, Raices n-esimas
@@ -794,6 +795,24 @@ INECUACIONES RACIONALES (prototipo)
   Cada caso, como en las de segundo grado: dos columnas con ∧, la
   interseccion, la recta real y al final la union.
 
+INECUACIONES EXPONENCIALES (prototipo)
+- En el menu del boton, en "Sistemas numericos", elegi "Inecuaciones
+  exponenciales".
+- Cada fila es una inecuacion con la incognita una sola vez, en un exponente:
+  1 − (1 − 0,01)^n ≥ 0,9; 1000 · 1,05^n > 2000; 3 · 2^(2x − 1) − 5 < 91;
+  (1/2)^x ≤ 8; 5/2^n < 0,01. Los decimales van con coma (0,01); el punto es
+  de miles (1.000).
+- Se hacen las cuentas entre numeros, se despeja la potencia (sumar, dividir
+  o multiplicar en ambos miembros, con lo que se cancela tachado) y se
+  resuelve igualando las bases (3 · 2^(x − 1) < 96) o con logaritmos. Al
+  dividir por un numero negativo, como log 0,99, se invierte la desigualdad
+  y se dice por que.
+- Conjunto: con n, m o k la solucion se busca en los naturales
+  ({230; 231; 232; …}) y se verifica en el borde (n = 229 no cumple, n = 230
+  si); con x, en los reales, como intervalo. Se puede elegir ℕ, ℕ₀ o ℝ.
+- Opciones: log o ln, notas de cada paso, verificacion, tamaño y fuente.
+- No se pueden usar raices, el numero e ni la incognita repetida (2^n > n).
+
 FACTORIZACION DE POLINOMIOS DE 2.º GRADO (prototipo)
 - En el menu del boton, en "Sistemas numericos", elegi "Factorizacion de
   polinomios".
@@ -1010,6 +1029,21 @@ DERIVADA POR DEFINICION
   si es derivable.
 - Opciones: incremento h o Δx, y en un punto, la definicion con x → a.
 - "Practicar" inventa ejercicios de tres dificultades.
+
+REGLAS DE DERIVACION
+- En el menu del boton, con la materia "Calculo", en "Derivadas", elegi
+  "Reglas de derivacion paso a paso".
+- Cada fila es una funcion: polinomios, cocientes, raices, exponenciales,
+  logaritmos, sen, cos, tg, arctg y sus composiciones; tambien x^x.
+- En cada renglon aplica una regla (suma, constante por funcion, producto,
+  cociente, cadena o la tabla), con su formula al costado, y al final
+  simplifica.
+- "Practicar" inventa ejercicios de tres dificultades: se elige que regla
+  practicar (o todas) y cuantas funciones (1, 2, 4, 6 u 8). Para repetir un
+  ejercicio hacen falta la semilla, la dificultad, la regla y la cantidad:
+  estan en el enunciado.
+- El valor absoluto y las funciones por tramos van en "Derivada por
+  definicion".
 
 RAICES N-ESIMAS DE UN NUMERO COMPLEJO (prototipo)
 - En el menu del boton, en "Numeros complejos", elegi "Raices n-esimas".
