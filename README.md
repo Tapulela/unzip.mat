@@ -71,7 +71,7 @@ Para empezar un ejercicio propio, escribilo en el panel y tocá «Insertar en el
 
 | Unidad | Temas |
 | --- | --- |
-| Límites | Definición con ε y δ |
+| Límites | Cálculo paso a paso (0/0, ∞/∞, ∞ − ∞, 1^∞, límites notables, laterales, L'Hôpital), definición con ε y δ |
 | Derivadas | Definición como límite de la secante, teorema del valor medio |
 | Integrales | Sumas de Riemann |
 

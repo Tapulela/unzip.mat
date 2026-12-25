@@ -981,6 +981,20 @@ NUMEROS COMPLEJOS (prototipo)
 - Igual que los otros: "Ejemplo", "Restablecer", y si seleccionas un
   calculo ya insertado se edita en vivo.
 
+CALCULO DE LIMITES PASO A PASO
+- En el menu del boton, con la materia "Calculo", en "Limites", elegi
+  "Calculo de limites paso a paso".
+- Cada fila es una funcion y, en "Tiende a", el numero, ∞ o −∞. Para un
+  limite lateral, + o − al final: 2+ (por derecha), 2− (por izquierda).
+  Por tramos: x + 1 si x < 1; x² + 1 si x ≥ 1.
+- Dice que indeterminacion es y la resuelve: factorizar y simplificar,
+  conjugado, denominador comun, dividir por la mayor potencia, limites
+  notables o el numero e. Si hace falta, calcula los dos laterales.
+- La regla de L'Hopital se usa solo si no alcanza con lo anterior. En las
+  opciones se puede pedir siempre o nunca.
+- Si un limite no sale con estas tecnicas, la fila lo avisa.
+- "Practicar" inventa ejercicios de tres dificultades.
+
 RAICES N-ESIMAS DE UN NUMERO COMPLEJO (prototipo)
 - En el menu del boton, en "Numeros complejos", elegi "Raices n-esimas".
 - Cada fila es un numero complejo en cualquier forma (8i, 1 + i, (3; 4),

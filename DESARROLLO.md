@@ -151,7 +151,7 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   (Unidad 7)» (Formas y operaciones, Raíces n-ésimas). Al elegir uno se abre el panel
   con ese generador. Arriba del menú, un botón muestra la materia («Matemática discreta») y
   pasa a la siguiente («Álgebra lineal», «Cálculo» y vuelta a empezar); cada materia tiene sus secciones (en
-  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Vectores» → Operaciones con vectores, Módulo, versor y ángulos, Hallar un vector o una componente, y Puntos y vectores (gráfico); «Rectas y planos» → Ecuaciones de una recta, Posición relativa de dos rectas y Ecuación del plano; «Espacios vectoriales» → ¿Es un espacio vectorial?, Propiedades, Subespacios vectoriales, Combinación lineal, Dependencia lineal, Subespacio generado y Base y dimensión; «Aplicaciones lineales» → ¿Es una aplicación lineal?, Núcleo, imagen y clasificación, Hallar f a partir de imágenes, Matriz asociada, Transformaciones (gráfico) y Dibujar y transformar; «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud; en Cálculo, «Límites» → Definición de límite (ε–δ), «Derivadas» → Definición de derivada (h → 0) y Teorema del valor medio, e «Integrales» → Sumas de Riemann) y «Otros» está en
+  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Vectores» → Operaciones con vectores, Módulo, versor y ángulos, Hallar un vector o una componente, y Puntos y vectores (gráfico); «Rectas y planos» → Ecuaciones de una recta, Posición relativa de dos rectas y Ecuación del plano; «Espacios vectoriales» → ¿Es un espacio vectorial?, Propiedades, Subespacios vectoriales, Combinación lineal, Dependencia lineal, Subespacio generado y Base y dimensión; «Aplicaciones lineales» → ¿Es una aplicación lineal?, Núcleo, imagen y clasificación, Hallar f a partir de imágenes, Matriz asociada, Transformaciones (gráfico) y Dibujar y transformar; «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud; en Cálculo, «Límites» → Cálculo de límites paso a paso y Definición de límite (ε–δ), «Derivadas» → Definición de derivada (h → 0) y Teorema del valor medio, e «Integrales» → Sumas de Riemann) y «Otros» está en
   todas. La materia elegida se recuerda (`localStorage`, `pizarra-materia`).
   **Raíces en los datos** (todos los de álgebra lineal con números: matrices, sistemas, espacios vectoriales y
   aplicaciones lineales): √2, 2√3/3, (1 + √2)/2, √(3/2), ∛2, ∜2. No hay opción: si los datos no tienen raíces, todo
@@ -463,6 +463,22 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   los caminos entre los pares que se indiquen. Siguen la teoría de la materia: un lazo suma 1 al grado
   y las aristas paralelas son un solo 1 en la matriz de adyacencia (se cambia en las opciones), y un
   camino euleriano tiene que pasar por todos los vértices. Todos tienen «Practicar».
+  **Cálculo → Cálculo de límites paso a paso** (`calcLimite`, `generarCalcLimite`; las funciones terminan en `Lm`):
+  cada fila es una función (`texto`) y a qué tiende la variable (`punto`: un número, ∞, −∞, o con + o − al final
+  para un lateral); también «lím x→2 f(x)» todo junto y funciones por tramos («x + 1 si x < 1; x² si x ≥ 1»).
+  `leerExprLm` arma un árbol `{ k: "n" | "c" | "x" | "+" | "*" | "/" | "^" | "r" | "f" }` con números `fr` exactos.
+  `desarrollarLm` repite: `formaLm` dice a qué tiende (un número, ±∞, una indeterminación, o que hay que mirar cada
+  lado) y, si es indeterminado, `reglaLm` elige una técnica y agrega sus renglones: factorizar y simplificar
+  (`ceroSobreCeroLm`, con Ruffini al pie), conjugado o el factor que completa los cubos (`racionalizarLm`),
+  denominador común (`sumarFraccionesLm`), límites notables (`notablesLm`), dividir por la mayor potencia
+  (`infSobreInfLm`) o por la mayor exponencial (`expSobreExpLm`), número e (`unoALaInfLm`), 0^0 e ∞^0 con
+  e^(b · ln a) (`expLogLm`) y L'Hôpital (`hopitalLm`). Con «Regla de L'Hôpital» en «Si hace falta», esa va al
+  final; en «Siempre», primero (salvo con raíces en el infinito, donde da vueltas); en «Nunca», no se usa. Si la
+  indeterminación está adentro de una raíz, una función, una potencia o una suma, se resuelve ahí (`parteLm`, y
+  `W.env` escribe lo que la rodea). Los laterales (`lateralesLm`) se calculan solo cuando hacen falta.
+  **Control**: `controlLm` compara el resultado con valores de la función cerca del punto; si no coinciden, la fila
+  da error en vez de dibujar un resultado dudoso. El «lím» con «x → a» debajo es el item `{ lim: items }` de
+  `dibujarBloqueF`; para la distributiva y el factor común corta como un «=».
   **Cálculo → Definición de límite (ε–δ)** (`limite`, `generarLimite`): una función (con la sintaxis de
   `analisis.js`; lo que no lee, como `sen(x)/x`, se traduce directo a JavaScript con `jsMatematico`), el punto a,
   el límite L (vacío: se calcula con valores de x cada vez más cerca de a, `lateralL`) y si es bilateral o
