@@ -147,7 +147,7 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   (Tablas de verdad, Simplificación paso a paso, Razonamiento deductivo); «Teoría de conjuntos (Unidad 2)» (Conjuntos, Diagramas de Venn, Relaciones
   binarias, Estructuras algebraicas, Simplificación paso a paso); «Álgebra de
   Boole (Unidad 3)» (Funciones booleanas, Simplificación paso a paso); «Sistemas numéricos (Unidad 5)» (Recta real, Combinatoria, Expresiones combinatorias, MCM y
-  MCD, Identidad de Bézout, Factorización de polinomios, División de polinomios, la sección «Inecuaciones», que se despliega ahí mismo (un objeto `{ grupo, icono, items }` entre los `items`; la arma `seccionSub`), con Inecuaciones generales, Inecuaciones de segundo grado, Inecuaciones racionales, Inecuaciones exponenciales y Expresiones con valor absoluto, y después Sucesiones aritméticas y geométricas e Inducción matemática); «Funciones (Unidad 6)» (Gráfico de funciones, Análisis de funciones, Recta horizontal (inyectividad) y Operaciones con funciones) y «Números complejos
+  MCD, Identidad de Bézout, Factorización de polinomios, División de polinomios, Explorar paso a paso, la sección «Inecuaciones», que se despliega ahí mismo (un objeto `{ grupo, icono, items }` entre los `items`; la arma `seccionSub`), con Inecuaciones generales, Inecuaciones de segundo grado, Inecuaciones racionales, Inecuaciones exponenciales y Expresiones con valor absoluto, y después Sucesiones aritméticas y geométricas e Inducción matemática); «Funciones (Unidad 6)» (Gráfico de funciones, Análisis de funciones, Recta horizontal (inyectividad) y Operaciones con funciones) y «Números complejos
   (Unidad 7)» (Formas y operaciones, Raíces n-ésimas). Al elegir uno se abre el panel
   con ese generador. Arriba del menú, un botón muestra la materia («Matemática discreta») y
   pasa a la siguiente («Álgebra lineal», «Cálculo» y vuelta a empezar); cada materia tiene sus secciones (en
@@ -759,6 +759,20 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   **División de polinomios** toma una división por fila (`(2k² + 13k + 18) : (k + 2)`) y la
   hace con el divisor en la caja y el cociente debajo, paso a paso hasta el resto; al final
   escribe dividendo = (divisor)(cociente) + resto.
+  **Explorar paso a paso** (`explorar`): quien lo usa elige cada paso. El motor es `app/explorador.js`
+  (`window.__pizarraExplorador`, también se puede usar con `require` en Node), sin nada de dibujo. Tiene su propio lector
+  porque `leerExprLm` hace cuentas al leer, y acá no se puede: los árboles quedan como se escribieron, con racionales
+  exactos (BigInt) y los paréntesis como sumas anidadas. `op.acciones` es la lista `{ a, d, en }` (qué, con qué, en qué
+  lugar) y `desarrollar` rehace todo desde la fila. Hay tres clases de acciones: `REGLAS` (transforman un nodo; `sitios`
+  busca dónde valen), `OPS` (propiedad uniforme; `leerOperacion` entiende «sumar 2 en ambos miembros») y `GLOBALES`
+  (toda la relación: intercambiar, casos del valor absoluto, producto igual a 0). Para agregar una propiedad alcanza con
+  sumarla a `REGLAS`. `probar` compara cada regla con números antes de ofrecerla: si no conserva el valor, no aparece.
+  `signo` decide si cambia el sentido de una desigualdad; si no lo sabe, la operación se rechaza. `reescribir` acepta un
+  renglón si los miembros valen lo mismo o si A′ − B′ = k · (A − B) con k constante (es numérico: no es una demostración).
+  `OPS.funcion` aplica una función cualquiera: `estudiar` la evalúa en unos 1.300 puntos (solo de un lado del 0 si se
+  sabe el signo de los miembros) para ver si es creciente, si repite valores y si hay lugares donde no existe.
+  `cierre` arma el cartel final con lo que quedó pendiente. En el panel, `ui.zona` permite que un generador arme una parte
+  propia, y `op.pasosPropios` evita que `dosPasosDistF` agregue el renglón del medio, que acá ya es un paso.
   **Inecuaciones generales** (`inecGeneral`; las funciones terminan en `Ig`) toma cualquier inecuación en una variable.
   `motorIg` reconoce los tipos con método propio y los dibuja con su generador (`generarAbs`, `generarInecuaciones2`,
   `generarRacionales`, `generarExponenciales`, que devuelven la `y` final); el resto va a `desarrolloIg`, sobre los árboles
@@ -1274,6 +1288,7 @@ Dibujar, guardar, exportar y todos los generadores funcionan igual.
 
 - `app/` — build compilado de Excalidraw (con las modificaciones).
 - `app/entorno.js` — detecta si hay servidor y oculta la marca y los enlaces de Excalidraw/Excalidraw+.
+- `app/explorador.js` — motor de «Explorar paso a paso»: lee, transforma y comprueba expresiones.
 - `app/hojas.js` — hojas A4 con márgenes para preparar material imprimible.
 - `app/formato.js` — color, fuente o tamaño solo para la parte seleccionada de un texto.
 - `app/solucionario.js` — importa resoluciones en JSON (`unzip.mat/solucion@1`) a hojas A4.

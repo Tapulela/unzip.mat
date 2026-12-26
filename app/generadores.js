@@ -8484,7 +8484,7 @@
   // derecha del renglon anterior (la expresion actual), antes del paso.
   var NOTA_COL_N = 0;
   function dibujarBloqueF(lineas, x, y, op, agregarFuera) {
-    lineas = dosPasosDistF(lineas);
+    if (!op.pasosPropios) lineas = dosPasosDistF(lineas); // (explorar: la distributiva doble ya viene en dos pasos)
     // en una hoja A4, lo que empieza muy a la derecha (al costado de un gráfico) baja
     // después a su propio renglón (acomodarEnHoja): tiene todo el ancho
     if (op.anchoHoja && op.notasMax - x < op.anchoHoja * 0.6) op = Object.assign({}, op, { notasMax: x + op.anchoHoja });
@@ -42798,6 +42798,141 @@
     return "(x" + mas(-a) + ") · e^x " + rel + " 0";
   }
 
+  // ============================ EXPLORAR PASO A PASO
+  // Quien lo usa escribe la expresión y elige cada paso. El motor está en explorador.js
+  // (window.__pizarraExplorador); acá se dibuja y se arma la parte del panel.
+  // op.acciones: [{ a: qué se hace, d: con qué, en: en qué lugar }]; el desarrollo se
+  // rehace siempre desde la primera fila.
+  function motorEx() { return window.__pizarraExplorador; }
+  function desarrolloDeOp(op) { return motorEx().desarrollar((op.filas[0] || {}).texto, op.acciones || []); }
+  function generarExplorar(op, ox, oy, agregar) {
+    var X = motorEx(), R = desarrolloDeOp(op), fila = op.filas[0] || {};
+    if (!R.estados.length) return oy;
+    var L = X.renglones(R).map(function (E, i) {
+      var p = R.pasos[i - 1], nota = p ? notaF(p.nota, p.color) : null, its = E.m.map(function (n) { return X.items(n); }), l;
+      if (E.r.length === 1) return LnF(its[0], E.r[0], its[1], nota);
+      if (!E.r.length) l = LnF(null, i ? (p.inexacto ? "≈" : "=") : null, its[0], nota);
+      else l = LnF(null, null, its[0].concat([TF(" " + E.r[0] + " ")], its[1], [TF(" " + E.r[1] + " ")], its[2]), nota);
+      return l;
+    });
+    var f = X.cierre(R);
+    if (f && f.t === "despejada" && L.length > 1) L[L.length - 1].color = fila.color;
+    if (f && f.t !== "despejada" && L.length > 1) L.push(libreF(LnF(null, null, [TF(f.texto, f.t === "siempre" ? COLOR_SUMA : COLOR_MAL)])));
+    return dibujarBloqueF(L, ox, oy, Object.assign({}, op, { pasosPropios: true }), agregar);
+  }
+  // la parte del panel: cómo va, los pasos hechos y lo que se puede hacer ahora.
+  // Devuelve la función que la actualiza (el panel la llama en cada cambio)
+  function zonaExplorar(div, panel) {
+    var X = motorEx(), errorOp, errorRe;
+    div.className = "explorar";
+    div.innerHTML = '<div class="actual" aria-live="polite"></div><div class="estado"></div><ol class="hechos"></ol>' +
+      '<div class="botones volver"><button class="b deshacer">↶ Quitar el último paso</button><button class="b vaciar">Empezar de nuevo</button></div>' +
+      '<div class="ambos"><strong>Operar en ambos miembros</strong><div class="botones atajos"></div>' +
+      '<form class="fila"><input type="text" class="operacion" spellcheck="false" autocomplete="off" aria-label="Operación en ambos miembros" placeholder="sumar 2  ·  dividir por −3  ·  log"><button class="b">Aplicar</button></form><div class="error" role="alert"></div></div>' +
+      '<div class="partes"><strong>Transformar la expresión</strong><div class="botones transformar"></div></div>' +
+      '<div class="propio"><strong>Escribir el renglón siguiente</strong><form class="fila"><input type="text" class="renglon" spellcheck="false" autocomplete="off" aria-label="Renglón siguiente" placeholder="Lo escribís y se comprueba"><button class="b">Comprobar</button></form>' +
+      '<div class="error" role="alert"></div></div>';
+    var q = function (s) { return div.querySelector(s); }, inOp = q(".operacion"), inRe = q(".renglon");
+    errorOp = q(".ambos .error"); errorRe = q(".propio .error");
+    function dibujar() {
+      panel.cambio();
+      if (!vinculo) aplicar(panel.tipo, panel.op, true);
+    }
+    // las acciones que valen (si una dejó de poder hacerse, se sigue desde la anterior)
+    function valen() { var R = desarrolloDeOp(panel.op); return (panel.op.acciones || []).slice(0, R.pasos.length); }
+    function hacer(acc) {
+      var R = desarrolloDeOp(panel.op);
+      if (!R.estados.length) return R.error;
+      var r = X.intentar(function () { return X.aplicar(R.estados[R.estados.length - 1], acc); });
+      if (r.error) return r.error;
+      panel.op.acciones = valen().concat([acc]);
+      errorOp.textContent = errorRe.textContent = "";
+      dibujar();
+      return null;
+    }
+    function dejar(n) { panel.op.acciones = valen().slice(0, n); errorOp.textContent = errorRe.textContent = ""; dibujar(); }
+    q(".deshacer").onclick = function () { dejar(valen().length - 1); };
+    q(".vaciar").onclick = function () { dejar(0); };
+    [["+", "sumar "], ["−", "restar "], ["·", "multiplicar por "], ["÷", "dividir por "], ["xⁿ", "elevar a la "], ["raíz", "raíz cuadrada", 1], ["log", "log", 1], ["ln", "ln", 1], ["bˣ", "exponente de "], ["f(x)", "f(x) = "]].forEach(function (a) {
+      var b = document.createElement("button");
+      b.className = "b";
+      b.textContent = a[0];
+      b.title = a[2] ? "Aplicar " + a[1] + " en ambos miembros" : a[0] === "f(x)" ? "Aplicar una función cualquiera en ambos miembros: f(x) = x² + 1" : a[1] === "exponente de " ? "Escribir los dos miembros como exponente de una misma base" : a[1].charAt(0).toUpperCase() + a[1].slice(1) + "…";
+      b.onclick = function () {
+        if (a[2]) { errorOp.textContent = hacer(X.leerOperacion(a[1])) || ""; return; }
+        inOp.value = a[1];
+        inOp.focus();
+        inOp.selectionStart = inOp.selectionEnd = inOp.value.length;
+      };
+      q(".atajos").appendChild(b);
+    });
+    q(".ambos form").onsubmit = function (e) {
+      e.preventDefault();
+      var r = X.intentar(function () { return X.leerOperacion(inOp.value); }), m = r.error || hacer(r.r);
+      errorOp.textContent = m || "";
+      if (!m) inOp.value = "";
+    };
+    q(".propio form").onsubmit = function (e) {
+      e.preventDefault();
+      var m = hacer({ a: "reescribir", d: inRe.value });
+      errorRe.textContent = m || "";
+      if (!m) inRe.value = "";
+    };
+    inOp.oninput = function () { errorOp.textContent = ""; };
+    inRe.oninput = function () { errorRe.textContent = ""; };
+    // con el campo vacío, la flecha arriba trae el renglón actual para cambiarlo
+    inRe.onkeydown = function (e) {
+      if (e.key !== "ArrowUp" || inRe.value) return;
+      var R = desarrolloDeOp(panel.op);
+      if (R.estados.length) { e.preventDefault(); inRe.value = X.textoEstado(R.estados[R.estados.length - 1]); }
+    };
+    inRe.title = "Con el campo vacío, la flecha arriba copia el renglón actual";
+    function ver() {
+      var R = desarrolloDeOp(panel.op), E = R.estados[R.estados.length - 1], hechos = q(".hechos"), tr = q(".transformar"), f = X.cierre(R);
+      q(".actual").textContent = E ? X.textoEstado(E) : "";
+      q(".estado").textContent = !E ? "" : R.error ? "El paso " + (R.en + 1) + " ya no se puede hacer: " + R.error + ". Elegí cómo seguir desde acá." : f ? f.texto : "";
+      q(".estado").classList.toggle("mal", !!(E && R.error));
+      hechos.innerHTML = "";
+      R.pasos.forEach(function (p, i) {
+        var li = document.createElement("li"), b = document.createElement("button");
+        b.className = "enlace";
+        b.textContent = p.nota[0];
+        b.title = i === R.pasos.length - 1 ? X.textoEstado(p.E) : "Volver a este paso: " + X.textoEstado(p.E);
+        b.onclick = function () { if (i < valen().length - 1) dejar(i + 1); };
+        li.appendChild(b);
+        hechos.appendChild(li);
+      });
+      hechos.scrollTop = hechos.scrollHeight;
+      q(".volver").style.display = R.pasos.length ? "" : "none";
+      q(".ambos").style.display = E && E.r.length ? "" : "none";
+      q(".partes").style.display = q(".propio").style.display = E ? "" : "none";
+      tr.innerHTML = "";
+      var D = E ? X.disponibles(E) : [];
+      D.forEach(function (d) {
+        var c = document.createElement("span"), b = document.createElement("button"), acc = { a: d.a };
+        if (d.en !== undefined) acc.en = d.en;
+        b.className = "b";
+        b.textContent = d.nombre;
+        if (d.lugares.length) b.title = "En " + d.lugares.join("  ·  ");
+        b.onclick = function () { errorOp.textContent = hacer(acc) || ""; };
+        c.appendChild(b);
+        // en más de un lugar: en todos o en uno
+        if (d.lugares.length > 1) {
+          var s = document.createElement("select");
+          s.title = "Hacerlo en un solo lugar";
+          s.setAttribute("aria-label", d.nombre + ": en un solo lugar");
+          ["solo en…"].concat(d.lugares).forEach(function (t, i) { var o = document.createElement("option"); o.value = i - 1; o.textContent = t; s.appendChild(o); });
+          s.onchange = function () { if (+s.value >= 0) hacer({ a: d.a, en: +s.value }); };
+          c.appendChild(s);
+        }
+        tr.appendChild(c);
+      });
+      if (E && !D.length) tr.textContent = "No hay nada para simplificar ni desarrollar acá.";
+    }
+    ver();
+    return ver;
+  }
+
   // ============================ CÁLCULO: DERIVADA POR DEFINICIÓN, PASO A PASO
   // Cada fila es una función y, optativo, el punto: sin punto se calcula la función
   // derivada f′(x); con punto, f′(a). Se escribe la definición, se calcula f(x + h), se
@@ -45381,6 +45516,37 @@
       },
     },
 
+    explorar: {
+      titulo: "Explorar paso a paso",
+      reserva: [700, 450], // el lugar libre que busca al insertarse: crece con cada paso
+      dibujo: "exploración", femenino: true,
+      clave: "pizarra-generador-explorar",
+      defecto: { filas: [{ texto: "1 − (1 − 0,01)^n ≥ 0,99", color: "#e64980" }], acciones: [], notas: true, tamTexto: "M", fuente: "normal" },
+      contenido: ["filas", "acciones"],
+      agregarFila: "+ Expresión",
+      maxFilas: function () { return 1; },
+      minFilas: function () { return 1; },
+      placeholder: "Ej: 2(x + 3) = 10  ·  1 − 0,99^n ≥ 0,9  ·  x² − 9",
+      simbolos: [["x²", "²", "Al cuadrado (también ^2)"], ["−", " − ", "Resta"], ["·", " · ", "Producto"], ["/", "/", "Fracción: (x + 1)/(x − 2)"],
+        ["^", "^", "Potencia: 2^(x − 1), 0,99^n"], ["√", "√(", "Raíz cuadrada: √(x + 1)"], ["| |", "|", "Valor absoluto: |x − 4|"],
+        ["log", "log(", "Logaritmo decimal (log_2 en base 2)"], ["ln", "ln(", "Logaritmo natural"], ["=", " = ", "Igual"],
+        ["<", " < ", "Menor"], [">", " > ", "Mayor"], ["≤", " ≤ ", "Menor o igual"], ["≥", " ≥ ", "Mayor o igual"]],
+      ayuda: "Escribí una expresión, una ecuación o una inecuación y elegí vos cada paso: ninguna cuenta se hace sola. Se puede operar en ambos " +
+        "miembros («sumar 2», «dividir por log(0,99)»), aplicarles una función cualquiera («f(x) = x² + 1»), transformar la expresión con una propiedad o escribir el renglón siguiente, que se comprueba. " +
+        "Un paso válido no siempre acerca a la solución: probá, y si no sirve, quitalo. Tocá un paso de la lista para volver a él. Los ejemplos " +
+        "vienen con los pasos hechos: con «Empezar de nuevo» queda solo la expresión, para resolverla. " +
+        "Los decimales van con coma.",
+      erroresFila: function (t) { var r = motorEx().intentar(function () { return motorEx().leerEstado(t); }); return r.error ? [r.error] : []; },
+      posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 200 }; },
+      generar: generarExplorar,
+      opciones: function (ui) {
+        ui.zona(zonaExplorar);
+        ui.chk("Escribir qué se hizo en cada paso", "notas");
+        ui.seg("Texto", "tamTexto", Object.keys(TAMANOS).map(function (k) { return [k, k]; }));
+        ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
+      },
+    },
+
     inecGeneral: {
       titulo: "Inecuaciones generales",
       dibujo: "resolución", femenino: true,
@@ -47322,6 +47488,15 @@
   function ej(nombre, descripcion, op) { return { nombre: nombre, descripcion: descripcion, op: op }; }
   var ROSA = "#e64980";
 
+  // los pasos de un ejemplo de «Explorar»: "restar 1|operar|producto@0" (acción, @lugar, dato)
+  function accionesEj(t) {
+    return t.split("|").map(function (p) {
+      var m = /^(\w+)(?:@(\d+))?(?: (.+))?$/.exec(p), r = { a: m[1] };
+      if (m[3]) r.d = m[3];
+      if (m[2]) r.en = +m[2];
+      return r;
+    });
+  }
   var EJEMPLOS = {
     recta: [
       ej("Unión de dos intervalos", "[−3, 2) ∪ (0, 5]", { filas: filasEj(["[-3, 2)", "(0, 5]"]), operacion: "union" }),
@@ -47687,6 +47862,21 @@
       ej("Exponencial de base < 1", "f(x) = (1/2)^x − 8", { filas: filasEj([{ nombre: "f", texto: "(1/2)^x − 8" }]) }),
       ej("Logarítmica", "f(x) = log₂(x + 1) − 3", { filas: filasEj([{ nombre: "f", texto: "log₂(x + 1) − 3" }]) }),
       ej("Logarítmica natural", "f(x) = −ln(2 − x)", { filas: filasEj([{ nombre: "f", texto: "−ln(2 − x)" }]) }),
+    ],
+    // (cada uno con los pasos hechos; «Empezar de nuevo» deja solo la expresión)
+    explorar: [
+      ej("Inecuación con n en el exponente", "1 − (1 − 0,01)ⁿ ≥ 0,99, con logaritmos y dos cambios de sentido", { filas: filasEj(["1 − (1 − 0,01)^n ≥ 0,99"], ROSA), acciones: accionesEj("operar|restar 1|operar|multiplicar −1|cuentas|log 10|logPot|dividir log(0,99)|simplificar|decimales|naturales@0") }),
+      ej("Ecuación lineal", "2(x + 3) − 4 = 5x − (x − 8), con distributiva y paréntesis", { filas: filasEj(["2(x + 3) − 4 = 5x − (x − 8)"], ROSA), acciones: accionesEj("distributiva|parentesis|operar|restar 4x|operar|restar 2|operar|dividir −2|simplificar|cuentas") }),
+      ej("Ecuación con fracciones", "x/2 + 1/3 = (x − 1)/6, con un renglón escrito a mano", { filas: filasEj(["x/2 + 1/3 = (x − 1)/6"], ROSA), acciones: accionesEj("denComun|multiplicar 6|simplificar|reescribir 3x − x = −1 − 2|operar|dividir 2|simplificar|cuentas") }),
+      ej("Ecuación de segundo grado", "x² − 5x + 6 = 0, factorizando y siguiendo un caso", { filas: filasEj(["x² − 5x + 6 = 0"], ROSA), acciones: accionesEj("trinomio|producto@0|sumar 3|operar") }),
+      ej("Completar el cuadrado", "x² + 6x = 7, sumando 9 en ambos miembros", { filas: filasEj(["x² + 6x = 7"], ROSA), acciones: accionesEj("sumar 9|operar|trinomio|raiz 2|inversas|cuentas|modulo@0|restar 3|operar") }),
+      ej("Inecuación con valor absoluto", "|2x − 1| < 5, operando en los tres miembros", { filas: filasEj(["|2x − 1| < 5"], ROSA), acciones: accionesEj("modulo@0|sumar 1|operar|dividir 2|simplificar|cuentas") }),
+      ej("Ecuación exponencial", "4ˣ = 8, igualando las bases", { filas: filasEj(["4^x = 8"], ROSA), acciones: accionesEj("baseComun|potPot|exponentes@0|dividir 2|simplificar") }),
+      ej("Ecuación logarítmica", "ln(x − 1) + ln(x + 2) = ln(10), con condiciones de existencia", { filas: filasEj(["ln(x − 1) + ln(x + 2) = ln(10)"], ROSA), acciones: accionesEj("logJuntar|argumentos@0|reescribir x² + x − 2 = 10|restar 10|operar|trinomio|producto@0|sumar 3|operar") }),
+      ej("Ecuación con una raíz", "√(x + 3) = x − 3: al final hay que verificar", { filas: filasEj(["√(x + 3) = x − 3"], ROSA), acciones: accionesEj("elevar 2|inversas|binomio|restar x|restar 3|operar|intercambiar@0|trinomio|producto@0|sumar 6|operar") }),
+      ej("Aplicar una función", "∛(x − 1) + 2 = 5, con f(x) = (x − 2)³ en ambos miembros", { filas: filasEj(["∛(x − 1) + 2 = 5"], ROSA), acciones: accionesEj("funcion f(x) = (x − 2)^3|parentesis|operar|inversas|cuentas|sumar 1|operar") }),
+      ej("Expresión para simplificar", "(x² − 9)/(x − 3) + 2(x − 1), sin ninguna igualdad", { filas: filasEj(["(x² − 9)/(x − 3) + 2(x − 1)"], ROSA), acciones: accionesEj("difCuadrados|simplificar|distributiva|operar") }),
+      ej("Despejar en una fórmula", "E = m · v²/2, con varias letras", { filas: filasEj(["E = m · v²/2"], ROSA), acciones: accionesEj("intercambiar@0|multiplicar 2|simplificar|dividir m|simplificar|raiz 2|inversas") }),
     ],
     inecGeneral: [
       ej("Polinomio de grado 3", "x³ − 4x > 0", { filas: filasEj(["x³ − 4x > 0"], ROSA) }),
@@ -48518,7 +48708,7 @@
   Object.keys(EJEMPLOS).forEach(function (k) { GEN[k].ejemplos = EJEMPLOS[k]; });
 
   // orden de las pestanas del panel (la primera es la que se abre por defecto)
-  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "rectaH", "operaciones", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "inecGeneral", "inecuaciones2", "racionales", "exponenciales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "sistemas", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "baseDim", "espVectorial", "propEspacios", "subEspacios", "apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias", "calcLimite", "limite", "derivadaDef", "reglasDer", "derivada", "valorMedio", "riemann"];
+  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "rectaH", "operaciones", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "explorar", "inecGeneral", "inecuaciones2", "racionales", "exponenciales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "sistemas", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "baseDim", "espVectorial", "propEspacios", "subEspacios", "apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias", "calcLimite", "limite", "derivadaDef", "reglasDer", "derivada", "valorMedio", "riemann"];
   // nombre e icono (un simbolo) de cada generador en el menu desplegable
   // panel: titulo del panel cuando no es el nombre del item (los items solos
   // en su seccion no repiten el nombre de la seccion)
@@ -48541,6 +48731,7 @@
     valorAbsoluto: { nombre: "Expresiones con valor absoluto", icono: "|x|" },
     factorizacion: { nombre: "Factorización de polinomios", icono: "x²" },
     divPolinomios: { nombre: "División de polinomios", icono: "x²÷" },
+    explorar: { nombre: "Explorar paso a paso", icono: "a→b" },
     inecGeneral: { nombre: "Inecuaciones generales", icono: "f<0" },
     inecuaciones2: { nombre: "Inecuaciones de segundo grado", icono: "+·−" },
     racionales: { nombre: "Inecuaciones racionales", icono: "+/−" },
@@ -48644,7 +48835,7 @@
     { grupo: "Lógica proposicional", unidad: 1, items: ["tabla", "simpLogica", "razonamientos", "cuantificadores"] },
     { grupo: "Teoría de conjuntos", unidad: 2, items: ["conjuntos", "venn", "relaciones", "estructuras", "simpConjuntos"] },
     { grupo: "Álgebra de Boole", unidad: 3, items: ["boole", "simpBoole"] },
-    { grupo: "Sistemas numéricos", unidad: 5, items: ["recta", "combinatoria", "combExpr", "mcm", "bezout", "factorizacion", "divPolinomios",
+    { grupo: "Sistemas numéricos", unidad: 5, items: ["recta", "combinatoria", "combExpr", "mcm", "bezout", "factorizacion", "divPolinomios", "explorar",
       // un objeto entre los items es una sección que se despliega dentro del submenú
       { grupo: "Inecuaciones", icono: "≤", items: ["inecGeneral", "inecuaciones2", "racionales", "exponenciales", "valorAbsoluto"] },
       "sucesiones", "induccion"] },
@@ -48690,7 +48881,7 @@
   // tabla y el mapa, los diagramas): lo que no entra a lo ancho va abajo.
   var APILAR = ["funcion", "analisis", "operaciones", "boole", "venn", "relaciones", "complejos", "raicesC"];
   // Generadores con las notas arriba de cada renglón si no entran (`op.apretar`).
-  var APRETAR = ["valorAbsoluto", "inecuaciones2", "racionales", "inecGeneral"];
+  var APRETAR = ["valorAbsoluto", "inecuaciones2", "racionales", "inecGeneral", "explorar"];
   var ESCALA_MIN_HOJA = 0.4;
 
   // grupos de elementos separados por un renglón libre, de arriba abajo
@@ -49124,6 +49315,8 @@
         var ocupados = enHoja ? [] : resto.filter(function (e) { return !e.isDeleted; }).map(caja);
         for (var vuelta = 0; vuelta < 50; vuelta++) {
           var b = cajaDe(nuevos), choque = null;
+          // (los que crecen con el uso reservan lugar, así después no tapan nada)
+          if (gen.reserva) { b.x1 = Math.max(b.x1, b.x0 + gen.reserva[0]); b.y1 = Math.max(b.y1, b.y0 + gen.reserva[1]); }
           ocupados.forEach(function (o) {
             if (o.x1 > b.x0 && o.x0 < b.x1 && o.y1 > b.y0 && o.y0 < b.y1) choque = Math.max(choque || -Infinity, o.y1);
           });
@@ -49524,6 +49717,21 @@
     ".pz-gen details.avanzado summary{cursor:pointer;font-weight:600}",
     ".pz-gen details.avanzado>.opc{margin-top:8px}",
     ".pz-gen .nota{grid-column:1/3;font-size:12px;opacity:.7;line-height:1.35}",
+    // «Explorar paso a paso»
+    ".pz-gen .explorar .actual{font:14px/1.5 Cascadia,Consolas,monospace;overflow-wrap:anywhere;padding:6px 8px;border-radius:6px;background:rgba(127,127,127,.1)}",
+    ".pz-gen .explorar .actual:empty{display:none}",
+    ".pz-gen .explorar .estado{font-size:12px;margin-top:4px;color:#2b8a3e}.pz-gen.oscuro .explorar .estado{color:#8ce99a}",
+    ".pz-gen .explorar .estado.mal,.pz-gen.oscuro .explorar .estado.mal{color:#e03131}",
+    ".pz-gen .explorar .hechos{margin:6px 0 0;padding-left:24px;max-height:130px;overflow:auto;font-size:12px}",
+    ".pz-gen .explorar .hechos:empty{display:none}",
+    ".pz-gen .explorar .hechos button{border:0;background:none;color:inherit;cursor:pointer;padding:1px 0;font:inherit;text-align:left}",
+    ".pz-gen .explorar .hechos button:hover{text-decoration:underline}",
+    ".pz-gen .explorar .ambos,.pz-gen .explorar .partes,.pz-gen .explorar .propio{margin-top:12px}",
+    ".pz-gen .explorar .atajos{gap:4px}.pz-gen .explorar .atajos .b{padding:3px 7px}",
+    ".pz-gen .explorar .transformar span{display:inline-flex;gap:2px;max-width:100%}",
+    ".pz-gen .explorar .transformar .b{text-align:left}",
+    ".pz-gen .explorar select{width:74px;border:1px solid #c9c8d1;border-radius:6px;background:transparent;color:inherit;font:inherit;font-size:12px}",
+    ".pz-gen.oscuro .explorar select option{background:#232329}",
   ].join("");
 
   // Selector de color con la misma paleta que la herramienta (Excalidraw):
@@ -50062,6 +50270,7 @@
       var self = this, op = this.op;
       this.pararAnimacion(true);
       this.automaticos = {}; // (ver ui.parametro)
+      this.verZona = null; // (ver ui.zona)
       var principal = this.el.querySelector(".opc-main"), arriba = this.el.querySelector(".opc-op");
       principal.innerHTML = "";
       arriba.innerHTML = "";
@@ -50092,6 +50301,14 @@
           destino = dentro;
           fn();
           destino = antes;
+        },
+        // una parte propia del generador, a todo el ancho: fn(div, panel) la arma y devuelve
+        // la función que la actualiza en cada cambio (ver cambio)
+        zona: function (fn) {
+          var d = document.createElement("div");
+          destino.appendChild(d);
+          self.verZona = fn(d, self);
+          d.style.gridColumn = "1/3";
         },
         // texto de ayuda chico, a todo el ancho
         nota: function (txt) {
@@ -50485,6 +50702,7 @@
       (this.validadores || []).forEach(function (v) { v(); });
       var movida = this.el.querySelector(".vista-movida");
       if (movida) movida.style.display = vistaMovidaDe(this.tipo, this.op) ? "" : "none";
+      if (this.verZona) this.verZona();
       this.guardar();
       var self = this, tipo = this.tipo;
       clearTimeout(this.temporizador);

@@ -748,6 +748,38 @@ EXPRESIONES CON VALOR ABSOLUTO (prototipo)
   de x + |x − 2| = 4: {3} ∪ ∅ = {3}") y esa es la que se interseca con la
   condicion del caso de arriba. Al final, el conjunto solucion de todo.
 
+EXPLORAR PASO A PASO (prototipo)
+- En el menu del boton, en "Sistemas numericos", elegi "Explorar paso a paso".
+- Es para practicar: escribis una expresion, una ecuacion o una inecuacion y
+  elegis vos cada paso. Ninguna cuenta se hace sola: 1 − (1 − 0,01)^n queda
+  asi hasta que elegis "Operar terminos semejantes". Cada paso agrega un
+  renglon al dibujo, con la nota de lo que se hizo.
+- "Operar en ambos miembros" (propiedad uniforme): escribi la operacion y
+  toca "Aplicar" o Enter. Sirven "sumar 2", "+2", "restar 3x", "multiplicar por
+  −1", "dividir por log(0,99)", "elevar al cuadrado", "raiz cubica", "log",
+  "ln", "log en base 2"... Queda escrita en los miembros, sin resolver.
+  En una desigualdad cambia el sentido cuando corresponde y dice por que. Si no
+  se puede (logaritmo de un negativo, dividir por 0, multiplicar por una x que
+  no se sabe si es positiva) explica el motivo.
+- "f(x)": aplica en ambos miembros la funcion que escribas, "f(x) = x² + 1",
+  "f(t) = 1/t" o solo "sen". Donde la funcion dice x va cada miembro entero. En
+  una ecuacion avisa si puede agregar soluciones (la funcion no es inyectiva) o
+  si falta mirar donde no esta definida. En una desigualdad tiene que ser
+  creciente o decreciente (ahi cambia el sentido); si no, muestra un ejemplo.
+- "Transformar la expresion": solo aparecen las propiedades que se pueden usar
+  en ese renglon (semejantes, distributiva, factor comun, fracciones, potencias,
+  logaritmos, valor absoluto...). Si se puede en varios lugares, el boton lo
+  hace en todos y "solo en..." en uno.
+- "Escribir el renglon siguiente": lo escribis y se comprueba, comparando
+  valores, que sea equivalente al anterior. Con el campo vacio, la flecha
+  arriba copia el renglon actual.
+- Un paso valido no siempre acerca a la solucion. "Quitar el ultimo paso"
+  vuelve uno atras; tocando un paso de la lista se vuelve a ese renglon.
+- Si hay dos casos (|x| = 4, o un producto igual a 0) se sigue con uno. Para el
+  otro: "Insertar copia", volver a ese paso y elegir el otro.
+- Los ejemplos vienen con los pasos hechos, para ver que se puede hacer. Con
+  "Empezar de nuevo" queda solo la expresion, para resolverla.
+
 INECUACIONES GENERALES (prototipo)
 - En el menu del boton, en "Sistemas numericos" → "Inecuaciones",
   elegi "Inecuaciones generales".
