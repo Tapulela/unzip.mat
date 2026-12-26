@@ -779,6 +779,9 @@ EXPLORAR PASO A PASO (prototipo)
   otro: "Insertar copia", volver a ese paso y elegir el otro.
 - Los ejemplos vienen con los pasos hechos, para ver que se puede hacer. Con
   "Empezar de nuevo" queda solo la expresion, para resolverla.
+- En una hoja A4, lo que esta debajo baja a medida que el desarrollo crece. Si
+  pasa el pie de la hoja, "Repartir en hojas" lo corta entre renglones; hacelo
+  al terminar, porque despues ya no se le pueden agregar pasos.
 
 INECUACIONES GENERALES (prototipo)
 - En el menu del boton, en "Sistemas numericos" → "Inecuaciones",

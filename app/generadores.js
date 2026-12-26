@@ -8507,6 +8507,8 @@
         var ar0 = function (t) { return Math.max(medirItsF(lineas[0].der, t, fuente).ar, Array.isArray(lineas[0].izq) ? medirItsF(lineas[0].izq, t, fuente).ar : 0); };
         y += ar0(tam) - ar0(tamB);
         tam = tamB; lh = tam * fuente.lh;
+        // (explorar: las notas se achican con las cuentas, así no quedan más grandes)
+        if (op.pasosPropios) { tamN = Math.min(tamN, Math.max(12, Math.round(tam * 0.85))); hN = tamN * fuente.lh; }
       }
       lineas = cortarLibresF(lineas, op.notasMax - x, tam, fuente);
     }
@@ -49328,6 +49330,17 @@
         b = cajaDe(nuevos);
         var arriba = -st.scrollY, abajo = arriba + st.height / z;
         if (b.y0 < arriba || b.y1 > abajo) vista.scrollY = -((b.y0 + b.y1) / 2 - st.height / z / 2);
+      }
+      // en una hoja, si un dibujo que crece con el uso llega a lo que tiene debajo, lo de
+      // abajo baja lo que haga falta (en el mismo paso de Ctrl+Z)
+      if (gen.reserva && !recien && marcoAncla && viejos.length) {
+        var antes = cajaDe(viejos), hoy = cajaDe(nuevos), tope = Infinity;
+        var debajo = resto.filter(function (e) { return !e.isDeleted && e.frameId === marcoAncla && caja(e).y0 >= antes.y1 - 1; });
+        debajo.forEach(function (e) { tope = Math.min(tope, caja(e).y0); });
+        var corre = hoy.y1 + Math.min(30, tope - antes.y1) - tope;
+        if (hoy.y1 > antes.y1 && corre > 0) resto = resto.map(function (e) {
+          return debajo.indexOf(e) < 0 ? e : Object.assign({}, e, { y: e.y + corre, version: e.version + 1, versionNonce: rnd(), updated: ahora });
+        });
       }
       // generadores que redibujan seguido (los parámetros que se arrastran): lo que no cambió
       // queda como estaba y lo que cambió se actualiza con el mismo id (ver reutilizar)

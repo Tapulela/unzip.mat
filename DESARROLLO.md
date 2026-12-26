@@ -773,6 +773,8 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   sabe el signo de los miembros) para ver si es creciente, si repite valores y si hay lugares donde no existe.
   `cierre` arma el cartel final con lo que quedó pendiente. En el panel, `ui.zona` permite que un generador arme una parte
   propia, y `op.pasosPropios` evita que `dosPasosDistF` agregue el renglón del medio, que acá ya es un paso.
+  `reserva` (`[ancho, alto]`) es para los dibujos que crecen con el uso: al insertarse buscan ese lugar libre y, en una
+  hoja A4, al crecer bajan lo que tienen debajo.
   **Inecuaciones generales** (`inecGeneral`; las funciones terminan en `Ig`) toma cualquier inecuación en una variable.
   `motorIg` reconoce los tipos con método propio y los dibuja con su generador (`generarAbs`, `generarInecuaciones2`,
   `generarRacionales`, `generarExponenciales`, que devuelven la `y` final); el resto va a `desarrolloIg`, sobre los árboles
