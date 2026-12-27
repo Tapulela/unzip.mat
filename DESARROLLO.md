@@ -260,11 +260,12 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   hay solución (queda 0 = k) o hay infinitas (con parámetros t, s...). Opcional:
   verificación. «Practicar»: fácil (2×2 y B columna), media (2×2, X a un lado u otro) y
   difícil (3×3, o A no invertible); cuando hay solución única, es entera.
-  **Operar filas paso a paso** (`filasPaso`; las funciones terminan en `EM`): la versión de «Explorar» para matrices,
+  **Operar filas paso a paso** (`filasPaso`, una matriz) y **Resolver un sistema paso a paso** (`filasSistema`); las funciones
+  terminan en `EM` y los dos salen de `genFilasEM`: cambian el inicio, la ayuda y las opciones, y leen las mismas escrituras. Es la versión de «Explorar» para matrices,
   quien lo usa elige cada operación. La fila es una matriz (`1 2; 3 4`), una ampliada (`1 2 | 5; 3 4 | 6`; con una sola
   columna a la derecha es un sistema en x, y, z, y con la identidad, la búsqueda de A⁻¹) o un sistema (lo lee
   `leerSistema`). `op.acciones` es la lista `{ a, d }`: `filas` (la operación escrita, `F2 → F2 − 2F1`; varias con «;»),
-  `sistema` (volver a las ecuaciones) y `solucion` (lo que escribió quien resuelve); `desarrollarEM` rehace todo desde la
+  `rango` (la respuesta, que se comprueba; solo con una matriz sola), `sistema` (volver a las ecuaciones) y `solucion` (lo que escribió quien resuelve); `desarrollarEM` rehace todo desde la
   fila. Los formularios del panel (`zonaFilasEM`) arman esa misma escritura, así que `leerOpEM` es el único que valida:
   rechaza lo que no da una matriz equivalente (multiplicar por 0, que falte la propia fila, usar una fila que cambia en el
   mismo paso). `combinarEM` hace las cuentas con BigInt y corta si un número pasa de `MAX_NUM_EM`. `formaEM` dice si la
