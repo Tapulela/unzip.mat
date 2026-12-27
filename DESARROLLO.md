@@ -151,7 +151,7 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   (Unidad 7)» (Formas y operaciones, Raíces n-ésimas). Al elegir uno se abre el panel
   con ese generador. Arriba del menú, un botón muestra la materia («Matemática discreta») y
   pasa a la siguiente («Álgebra lineal», «Cálculo» y vuelta a empezar); cada materia tiene sus secciones (en
-  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Vectores» → Operaciones con vectores, Módulo, versor y ángulos, Hallar un vector o una componente, y Puntos y vectores (gráfico); «Rectas y planos» → Ecuaciones de una recta, Posición relativa de dos rectas y Ecuación del plano; «Espacios vectoriales» → ¿Es un espacio vectorial?, Propiedades, Subespacios vectoriales, Combinación lineal, Dependencia lineal, Subespacio generado y Base y dimensión; «Aplicaciones lineales» → ¿Es una aplicación lineal?, Núcleo, imagen y clasificación, Hallar f a partir de imágenes, Matriz asociada, Transformaciones (gráfico) y Dibujar y transformar; «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud; en Cálculo, «Límites» → Cálculo de límites paso a paso y Definición de límite (ε–δ), «Derivadas» → Definición de derivada (h → 0) y Teorema del valor medio, e «Integrales» → Cálculo de integrales paso a paso y Sumas de Riemann) y «Otros» está en
+  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Vectores» → Operaciones con vectores, Módulo, versor y ángulos, Hallar un vector o una componente, y Puntos y vectores (gráfico); «Rectas y planos» → Ecuaciones de una recta, Posición relativa de dos rectas y Ecuación del plano; «Espacios vectoriales» → ¿Es un espacio vectorial?, Propiedades, Subespacios vectoriales, Combinación lineal, Dependencia lineal, Subespacio generado y Base y dimensión; «Aplicaciones lineales» → ¿Es una aplicación lineal?, Núcleo, imagen y clasificación, Hallar f a partir de imágenes, Matriz asociada, Transformaciones (gráfico) y Dibujar y transformar; «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud; en Cálculo, «Límites» → Cálculo de límites paso a paso y Definición de límite (ε–δ), «Derivadas» → Definición de derivada (h → 0) y Teorema del valor medio, e «Integrales» → Cálculo de integrales paso a paso, Área entre curvas y Sumas de Riemann, y «Series» → Serie de Taylor) y «Otros» está en
   todas. La materia elegida se recuerda (`localStorage`, `pizarra-materia`).
   **Raíces en los datos** (todos los de álgebra lineal con números: matrices, sistemas, espacios vectoriales y
   aplicaciones lineales): √2, 2√3/3, (1 + √2)/2, √(3/2), ∛2, ∜2. No hay opción: si los datos no tienen raíces, todo
@@ -565,6 +565,16 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   atraviese la ∫, los exponentes y las fracciones. En los enunciados, un párrafo con `its` se dibuja con esos ítems en
   lugar de su `texto`. `aleatorioIntegrales` arma la práctica según `tecnica`, `tipoIntegral` y `cantidad`
   («Todas» no incluye la sustitución trigonométrica ni el valor absoluto, para no cambiar los ejercicios de cada semilla).
+  **Cálculo → Área entre curvas** (`areaCurvas`, `generarAc`; las funciones terminan en `Ac`): una función y el eje x, o
+  dos. `datosAc` busca las intersecciones con `cerosNt` y las despeja con `ecIg` (el de las inecuaciones): valen los
+  nodos exactos del despeje que coinciden con la búsqueda numérica, y los que no verifican la ecuación se descartan por
+  escrito. Sin `op.a` y `op.b`, el intervalo va de la primera a la última. Después lo parte donde cambia la que está
+  arriba o la fórmula (`tramosAc`, sobre `piezasNt`: valor absoluto y tramos). `resolverAc` escribe el desarrollo:
+  intersecciones, cuál está arriba (con un valor de prueba), cada área como integral de «la de arriba menos la de abajo»
+  y la suma. `integralAc` usa `primitivaNt` y `barrowNt`, y no repite la primitiva si la función es la misma o la
+  opuesta de otra parte; si hay un extremo impropio o no hay primitiva, `definidaNt`. Cada valor se compara con Simpson.
+  Si algún punto no tiene forma exacta, todo va aproximado. `dibujarAc` pinta las regiones (polígonos debajo de los ejes
+  y las curvas) y ubica los nombres donde no se pisan. En la práctica, `aleatorioAc` fija también `a` y `b`.
   **Cálculo → Sumas de Riemann** (`riemann`, `generarRiemann`): una función y el intervalo [a; b] (con π, se escribe
   π: `textoPiR`). [a; b] se divide en n subintervalos de ancho Δx = (b − a)/n (escrito como fracción si no es un
   decimal corto) y sobre cada uno va un rectángulo de altura f(cᵢ), con cᵢ en el extremo izquierdo, el punto medio o
@@ -576,6 +586,19 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   con n = 1, 2, 5, … 1000. f tiene que estar definida en todo [a; b]. n (1 a 200) se cambia con el deslizador o con
   **«▶ Aumentar n»** (`ui.animar` con `entero`, que ahora también sube): n crece de forma geométrica hasta 200 en
   unos 6 s y toda la animación es un solo Ctrl+Z.
+  **Cálculo → Serie de Taylor** (`taylor`, `generarTaylor`; las funciones terminan en `Ty`): f y, en naranja, su
+  polinomio de Taylor en x₀. `op.n` (1 a `N_MAX_TY` = 15) cuenta los términos distintos de cero, no el grado, para que
+  cada paso del deslizador agregue algo; si f es un polinomio y no quedan más, se dice que Pₙ = f. Los coeficientes no
+  se calculan derivando: `serieTy` evalúa el árbol de f (`Lm`) con series truncadas (recurrencias para el cociente, la
+  potencia, exp, ln, sen y cos, arctg) hasta el grado que haga falta (`GRADO_MAX_TY` = 60), con memoria por función y
+  x₀ (`terminosTy`). Cada número es `{ v, x }`: el decimal y, si se puede, el exacto, una suma de `SumaC` por
+  potencias de «átomos» (e, π, ln(2), sen(1)); si queda larga (`MONOS_TY`) o no es exacta, sigue con decimales y ≈. f sale de
+  `funcionTy` (el árbol pasado a JavaScript por `jsTy`; por tramos, `funcionLimite`, y x₀ tiene que estar adentro de un
+  tramo). Debajo: la fórmula, Pₙ con f⁽ᵏ⁾(x₀)/k! y simplificado (el último término, en naranja; un denominador de más
+  de 9 cifras queda como factorial), f(x), Pₙ(x) y el error en `op.xe`, y, opcional, una tabla. n se cambia con el
+  deslizador o con **«▶ Agregar términos»** (`ui.animar` con `entero` y `lineal`: el mismo tiempo para cada término;
+  con `entero` solo se redibuja cuando cambia el valor); x₀ y x se arrastran sobre la curva (marco con
+  `customData.pizarra.manija.taylor`). No se calcula el radio de convergencia.
   **Matemática discreta → Funciones → Recta horizontal (inyectividad)** (`rectaH`, `generarRectaH`): la prueba de
   la recta horizontal. Una función (`funcionLimite`) y, opcional, su dominio (`leerRestriccion`: `[0, ∞)`, `x ≥ 1`;
   se cruza con los tramos de la función: `cruzarTramosRH`). Se grafica f y la recta y = k; cada punto donde la recta
@@ -1027,7 +1050,7 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   ejercicios de los demás;
   `VERSION_PRACTICA` es la de todos. Un generador puede sumar opciones a la práctica con
   `opcionesPractica` ([[clave, título, valores]]; en Reglas de derivación, la regla y la cantidad de
-  funciones; en Cálculo de integrales, la técnica, el tipo (indefinidas, definidas o impropias) y la cantidad): se eligen debajo de la dificultad, `aleatorio` las recibe en su tercer argumento, son parte
+  funciones; en Cálculo de integrales, la técnica, el tipo (indefinidas, definidas o impropias) y la cantidad; en Área entre curvas, el tipo de región): se eligen debajo de la dificultad, `aleatorio` las recibe en su tercer argumento, son parte
   de la semilla y se escriben en el enunciado. Cada generador tiene su `aleatorio(azar, dificultad)`
   (`aleatorioRecta`, `aleatorioBoole`...), que devuelve las filas y, si hace
   falta, opciones que fija el ejercicio (el universo en Conjuntos, las variables

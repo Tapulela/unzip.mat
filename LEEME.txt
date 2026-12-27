@@ -1138,6 +1138,40 @@ CALCULO DE INTEGRALES
   (o todas), si son indefinidas, definidas o impropias, y cuantas (1, 2,
   4, 6 u 8).
 
+AREA ENTRE CURVAS
+- En el menu del boton, con la materia "Calculo", en "Integrales", elegi
+  "Area entre curvas".
+- Se escriben dos funciones, o una sola para el area entre la curva y el
+  eje x. Con el intervalo vacio se calcula la region encerrada, desde el
+  primer punto donde se cortan hasta el ultimo; con "a" y "b", la region
+  entre x = a y x = b.
+- El grafico pinta cada region (A₁, A₂...) de un color. Debajo van las
+  intersecciones paso a paso, que curva esta arriba en cada parte, cada
+  integral con la regla de Barrow y la suma de las areas.
+- Si las curvas se cortan en puntos sin valor exacto (e^x y 2 − x²), o no
+  hay primitiva elemental, el area se aproxima.
+- Si las curvas no encierran una region, o su area es infinita, el panel
+  lo avisa.
+- "Practicar" inventa ejercicios: con el eje x, con dos curvas o de los
+  dos tipos.
+
+SERIE DE TAYLOR
+- En el menu del boton, con la materia "Calculo", en "Series", elegi
+  "Serie de Taylor (aproximar con polinomios)".
+- Se escribe la funcion y el punto x₀. En naranja se grafica el polinomio
+  de Taylor con la cantidad de terminos del deslizador "Terminos" (1 a 15).
+  Con el grafico seleccionado, se mueve el deslizador y cambia en vivo.
+- "Agregar terminos" los suma solo, de a uno. Otro clic lo detiene, y todo
+  se deshace con un Ctrl+Z.
+- Se cuentan los terminos distintos de cero: en sen(x) con x₀ = 0, tres
+  terminos son x − x³/3! + x⁵/5!, de grado 5.
+- Con el grafico seleccionado, x₀ y x se arrastran sobre la curva. En x se
+  comparan f(x) y el polinomio, con el error.
+- Opciones: valores exactos (e/2, √3/2, ln(2)), dejar los polinomios
+  anteriores, la formula general, el polinomio, y una tabla con las
+  derivadas en x₀ y el error.
+- Si f no tiene todas sus derivadas en x₀ (|x| en 0), el panel lo avisa.
+
 RAICES N-ESIMAS DE UN NUMERO COMPLEJO (prototipo)
 - En el menu del boton, en "Numeros complejos", elegi "Raices n-esimas".
 - Cada fila es un numero complejo en cualquier forma (8i, 1 + i, (3; 4),
