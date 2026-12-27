@@ -59,7 +59,7 @@ Para empezar un ejercicio propio, escribilo en el panel y tocá «Insertar en el
 
 | Unidad | Temas |
 | --- | --- |
-| Matrices | Operaciones, inversa, cofactores, determinantes y sus propiedades, rango, matrices con parámetro, ecuaciones matriciales |
+| Matrices | Operaciones, inversa, cofactores, determinantes y sus propiedades, rango, operaciones de filas paso a paso (cada estudiante elige cada operación, hasta la forma reducida o la solución del sistema), matrices con parámetro, ecuaciones matriciales |
 | Sistemas de ecuaciones | Gauss-Jordan, regla de Cramer |
 | Vectores | Operaciones, módulo, versor y ángulos, gráficos en el plano y en el espacio |
 | Rectas y planos | Ecuaciones de la recta y del plano, posición relativa de dos rectas |

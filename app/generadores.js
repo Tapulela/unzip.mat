@@ -32244,6 +32244,13 @@
     });
   }
 
+  // {(1 − t; t) / t ∈ ℝ}
+  function tuplaSisM(vars, val, params, color) {
+    var una = vars.length === 1, its = [TF(una ? "{" : "{(", color)];
+    vars.forEach(function (v, j) { its = its.concat(j ? [TF("; ", color)] : [], linItsM(val[v], color)); });
+    return its.concat([TF((una ? "" : ")") + (params.length ? " / " + params.join(", ") + " ∈ ℝ" : "") + "}", color)]);
+  }
+
   // el desarrollo de un sistema: lista de renglones (LnF). `sinSistema`: ya está
   // escrito en el enunciado. Con op.sinSol no se escribe S. La solución queda en L.sol:
   // { absurda } o { val, params, libres } (ver piezasEV)
@@ -32313,11 +32320,7 @@
       aviso("rg(A) = rg(A | B) = " + rango + " y hay " + n + (n > 1 ? " incógnitas" : " incógnita") + ": sistema compatible " +
         (libres.length ? "indeterminado (infinitas soluciones)." : "determinado (solución única)."), TINTA);
     }
-    var tupla = [TF("{(", color)];
-    if (n === 1) tupla = [TF("{", color)];
-    vars.forEach(function (v, j) { tupla = tupla.concat(j ? [TF("; ", color)] : [], linItsM(val[v], color)); });
-    tupla.push(TF((n === 1 ? "" : ")") + (libres.length ? " / " + params.join(", ") + " ∈ ℝ" : "") + "}", color));
-    solucion(tupla);
+    solucion(tuplaSisM(vars, val, libres.length ? params : [], color));
     if (op.verificar) {
       aviso("Verificación:");
       L = L.concat(verificacionSisM(r, val));
@@ -42995,6 +42998,422 @@
     return ver;
   }
 
+  // ============================ OPERACIONES DE FILAS, PASO A PASO
+  // (Álgebra lineal; las funciones terminan en EM) Se parte de una matriz, una ampliada
+  // (1 2 | 3; 4 5 | 6) o un sistema (x + y = 3; ...) y quien lo usa elige cada operación.
+  // op.acciones: [{ a: "filas", d: "F2 → F2 − 2F1" }, { a: "sistema" }, { a: "solucion", d: "x = 1, y = 2" }];
+  // el desarrollo se rehace siempre desde la primera fila.
+  var MAX_NUM_EM = 1e9; // más grandes, las cuentas dejarían de ser exactas
+  function nomFilaEM(i) { return "F" + subindice(String(i + 1)); }
+  function exactaEM(x) {
+    if (!x.x && (Math.abs(x.n) > MAX_NUM_EM || x.d > MAX_NUM_EM)) fallaM("Los números quedan demasiado grandes");
+    return x;
+  }
+  // { tipo: "matriz" | "ampliada" | "inversa" | "sistema", M, n: columnas de A, vars, r (ver leerSistema), directa }
+  function leerInicialEM(t, op) {
+    var s = raicesM(t).trim(), R;
+    if (!s) fallaM("Escribí una matriz (1 2; 3 4), una ampliada (1 2 | 5; 3 4 | 6) o un sistema (x + y = 3; x − y = 1)");
+    if (/=/.test(s)) {
+      var r = { texto: s };
+      leerSistema(r, op.alfabetico !== false, MAX_ORDEN_M);
+      R = { tipo: "sistema", M: r.M, n: r.vars.length, vars: r.vars, r: r };
+    } else {
+      if (/[A-Za-z]/.test(s)) fallaM("Los elementos tienen que ser números. Un sistema se escribe con sus ecuaciones: x + y = 3; x − y = 1");
+      var leer = function (x) { var l = leerMatrizM(x); if (l.error) fallaM(l.error); return l.m; };
+      if (s.indexOf("|") < 0) { var m = leer(s); R = { tipo: "matriz", M: m, n: m[0].length }; }
+      else {
+        if (/^[(\[]/.test(s) && cierreM(s, 0) === s.length - 1) s = s.slice(1, -1);
+        var partes = s.split(/[;\n]/).filter(function (f) { return f.trim(); }).map(function (f) { return f.split("|"); });
+        if (partes.some(function (p) { return p.length !== 2 || !p[0].trim() || !p[1].trim(); })) fallaM("La raya «|» va una vez en cada fila: 1 2 | 5; 3 4 | 6");
+        var lado = function (k) { return leer(partes.map(function (p) { return p[k]; }).join(";")); };
+        var A = lado(0), B = lado(1), n = A[0].length;
+        R = { tipo: "ampliada", M: A.map(function (f, i) { return f.concat(B[i]); }), n: n };
+        if (B[0].length === 1) {
+          R.tipo = "sistema"; R.directa = true;
+          R.vars = n <= 3 ? ["x", "y", "z"].slice(0, n) : rangoM(n).map(function (j) { return "x" + subindice(String(j + 1)); });
+          R.r = { vars: R.vars, M: R.M, ordenado: true };
+        } else if (n === A.length && esIdentidadEM(B)) R.tipo = "inversa";
+      }
+    }
+    R.M.forEach(function (f) { f.forEach(exactaEM); });
+    return R;
+  }
+  function esIdentidadEM(m) {
+    return m.length === m[0].length && m.every(function (f, i) { return f.every(function (x, j) { return i === j ? frUno(x) : frCero(x); }); });
+  }
+
+  // «F1 ↔ F2», «F2 → F2 − 2F1», «F2 − 2F1 → F2», o varias con «;». Devuelve { cambio: [i, j] }
+  // o { ops: [{ i, l: [{ j, k }] }] }, con la propia fila primero en l
+  function leerOpEM(t, m) {
+    var s = String(t || "").trim().replace(/f\s*_?\s*(?=[\d₀-₉])/gi, "F"), FILA = /^F([\d₀-₉]+)$/;
+    var mal = function (x) { fallaM("No entiendo «" + x + "»: escribila como F2 → F2 − 2F1, F2 → 3F2 o F1 ↔ F2"); };
+    var fila = function (x) {
+      var i = +x.replace(/[₀-₉]/g, function (c) { return "₀₁₂₃₄₅₆₇₈₉".indexOf(c); });
+      if (!(i >= 1 && i <= m)) fallaM("No hay fila " + i + ": la matriz tiene " + m + (m > 1 ? " filas" : " fila"));
+      return i - 1;
+    };
+    if (!s) fallaM("Escribí la operación: F2 → F2 − 2F1");
+    if (/↔|⇄|⟷|<[-–−=]*>/.test(s)) {
+      var c = /^F([\d₀-₉]+)\s*(?:↔|⇄|⟷|<[-–−=]*>)\s*F([\d₀-₉]+)$/.exec(s);
+      if (!c) { if (/;/.test(s)) fallaM("Un intercambio de filas va solo, en su propio paso"); mal(s); }
+      c = [fila(c[1]), fila(c[2])];
+      if (c[0] === c[1]) fallaM("Elegí dos filas distintas para intercambiar");
+      return { cambio: c };
+    }
+    var ops = s.split(/[;\n]/).filter(function (p) { return p.trim(); }).map(function (p) {
+      var l = p.split(/→|⟶|[-–−=]+>|:=|=/).map(function (x) { return x.trim(); });
+      if (l.length !== 2 || !l[0] || !l[1]) mal(p.trim());
+      if (!FILA.test(l[0]) && FILA.test(l[1])) l.reverse();
+      var d = FILA.exec(l[0]), lin;
+      if (!d) mal(p.trim());
+      var i = fila(d[1]);
+      try { lin = leerLinM(l[1].toLowerCase()); } catch (e) { if (e && e.errorM) mal(p.trim()); throw e; }
+      if (!lin.length) fallaM("No se puede multiplicar una fila por 0: se perdería una ecuación");
+      var ts = lin.map(function (q) {
+        if (!q.v) fallaM("A una fila no se le suma un número, sino un múltiplo de otra fila");
+        var f = /^f([₀-₉]+)$/.exec(q.v);
+        if (!f) mal(p.trim());
+        return { j: fila(f[1]), k: q.k };
+      });
+      var propia = ts.filter(function (q) { return q.j === i; });
+      if (!propia.length) fallaM("Falta " + nomFilaEM(i) + " en la cuenta: sin ella se pierde la fila " + (i + 1) + " y la matriz deja de ser equivalente");
+      ts = propia.concat(ts.filter(function (q) { return q.j !== i; }));
+      if (ts.length === 1 && frUno(ts[0].k)) fallaM(nomFilaEM(i) + " → " + nomFilaEM(i) + " no cambia nada");
+      return { i: i, l: ts };
+    });
+    if (!ops.length) mal(s);
+    ops.forEach(function (o, a) {
+      if (ops.some(function (q, b) { return b < a && q.i === o.i; })) fallaM(nomFilaEM(o.i) + " cambia dos veces en el mismo paso: hacelo en dos pasos");
+      o.l.forEach(function (q) {
+        if (q.j !== o.i && ops.some(function (z) { return z.i === q.j; })) fallaM(nomFilaEM(q.j) + " cambia en este mismo paso y se usa para cambiar " + nomFilaEM(o.i) + ": hacelo en dos pasos");
+      });
+    });
+    return { ops: ops };
+  }
+  // la combinación de filas l, exacta (los productos intermedios pueden pasar de 2⁵³)
+  function combinarEM(M, l) {
+    return M[0].map(function (_, c) {
+      if (l.some(function (t) { return t.k.x || M[t.j][c].x; })) return exactaEM(l.reduce(function (s, t) { return frSuma(s, frMul(t.k, M[t.j][c])); }, fr(0)));
+      var n = 0n, d = 1n;
+      l.forEach(function (t) {
+        var v = M[t.j][c], q = BigInt(t.k.d) * BigInt(v.d);
+        n = n * q + BigInt(t.k.n) * BigInt(v.n) * d; d *= q;
+      });
+      var a = n < 0n ? -n : n, b = d;
+      while (b) { var r = a % b; a = b; b = r; }
+      return exactaEM({ n: Number(n / a), d: Number(d / a) });
+    });
+  }
+  function notaOpEM(o) {
+    var its = [nomFilaEM(o.i) + " → "];
+    o.l.forEach(function (t, i) {
+      var ab = frAbs(t.k), neg = t.k.n < 0, sg = i ? (neg ? " − " : " + ") : neg ? "−" : "";
+      if (sg) its.push(sg);
+      its = its.concat(frUno(ab) ? [nomFilaEM(t.j)] : [itemRac(ab), frPega(ab) + nomFilaEM(t.j)]);
+    });
+    return notaItsF(its);
+  }
+
+  // «x = 1, y = 2», «x = 3 − 2t, y = t», «x = 3 − 2y, y ∈ ℝ», «(1; 2; 3)» o «sin solución»
+  // -> { vacia } o { val: incógnita → LIN, params }
+  function leerSolucionEM(t, vars) {
+    var s = raicesM(t).trim().replace(/^S\s*=\s*/, ""), val = {}, libre = {}, R = "\\s*∈\\s*(?:ℝ|R)\\s*";
+    if (!s) fallaM("Escribí la solución: " + vars.map(function (v) { return v + " = …"; }).join("; "));
+    if (/^(∅|\{\s*\}|no\s+tiene(\s+soluci[oó]n)?|sin\s+soluci[oó]n|(sistema\s+)?incompatible)\.?$/i.test(s)) return { vacia: true };
+    s = s.replace(/^\{\s*|\s*\}$/g, "");
+    if (/=/.test(s)) {
+      s.split(/[;\n]|,(?=\s*[A-Za-z](?:_?\d+|[₀-₉]+)?\s*[=∈])/).filter(function (p) { return p.trim(); }).forEach(function (p) {
+        var m = /^\s*([A-Za-z](?:_?\d+|[₀-₉]+)?)\s*([=∈])\s*(.+?)\s*$/.exec(p);
+        if (!m) fallaM("No entiendo «" + p.trim() + "»: escribí cuánto vale cada incógnita, separadas con «;»");
+        var v = normNombreM(m[1].toLowerCase()), es = vars.indexOf(v) >= 0;
+        if (m[2] === "∈") { if (es) libre[v] = true; return; }
+        if (!es) fallaM(v + " no es una incógnita del sistema");
+        if (val[v]) fallaM(v + " está dos veces");
+        val[v] = leerLinM(m[3].toLowerCase());
+      });
+    } else {
+      s = s.replace(new RegExp("\\s*(?:\\/|\\||,|;|con)?\\s*[a-z][a-z\\d_₀-₉,\\s]*" + R + "$"), "").trim();
+      if (/^[(\[]/.test(s) && cierreM(s, 0) === s.length - 1) s = s.slice(1, -1);
+      var l = (/;/.test(s) ? s.split(";") : /,\s|\s,/.test(s) ? s.split(/\s*,\s+|\s+,\s*/) : vars.length > 1 ? s.split(",") : [s]).filter(function (p) { return p.trim(); });
+      if (l.length !== vars.length) fallaM("Tiene que haber " + vars.length + (vars.length > 1 ? " valores, uno por incógnita" : " valor") + " (" + vars.join("; ") + ")");
+      l.forEach(function (p, i) { val[vars[i]] = leerLinM(p.toLowerCase()); });
+    }
+    vars.forEach(function (v) {
+      var a = val[v];
+      if (a && a.length === 1 && a[0].v === v && frUno(a[0].k)) libre[v] = true; // y = y
+      if (!a && !libre[v]) {
+        if (!vars.some(function (w) { return val[w] && linVarsM(val[w]).indexOf(v) >= 0; })) fallaM("Falta decir cuánto vale " + v + " (si puede ser cualquier número, " + v + " ∈ ℝ)");
+        libre[v] = true;
+      }
+      if (libre[v]) val[v] = [{ v: v, k: fr(1) }];
+    });
+    // las que se escribieron con otras incógnitas ya despejadas, se reemplazan
+    var atada = function (v) { return vars.indexOf(v) >= 0 && !libre[v]; };
+    for (var k = 0; k < vars.length; k++) vars.forEach(function (v) {
+      val[v] = val[v].reduce(function (r, q) { return linSumaM(r, atada(q.v) && q.v !== v ? linEscM(val[q.v], q.k) : [q]); }, []);
+    });
+    var params = [];
+    vars.forEach(function (v) { linVarsM(val[v]).forEach(function (p) {
+      if (atada(p)) fallaM("Falta despejar: hay incógnitas escritas unas con otras. Elegí cuál queda libre (" + p + " ∈ ℝ)");
+      if (params.indexOf(p) < 0) params.push(p);
+    }); });
+    return { val: val, params: params };
+  }
+  // la solución, comprobada en el sistema original
+  function comprobarSolEM(ini, sol) {
+    var n = ini.n, A = ini.M.map(function (f) { return f.slice(0, n); }), rA = eliminarGaussM(A).rango, rAB = eliminarGaussM(ini.M).rango;
+    if (sol.vacia) {
+      if (rA === rAB) fallaM("El sistema tiene solución: seguí buscándola");
+      return Object.assign({ rango: rA }, sol);
+    }
+    ini.M.forEach(function (f, i) {
+      var s = ini.vars.reduce(function (r, v, j) { return linSumaM(r, linEscM(sol.val[v], f[j])); }, []), b = linNumM(f[n]);
+      if (!linIgualM(s, b)) fallaM("No cumple la ecuación " + (i + 1) + " del sistema: al reemplazar queda " + linTextoM(s) + " = " + linTextoM(b));
+    });
+    var dirs = sol.params.map(function (p) { return ini.vars.map(function (v) { var t = sol.val[v].filter(function (q) { return q.v === p; })[0]; return t ? t.k : fr(0); }); });
+    if ((dirs.length ? eliminarGaussM(dirs).rango : 0) < n - rA) fallaM("Cumple todas las ecuaciones, pero no son todas las soluciones: " + (dirs.length ? "falta otro parámetro" : "hay infinitas, con un parámetro (x = 3 − t; y = t)"));
+    return Object.assign({ rango: rA }, sol);
+  }
+
+  // cómo está la parte izquierda: escalonada, reducida y, si no, qué le falta
+  function formaEM(M, n) {
+    var piv = M.map(function (f) { for (var j = 0; j < n; j++) if (!frCero(f[j])) return j; return -1; }), m = M.length, i, k, F = nomFilaEM;
+    var R = { piv: piv, rango: piv.filter(function (p) { return p >= 0; }).length, esc: false, red: false, falta: "" };
+    for (i = 0; i < m; i++) {
+      // la columna más a la izquierda donde empieza alguna de las filas que quedan
+      var c = Math.min.apply(null, piv.slice(i).map(function (p) { return p < 0 ? n : p; }));
+      if (c === n) break;
+      k = piv.indexOf(c, piv[i] === c ? i + 1 : i);
+      if (k < 0) continue;
+      R.falta = piv[i] === c ? "debajo del primer elemento no nulo de " + F(i) + " tiene que haber ceros"
+        : piv[i] < 0 ? "la fila de ceros " + F(i) + " tiene que ir abajo de todo"
+        : F(k) + " empieza más a la izquierda que " + F(i) + ": tiene que ir más arriba";
+      return R;
+    }
+    R.esc = true;
+    for (i = 0; i < m; i++) {
+      if (piv[i] < 0) continue;
+      if (!frUno(M[i][piv[i]])) { R.falta = "el pivote de " + F(i) + " tiene que ser 1"; return R; }
+      for (k = 0; k < i; k++) if (!frCero(M[k][piv[i]])) { R.falta = "arriba del pivote de " + F(i) + " tiene que haber ceros"; return R; }
+    }
+    R.red = true;
+    return R;
+  }
+  function filaAbsurdaEM(M, n) { // 0 ... 0 | k, o −1
+    for (var i = 0; i < M.length; i++) if (M[i].slice(0, n).every(frCero) && !frCero(M[i][n])) return i;
+    return -1;
+  }
+
+  // un paso: { M, fase: "filas" | "sistema" | "fin", notas, filas, sol }
+  function aplicarEM(ini, E, acc) {
+    if (E.fase === "fin") fallaM("Ya está escrita la solución: quitá ese paso para seguir");
+    if (acc.a === "filas") {
+      if (E.fase !== "filas") fallaM("Ya se volvió al sistema: quitá ese paso para seguir operando con las filas");
+      var o = leerOpEM(acc.d, E.M.length), M = E.M.slice();
+      if (o.cambio) {
+        M[o.cambio[0]] = E.M[o.cambio[1]]; M[o.cambio[1]] = E.M[o.cambio[0]];
+        return { M: M, fase: "filas", notas: [nomFilaEM(o.cambio[0]) + " ↔ " + nomFilaEM(o.cambio[1])], filas: o.cambio };
+      }
+      o.ops.forEach(function (q) { M[q.i] = combinarEM(E.M, q.l); });
+      return { M: M, fase: "filas", notas: o.ops.map(notaOpEM), filas: o.ops.map(function (q) { return q.i; }) };
+    }
+    if (!ini.vars) fallaM("Esta matriz no viene de un sistema de ecuaciones");
+    if (acc.a === "sistema") {
+      if (E.fase === "sistema") fallaM("Ya se volvió al sistema");
+      return { M: E.M, fase: "sistema", notas: ["Volver al sistema"], filas: [] };
+    }
+    if (acc.a === "solucion") return { M: E.M, fase: "fin", notas: ["Escribir la solución"], filas: [], sol: comprobarSolEM(ini, leerSolucionEM(acc.d, ini.vars)) };
+    return fallaM("No conozco ese paso");
+  }
+  // { ini, estados, pasos, error, en } (error: la acción n.º `en` no se puede hacer)
+  function desarrollarEM(op) {
+    var R = { ini: null, estados: [], pasos: [], error: null, en: -1 }, i = -1, acc = op.acciones || [];
+    try {
+      R.ini = leerInicialEM((op.filas[0] || {}).texto, op);
+      R.estados.push({ M: R.ini.M, fase: "filas" });
+      for (i = 0; i < acc.length; i++) { var p = aplicarEM(R.ini, R.estados[i], acc[i]); R.pasos.push(p); R.estados.push(p); }
+    } catch (e) {
+      if (!e || !e.errorM) throw e;
+      R.error = e.errorM; R.en = i;
+    }
+    return R;
+  }
+
+  function generarFilasEM(op, ox, oy, agregar) {
+    var R = desarrollarEM(op), I = R.ini, color = (op.filas[0] || {}).color;
+    if (!I) return oy;
+    var L = [], P = piezasM(op), n = I.n, u = R.estados[R.estados.length - 1];
+    function suelto(it, nt) { var l = LnF(null, null, [it], nt); l.sub = true; L.push(l); }
+    function aviso(its) { var l = libreF(LnF(null, null, its)); l.sub = true; L.push(l); return l; }
+    function dibujada(M, filas, c) { var it = P.ampliada(M, n, filas, c); if (I.tipo === "matriz") delete it.barra; return it; }
+    if (I.vars && !I.directa) {
+      if (!I.r.ordenado) suelto(sistemaEscritoM(I.r));
+      suelto(sistemaM(I.M, I.vars), I.r.ordenado ? null : P.nota(["Ordenar: las incógnitas de un lado", "y los números del otro"], TINTA));
+    }
+    var pri = LnF([TF(I.tipo === "matriz" ? "A" : I.tipo === "inversa" ? "(A | I)" : "(A | B)")], "=", [dibujada(I.M)], I.vars && !I.directa ? P.nota("Escribir la matriz ampliada", TINTA) : null);
+    pri.sub = true;
+    L.push(pri);
+    R.pasos.forEach(function (p, k) {
+      var c = COLORES_PASO_C[k % COLORES_PASO_C.length];
+      if (p.sol) solucion(p);
+      else if (p.fase === "sistema") {
+        var M = p.M.filter(function (f) { return !f.every(frCero); });
+        suelto(sistemaM(M.length ? M : p.M.slice(0, 1), I.vars), P.nota(M.length < p.M.length ? ["Volver al sistema", "(las filas de ceros, 0 = 0, no aportan nada)"] : "Volver al sistema", TINTA));
+      } else L.push(LnF(null, "~", [dibujada(p.M, p.filas, c)], P.nota(p.notas, c)));
+    });
+    function solucion(p) {
+      var s = p.sol, i = filaAbsurdaEM(p.M, n);
+      if (s.vacia) {
+        if (i >= 0) aviso([TF("La fila " + (i + 1) + " dice que " + I.vars.map(function (v) { return "0" + v; }).join(" + ") + " = ", COLOR_MAL)].concat(linItsM(linNumM(p.M[i][n]), COLOR_MAL), [TF(", y eso es absurdo.", COLOR_MAL)]));
+        if (op.clasificar) aviso([TF("rg(A) < rg(A | B): sistema incompatible (no tiene solución).")]);
+        aviso([TF("S = ∅", color)]).caja = color;
+        return;
+      }
+      if (op.clasificar) aviso([TF("rg(A) = rg(A | B) = " + s.rango + " y hay " + n + (n > 1 ? " incógnitas" : " incógnita") + ": sistema compatible " + (s.rango < n ? "indeterminado (infinitas soluciones)." : "determinado (solución única)."))]);
+      aviso([TF("S = ", color)].concat(tuplaSisM(I.vars, s.val, s.params, color))).caja = color;
+      if (op.verificar) {
+        aviso([TF("Verificación:", GUIA)]);
+        L = L.concat(verificacionSisM(I.r, s.val));
+      }
+    }
+    // cómo quedó la matriz (la solución de un sistema la escribe quien lo resuelve)
+    if (op.cierre && !I.vars && R.pasos.length) {
+      var f = formaEM(u.M, n), izq = u.M.map(function (x) { return x.slice(0, n); });
+      if (I.tipo === "inversa" && esIdentidadEM(izq)) {
+        var l = LnF([TF("A"), SupF("−1")], "=", [P.matriz(u.M.map(function (x) { return x.slice(n); }), color)]);
+        l.sub = true;
+        L.push(l);
+      } else if (I.tipo === "inversa" && f.rango < n) aviso([TF("A la izquierda quedó una fila de ceros: A no es invertible.", COLOR_MAL)]);
+      else if (f.red) aviso([TF("Es la forma escalonada reducida: rg(A) = " + f.rango + ".", color)]);
+    }
+    return dibujarBloqueF(L, ox, oy, Object.assign({}, op, { pasosPropios: true }), agregar);
+  }
+
+  // la parte del panel: la matriz de ahora, los pasos hechos y las operaciones
+  function zonaFilasEM(div, panel) {
+    div.className = "explorar filasM";
+    div.innerHTML = '<div class="actual" aria-live="polite"></div><div class="estado"></div><ol class="hechos"></ol>' +
+      '<div class="botones volver"><button class="b deshacer">↶ Quitar el último paso</button><button class="b vaciar">Empezar de nuevo</button></div>' +
+      '<div class="ambos"><strong>Operar con las filas</strong>' +
+      '<form class="opf cambio"><select class="i" aria-label="Fila"></select><span>↔</span><select class="j" aria-label="Otra fila"></select><button class="b">Intercambiar</button></form>' +
+      '<form class="opf multiplicar"><select class="i" aria-label="Fila que se multiplica"></select><span>→</span><input type="text" class="k" spellcheck="false" autocomplete="off" aria-label="Número por el que se multiplica" placeholder="ej: 1/2"><span>·</span><span class="eco"></span><button class="b">Multiplicar</button></form>' +
+      '<form class="opf sumar"><select class="i" aria-label="Fila que cambia"></select><span>→</span><span class="eco"></span><span>+</span><input type="text" class="k" spellcheck="false" autocomplete="off" aria-label="Número por el que se multiplica la otra fila" placeholder="ej: −2"><span>·</span><select class="j" aria-label="Fila que se suma"></select><button class="b">Sumar</button></form>' +
+      '<form class="opf escrita"><input type="text" class="d" spellcheck="false" autocomplete="off" aria-label="Operación escrita" placeholder="F2 → F2 − 2F1; F3 → F3 + F1"><button class="b">Aplicar</button></form>' +
+      '<div class="error" role="alert"></div><div class="botones"><button class="b pista" title="Una operación que sirve ahora, sin hacerla">Pista</button></div><div class="nota dicha" aria-live="polite"></div></div>' +
+      '<div class="propio"><strong>Resolver el sistema</strong><div class="botones"><button class="b sistema">Volver al sistema</button><button class="b vacia">No tiene solución</button></div>' +
+      '<form class="opf resolver"><input type="text" class="d" spellcheck="false" autocomplete="off" aria-label="Solución"><button class="b">Comprobar</button></form><div class="error" role="alert"></div></div>';
+    var q = function (s) { return div.querySelector(s); }, errOp = q(".ambos .error"), errSol = q(".propio .error"), hayFilas = 0;
+    function limpiar() { errOp.textContent = errSol.textContent = q(".dicha").textContent = ""; }
+    function dibujar() {
+      limpiar();
+      panel.cambio();
+      if (!vinculo) aplicar(panel.tipo, panel.op, true);
+    }
+    // las acciones que valen (si una dejó de poder hacerse, se sigue desde la anterior)
+    function valen() { return (panel.op.acciones || []).slice(0, desarrollarEM(panel.op).pasos.length); }
+    function dejar(n) { panel.op.acciones = valen().slice(0, n); dibujar(); }
+    function hacer(acc) { // devuelve el aviso de por qué no se puede, o ""
+      limpiar();
+      var antes = valen(), R = desarrollarEM(Object.assign({}, panel.op, { acciones: antes.concat([acc]) }));
+      if (R.error) return R.error;
+      panel.op.acciones = antes.concat([acc]);
+      dibujar();
+      return "";
+    }
+    q(".deshacer").onclick = function () { dejar(valen().length - 1); };
+    q(".vaciar").onclick = function () { dejar(0); };
+    // cada formulario arma la operación escrita
+    function forma(clase, armar) {
+      var f = q("form." + clase), en = function (s) { var e = f.querySelector(s); return e ? e.value.trim() : ""; };
+      f.onsubmit = function (e) {
+        e.preventDefault();
+        var k = f.querySelector(".k"), d = f.querySelector(".d"), m = "";
+        if (k && !frDeTextoM(en(".k"))) m = en(".k") ? "«" + en(".k") + "» no es un número: 2, −1/2, 0,5" : "Escribí por qué número se multiplica la fila";
+        m = m || hacer({ a: "filas", d: armar(en) });
+        errOp.textContent = m;
+        if (!m) { if (k) k.value = ""; if (d) d.value = ""; }
+      };
+      [].forEach.call(f.querySelectorAll("input"), function (x) { x.oninput = function () { errOp.textContent = ""; }; });
+    }
+    forma("cambio", function (en) { return "F" + en(".i") + " ↔ F" + en(".j"); });
+    forma("multiplicar", function (en) { return "F" + en(".i") + " → (" + en(".k") + ")F" + en(".i"); });
+    forma("sumar", function (en) { return "F" + en(".i") + " → F" + en(".i") + " + (" + en(".k") + ")F" + en(".j"); });
+    forma("escrita", function (en) { return en(".d"); });
+    function ecos() { ["multiplicar", "sumar"].forEach(function (c) { q("." + c + " .eco").textContent = nomFilaEM(+q("." + c + " .i").value - 1); }); }
+    q(".multiplicar .i").onchange = ecos;
+    // la fila que se suma tiene que ser otra
+    q(".sumar .i").onchange = function () { var j = q(".sumar .j"); if (j.value === this.value) j.value = this.value === "1" ? "2" : "1"; ecos(); };
+    q(".pista").onclick = function () {
+      var R = desarrollarEM(panel.op), E = R.estados[R.estados.length - 1], p = E && escalonarM(E.M, R.ini.n, false, true).pasos[0];
+      q(".dicha").textContent = !E ? "" : p ? "Probá con " + p.notas.map(function (t) { return t.t || t; }).join("; ")
+        : R.ini.vars ? (filaAbsurdaEM(E.M, R.ini.n) >= 0 ? "Mirá la fila " + (filaAbsurdaEM(E.M, R.ini.n) + 1) + ": ¿qué ecuación representa?" : "Ya se puede leer la solución: volvé al sistema.")
+        : "Ya está en la forma escalonada reducida.";
+    };
+    q(".sistema").onclick = function () { errSol.textContent = hacer({ a: "sistema" }); };
+    q(".vacia").onclick = function () { errSol.textContent = hacer({ a: "solucion", d: "sin solución" }); };
+    q(".resolver").onsubmit = function (e) {
+      e.preventDefault();
+      var x = q(".resolver .d"), m = hacer({ a: "solucion", d: x.value });
+      errSol.textContent = m;
+      if (!m) x.value = "";
+    };
+    q(".resolver .d").oninput = function () { errSol.textContent = ""; };
+    q(".resolver .d").title = "También (1; 2; 3) o, con infinitas soluciones, x = 3 − 2t; y = t";
+    function tabla(E, I) {
+      var t = document.createElement("table");
+      E.M.forEach(function (f, i) {
+        var tr = t.insertRow(), h = document.createElement("th");
+        h.textContent = nomFilaEM(i); h.scope = "row";
+        tr.appendChild(h);
+        f.forEach(function (x, j) { var c = tr.insertCell(); c.textContent = frTexto(x); if (j === I.n) c.className = "raya"; });
+      });
+      return t;
+    }
+    function ver() {
+      var R = desarrollarEM(panel.op), I = R.ini, E = R.estados[R.estados.length - 1], hechos = q(".hechos"), f = E && formaEM(E.M, I.n), m = E ? E.M.length : 0;
+      q(".actual").innerHTML = "";
+      if (E) q(".actual").appendChild(tabla(E, I));
+      var A = I && I.tipo !== "matriz" ? "A" : "La matriz";
+      q(".estado").textContent = !E ? "" : R.error ? "El paso " + (R.en + 1) + " ya no se puede hacer: " + R.error + ". Elegí cómo seguir desde acá."
+        : E.fase === "fin" ? (E.sol.vacia ? "Correcto: el sistema no tiene solución." : "La solución es correcta.") : f.red ? A + " está en la forma escalonada reducida."
+        : f.esc ? A + " está escalonada. Para la reducida, " + f.falta + "." : "Todavía no está escalonada: " + f.falta + ".";
+      q(".estado").classList.toggle("mal", !!(E && R.error));
+      q(".estado").classList.toggle("falta", !!f && !f.esc && E.fase !== "fin");
+      hechos.innerHTML = "";
+      R.pasos.forEach(function (p, i) {
+        var li = document.createElement("li"), b = document.createElement("button");
+        b.className = "enlace";
+        b.textContent = p.notas.map(function (t) { return t.t || t; }).join("; ");
+        if (i < R.pasos.length - 1) b.title = "Volver a este paso";
+        b.onclick = function () { if (i < valen().length - 1) dejar(i + 1); };
+        li.appendChild(b);
+        hechos.appendChild(li);
+      });
+      hechos.scrollTop = hechos.scrollHeight;
+      q(".volver").style.display = R.pasos.length || R.en >= 0 ? "" : "none";
+      q(".ambos").style.display = E && E.fase === "filas" ? "" : "none";
+      q(".cambio").style.display = q(".sumar").style.display = m > 1 ? "" : "none";
+      q(".propio").style.display = E && I.vars && E.fase !== "fin" ? "" : "none";
+      q(".sistema").style.display = E && E.fase === "filas" ? "" : "none";
+      if (E && I.vars) q(".resolver .d").placeholder = I.vars.map(function (v) { return v + " = …"; }).join("; ");
+      if (m && m !== hayFilas) {
+        hayFilas = m;
+        [].forEach.call(div.querySelectorAll("select"), function (s) {
+          var v = +s.value;
+          s.innerHTML = "";
+          rangoM(m).forEach(function (i) { var o = document.createElement("option"); o.value = i + 1; o.textContent = nomFilaEM(i); s.appendChild(o); });
+          // al empezar: F₁ ↔ F₂, F₁ → k F₁, F₂ → F₂ + k F₁
+          var en = s.parentNode.classList, ini = en.contains("cambio") ? (s.className === "i" ? 1 : 2) : en.contains("sumar") && s.className === "i" ? 2 : 1;
+          s.value = v && v <= m ? v : Math.min(ini, m);
+        });
+        if (m > 1) q(".sumar .i").onchange();
+        ecos();
+      }
+    }
+    ver();
+    return ver;
+  }
+
   // ============================ CÁLCULO: DERIVADA POR DEFINICIÓN, PASO A PASO
   // Cada fila es una función y, optativo, el punto: sin punto se calcula la función
   // derivada f′(x); con punto, f′(a). Se escribe la definición, se calcula f(x + h), se
@@ -52189,6 +52608,39 @@
       },
     },
 
+    filasPaso: {
+      titulo: "Operaciones de filas paso a paso",
+      reserva: [700, 700], // crece con cada paso
+      dibujo: "desarrollo", femenino: false,
+      clave: "pizarra-generador-filasPaso",
+      defecto: { filas: [{ texto: "x + 2y − z = 2; 2x + 5y + z = 15; −x + y + 3z = 10", color: "#e64980" }], acciones: [],
+        notas: true, cierre: true, clasificar: true, verificar: false, alfabetico: true, tamTexto: "M", fuente: "normal" },
+      contenido: ["filas", "acciones"],
+      agregarFila: "+ Matriz",
+      maxFilas: function () { return 1; },
+      minFilas: function () { return 1; },
+      placeholder: "Ej: 1 2 3; 4 5 6  ·  1 2 | 5; 3 4 | 6  ·  x + y = 3; x − y = 1",
+      simbolos: [[";", "; ", "Otra fila u otra ecuación"], ["|", " | ", "La raya de la ampliada: 1 2 | 5; 3 4 | 6"], ["=", " = ", "Igual (en un sistema)"], ["−", "−", "Menos"], ["/", "/", "Fracción: 1/2"]],
+      ayuda: "Escribí una matriz (1 2 3; 4 5 6), una ampliada (1 2 | 5; 3 4 | 6) o un sistema (x + y = 3; x − y = 1), hasta 6 filas, y elegí vos cada operación: " +
+        "la pizarra hace las cuentas, pero no decide ningún paso. Se pueden intercambiar filas, multiplicar una por un número distinto de 0 y sumarle a una fila un múltiplo de otra. " +
+        "También se escriben, varias a la vez: F2 → F2 − 2F1; F3 → F3 + F1. Arriba se ve si ya está escalonada o qué le falta. En un sistema se puede volver a las ecuaciones " +
+        "en cualquier momento y escribir la solución, que se comprueba: x = 1; y = 2, (1; 2) o, con infinitas, x = 3 − 2t; y = t. Con (A | I), 2 1 | 1 0; 5 3 | 0 1, se llega a la inversa. " +
+        "Un paso válido no siempre acerca: si no sirve, quitalo. Tocá un paso de la lista para volver a él. Los ejemplos vienen con los pasos hechos: con «Empezar de nuevo» queda solo el ejercicio.",
+      erroresFila: function (t, op) { var R = desarrollarEM({ filas: [{ texto: t }], alfabetico: op.alfabetico }); return R.error ? [R.error] : []; },
+      posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 250 }; },
+      generar: generarFilasEM,
+      opciones: function (ui) {
+        ui.zona(zonaFilasEM);
+        ui.chk("Escribir la operación de cada paso", "notas");
+        ui.chk("Escribir cómo quedó la matriz (rango o inversa)", "cierre");
+        ui.chk("Clasificar el sistema con los rangos", "clasificar");
+        ui.chk("Verificar la solución en cada ecuación", "verificar");
+        ui.chk("Ordenar las incógnitas alfabéticamente", "alfabetico");
+        ui.seg("Texto", "tamTexto", Object.keys(TAMANOS).map(function (k) { return [k, k]; }));
+        ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
+      },
+    },
+
     cramer: {
       titulo: "Regla de Cramer",
       dibujo: "sistema",
@@ -52454,6 +52906,8 @@
         return enR(l.map(function (r) { return r.dim; })).concat(otros.filter(function (o, i) { return o && otros.indexOf(o) === i; }));
       };
     };
+    // la matriz (de un sistema, sin los términos independientes)
+    var ordenEM = function (op) { var I = desarrollarEM(op).ini; return I ? [I.M.length + "×" + I.n] : []; };
     // un sistema, según sus incógnitas
     var sistemas = function (op) { return enR(analizarSistemas(op).map(function (r) { return r.vars ? r.vars.length : 0; })); };
     var matrices = function (leer) {
@@ -52479,7 +52933,7 @@
       hallarVectores: function (op) { var l = vectores(analizarHallar)(op); return l.length ? l : ["ℝ²"]; },
       ecRectas: conDim(analizarRectas), posRectas: conDim(analizarPosRectas), ecPlano: conDim(analizarPlanos),
       combLineal: espacios(analizarCombLineal), depLineal: espacios(analizarDepLineal), subGenerado: espacios(analizarSubGenerado), baseDim: espacios(analizarBaseDim), subEspacios: espacios(analizarSubEspacios), espVectorial: espacios(function (op) { return analizarEspVectorial(op).filter(function (r) { return r.dim || r.que && r.que !== "tupla"; }); }),
-      sistemas: sistemas, cramer: sistemas,
+      filasPaso: ordenEM, sistemas: sistemas, cramer: sistemas,
       matrices: matrices(analizarMatrices), cofactores: matrices(analizarCofactores), determinantes: matrices(analizarDeterminantes),
       propDeterminantes: matrices(analizarPropDet), rango: matrices(analizarRango), invertibles: matrices(analizarParametro),
       igualdadMatrices: matrices(analizarIgualdad), ecMatriciales: matrices(analizarEcMat),
@@ -52497,7 +52951,7 @@
   }
 
   // álgebra lineal, polinomios, inecuaciones, sucesiones e inducción: los números también pueden llevar raíces
-  ("matrices ecMatriciales cofactores determinantes propDeterminantes rango invertibles igualdadMatrices sistemas cramer combLineal depLineal " +
+  ("matrices ecMatriciales cofactores determinantes propDeterminantes rango invertibles igualdadMatrices filasPaso sistemas cramer combLineal depLineal " +
     "subGenerado baseDim subEspacios apLineal nucleoImagen teoremaAL matrizAL verAL " +
     "valorAbsoluto inecuaciones2 racionales factorizacion divPolinomios sucesiones induccion").split(" ").forEach(function (k) {
     GEN[k].simbolos = (GEN[k].simbolos || []).concat([["√", "√", "Raíz cuadrada: √2, 2√3/3, (1 + √2)/2, √(3/2). También ∛2"]]);
@@ -52517,6 +52971,9 @@
       if (m[2]) r.en = +m[2];
       return r;
     });
+  }
+  function filasEM(t, pasos) {
+    return { filas: filasEj([t], ROSA), acciones: pasos.map(function (p) { return p === "sistema" ? { a: p } : /^S: /.test(p) ? { a: "solucion", d: p.slice(3) } : { a: "filas", d: p }; }) };
   }
   var EJEMPLOS = {
     recta: [
@@ -53525,6 +53982,23 @@
         ej("Infinitas soluciones", "Las matrices que conmutan con A", fi(["1 1; 0 1", "x y; z w"], "A · B = B · A")),
       ];
     })(),
+    filasPaso: [
+      ej("Sistema con solución única", "Hasta la forma reducida, y se lee la solución", filasEM("x + 2y − z = 2; 2x + 5y + z = 15; −x + y + 3z = 10",
+        ["F2 → F2 − 2F1; F3 → F3 + F1", "F3 → F3 − 3F2", "F3 → −1/7F3", "F2 → F2 − 3F3; F1 → F1 + F3", "F1 → F1 − 2F2", "sistema", "S: x = 1; y = 2; z = 3"])),
+      ej("Sustitución hacia atrás", "Solo hasta la escalonada: se vuelve al sistema y se despeja", filasEM("x − y − 2z = −1; 2x − 3y + 4z = 4; x + y + z = 6",
+        ["F2 → F2 − 2F1; F3 → F3 − F1", "F3 → F3 + 2F2", "F3 → 1/19F3", "sistema", "S: x = −1 + y + 2z; y = −6 + 8z; z = 1"])),
+      ej("Infinitas soluciones", "Una fila se anula: queda un parámetro", filasEM("x + y + z = 6; x − y + 3z = 4; 2x + 4z = 10",
+        ["F2 → F2 − F1; F3 → F3 − 2F1", "F3 → F3 − F2", "F2 → −1/2F2", "F1 → F1 − F2", "sistema", "S: x = 5 − 2t; y = 1 + t; z = t"])),
+      ej("Sistema sin solución", "Una fila queda 0 = k", filasEM("x + y − z = 1; 2x − y + z = 3; 3x = 5",
+        ["F2 → F2 − 2F1; F3 → F3 − 3F1", "F3 → F3 − F2", "S: sin solución"])),
+      ej("Matriz a su forma reducida", "De 3×4, empezando con un intercambio", filasEM("0 1 2 3; 1 2 1 4; 2 5 4 11",
+        ["F1 ↔ F2", "F3 → F3 − 2F1", "F3 → F3 − F2", "F1 → F1 − 2F2"])),
+      ej("Escalonar sin fracciones", "Combinando F₂ → 2F₂ − 3F₁", filasEM("2 1 3; 3 4 1; 5 2 2",
+        ["F2 → 2F2 − 3F1; F3 → 2F3 − 5F1", "F3 → 5F3 + F2"])),
+      ej("Inversa con (A | I)", "A la derecha queda A⁻¹", filasEM("2 1 | 1 0; 5 3 | 0 1",
+        ["F2 → F2 − 2F1", "F1 ↔ F2", "F2 → F2 − 2F1", "F2 → −F2", "F1 → F1 − F2"])),
+      ej("Para resolver desde cero", "Sin ningún paso hecho: 3 ecuaciones con 3 incógnitas", filasEM("2x + y − z = 1; x − y + 2z = 5; 3x + 2y + z = 10", [])),
+    ],
     sistemas: (function () {
       var fs = function (t) { return { filas: filasEj([t]) }; };
       return [
@@ -53835,7 +54309,7 @@
   Object.keys(EJEMPLOS).forEach(function (k) { GEN[k].ejemplos = EJEMPLOS[k]; });
 
   // orden de las pestanas del panel (la primera es la que se abre por defecto)
-  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "rectaH", "operaciones", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "explorar", "inecGeneral", "inecuaciones2", "racionales", "exponenciales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "sistemas", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "baseDim", "espVectorial", "propEspacios", "subEspacios", "apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias", "calcLimite", "limite", "derivadaDef", "reglasDer", "derivada", "valorMedio", "integrales", "areaCurvas", "riemann", "taylor", "ecDif", "ecDif2"];
+  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "rectaH", "operaciones", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "explorar", "inecGeneral", "inecuaciones2", "racionales", "exponenciales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "filasPaso", "sistemas", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "baseDim", "espVectorial", "propEspacios", "subEspacios", "apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias", "calcLimite", "limite", "derivadaDef", "reglasDer", "derivada", "valorMedio", "integrales", "areaCurvas", "riemann", "taylor", "ecDif", "ecDif2"];
   // nombre e icono (un simbolo) de cada generador en el menu desplegable
   // panel: titulo del panel cuando no es el nombre del item (los items solos
   // en su seccion no repiten el nombre de la seccion)
@@ -53881,6 +54355,7 @@
     invertibles: { nombre: "Matrices invertibles con parámetro", icono: "λ" },
     igualdadMatrices: { nombre: "Igualdad con incógnitas", panel: "Igualdad de matrices con incógnitas", icono: "xy" },
     ecMatriciales: { nombre: "Ecuaciones matriciales", icono: "AX" },
+    filasPaso: { nombre: "Operar filas paso a paso", icono: "F↔F" },
     sistemas: { nombre: "Gauss-Jordan", panel: "Sistemas de ecuaciones: Gauss-Jordan", icono: "{" },
     cramer: { nombre: "Regla de Cramer", panel: "Sistemas de ecuaciones: regla de Cramer", icono: "|Aₓ|" },
     vectores: { nombre: "Operaciones con vectores", icono: "u+v" },
@@ -53946,7 +54421,7 @@
     MENU_OTROS,
   ];
   var MENU_LINEAL = [
-    { grupo: "Matrices", seccion: true, items: ["matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales"] },
+    { grupo: "Matrices", seccion: true, items: ["matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "filasPaso", "invertibles", "igualdadMatrices", "ecMatriciales"] },
     { grupo: "Sistemas de ecuaciones", seccion: true, items: ["sistemas", "cramer"] },
     { grupo: "Vectores", seccion: true, items: ["vectores", "moduloVectores", "hallarVectores", "graficoVectores"] },
     { grupo: "Rectas y planos", seccion: true, items: ["ecRectas", "posRectas", "ecPlano"] },
@@ -54877,6 +55352,14 @@
     ".pz-gen .explorar .transformar .b{text-align:left}",
     ".pz-gen .explorar select{width:74px;border:1px solid #c9c8d1;border-radius:6px;background:transparent;color:inherit;font:inherit;font-size:12px}",
     ".pz-gen.oscuro .explorar select option{background:#232329}",
+    // «Operaciones de filas paso a paso»
+    ".pz-gen .filasM .actual{overflow-x:auto}.pz-gen .filasM table{border-collapse:collapse;margin:0 auto}",
+    ".pz-gen .filasM .estado.falta:not(.mal){color:inherit}",
+    ".pz-gen .filasM td{padding:1px 8px;text-align:right;white-space:nowrap}.pz-gen .filasM td.raya{border-left:1px solid currentColor}",
+    ".pz-gen .filasM th{font-weight:400;opacity:.6;padding-right:8px}",
+    ".pz-gen .filasM .opf{display:flex;gap:5px;align-items:center;margin-top:6px}.pz-gen .filasM .opf .b{margin-left:auto;flex:none}",
+    ".pz-gen .filasM .opf select{width:auto;padding:3px 2px}.pz-gen .filasM .opf input{min-width:0;padding:4px 6px;border:1px solid #c9c8d1;border-radius:6px;background:transparent;color:inherit;font:inherit}",
+    ".pz-gen .filasM .opf .k{width:48px}.pz-gen .filasM .opf .d{flex:1}.pz-gen .filasM .botones{margin-top:6px}",
   ].join("");
 
   // Selector de color con la misma paleta que la herramienta (Excalidraw):
