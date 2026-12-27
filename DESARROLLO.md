@@ -547,15 +547,24 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   renglones de los límites, `Lm`): el nodo `{ k: "I", a, v, plan }` es una integral pendiente y `{ k: "U", … }`, algo
   escrito en la variable nueva de una sustitución. Primero `planNt` busca el camino completo más corto (con memoria y
   hasta `PASOS_NT` pasos) entre `tablaNt`, `potenciaNt`, `repartirNt` (suma y constante), `trigoNt` (identidades),
-  `sustituirNt`, `partesNt` y `racionalNt` (división, fracciones simples, completar el cuadrado); después `cadenaNt` lo
+  `sustituirNt`, `partesNt`, `racionalNt` (división, fracciones simples, completar el cuadrado) y `trigSustNt`; después `cadenaNt` lo
   escribe renglón por renglón, cada nota con el color de lo que aplica. Si por partes vuelve la integral del principio,
   `ciclicaNt` la despeja como una ecuación. La variable de la sustitución es t (luego w y z): u y v quedan para partes.
-  Con «Desde» y «Hasta», `barrowNt` aplica la regla de Barrow a la primitiva; antes, `continuaNt` descarta las que son
-  impropias. El resultado se controla derivándolo numéricamente (y la definida, con Simpson): si no coincide o no hay
-  plan, la fila da error. No resuelve impropias, valor absoluto ni sustituciones trigonométricas (√(1 − x²)). La ∫ es el
+  En la sustitución trigonométrica la variable es θ (y adentro, w): el nodo `U` lleva `trig` (sen, cos, tg y θ en x) y
+  `volverTrigNt` deshace antes los ángulos dobles.
+  Con «Desde» y «Hasta», `definidaNt` busca con `singularesNt` dónde la función no está acotada: si no hay ninguno,
+  `barrowNt` aplica la regla de Barrow a la primitiva; si los hay, o un límite es ±∞, separa la integral para que cada
+  parte tenga un solo extremo impropio y `limiteNt` la resuelve con el motor de límites (`desarrollarLm`); si ese motor
+  no puede, `limiteNumNt` reconoce el límite de cada término. El valor absoluto (`raizAbsNt` pasa antes √(x²) a |x|) y
+  las funciones por tramos van por `piezasNt`, que corta donde cambia la fórmula: `defTramosNt` suma las partes e
+  `indefTramosNt` arma una primitiva por tramos con las constantes que la hacen continua. `exactoNt` escribe un número en
+  forma exacta. Sin primitiva, `aproximaNt` usa Simpson (o la integral de Gauss, si corresponde); `sinElementalNt` solo
+  dice «está demostrado» en los casos conocidos. El resultado se controla derivándolo numéricamente (y la definida, con
+  Simpson): si no coincide o no hay plan, la fila da error. La ∫ es el
   ítem `{ integral: true, alto, desde, hasta }` (`medidasIntF`); `entera` en un ítem tachado hace que una sola raya
   atraviese la ∫, los exponentes y las fracciones. En los enunciados, un párrafo con `its` se dibuja con esos ítems en
-  lugar de su `texto`. `aleatorioIntegrales` arma la práctica según `tecnica`, `tipoIntegral` y `cantidad`.
+  lugar de su `texto`. `aleatorioIntegrales` arma la práctica según `tecnica`, `tipoIntegral` y `cantidad`
+  («Todas» no incluye la sustitución trigonométrica ni el valor absoluto, para no cambiar los ejercicios de cada semilla).
   **Cálculo → Sumas de Riemann** (`riemann`, `generarRiemann`): una función y el intervalo [a; b] (con π, se escribe
   π: `textoPiR`). [a; b] se divide en n subintervalos de ancho Δx = (b − a)/n (escrito como fracción si no es un
   decimal corto) y sobre cada uno va un rectángulo de altura f(cᵢ), con cᵢ en el extremo izquierdo, el punto medio o
@@ -1018,7 +1027,7 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   ejercicios de los demás;
   `VERSION_PRACTICA` es la de todos. Un generador puede sumar opciones a la práctica con
   `opcionesPractica` ([[clave, título, valores]]; en Reglas de derivación, la regla y la cantidad de
-  funciones; en Cálculo de integrales, la técnica, si son definidas y la cantidad): se eligen debajo de la dificultad, `aleatorio` las recibe en su tercer argumento, son parte
+  funciones; en Cálculo de integrales, la técnica, el tipo (indefinidas, definidas o impropias) y la cantidad): se eligen debajo de la dificultad, `aleatorio` las recibe en su tercer argumento, son parte
   de la semilla y se escriben en el enunciado. Cada generador tiene su `aleatorio(azar, dificultad)`
   (`aleatorioRecta`, `aleatorioBoole`...), que devuelve las filas y, si hace
   falta, opciones que fija el ejercicio (el universo en Conjuntos, las variables

@@ -1122,15 +1122,21 @@ CALCULO DE INTEGRALES
 - Cada fila es la funcion que se integra (el ∫ y el dx son optativos). Con
   "Desde" y "Hasta" vacios se calcula la integral indefinida; con dos
   numeros (0, 1/2, π, e), la definida, con la regla de Barrow.
-- Tecnicas: tabla, sustitucion, por partes, fracciones simples e
-  identidades trigonometricas. Se elige sola la del desarrollo mas corto, y
+- Tecnicas: tabla, sustitucion, por partes, fracciones simples,
+  identidades y sustitucion trigonometricas (√(4 − x²)). Se elige sola la del desarrollo mas corto, y
   cada renglon lleva al costado lo que se hace.
-- Cada resultado se controla derivandolo. Si no se pudo resolver, la fila
+- Valor absoluto (|x − 1|) y funciones por tramos (x² si x < 1; 2x − 1 si
+  x ≥ 1): se separa la integral donde cambia la funcion.
+- Impropias: con ∞ o −∞ en "Desde" o "Hasta", o si la funcion no esta
+  acotada (1/√x desde 0). Se resuelven con limites y se dice si convergen
+  o divergen.
+- Las que no tienen primitiva elemental, como e^(x²), se aproximan con la
+  regla de Simpson si son definidas; sin limites, la fila lo avisa.
+- Cada resultado se controla con numeros. Si no se pudo resolver, la fila
   lo dice.
-- No resuelve integrales impropias, con valor absoluto, ni las que piden
-  una sustitucion trigonometrica, como √(1 − x²).
 - "Practicar" inventa ejercicios de tres dificultades: se elige la tecnica
-  (o todas), si son indefinidas o definidas y cuantas (1, 2, 4, 6 u 8).
+  (o todas), si son indefinidas, definidas o impropias, y cuantas (1, 2,
+  4, 6 u 8).
 
 RAICES N-ESIMAS DE UN NUMERO COMPLEJO (prototipo)
 - En el menu del boton, en "Numeros complejos", elegi "Raices n-esimas".
