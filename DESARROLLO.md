@@ -151,7 +151,7 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   (Unidad 7)» (Formas y operaciones, Raíces n-ésimas). Al elegir uno se abre el panel
   con ese generador. Arriba del menú, un botón muestra la materia («Matemática discreta») y
   pasa a la siguiente («Álgebra lineal», «Cálculo» y vuelta a empezar); cada materia tiene sus secciones (en
-  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Vectores» → Operaciones con vectores, Módulo, versor y ángulos, Hallar un vector o una componente, y Puntos y vectores (gráfico); «Rectas y planos» → Ecuaciones de una recta, Posición relativa de dos rectas y Ecuación del plano; «Espacios vectoriales» → ¿Es un espacio vectorial?, Propiedades, Subespacios vectoriales, Combinación lineal, Dependencia lineal, Subespacio generado y Base y dimensión; «Aplicaciones lineales» → ¿Es una aplicación lineal?, Núcleo, imagen y clasificación, Hallar f a partir de imágenes, Matriz asociada, Transformaciones (gráfico) y Dibujar y transformar; «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud; en Cálculo, «Límites» → Cálculo de límites paso a paso y Definición de límite (ε–δ), «Derivadas» → Definición de derivada (h → 0) y Teorema del valor medio, «Integrales» → Cálculo de integrales paso a paso, Área entre curvas y Sumas de Riemann, «Series» → Serie de Taylor y «Ecuaciones diferenciales» → EDO de primer orden) y «Otros» está en
+  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Vectores» → Operaciones con vectores, Módulo, versor y ángulos, Hallar un vector o una componente, y Puntos y vectores (gráfico); «Rectas y planos» → Ecuaciones de una recta, Posición relativa de dos rectas y Ecuación del plano; «Espacios vectoriales» → ¿Es un espacio vectorial?, Propiedades, Subespacios vectoriales, Combinación lineal, Dependencia lineal, Subespacio generado y Base y dimensión; «Aplicaciones lineales» → ¿Es una aplicación lineal?, Núcleo, imagen y clasificación, Hallar f a partir de imágenes, Matriz asociada, Transformaciones (gráfico) y Dibujar y transformar; «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud; en Cálculo, «Límites» → Cálculo de límites paso a paso y Definición de límite (ε–δ), «Derivadas» → Definición de derivada (h → 0) y Teorema del valor medio, «Integrales» → Cálculo de integrales paso a paso, Área entre curvas y Sumas de Riemann, «Series» → Serie de Taylor y «Ecuaciones diferenciales» → EDO de primer orden y EDO de segundo orden) y «Otros» está en
   todas. La materia elegida se recuerda (`localStorage`, `pizarra-materia`).
   **Raíces en los datos** (todos los de álgebra lineal con números: matrices, sistemas, espacios vectoriales y
   aplicaciones lineales): √2, 2√3/3, (1 + √2)/2, √(3/2), ∛2, ∜2. No hay opción: si los datos no tienen raíces, todo
@@ -585,7 +585,8 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   4000 subintervalos: `integralR`, escrita exacta si es un decimal corto o una fracción chica) y, opcional, una tabla
   con n = 1, 2, 5, … 1000. f tiene que estar definida en todo [a; b]. n (1 a 200) se cambia con el deslizador o con
   **«▶ Aumentar n»** (`ui.animar` con `entero`, que ahora también sube): n crece de forma geométrica hasta 200 en
-  un  **Cálculo → EDO de primer orden** (`ecDif`, `generarEd`; las funciones terminan en `Ed`): cada fila es y′ = f(x; y) o
+  unos 6 s y toda la animación es un solo Ctrl+Z.
+  **Cálculo → EDO de primer orden** (`ecDif`, `generarEd`; las funciones terminan en `Ed`): cada fila es y′ = f(x; y) o
   M dx + N dy = 0, con una condición inicial optativa (`cond`, «y(0) = 2»). `leerEd` la lee; `resolverEd` prueba los
   métodos de `METODOS_ED` (`sep`, `lin`, `hom`, `ber`, `exa`; el orden es ese, y en M dx + N dy = 0, si ya es exacta, va
   justo después de separables) y devuelve el desarrollo del primero que llega, o solo el pedido en `op.metodo`. Homogénea y Bernoulli
@@ -597,7 +598,18 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   (con condición inicial, también y(x₀) = y₀): si no coincide, no se dibuja y la fila lo avisa. En las implícitas, el
   recuadro encierra toda la igualdad. `aleatorioEd` arma las ecuaciones de la práctica desde su solución o su tipo, y
   solo da las que `resolverEd` resuelve.
-os 6 s y toda la animación es un solo Ctrl+Z.
+  **Cálculo → EDO de segundo orden** (`ecDif2`, `generarE2`; las funciones terminan en `E2` y usan las `…Ed`): cada fila es
+  una ecuación con y″ y, optativas, dos condiciones (`cond`, «y(0) = 1, y′(0) = 2» o en dos puntos). `leerE2` la lee y,
+  si es lineal, separa a(x), b(x), c(x) y g(x); `claseE2` dice si es de coeficientes constantes o de Cauchy-Euler
+  (también si está multiplicada por algo). `homogeneaE2` propone e^(rx) o x^r, resuelve la característica
+  (`raicesE2`, con `metodoFormula`) y devuelve y₁, y₂ y el wronskiano. Para la solución particular, `terminosE2` escribe g como suma de
+  c · xᵖ · e^(αx) · cos o sen(βx): si se puede, `indeterminadosE2` (una propuesta por cada par α, β, multiplicada por xˢ si
+  ya es solución de la homogénea; los coeficientes son formas lineales `{ A: 2, B: −1 }`); si no, `variacionE2`, con las
+  integrales de `integralEd`. `sistemaE2` resuelve los sistemas de A, B… y de C₁ y C₂, de a una incógnita o de a dos por
+  Cramer. Las que no tienen y van por `reducirE2`: w = y′, `resolverEd` con la ecuación ya leída (`fila.leida`) y otra
+  integral; y″ = f(x) se integra dos veces. `op.metodo` puede pedir uno. `controlE2` deriva numéricamente la
+  solución, la reemplaza en la ecuación con varios valores de C₁ y C₂ y comprueba las condiciones: si no cumple, no se
+  dibuja y la fila lo avisa. No se resuelven las no lineales donde aparece y (y · y″ = (y′)²).
   **Cálculo → Serie de Taylor** (`taylor`, `generarTaylor`; las funciones terminan en `Ty`): f y, en naranja, su
   polinomio de Taylor en x₀. `op.n` (1 a `N_MAX_TY` = 15) cuenta los términos distintos de cero, no el grado, para que
   cada paso del deslizador agregue algo; si f es un polinomio y no quedan más, se dice que Pₙ = f. Los coeficientes no
@@ -1062,7 +1074,7 @@ os 6 s y toda la animación es un solo Ctrl+Z.
   ejercicios de los demás;
   `VERSION_PRACTICA` es la de todos. Un generador puede sumar opciones a la práctica con
   `opcionesPractica` ([[clave, título, valores]]; en Reglas de derivación, la regla y la cantidad de
-  funciones; en Cálculo de integrales, la técnica, el tipo (indefinidas, definidas o impropias) y la cantidad; en Área entre curvas, el tipo de región; en EDO de primer orden, el tipo, si se pide la solución general o con condición inicial, y la cantidad): se eligen debajo de la dificultad, `aleatorio` las recibe en su tercer argumento, son parte
+  funciones; en Cálculo de integrales, la técnica, el tipo (indefinidas, definidas o impropias) y la cantidad; en Área entre curvas, el tipo de región; en EDO de primer orden, el tipo, si se pide la solución general o con condición inicial, y la cantidad; en EDO de segundo orden, lo mismo, con sus tipos): se eligen debajo de la dificultad, `aleatorio` las recibe en su tercer argumento, son parte
   de la semilla y se escriben en el enunciado. Cada generador tiene su `aleatorio(azar, dificultad)`
   (`aleatorioRecta`, `aleatorioBoole`...), que devuelve las filas y, si hace
   falta, opciones que fija el ejercicio (el universo en Conjuntos, las variables

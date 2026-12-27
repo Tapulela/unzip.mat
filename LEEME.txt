@@ -1190,6 +1190,25 @@ ECUACIONES DIFERENCIALES DE PRIMER ORDEN
 - "Practicar" inventa ecuaciones: se elige el tipo (o todos mezclados), si se
   pide la solucion general o con condicion inicial, y cuantas (1, 2, 4 o 6).
 
+ECUACIONES DIFERENCIALES DE SEGUNDO ORDEN
+- En el menu del boton, con la materia "Calculo", en "Ecuaciones
+  diferenciales", elegi "EDO de segundo orden".
+- Cada fila es una ecuacion: y'' - 3y' + 2y = e^x, x²·y'' + x·y' - y = 0 o
+  d²x/dt² + 4x = 0. La derivada segunda se escribe y'' (o y″).
+- "Condiciones" es optativa: van dos, separadas por una coma, y(0) = 1,
+  y'(0) = 0 (o en dos puntos: y(0) = 0, y(1) = 2). Vacia, la solucion
+  general, con C₁ y C₂.
+- Con coeficientes constantes se usa la ecuacion caracteristica (raices
+  reales distintas, doble o complejas). Si no es homogenea, la solucion
+  particular sale por coeficientes indeterminados o por variacion de
+  parametros: "Automatico" elige, y en "Metodo" se puede pedir uno.
+- Tambien se resuelven las de Cauchy-Euler (x²y'', xy' e y con numeros) y
+  las que no tienen y (con w = y' quedan de primer orden).
+- Si la ecuacion no es de estos tipos, o alguna integral no tiene primitiva
+  elemental, el panel lo avisa.
+- "Practicar" inventa ecuaciones: se elige el tipo (o todos mezclados), si se
+  pide la solucion general o con condiciones, y cuantas (1, 2, 4 o 6).
+
 RAICES N-ESIMAS DE UN NUMERO COMPLEJO (prototipo)
 - En el menu del boton, en "Numeros complejos", elegi "Raices n-esimas".
 - Cada fila es un numero complejo en cualquier forma (8i, 1 + i, (3; 4),

@@ -75,7 +75,7 @@ Para empezar un ejercicio propio, escribilo en el panel y tocá «Insertar en el
 | Derivadas | Derivada por definición paso a paso, en un punto o la función derivada; reglas de derivación paso a paso (tabla, producto, cociente, cadena), con práctica por regla; definición como límite de la secante (gráfico), teorema del valor medio |
 | Integrales | Cálculo de integrales paso a paso, Área entre curvas, Sumas de Riemann |
 | Series | Serie de Taylor: el polinomio se acerca a la función al agregar términos (gráfico) |
-| Ecuaciones diferenciales | Ecuaciones de primer orden paso a paso: variables separables, lineales, homogéneas, exactas y de Bernoulli; solución general o con condición inicial, con práctica por tipo |
+| Ecuaciones diferenciales | Ecuaciones de primer orden paso a paso: variables separables, lineales, homogéneas, exactas y de Bernoulli; solución general o con condición inicial, con práctica por tipo. Ecuaciones de segundo orden: homogéneas con coeficientes constantes, coeficientes indeterminados, variación de parámetros, Cauchy-Euler y reducción de orden; solución general o con condiciones, con práctica por tipo |
 
 ## Cómo se hace
 
