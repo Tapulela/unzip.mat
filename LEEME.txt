@@ -1172,6 +1172,24 @@ SERIE DE TAYLOR
   derivadas en x₀ y el error.
 - Si f no tiene todas sus derivadas en x₀ (|x| en 0), el panel lo avisa.
 
+ECUACIONES DIFERENCIALES DE PRIMER ORDEN
+- En el menu del boton, con la materia "Calculo", en "Ecuaciones
+  diferenciales", elegi "EDO de primer orden".
+- Cada fila es una ecuacion: y' = x·y, dy/dx = x/y, x·y' + 2y = x³ o
+  (2x·y + 3) dx + (x² − 1) dy = 0. La variable puede ser x o t, y la
+  funcion, otra letra (P' = 2P).
+- "Condicion inicial" es optativa: con y(0) = 2 se calcula la constante y se
+  da la solucion particular; vacia, la solucion general.
+- "Metodo": "Automatico" elige el mas simple. Tambien se puede pedir uno:
+  separables, lineal (factor integrante), homogenea (u = y/x), exacta (con
+  factor integrante, si hace falta) o Bernoulli.
+- Se despeja y cuando se puede; si no, la solucion queda implicita. Tambien
+  se escriben las soluciones que se pierden al dividir (y = 0).
+- Si la ecuacion no es de estos tipos, o alguna integral no tiene primitiva
+  elemental, el panel lo avisa.
+- "Practicar" inventa ecuaciones: se elige el tipo (o todos mezclados), si se
+  pide la solucion general o con condicion inicial, y cuantas (1, 2, 4 o 6).
+
 RAICES N-ESIMAS DE UN NUMERO COMPLEJO (prototipo)
 - En el menu del boton, en "Numeros complejos", elegi "Raices n-esimas".
 - Cada fila es un numero complejo en cualquier forma (8i, 1 + i, (3; 4),
