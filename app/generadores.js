@@ -7530,8 +7530,8 @@
   }
   function notaItsF(its) {
     its = itF(its);
-    var t = its.map(function (it) { return it.frac ? planoItsDistF(it.frac[0]) + "/" + planoItsDistF(it.frac[1]) : it.raiz ? "√(" + planoItsDistF(it.raiz) + ")" : it.sup ? "^(" + planoItsDistF(it.sup) + ")" : it.t; }).join("");
-    return its.some(function (it) { return it.frac || it.raiz || it.sup; }) ? { its: its, t: t } : t;
+    var t = its.map(function (it) { return it.frac ? planoItsDistF(it.frac[0]) + "/" + planoItsDistF(it.frac[1]) : it.raiz ? "√(" + planoItsDistF(it.raiz) + ")" : it.sup ? "^(" + planoItsDistF(it.sup) + ")" : it.integral ? "∫" : it.t; }).join("");
+    return its.some(function (it) { return it.frac || it.raiz || it.sup || it.integral; }) ? { its: its, t: t } : t;
   }
   function anchoNotaF(t, tamN, fuente) { return t.its ? medirItsF(t.its, tamN, fuente).w : medir(t.t, tamN, fuente); }
   function altoNotaF(t, tamN, fuente) {
@@ -7787,6 +7787,15 @@
     var hay = (its || []).some(function (q) { return typeof q === "string" ? q.indexOf("√") >= 0 : q && typeof q.t === "string" && q.t.indexOf("√") >= 0; });
     return hay ? Math.round(tam * 0.25) : 0;
   }
+  // ∫ dibujada ({ integral: true, alto, desde, hasta }), con los límites a la derecha
+  function medidasIntF(it, tam, fuente) {
+    var ts = tamSupF(tam), h = tam * (it.alto || 1.7), w = tam * 0.55, sin = { w: 0, ar: 0, ab: 0 };
+    var mA = it.hasta ? medirItsF(it.hasta, ts, fuente) : sin, mB = it.desde ? medirItsF(it.desde, ts, fuente) : sin;
+    var xA = w + tam * 0.12, xB = w * 0.5 + tam * 0.12, yA = -h / 2 + mA.ab * 0.5, yB = h / 2 - mB.ar * 0.5;
+    return { ts: ts, h: h, trazo: w, xA: xA, xB: xB, yA: yA, yB: yB, pad: tam * 0.08,
+      w: tam * 0.08 + Math.max(w, it.hasta ? xA + mA.w : 0, it.desde ? xB + mB.w : 0) + tam * 0.18,
+      ar: Math.max(h / 2, it.hasta ? mA.ar - yA : 0), ab: Math.max(h / 2, it.desde ? yB + mB.ab : 0) };
+  }
   function medidasLimF(it, tam, fuente) {
     var ts = tamSupF(tam), lh = tam * fuente.lh, mB = medirItsF(it.lim, ts, fuente), wL = medir("lím", tam, fuente), sube = tam * 0.2;
     return { ts: ts, mB: mB, wL: wL, sube: sube, w: Math.max(wL, mB.w), ab: lh / 2 - sube + mB.ar + mB.ab };
@@ -7808,6 +7817,7 @@
     }
     // «lím» con a qué tiende la variable debajo ({ lim: items })
     if (it.lim) { var mL = medidasLimF(it, tam, fuente); return { w: mL.w, ar: lh / 2, ab: mL.ab }; }
+    if (it.integral) { var mI = medidasIntF(it, tam, fuente); return { w: mI.w, ar: mI.ar, ab: mI.ab }; }
     if (it.marca) return { w: tam * 1.6, ar: lh / 2, ab: lh / 2 };
     if (it.flecha) return { w: tam * it.flecha, ar: lh / 2, ab: lh / 2 };
     // espacio en blanco de ancho exacto (px), para alinear sin contar espacios
@@ -7837,8 +7847,9 @@
     if (it.supsub) {
       // indices apilados a la derecha de una letra (V con n arriba y k abajo)
       var ts = tamSupF(tam), s0 = medirItsF(it.supsub[0], ts, fuente), s1 = medirItsF(it.supsub[1], ts, fuente);
-      return { w: Math.max(s0.w, s1.w) + tam * 0.1, ar: Math.max(lh / 2, supSubeF(tam) + s0.ar),
-        ab: Math.max(lh / 2, bajaSubF(tam) + s1.ab) };
+      var mas = tam * (it.alto || 0); // (alto: más separados, al lado de un corchete alto)
+      return { w: Math.max(s0.w, s1.w) + tam * 0.1, ar: Math.max(lh / 2, supSubeF(tam) + mas + s0.ar),
+        ab: Math.max(lh / 2, bajaSubF(tam) + mas + s1.ab) };
     }
     if (it.binom) {
       // numero combinatorio: n sobre k entre parentesis
@@ -7927,7 +7938,11 @@
       var tachaTexto = typeof it.t === "string" && it.tachar && it.t.trim() && !it.tabla && !it.marca && !it.sistema &&
         !it.frac && !it.raiz && !it.paren && !it.sub && !it.sup && !it.supsub && !it.binom;
       // un exponente con `tachar` (A⁻¹ · A) queda bajo la misma raya
-      if (it.sup && it.tachar && raya && raya.color === it.tachar) raya.x1 = x + m.w;
+      // («entera»: lo tachado sigue de largo por la ∫, los exponentes y las fracciones)
+      if (it.entera && it.tachar && !tachaTexto) {
+        if (raya && raya.color === it.tachar) raya.x1 = x + m.w;
+        else { cerrarRaya(); raya = { x0: x, x1: x + m.w, color: it.tachar }; }
+      } else if (it.sup && it.tachar && raya && raya.color === it.tachar) raya.x1 = x + m.w;
       else if (!tachaTexto || (raya && raya.color !== it.tachar)) cerrarRaya();
       if (it.tabla) {
         var mt = medidasTablaF(it, tam, fuente), y0 = mid - mt.alto / 2;
@@ -8013,6 +8028,13 @@
         var mL = medidasLimF(it, tam, fuente);
         agregar(texto(x + (m.w - mL.wL) / 2, mid - lh / 2, "lím", tam, fuente, c, "left"));
         dibujarItsF(it.lim, x + (m.w - mL.mB.w) / 2, mid + lh / 2 - mL.sube + mL.mB.ar, c, mL.ts, fuente, agregar);
+      } else if (it.integral) {
+        var In = medidasIntF(it, tam, fuente), xI = x + In.pad, hI = In.h, wI = In.trazo, gI = tam * 0.16;
+        agregar(trazo([[xI + wI, mid - hI / 2 + gI], [xI + wI * 0.86, mid - hI / 2 + gI * 0.15], [xI + wI * 0.66, mid - hI / 2 + gI * 0.5], [xI + wI * 0.55, mid - hI * 0.25],
+          [xI + wI * 0.45, mid + hI * 0.25], [xI + wI * 0.34, mid + hI / 2 - gI * 0.5], [xI + wI * 0.14, mid + hI / 2 - gI * 0.15], [xI, mid + hI / 2 - gI]],
+          { strokeColor: c, strokeWidth: 1.6, roundness: { type: 2 } }));
+        if (it.hasta) dibujarItsF(it.hasta, xI + In.xA, mid + In.yA, c, In.ts, fuente, agregar);
+        if (it.desde) dibujarItsF(it.desde, xI + In.xB, mid + In.yB, c, In.ts, fuente, agregar);
       } else if (it.esp !== undefined) {
         // espacio: no se dibuja nada
       } else if (it.flecha) {
@@ -8071,8 +8093,9 @@
       } else if (it.sup) {
         dibujarItsF(it.sup, x + tam * 0.04, mid - supSubeF(tam), c, tamSupF(tam), fuente, agregar);
       } else if (it.supsub) {
-        dibujarItsF(it.supsub[0], x + tam * 0.04, mid - supSubeF(tam), c, tamSupF(tam), fuente, agregar);
-        dibujarItsF(it.supsub[1], x + tam * 0.04, mid + bajaSubF(tam), c, tamSupF(tam), fuente, agregar);
+        var masS = tam * (it.alto || 0);
+        dibujarItsF(it.supsub[0], x + tam * 0.04, mid - supSubeF(tam) - masS, c, tamSupF(tam), fuente, agregar);
+        dibujarItsF(it.supsub[1], x + tam * 0.04, mid + bajaSubF(tam) + masS, c, tamSupF(tam), fuente, agregar);
       } else if (it.binom) {
         var pwb = anchoParenF(tam), wb = m.w - 2 * pwb;
         trazoParenF("(", x, mid - m.ar, mid + m.ab, pwb, c, agregar);
@@ -8162,8 +8185,8 @@
     var cs = [];
     lst.forEach(function (it, i) {
       if (typeof it.t === "string" && !it.tachar) for (var k = 0; k < it.t.length; k++) cs.push({ c: it.t[k], it: i, off: k });
-      // «lím» no es un factor ni parte de un término: corta como un «=»
-      else if (!it.marca) cs.push({ c: it.sup ? "²" : it.lim ? "=" : "□", it: i, off: 0, opaco: true });
+      // «lím» y «∫» no son un factor ni parte de un término: cortan como un «=»
+      else if (!it.marca) cs.push({ c: it.sup ? "²" : it.lim || it.integral ? "=" : "□", it: i, off: 0, opaco: true });
     });
     return cs;
   }
@@ -8175,6 +8198,7 @@
       if (it.sup) return "^[" + planoItsDistF(it.sup) + "]";
       if (it.raiz) return "√[" + planoItsDistF(it.raiz) + "]";
       if (opGrandeF(it)) return opGrandeF(it);
+      if (it.integral) return "∫";
       return "";
     }).join("");
   }
@@ -21782,6 +21806,14 @@
       return pedirEn(L.length > 1 ? "calcular la derivada de las siguientes funciones" : "calcular la derivada de", L);
     },
 
+    integrales: function (op) {
+      var L = (op.filas || []).filter(function (f) { return String(f.texto || "").trim() && !leerIntegralNt(f).error; });
+      var r = pedirEn(L.length > 1 ? "calcular las siguientes integrales" : "calcular la integral", L.map(textoIntegralNt));
+      if (L.length === 1) r = ["Calcular la integral:", { letra: "", texto: textoIntegralNt(L[0]) + "." }];
+      // la ∫ dibujada, con sus límites
+      return r.map(function (p, i) { return i ? Object.assign(p, { its: enunciadoIntNt(L[i - 1]).concat([TF(p.texto.slice(-1))]) }) : p; });
+    },
+
     divPolinomios: function (op) {
       var L = filasValidas(op, leerDivPoli).map(function (f) {
         var E = leerDivPoli(f.texto);
@@ -22123,7 +22155,8 @@
     parrafos.forEach(function (p) {
       var sangria = 0, str = p, conLetra = typeof p !== "string";
       if (conLetra) { sangria = tam + medir(p.letra, tam, fuente); str = p.texto; }
-      var I = str.indexOf("/") >= 0 ? itemsEn(str) : null;
+      // («its»: el renglón ya armado, para lo que no se puede escribir como texto)
+      var I = conLetra && p.its ? { its: p.its, frac: true } : str.indexOf("/") >= 0 ? itemsEn(str) : null;
       if (I && I.frac) {
         renglonesItsEn(I.its, ancho - sangria, tam, fuente).forEach(function (l, i) {
           var m = medirItsF(l, tam, fuente), aire = m.ar + m.ab > lh * 1.1 ? tam * 0.25 : 0, mid = y + aire + m.ar;
@@ -39607,6 +39640,11 @@
         if (v === 0) return nLm(0);
         if (Math.abs(Math.abs(v) - 1) < 1e-14) return porLm([nLm(fr(v > 0 ? 1 : -1, 4)), { k: "c", c: "π" }]);
       }
+      if (f === "arcsen") {
+        if (v === 0) return nLm(0);
+        r = [[1, 2], [0.5, 6], [Math.SQRT1_2, 4], [Math.sqrt(3) / 2, 3]].filter(function (q) { return Math.abs(Math.abs(v) - q[0]) < 1e-14; })[0];
+        if (r) return porLm([nLm(fr(v > 0 ? 1 : -1, r[1])), { k: "c", c: "π" }]);
+      }
     }
     var n = { k: "f", f: f, a: a };
     if (base) n.base = base;
@@ -39726,7 +39764,7 @@
       case "f":
         var a = numLm(n.a, x);
         return n.f === "sen" ? Math.sin(a) : n.f === "cos" ? Math.cos(a) : n.f === "tg" ? Math.tan(a) : n.f === "ln" ? Math.log(a)
-          : n.f === "log" ? Math.log(a) / Math.log(n.base || 10) : n.f === "arctg" ? Math.atan(a) : Math.abs(a);
+          : n.f === "log" ? Math.log(a) / Math.log(n.base || 10) : n.f === "arctg" ? Math.atan(a) : n.f === "arcsen" ? Math.asin(a) : Math.abs(a);
     }
     return NaN;
   }
@@ -40058,6 +40096,7 @@
   // ---- escritura: árbol -> items de dibujarBloqueF
   // W: { v: la variable, val: por lo que se la reemplaza (o nada), cv: color de ese valor }
   function negativoLm(n, W) {
+    if (n.k === "U") return negativoLm(n.a, W); // (integrales: lo escrito en la variable nueva)
     if (n.k === "n") return n.v.n < 0;
     if (n.k === "*") return n.l[0].k === "n" && n.l[0].v.n < 0;
     return n.k === "/" && negativoLm(n.a, W);
@@ -40065,7 +40104,7 @@
   function opuestoLm(n) { // sin el signo (n es negativo)
     var r = Object.assign({}, n);
     if (n.k === "n") r.v = frNeg(n.v);
-    else if (n.k === "/") r.a = opuestoLm(n.a);
+    else if (n.k === "/" || n.k === "U") r.a = opuestoLm(n.a);
     else {
       var c = Object.assign({}, n.l[0], { v: frNeg(n.l[0].v) });
       r.l = (frUno(c.v) ? [] : [c]).concat(n.l.slice(1));
@@ -40097,6 +40136,8 @@
     switch (n.k) {
       case "raw": return n.its;
       case "raw0": return parLm(itsLm(n.a, W)); // entre paréntesis, pero sigue siendo n.a
+      case "I": return itsIntNt(n, W); // una integral que falta hacer
+      case "U": return itsLm(n.a, Object.assign({}, W, { v: n.v }));
       case "d": return parLm(itsLm(n.a, W)).concat([TF("′")]); // una derivada que falta hacer
       case "n": return itF(itsRac(n.v)).map(function (it) { return Object.assign({}, it); });
       case "c": return [TF(n.c)];
@@ -40121,14 +40162,14 @@
         n.l.forEach(function (t, i) {
           var c = t.col || t.tach ? t : null;
           if (!i && esNLm(t, -1) && !t.tach) { r.push(TF("−", t.col)); return; }
-          var its = itsLm(t, W), par = t.k === "+" || i && negativoLm(t) || t.k === "x" && W.val && (negativoLm(W.val) && r.length || W.val.k === "+") || t.k === "n" && t.v.x && frEsSuma(t.v);
+          var its = itsLm(t, W), par = t.k === "+" || t.k === "U" && t.a.k === "+" || i && negativoLm(t) || t.k === "x" && W.val && (negativoLm(W.val) && r.length || W.val.k === "+") || t.k === "n" && t.v.x && frEsSuma(t.v);
           if (par) its = [Object.assign(TF("("), c && { color: t.col, tachar: t.tach })].concat(its, [Object.assign(TF(")"), c && { color: t.col, tachar: t.tach })]);
           var ant = n.l[i - 1], sig = its[0];
           if (i && !(i === 1 && esNLm(ant, -1) && !ant.tach)) {
             var alto = function (q) { return q.k === "/" || q.k === "n" && q.v.d !== 1; };
             var esX = function (q) { return q.k === "x" || q.k === "^" && q.a.k === "x"; }, valor = W.val && (esX(t) || esX(ant) && !(sig.t && sig.t[0] === "(")); // 4 · (1/2)²
             var mismaBase = t.k === "^" && !tieneXLm(t.a) && igualLm(t.a, ant.k === "^" ? ant.a : ant); // eˣ · eʰ
-            var junto = valor || mismaBase || W.sinLim && esNLm(ant, 1) || t.k === "d" || ant.k === "d" || i && t.k === "/" && negativoLm(t) || t.k === "r" && t.i !== 2 ? false : t.k === "f" && t.f !== "abs" && ant.k !== "n" ? false : sig.t && sig.t[0] === "(" && !(ant.k === "f" && ant.f !== "abs") && ant.k !== "raw" || !alto(ant) && (ant.k === "n" || ant.k === "c" || ant.k === "x" || ant.k === "^") && !(sig.t && /^[\d−]/.test(sig.t)) && !alto(t)
+            var junto = valor || mismaBase || W.ln && t.k === "n" && ant.k === "n" || t.k === "U" && (sig.frac || /^\d/.test(sig.t || "")) || W.sinLim && esNLm(ant, 1) || t.k === "d" || ant.k === "d" || i && t.k === "/" && negativoLm(t) || t.k === "r" && t.i !== 2 ? false : t.k === "f" && t.f !== "abs" && ant.k !== "n" ? false : sig.t && sig.t[0] === "(" && !(ant.k === "f" && ant.f !== "abs") && ant.k !== "raw" || !alto(ant) && (ant.k === "n" || ant.k === "c" || ant.k === "x" || ant.k === "^") && !(sig.t && /^[\d−]/.test(sig.t)) && !alto(t)
               || alto(ant) && ant.k === "n" && !alto(t) && !(sig.t && /^[\d−]/.test(sig.t));
             if (!junto) r.push(TF(" · "));
           }
@@ -40145,6 +40186,7 @@
         return (sueltoLm(baja) ? v : parLm(v)).concat([sup]);
       case "f":
         if (n.f === "abs") return [TF("|")].concat(itsLm(n.a, W), [TF("|")]);
+        if (W.ln && n.a.k === "f" && n.a.f === "abs") return [TF(n.f)].concat(itsLm(n.a, W)); // ln|x|
         return [TF(n.f)].concat(n.base ? [{ sub: [TF(String(n.base))] }] : [], parLm(itsLm(n.a, W)));
     }
     return r;
@@ -44020,6 +44062,1109 @@
   var REGLAS_DR = [["todas", "Todas", "Una de cada tipo, mezcladas"], ["tabla", "Tabla y sumas", "Potencias, raíces, sen, cos, eˣ, ln y sus sumas"], ["producto", "Producto"], ["cociente", "Cociente"],
     ["cadena", "Cadena", "Función compuesta"], ["combinadas", "Combinadas", "La cadena adentro de un producto o un cociente"]];
 
+  // ============================ CÁLCULO: INTEGRALES, PASO A PASO
+  // Cada fila es una función y, optativo, el intervalo (integral definida, con la regla de
+  // Barrow). Los árboles son los de los límites (…Lm), con dos nodos más:
+  //   { k: "I", a, v, plan } ∫ a dv, una integral que falta hacer. Adentro de `a`, el nodo «x» es
+  //     la variable v (x, o la t de una sustitución). `raw`: el integrando tal como se escribe
+  //   { k: "U", a, v, s } lo que está escrito en la variable nueva v = s(x)
+  // Primero se busca el camino entero (planNt: en cada integral prueba las técnicas que sirven y
+  // se queda con el desarrollo más corto) y recién después se escribe, un paso por renglón.
+  //   plan: { n: la expresión que reemplaza a la integral, notas, caro, grande, aux, tec }
+  // En los planes el color «@» es el de la nota del paso («@2», el de la segunda nota).
+  // El resultado se deriva numéricamente y se compara con la función antes de dibujarlo.
+  var UNO_NT = nLm(1), MEN_NT = nLm(-1);
+  function pinNt(n) { return pintaLm(n, "@"); }
+  function cNt(c, col) { return { k: "c", c: c, ref: { v: NaN }, col: col }; }
+  function noNt() { throw { noNt: true }; }
+  // si la cuenta no se puede hacer, null
+  function pruebaNt(f) {
+    try { return f(); } catch (e) { if (e && (e.noNt || e.msjLm || e.msjAbs)) return null; throw e; }
+  }
+  // «∫ u dv = …» como items, con la integral dibujada
+  function txNt() {
+    var r = [];
+    itF([].slice.call(arguments)).forEach(function (it) {
+      if (typeof it.t !== "string") { r.push(it); return; }
+      it.t.split("∫").forEach(function (s, i) { if (i) r.push({ integral: true }); if (s) r.push(Object.assign({}, it, { t: s })); });
+    });
+    return notaItsF(r);
+  }
+  function altoNt(its) { return its.some(function (it) { return it.frac; }) ? 2.6 : 1.7; }
+  // items de ∫ a dv (con límites, si es definida)
+  function itsIntNt(n, W, lim) {
+    var Wi = { v: n.v, sinLim: true, ln: true };
+    var b = n.raw || (esNLm(n.a, 1) && !n.a.col ? [TF("d" + n.v)] : (n.a.k === "+" || negativoLm(n.a) ? parLm(itsLm(n.a, Wi)) : itsLm(n.a, Wi)).concat([TF(" d" + n.v)]));
+    var s = { integral: true, alto: altoNt(b) };
+    if (lim) { s.desde = lim[0]; s.hasta = lim[1]; }
+    if (n.cs) {
+      s.color = n.cs;
+      b = b.slice();
+      var u = b[b.length - 1];
+      if (typeof u.t === "string" && !u.color) b.splice(b.length - 1, 1, TF(u.t.slice(0, -2)), TF(u.t.slice(-2), n.cs));
+    }
+    return [s].concat(b);
+  }
+  // lo escrito, sin colores ni puntos de multiplicar, para no repetir un renglón
+  function vistoNt(its) { return planoDd(its).replace(/[·\s]/g, ""); }
+  function hayNt(n) { return n.k === "I" || hijosLm(n).some(hayNt); }
+  // copia de n cambiando los colores (deja los planes como están)
+  function coloresNt(n, f) {
+    var r = Object.assign({}, n);
+    ["col", "cs", "tach"].forEach(function (c) { if (r[c]) { r[c] = f(r[c]); if (!r[c]) delete r[c]; } });
+    if (r.l) r.l = r.l.map(function (t) { return coloresNt(t, f); });
+    if (r.a && typeof r.a === "object") r.a = coloresNt(r.a, f);
+    if (r.b && typeof r.b === "object") r.b = coloresNt(r.b, f);
+    if (r.raw) r.raw = JSON.parse(JSON.stringify(r.raw), function (k, v) { return k === "color" || k === "barra" ? f(v) || undefined : v; });
+    return r;
+  }
+  function limpiaNt(n) { return coloresNt(n, function () { return null; }); }
+  // igual que n con f en cada integral pendiente (los números de un producto se juntan)
+  function mapaNt(n, f) {
+    if (n.k === "I") return f(n);
+    if (n.k === "U") return Object.assign({}, n, { a: mapaNt(n.a, f) });
+    if (n.k === "raw0") return conParNt(mapaNt(n.a, f));
+    if (n.k === "+") return sumDr(n.l.map(function (t) { return mapaNt(t, f); }));
+    if (n.k === "*") return prodNt(n.l.map(function (t) { return mapaNt(t, f); }));
+    return n;
+  }
+  function conParNt(n) { return n.k === "+" || negativoLm(n) ? { k: "raw0", a: n } : n; }
+  function prodNt(l) {
+    var c = null, col, r = [];
+    l.forEach(function (t) { r = r.concat(t.k === "*" ? t.l : t.k === "raw0" && t.a.k === "n" ? [t.a] : [t]); });
+    r = r.filter(function (t) { if (t.k !== "n") return true; c = c ? frMul(c, t.v) : t.v; col = t.col || col; return false; });
+    if (c && !(frUno(c) && r.length)) r.unshift(col ? pintaLm(nLm(c), col) : nLm(c));
+    return mulDr(r);
+  }
+
+  // ---- cuentas
+  // k(a + b), con k sin la variable, distribuido; sin los paréntesis de escritura
+  function abrirNt(n) {
+    if (n.k === "raw0") return abrirNt(n.a);
+    if (n.k === "+") return sumDr(n.l.map(abrirNt));
+    if (n.k !== "*") return n;
+    var l = [];
+    n.l.forEach(function (t) { t = abrirNt(t); l = l.concat(t.k === "*" ? t.l : [t]); });
+    var s = l.filter(function (t) { return t.k === "+"; }), o = l.filter(function (t) { return t.k !== "+"; });
+    if (s.length !== 1 || !o.length || o.some(tieneXLm)) return signoNt(l);
+    return sumDr(s[0].l.map(function (t) { return signoNt(o.concat(t.k === "*" ? t.l : [t])); }));
+  }
+  // el producto con los −1 adelante: x · (−1) · f = −x · f
+  function signoNt(l) {
+    var neg = false, r = l.filter(function (t) { if (!esNLm(t, -1)) return true; neg = !neg; return false; });
+    return mulDr((neg || !r.length ? [nLm(neg ? -1 : 1)] : []).concat(r));
+  }
+  function simpNt(n, pot) {
+    var pliega = function (t) {
+      if (t.k === "I") return t;
+      if (t.k === "raw0") return pliega(t.a);
+      if (t.k === "^" && t.a.k === "x") return { k: "^", a: t.a, b: pliega(t.b) };
+      if (t.k === "f" && t.f === "ln" && t.a.k === "f" && t.a.f === "abs" && positivoNt(t.a.a)) return pliega(funNt("ln", t.a.a));
+      if (t.k === "f" && t.f === "ln" && t.a.k === "^" && t.a.a.k === "c" && t.a.a.c === "e") return pliega(t.a.b); // ln(eˣ) = x
+      if (t.k === "f") return funLm(t.f, ordenNt(pliega(t.a)), t.base);
+      if (t.k === "r") return raizLm(ordenNt(pliega(t.a)), t.i);
+      return conHijosLm(t, pliega);
+    };
+    return simpDr(pliega(abrirNt(n)), pot);
+  }
+  // el polinomio de adentro de una función, sin cuentas pendientes: (2x + 2)/4 = (x + 1)/2
+  function ordenNt(a) {
+    if (!tieneXLm(a)) return a;
+    if (a.k === "/" && a.b.k === "n" && !a.b.v.x) {
+      var p = poliLm(a);
+      if (!p || p.some(function (c) { return c.x; })) return a;
+      var P = primitivoNt(p);
+      return divLm(prodLm([nLm(P.c.n), dePoliLm(P.p)]), nLm(P.c.d));
+    }
+    if (a.k === "/" && a.b.k === "n" && a.b.v.x && a.b.v.x.l.length === 1) { // (x − 1/2)/(√3/2) = (2x − 1)/√3
+      var pn = poliLm(a.a), z = a.b.v.x.l[0];
+      if (!pn || pn.some(function (c) { return c.x; })) return a;
+      var Pn = primitivoNt(pn), c = frMul(Pn.c, fr(Number(z.d), Number(z.n))), rz = frDiv(a.b.v, fr(Number(z.n), Number(z.d)));
+      return { k: "/", a: prodLm([nLm(c.n), dePoliLm(Pn.p)]), b: nLm(frMul(fr(c.d), rz)) };
+    }
+    if (a.k === "+" && a.l.some(function (t) { return t.k !== "n" && t.k !== "x" && !monoDr(t); })) return poliLm(a) && !a.l.some(function (t) { return t.k === "^" && t.a.k === "+"; }) ? dePoliLm(poliLm(a)) : a;
+    return a;
+  }
+  // (1/3)x³ se escribe x³/3; delante de una función sola, el número queda como coeficiente
+  function lindoNt(n) {
+    if (n.k === "+") return sumDr(n.l.map(lindoNt));
+    if (n.k === "/" && negativoLm(n)) return mulDr([MEN_NT, opuestoLm(n)]);
+    if (algunoLm(n, function (q) { return q.k === "U" || q.k === "I"; })) return n;
+    if (n.k !== "*" || n.l[0].k !== "n" || n.l[0].v.x || n.l[0].v.d === 1) return n;
+    var r = n.l.slice(1), c = n.l[0].v;
+    if (r.some(function (t) { return t.k === "/" || t.k === "I" || t.k === "+" && r.length < 2; }) || r.every(function (t) { return t.k === "f" || t.k === "^" && t.a.k === "f"; })) return n;
+    var q = { k: "/", a: prodLm([nLm(Math.abs(c.n))].concat(r)), b: nLm(c.d) };
+    return c.n < 0 ? mulDr([MEN_NT, q]) : q;
+  }
+  // el número y las constantes adelante: { c, h } con g = c · h
+  function separaNt(g) {
+    var p = function (n) { var q = partesDr(n); return tieneXLm(n) ? { c: q.c, u: q.u } : { c: [n], u: null }; };
+    if (g.k === "/") {
+      var a = p(g.a), b = p(g.b);
+      return { c: divLm(prodLm(a.c), prodLm(b.c)), h: b.u ? { k: "/", a: a.u || UNO_NT, b: b.u } : a.u || UNO_NT };
+    }
+    var q = p(g);
+    if (q.c.length && q.u && q.u.k === "/") { // −(f/2)
+      var S = separaNt(q.u);
+      return { c: prodLm(q.c.concat([S.c])), h: S.h };
+    }
+    return { c: prodLm(q.c), h: q.u || UNO_NT };
+  }
+  // el polinomio p = c · (primitivo con coeficientes enteros)
+  function primitivoNt(p) {
+    if (p.some(function (c) { return c.x; })) return { c: fr(1), p: p };
+    var d = p.reduce(function (m, c) { return m * c.d / mcdAbs(m, c.d); }, 1), g = p.reduce(function (m, c) { return mcdAbs(m, c.n * d / c.d); }, 0);
+    var c = fr(p[p.length - 1].n < 0 ? -g : g, d);
+    return { c: c, p: p.map(function (q) { return frDiv(q, c); }) };
+  }
+  function coefPolNt(p, i) { return p[i] || fr(0); }
+  function divPolNt(p, d) {
+    var r = p.slice(), q = [], gd = d.length - 1;
+    for (var g = p.length - 1; g >= gd; g--) {
+      q[g - gd] = frDiv(coefPolNt(r, g), d[gd]);
+      for (var k = 0; k <= gd; k++) r[g - gd + k] = frRes(r[g - gd + k], frMul(q[g - gd], d[k]));
+    }
+    return { q: limpioLm(q), r: limpioLm(r) };
+  }
+  function multPolNt(l) { return poliLm({ k: "*", l: l.map(dePoliLm).concat([UNO_NT]) }); }
+  function discNt(p) { return frRes(frMul(coefPolNt(p, 1), coefPolNt(p, 1)), frMul(fr(4), frMul(coefPolNt(p, 0), p[2]))); }
+  // n es positivo para cualquier x (el logaritmo no necesita el valor absoluto)
+  function positivoNt(n) {
+    if (!tieneXLm(n)) return numLm(n, 0) > 0;
+    var p = poliLm(n);
+    if (p && p.length === 3 && !p.some(function (c) { return c.x; })) return frValor(p[2]) > 0 && frValor(discNt(p)) < 0;
+    if (n.k === "+") return n.l.every(function (t) { return positivoNt(t) || t.k === "r" && t.i % 2 === 0 || t.k === "^" && enteroLm(t.b) % 2 === 0 && enteroLm(t.b) !== null; }) && n.l.some(positivoNt);
+    if (n.k === "*" || n.k === "/") return hijosLm(n).every(positivoNt);
+    if (n.k === "^") return !tieneXLm(n.a) || positivoNt(n.a);
+    return n.k === "r" && positivoNt(n.a);
+  }
+  function lnAbsNt(u) { return { k: "f", f: "ln", a: positivoNt(u) ? u : { k: "f", f: "abs", a: u } }; }
+  function funNt(f, a) { return { k: "f", f: f, a: a }; }
+  // mx + n con m ≠ 0: [n, m] o null
+  function linealNt(n) { var p = tieneXLm(n) && poliLm(n); return p && p.length === 2 ? p : null; }
+
+  // ---- la tabla: { n, nota } o null (el argumento es siempre la variable)
+  function tablaNt(g, v) {
+    var T = function (n) { return { n: n, nota: txNt.apply(null, [].concat(["Tabla: "], [].slice.call(arguments, 1))) }; }, dv = " d" + v, p, a;
+    if (!tieneXLm(g)) return esNLm(g, 1) ? T(XLm, "∫ d" + v + " = " + v) : T(mulDr([g, XLm]), "∫ k" + dv + " = k · " + v);
+    var pot = [TF("Tabla: ∫ " + v), SupF("n"), TF(dv + " = "), FrF([TF(v), SupF("n + 1")], "n + 1")];
+    if (g.k === "x") return { n: { k: "/", a: xALm(2), b: nLm(2) }, nota: txNt(pot) };
+    if (g.k === "^" && g.a.k === "x" && !tieneXLm(g.b)) {
+      var e = enteroLm(g.b);
+      if (e === -1) return null;
+      if (e > 0) return { n: { k: "/", a: xALm(e + 1), b: nLm(e + 1) }, nota: txNt(pot) };
+      var s = { k: "+", l: [g.b, UNO_NT] };
+      return { n: { k: "/", a: { k: "^", a: XLm, b: s }, b: s }, nota: txNt(pot) };
+    }
+    if (g.k === "^" && g.b.k === "x" && !tieneXLm(g.a)) {
+      if (g.a.k === "c" && g.a.c === "e") return T(g, "∫ e", SupF(v), dv + " = e", SupF(v));
+      return T({ k: "/", a: g, b: funLm("ln", g.a) }, "∫ a", SupF(v), dv + " = ", FrF([TF("a"), SupF(v)], "ln(a)"));
+    }
+    if (g.k === "f" && g.a.k === "x") {
+      if (g.f === "sen") return T(mulDr([MEN_NT, funNt("cos", XLm)]), "∫ sen(" + v + ")" + dv + " = −cos(" + v + ")");
+      if (g.f === "cos") return T(funNt("sen", XLm), "∫ cos(" + v + ")" + dv + " = sen(" + v + ")");
+      return null;
+    }
+    if (g.k !== "/" || !esNLm(g.a, 1)) return null;
+    var b = g.b;
+    if (b.k === "x") return T(lnAbsNt(XLm), "∫ ", FrF("1", v), dv + " = ln|" + v + "|");
+    if (b.k === "+" && (p = linealNt(b)) && frUno(p[1])) return T(lnAbsNt(b), "∫ ", FrF("1", v + " + a"), dv + " = ln|" + v + " + a|");
+    if (b.k === "^" && b.a.k === "f" && b.a.a.k === "x" && esNLm(b.b, 2)) {
+      if (b.a.f === "cos") return T(funNt("tg", XLm), "∫ ", FrF("1", "cos²(" + v + ")"), dv + " = tg(" + v + ")");
+      if (b.a.f === "sen") return T({ k: "/", a: MEN_NT, b: funNt("tg", XLm) }, "∫ ", FrF("1", "sen²(" + v + ")"), dv + " = ", FrF("−1", "tg(" + v + ")"));
+      return null;
+    }
+    if (b.k === "+" && (p = poliLm(b)) && p.length === 3 && frUno(p[2]) && frCero(p[1]) && b.l.length === 2 && !p[0].x) {
+      a = raizLm(nLm(frAbs(p[0])), 2);
+      if (p[0].n > 0) {
+        if (esNLm(a, 1)) return T(funNt("arctg", XLm), "∫ ", FrF("1", v + "² + 1"), dv + " = arctg(" + v + ")");
+        return T(mulDr([{ k: "/", a: UNO_NT, b: a }, funNt("arctg", { k: "/", a: XLm, b: a })]), "∫ ", FrF("1", v + "² + a²"), dv + " = ", FrF("1", "a"), " · arctg(", FrF(v, "a"), ")");
+      }
+      if (a.k === "r" || a.v.x) return T(mulDr([{ k: "/", a: UNO_NT, b: porLm([nLm(2), a]) }, funNt("ln", funNt("abs", { k: "/", a: { k: "+", l: [XLm, prodLm([MEN_NT, a])] }, b: { k: "+", l: [XLm, a] } }))]),
+        "∫ ", FrF("1", v + "² − a²"), dv + " = ", FrF("1", "2a"), " · ln|", FrF(v + " − a", v + " + a"), "|");
+    }
+    if (b.k === "r" && b.i === 2 && (p = poliLm(b.a)) && p.length === 3 && p[2].n === -1 && p[2].d === 1 && frCero(p[1]) && p[0].n > 0 && !p[0].x) {
+      a = raizLm(nLm(p[0]), 2);
+      if (esNLm(a, 1)) return T(funNt("arcsen", XLm), "∫ ", FrF("1", RzF("1 − " + v + "²")), dv + " = arcsen(" + v + ")");
+      return T(funNt("arcsen", { k: "/", a: XLm, b: a }), "∫ ", FrF("1", RzF("a² − " + v + "²")), dv + " = arcsen(", FrF(v, "a"), ")");
+    }
+    return null;
+  }
+
+  // ---- el plan. D: { memo, pila, cuenta }; `queda`: cuántas técnicas más se pueden encadenar
+  var PASOS_NT = 11;
+  function planNt(g, v, D, queda) {
+    if (queda <= 0 || D.cuenta > 6000) return null;
+    var k = v + "|" + claveLm(g), m = D.memo[k];
+    if (m && (m.r || m.queda >= queda)) return m.r;
+    if (D.pila.indexOf(k) >= 0) return null;
+    D.cuenta++;
+    D.pila.push(k);
+    var r = pruebaNt(function () { return buscarNt(g, v, D, queda); });
+    D.pila.pop();
+    D.memo[k] = { r: r, queda: queda };
+    return r;
+  }
+  function intNt(g, v, D, queda) { // ∫ g dv con su plan (o abandona la técnica)
+    var p = planNt(g, v, D, queda);
+    return p ? { k: "I", a: g, v: v, plan: p } : noNt();
+  }
+  function caroNt(n) { return n.k === "I" ? n.plan.caro : hijosLm(n).reduce(function (s, h) { return s + caroNt(h); }, 0); }
+  function P1Nt(n, notas, mas) { return Object.assign({ n: n, notas: notas, caro: 1 + caroNt(n) }, mas || {}); }
+  // solo cambia cómo está escrito el integrando
+  function algebraNt(h, nota, v, D, queda, mas) {
+    var I = intNt(h, v, D, queda - 1);
+    I.a = pinNt(h);
+    return P1Nt(I, [nota], mas);
+  }
+  var CTE_NT = txNt("Constante por función: ∫ k · f = k · ∫ f");
+
+  function buscarNt(g, v, D, queda) {
+    var t = tablaNt(g, v), S;
+    if (t) return { n: pinNt(t.n), notas: [t.nota], caro: 1 };
+    S = separaNt(g);
+    if (!esNLm(S.c, 1)) return P1Nt(prodNt([pinNt(S.c), intNt(S.h, v, D, queda)]), [CTE_NT]);
+    if (g.k === "+") {
+      var cte = false;
+      t = pruebaNt(function () {
+        return sumDr(g.l.map(function (u) {
+          var s = separaNt(u), I;
+          if (!tieneXLm(u) && negativoLm(u)) s = { c: MEN_NT, h: opuestoLm(u) };
+          else if (!tieneXLm(u) || esNLm(s.c, 1)) s = { c: UNO_NT, h: u };
+          else if (!esNLm(s.c, -1)) cte = true;
+          I = intNt(s.h, v, D, queda);
+          I.cs = "@";
+          return esNLm(s.c, 1) ? I : mulDr([esNLm(s.c, -1) ? s.c : pintaLm(s.c, "@2"), I]);
+        }));
+      });
+      if (t) return P1Nt(t, [txNt("Integral de una suma: ∫ (f + g) = ∫ f + ∫ g")].concat(cte ? [CTE_NT] : []));
+    }
+    var L = [];
+    [potenciaNt, repartirNt, trigoNt, sustituirNt, partesNt, racionalNt].forEach(function (f) {
+      var r = pruebaNt(function () { return f(g, v, D, queda - 1); });
+      L = L.concat(r || []);
+    });
+    return L.reduce(function (m, p) { return !m || p.caro < m.caro ? p : m; }, null);
+  }
+
+  // ---- escribir de otra forma
+  function soloXNt(n) { var f = facDr(n); return f.l.every(function (q) { return !tieneXLm(q.b) || q.b.k === "x"; }) ? f : null; }
+  function potenciaNt(g, v, D, queda) {
+    var f = soloXNt(g), e;
+    if (!f || f.l.length !== 1 || (e = f.l[0].e, e.n === -1 && e.d === 1)) return null;
+    var n = { k: "^", a: XLm, b: nLm(e) }, rz = RzF([TF(v), SupF("m")]);
+    if (e.n === 1 && e.d === 1) n = XLm;
+    rz.indice = "n";
+    return algebraNt(n, e.d === 1 && e.n < 0 ? txNt("Escribir como potencia: ", FrF("1", [TF(v), SupF("n")]), " = " + v, SupF("−n")) : e.d === 1 ? "Resolver la potencia" : txNt("Escribir como potencia: ", rz, " = " + v, SupF("m/n")), v, D, queda);
+  }
+  function repartirNt(g, v, D, queda) {
+    var L = [], r, p, W = { v: v, sinLim: true, ln: true };
+    var va = function (h, nota) { var q = claveLm(h) !== claveLm(g) && pruebaNt(function () { return algebraNt(h, nota, v, D, queda); }); if (q) L.push(q); };
+    if (g.k === "/") {
+      var fs = g.b.k === "*" ? g.b.l : [g.b], ex = fs.filter(function (q) { return q.k === "^" && !tieneXLm(q.a) && tieneXLm(q.b); })[0];
+      if (ex) { // x/eˣ = x · e⁻ˣ
+        var o = fs.filter(function (q) { return q !== ex; }), inv = { k: "^", a: ex.a, b: simpNt(prodLm([MEN_NT, ex.b.k === "+" ? { k: "raw0", a: ex.b } : ex.b])) };
+        va(divLm(esNLm(g.a, 1) ? inv : mulDr([g.a, inv]), prodLm(o)), txNt("Escribir ", FrF("1", itsLm(ex, W)), " = ", itsLm(inv, W)));
+      }
+      if (g.a.k === "+" && (soloXNt(g.b) || !(poliLm(g.a) && poliLm(g.b)))) {
+        var pot = facDr(g.b).l.some(function (q) { return q.b.k === "x" && q.e.d > 1; });
+        va(sumDr(g.a.l.map(function (t) { return simpNt({ k: "/", a: t, b: g.b }, pot); })), txNt("Separar en una suma de fracciones: ", FrF("a + b", "c"), " = ", FrF("a", "c"), " + ", FrF("b", "c")));
+      }
+      return L;
+    }
+    if (g.k === "^" && enteroLm(g.b) >= 2 && g.a.k === "+") {
+      if ((p = poliLm(g)) && enteroLm(g.b) <= 3) va(dePoliLm(p), enteroLm(g.b) === 2 ? "Desarrollar el cuadrado del binomio" : "Desarrollar el cubo del binomio");
+      else if (enteroLm(g.b) === 2 && g.a.l.length === 2) va(simpNt({ k: "+", l: [{ k: "^", a: g.a.l[0], b: nLm(2) }, { k: "*", l: [nLm(2)].concat(g.a.l) }, { k: "^", a: g.a.l[1], b: nLm(2) }] }), "Cuadrado de un binomio: (a + b)² = a² + 2ab + b²");
+      return L;
+    }
+    if (g.k !== "*") return null;
+    // un producto con una potencia de un binomio: primero la potencia
+    var b2 = g.l.filter(function (q) { return q.k === "^" && q.a.k === "+" && enteroLm(q.b) >= 2 && enteroLm(q.b) <= 3 && poliLm(q); })[0];
+    if (b2) va({ k: "*", l: g.l.map(function (q) { return q === b2 ? dePoliLm(poliLm(q)) : q; }) }, "Desarrollar la potencia del binomio");
+    else if ((p = poliLm(g))) va(dePoliLm(p), "Aplicar la distributiva");
+    else if ((r = distDr({ k: "+", l: [g] }))) {
+      var fr2 = g.l.some(function (q) { return q.k === "r" && q.a.k === "x" || esPotXDr(q) && q.b.v.d > 1; });
+      va(simpNt(r, fr2), "Aplicar la distributiva");
+    }
+    return L;
+  }
+
+  // ---- identidades trigonométricas
+  function trigoNt(g, v, D, queda) {
+    var f = facDr(g), L = [], uno = function (q) { return q.e.d === 1; };
+    var T = function (h, nota) { var q = pruebaNt(function () { return algebraNt(h, nota, v, D, queda, { tec: "trigo" }); }); if (q) L.push(q); };
+    var cua = g.k === "*" && g.l.filter(function (q) { return q.k === "^" && esNLm(q.b, 2) && q.a.k === "f" && /^(sen|cos)$/.test(q.a.f) && linealNt(q.a.a); })[0];
+    if (cua && poliLm(prodLm(g.l.filter(function (q) { return q !== cua; })))) {
+      var sg = cua.a.f === "sen", dob = funNt("cos", simpNt(prodLm([nLm(2), cua.a.a.k === "+" ? { k: "raw0", a: cua.a.a } : cua.a.a])));
+      T({ k: "*", l: g.l.map(function (q) { return q !== cua ? q : { k: "/", a: { k: "+", l: [UNO_NT, sg ? mulDr([MEN_NT, dob]) : dob] }, b: nLm(2) }; }) },
+        txNt("Identidad: " + cua.a.f + "²(" + v + ") = ", FrF("1 " + (sg ? "−" : "+") + " cos(2" + v + ")", "2")));
+      return L;
+    }
+    if (!frUno(f.c) || !f.l.length || !f.l.every(function (q) { return uno(q) && q.b.k === "f" && /^(sen|cos|tg)$/.test(q.b.f); })) return null;
+    var a = f.l[0].b.a, S = funNt("sen", a), C = funNt("cos", a), P = function (n, e) { return e === 1 ? n : { k: "^", a: n, b: nLm(e) }; };
+    if (f.l.length === 1 && f.l[0].b.f === "tg") {
+      if (f.l[0].e.n === 1) T({ k: "/", a: S, b: C }, txNt("Identidad: tg(" + v + ") = ", FrF("sen(" + v + ")", "cos(" + v + ")")));
+      if (f.l[0].e.n === 2) T({ k: "+", l: [{ k: "/", a: UNO_NT, b: P(C, 2) }, MEN_NT] }, txNt("Identidad: tg²(" + v + ") = ", FrF("1", "cos²(" + v + ")"), " − 1"));
+      return L;
+    }
+    if (f.l.some(function (q) { return q.b.f === "tg"; })) return null;
+    // sen(ax) · cos(bx), con a ≠ b
+    if (f.l.length === 2 && !igualLm(a, f.l[1].b.a)) {
+      var q1 = f.l[0].b, q2 = f.l[1].b;
+      if (f.l.some(function (q) { return q.e.n !== 1; }) || !linealNt(q1.a) || !linealNt(q2.a)) return null;
+      if (q1.f === "cos" && q2.f === "sen") { var z = q1; q1 = q2; q2 = z; }
+      var mas = simpNt({ k: "+", l: [q1.a, q2.a] }), men = simpNt({ k: "+", l: [q1.a, { k: "*", l: [MEN_NT, { k: "raw0", a: q2.a }] }] }), ss = q1.f === q2.f, neg = negativoLm(men);
+      if (neg) men = simpNt(mulDr([MEN_NT, men]));
+      var fm = funNt(ss ? "cos" : "sen", men), fs = funNt(ss ? "cos" : "sen", mas);
+      if (neg && !ss) fm = mulDr([MEN_NT, fm]);
+      T({ k: "*", l: [nLm(fr(1, 2)), { k: "+", l: q1.f === "cos" ? [fm, fs] : ss ? [fm, mulDr([MEN_NT, fs])] : [fs, fm] }] },
+        txNt("Identidad: " + (q1.f === "cos" ? "cos a · cos b = " : ss ? "sen a · sen b = " : "sen a · cos b = "), FrF("1", "2"),
+          q1.f === "cos" ? "[cos(a − b) + cos(a + b)]" : ss ? "[cos(a − b) − cos(a + b)]" : "[sen(a + b) + sen(a − b)]"));
+      return L;
+    }
+    var es = 0, ec = 0;
+    f.l.forEach(function (q) { if (q.b.f === "sen") es = q.e.n; else ec = q.e.n; });
+    var arma = function (l, e, B) { // l · B^e
+      return e < 0 ? { k: "/", a: mulDr(l), b: P(B, -e) } : mulDr(l.concat(e ? [P(B, e)] : []));
+    };
+    var c2 = { k: "+", l: [UNO_NT, mulDr([MEN_NT, P(C, 2)])] }, s2 = { k: "+", l: [UNO_NT, mulDr([MEN_NT, P(S, 2)])] };
+    if (es >= 3 && es % 2) T(arma([P(c2, (es - 1) / 2), S], ec, C), "Identidad: sen²(" + v + ") = 1 − cos²(" + v + ")");
+    if (ec >= 3 && ec % 2) T(arma([P(s2, (ec - 1) / 2), C], es, S), "Identidad: cos²(" + v + ") = 1 − sen²(" + v + ")");
+    if (ec === -1 && !es) T({ k: "/", a: C, b: s2 }, "Multiplicar y dividir por cos(" + v + "), con cos²(" + v + ") = 1 − sen²(" + v + ")");
+    if (es === -1 && !ec) T({ k: "/", a: S, b: c2 }, "Multiplicar y dividir por sen(" + v + "), con sen²(" + v + ") = 1 − cos²(" + v + ")");
+    if (es >= 0 && ec >= 0 && es % 2 === 0 && ec % 2 === 0 && es + ec <= 4) {
+      var d = funNt("cos", simpNt(prodLm([nLm(2), a.k === "+" ? { k: "raw0", a: a } : a]))), m = [];
+      var mit = function (s) { return { k: "/", a: { k: "+", l: [UNO_NT, s < 0 ? mulDr([MEN_NT, d]) : d] }, b: nLm(2) }; };
+      if (es) m.push(es === 2 ? mit(-1) : { k: "^", a: mit(-1), b: nLm(es / 2) });
+      if (ec) m.push(ec === 2 ? mit(1) : { k: "^", a: mit(1), b: nLm(ec / 2) });
+      var id = function (s) { return [TF((s < 0 ? "sen²" : "cos²") + "(" + v + ") = "), FrF("1 " + (s < 0 ? "−" : "+") + " cos(2" + v + ")", "2")]; };
+      var h = m.length > 1 ? { k: "*", l: m } : m[0];
+      // sen⁴: el cuadrado del numerador y el del denominador
+      T(es + ec > 2 ? { k: "/", a: es && ec ? { k: "*", l: [m[0].a, m[1].a] } : { k: "^", a: h.a.a, b: h.b }, b: nLm(4) } : h, txNt([TF("Identidad: ")].concat(es ? id(-1) : [], es && ec ? [TF("  y  ")] : [], ec ? id(1) : [])));
+    }
+    return L;
+  }
+
+  // ---- sustitución
+  function letraNt(v) { return ["t", "w", "z", "s"][Math.max(0, ["t", "w", "z"].indexOf(v) + 1)]; }
+  // los factores que son sumas, con su factor común numérico y su x afuera: 2x + 2 = 2(x + 1)
+  function sacarNt(n) {
+    var f = function (q) {
+      var p = q.k === "+" && poliLm(q);
+      if (!p || !p.length) return q;
+      var P = primitivoNt(p), i = 0;
+      while (frCero(P.p[i])) i++;
+      if (!i && frUno(P.c)) return q;
+      return prodLm([nLm(P.c)].concat(i ? [xALm(i)] : [], [dePoliLm(P.p.slice(i))]));
+    };
+    if (n.k === "*") return prodLm(n.l.map(sacarNt));
+    if (n.k === "/") return { k: "/", a: sacarNt(n.a), b: sacarNt(n.b) };
+    if (n.k === "^" && n.b.k === "n" && n.a.k === "+" && enteroLm(n.b) > 0) return potLm(f(n.a), n.b);
+    return f(n);
+  }
+  // n (en x) escrito con t = u; `uso.inv`: hubo que despejar x
+  function enTNt(n, u, uso) {
+    var ku = claveLm(u), pu = poliLm(u), inv = null, base = u.k === "r" ? linealNt(u.a) : null;
+    if (pu && terminosLm(pu.slice(1)) === 1) inv = { m: pu.length - 1, e: simpNt({ k: "/", a: sumaLm([XLm, nLm(frNeg(coefPolNt(pu, 0)))]), b: nLm(pu[pu.length - 1]) }) };
+    else if (base) inv = { m: 1, e: simpNt({ k: "/", a: sumaLm([xALm(u.i), nLm(frNeg(base[0]))]), b: nLm(base[1]) }) };
+    return (function s(q) {
+      if (!tieneXLm(q)) return q;
+      if (claveLm(q) === ku) return XLm;
+      var p = pu && poliLm(q), c, r;
+      if (p && p.length === pu.length && !(q.k === "x" || esPotXDr(q))) {
+        c = frDiv(p[p.length - 1], pu[pu.length - 1]);
+        r = limpioLm(p.map(function (z, i) { return frRes(z, frMul(c, coefPolNt(pu, i))); }));
+        if (r.length <= 1) return sumaLm([prodLm([nLm(c), XLm]), nLm(coefPolNt(r, 0))]);
+      }
+      if (u.k === "^" && !tieneXLm(u.a) && q.k === "^" && igualLm(q.a, u.a)) {
+        r = simpNt({ k: "/", a: q.b, b: u.b });
+        if (!tieneXLm(r)) return potLm(XLm, r);
+      }
+      if (q.k === "^" && q.a.k === "x" && inv && enteroLm(q.b) > 0 && enteroLm(q.b) % inv.m === 0) { uso.inv = inv; return potLm(inv.e, nLm(enteroLm(q.b) / inv.m)); }
+      if (q.k === "x") { if (inv && inv.m === 1) { uso.inv = inv; return inv.e; } noNt(); }
+      return conHijosLm(q, s);
+    })(n);
+  }
+  // los polinomios que quedaron con cuentas adentro: (t − 2)² + 4(t − 2) + 13 = t² + 9
+  function poliTNt(n) {
+    if (n.k === "+" && poliLm(n)) return dePoliLm(poliLm(n));
+    return n.k === "*" || n.k === "/" || n.k === "^" || n.k === "r" ? conHijosLm(n, poliTNt) : n;
+  }
+  function sustituirNt(g, v, D, queda) {
+    if (poliLm(g) && g.k !== "^") return null;
+    var L = [], vistos = {}, kg = claveLm(g);
+    var cand = function (u) {
+      var k = claveLm(u);
+      if (vistos[k] || !tieneXLm(u) || u.k === "x" || k === kg) return;
+      vistos[k] = true;
+      var p = pruebaNt(function () { return cambioNt(g, u, v, D, queda); });
+      if (p) L.push(p);
+    };
+    (function ver(n, arriba) {
+      if (!tieneXLm(n) || n.k === "x") return;
+      if (n.k === "f" || n.k === "r") { cand(n.a); cand(n); }
+      if (n.k === "^") { if (tieneXLm(n.b)) { cand(n.b); cand(n); } else cand(n.a); }
+      if (n.k === "/") cand(n.b);
+      if (n.k === "+" && !arriba) cand(n);
+      var p2 = n.k === "+" && poliLm(n); // 1 − 9x²: t = 3x
+      if (p2 && p2.length === 3 && frCero(p2[1]) && !p2[2].x && !frUno(frAbs(p2[2])) && !p2[0].x) {
+        var r2 = raizLm(nLm(frAbs(p2[2])), 2);
+        if (r2.k === "n" && !r2.v.x) cand(prodLm([r2, XLm]));
+      }
+      hijosLm(n).forEach(function (h) { ver(h, false); });
+    })(g, true);
+    return L;
+  }
+  function cambioNt(g, u, v, D, queda) {
+    var t = letraNt(v), du = simpNt(derivadaLm(u)), uso = {}, pd = poliLm(du);
+    if (pd && pd.length) du = dePoliLm(pd);
+    if (du.k === "+") du = sacarNt(du);
+    if (esNLm(du, 0)) return null;
+    var q = simpNt({ k: "/", a: sacarNt(g), b: sacarNt(du) }), h = simpNt(poliTNt(simpNt(enTNt(q, u, uso)))), S, W = { v: v, sinLim: true, ln: true }, Wt = { v: t, sinLim: true, ln: true };
+    if (algunoLm(h, function (n) { return n.k === "f" && n.f === "abs"; })) return null;
+    if (uso.inv && g.k === "/" && poliLm(g.a) && poliLm(g.b) && g.b.k !== "^") return null; // para eso están las fracciones simples
+    S = separaNt(h);
+    var U = { k: "U", v: t, vx: v, s: u, a: prodNt([S.c, intNt(S.h, t, D, queda)]) };
+    var dT = [TF("d" + t, "@")], uno = esNLm(du, 1), num = du.k === "/" ? du.b : UNO_NT, den = du.k === "/" ? du.a : du;
+    // la función con t en lugar de u y lo que quedó en x
+    var ku = claveLm(u), mz = (function mez(n) {
+      if (claveLm(n) === ku) return cNt(t, "@");
+      if (u.k === "^" && !tieneXLm(u.a) && n.k === "^" && igualLm(n.a, u.a)) { var r = simpNt({ k: "/", a: n.b, b: u.b }); if (!tieneXLm(r)) return { k: "^", a: cNt(t, "@"), b: r }; }
+      var c = Object.assign({}, n);
+      if (n.l) c.l = n.l.map(mez);
+      if (n.a) c.a = mez(n.a);
+      if (n.b) c.b = mez(n.b);
+      return c;
+    })(g);
+    // lo que se simplifica entre la función y dx, tachado
+    var fac = function (n) { return n.k === "*" ? n.l : [n]; }, conX = function (l) { return l.filter(tieneXLm); };
+    var A = mz.k === "/" ? { n: fac(mz.a), d: fac(mz.b) } : { n: fac(mz), d: [] }, junta = function (l) { return claveLm(prodLm(conX(l))); };
+    var tacha = function (l) { return l.map(function (n) { return tieneXLm(n) ? tachaLm(n) : n; }); }, arma = function (l) { return l.length === 1 ? l[0] : { k: "*", l: l }; };
+    if (junta(A.n) === junta(fac(den)) && junta(A.d) === junta(fac(num))) {
+      mz = mz.k === "/" ? { k: "/", a: arma(tacha(A.n)), b: arma(tacha(A.d)) } : arma(tacha(A.n));
+      num = arma(tacha(fac(num))); den = arma(tacha(fac(den)));
+    }
+    var arr = esNLm(num, 1) ? dT : itsLm(num, W).concat([TF(" ")], dT), dx = esNLm(den, 1) ? arr : [FrF(arr, itsLm(den, W))];
+    var cuerpo = esNLm(mz, 1) ? [] : mz.k === "+" ? parLm(itsLm(mz, W)) : itsLm(mz, W);
+    var duIts = uno ? [TF("d" + v)] : (du.k === "+" ? parLm(itsLm(du, W)) : itsLm(du, W)).concat([TF(" d" + v)]);
+    var nota = [txNt("Sustitución: " + t + " = ", itsLm(u, W)), txNt("d" + t + " = ", duIts)];
+    if (!uno) nota.push(txNt("d" + v + " = ", dx.map(function (it) { return it; })));
+    nota[nota.length - 1] = limpiaNotaNt(nota[nota.length - 1]);
+    var caro = 3 + caroNt(U) + (uso.inv ? 3 : 0), mas = { caro: caro, grande: true, tec: "sust" };
+    if (uno && !uso.inv) return P1Nt(U, [nota], mas);
+    var n2 = uso.inv ? [txNt("Despejar: ", itsLm(xALm(uso.inv.m), W), " = ", itsLm(uso.inv.e, Wt))] : !tieneXLm(du) ? [CTE_NT] : ["Simplificar"];
+    var J = { k: "I", a: g, v: t, raw: cuerpo.concat([TF(uno || !cuerpo.length ? " " : " · ")], dx), plan: { n: U, notas: n2, caro: caro - 1, grande: true } };
+    if (uno) J.raw = cuerpo.concat([TF(" ")], dT);
+    return P1Nt(J, [nota], mas);
+  }
+  // la nota va de un solo color y sin tachados
+  function limpiaNotaNt(n) {
+    if (!n.its) return n;
+    return JSON.parse(JSON.stringify(n), function (k, v) { return k === "color" || k === "tachar" || k === "barra" ? undefined : v; });
+  }
+
+  // ---- por partes
+  // una primitiva ya simplificada de g, sin escribir los pasos
+  function primNt(g, v, D) {
+    var I = intNt(g, v, D, 4);
+    var cierra = function (n) {
+      if (n.k === "I") return cierra(n.plan.n);
+      if (n.k === "U") return ponerDd(cierra(n.a), n.s);
+      if (n.l) return Object.assign({}, n, { l: n.l.map(cierra) });
+      return n;
+    };
+    if (algunoCicNt(I)) noNt();
+    return lindoNt(simpNt(limpiaNt(cierra(I))));
+  }
+  function algunoCicNt(n) { return n.k === "I" ? !!n.plan.cic || n.plan.fin || algunoCicNt(n.plan.n) : hijosLm(n).some(algunoCicNt); }
+  function esTransNt(q) { // e^(mx + n), sen(mx + n), cos(mx + n)
+    return q.k === "^" && !tieneXLm(q.a) && linealNt(q.b) ? "exp" : q.k === "f" && /^(sen|cos)$/.test(q.f) && linealNt(q.a) ? "trig" : null;
+  }
+  // un paso por partes con u y dv ya elegidos; `sigue(w)`: la integral de v du
+  function porPartesNt(u, dv, v, D, sigue) {
+    var W = { v: v, sinLim: true, ln: true }, du = lindoNt(simpNt(derivadaLm(u))), V = esNLm(dv, 1) ? XLm : primNt(dv, v, D), pd = poliLm(du);
+    if (pd) du = dePoliLm(pd);
+    var w = lindoNt(simpNt(mulDr([V, du])));
+    if (poliLm(w)) w = dePoliLm(poliLm(w));
+    var J = sigue(w), crudo = esNLm(du, 1) ? V : esNLm(V, 1) ? du : mulDr([V, du]);
+    if (planoDd(itsLm(crudo, W)) !== planoDd(itsLm(w, W))) J = { k: "I", a: w, v: v, raw: (crudo.k === "+" || negativoLm(crudo) ? parLm(itsLm(crudo, W)) : itsLm(crudo, W)).concat([TF(" d" + v)]), plan: { n: J, notas: ["Simplificar"], caro: 1 + caroNt(J), grande: true } };
+    J.cs = "@";
+    var ds = function (n) { return (esNLm(n, 1) ? [] : n.k === "+" ? parLm(itsLm(n, W)) : itsLm(n, W)).concat([TF((esNLm(n, 1) ? "" : " ") + "d" + v)]); };
+    var nota = [txNt("Por partes: ∫ u dv = u · v − ∫ v du"), txNt("u = ", itsLm(u, W), "   ⇒   du = ", ds(du)), txNt("dv = ", ds(dv), "   ⇒   v = ", itsLm(V, W))];
+    var n = { k: "+", l: [pinNt(mulDr([u, V])), { k: "*", l: [pinNt(MEN_NT), J] }] };
+    return { n: n, notas: [nota], caro: 3 + caroNt(J), grande: true, tec: "partes" };
+  }
+  function partesNt(g, v, D, queda) {
+    var num = g.k === "/" ? g.a : g, fs = (num.k === "*" ? num.l : [num]).filter(tieneXLm), u = null;
+    var sigue = function (w) { return intNt(w, v, D, queda); };
+    var base = function (q) { return q.k === "^" && enteroLm(q.b) > 0 ? q.a : q; };
+    var lg = fs.filter(function (q) { var b = base(q); return b.k === "f" && /^(ln|log|arctg)$/.test(b.f); });
+    if (lg.length === 1) {
+      u = lg[0];
+      var resto = simpNt({ k: "/", a: g, b: u });
+      if (!poliLm(resto) && !soloXNt(resto)) return null;
+      return porPartesNt(u, resto, v, D, sigue);
+    }
+    var pol = fs.filter(function (q) { return poliLm(q); }), ot = fs.filter(function (q) { return !poliLm(q); });
+    if (g.k === "/") { // x/cos²(x)
+      if (ot.length || !pol.length || !(g.b.k === "^" && g.b.a.k === "f" && g.b.a.f === "cos" && esNLm(g.b.b, 2) && linealNt(g.b.a.a))) return null;
+      return porPartesNt(prodLm(pol), { k: "/", a: UNO_NT, b: g.b }, v, D, sigue);
+    }
+    if (pol.length && ot.length === 1 && esTransNt(ot[0])) {
+      u = prodLm(pol);
+      if (poliLm(u).length > 6) return null;
+      return porPartesNt(u.k === "+" || u.k === "x" ? u : poliLm(u) && u.k !== "^" ? dePoliLm(poliLm(u)) : u, ot[0], v, D, sigue);
+    }
+    // e^(ax) · sen(bx): dos veces por partes y vuelve a aparecer la misma integral
+    if (!pol.length && ot.length === 2) {
+      var e = ot.filter(function (q) { return esTransNt(q) === "exp"; })[0], s = ot.filter(function (q) { return esTransNt(q) === "trig"; })[0];
+      if (!e || !s) return null;
+      var kg = claveLm(simpNt(g)), fin = { k: "I", a: g, v: v, plan: { fin: true, caro: 0 } };
+      var otro = porPartesNt(s, e, v, D, function (w) {
+        var S = separaNt(w), s2 = S.h.l.filter(function (q) { return q.k === "f"; })[0];
+        var p2 = porPartesNt(s2, e, v, D, function (w2) {
+          var S2 = separaNt(w2);
+          if (claveLm(simpNt(S2.h)) !== kg) noNt();
+          return conCteNt(S2.c, fin, w2, v);
+        });
+        return conCteNt(S.c, { k: "I", a: S.h, v: v, plan: p2 }, w, v);
+      });
+      otro.cic = true;
+      otro.caro = 12;
+      return otro;
+    }
+    return null;
+  }
+  // ∫ w con la constante c que se saca afuera en el paso siguiente
+  function conCteNt(c, I, w, v) {
+    if (esNLm(c, 1)) return I;
+    return { k: "I", a: w, v: v, plan: { n: prodNt([pinNt(c), I]), notas: [CTE_NT], caro: 1 + I.plan.caro } };
+  }
+
+  // ---- funciones racionales
+  // Q = K · producto de factores: [{ p (primitivo), e }] con raíces racionales y, a lo sumo, una cuadrática sin raíces
+  function factorizarNt(Q) {
+    var P = primitivoNt(Q), p = P.p, fs = [], r;
+    if (p.some(function (c) { return c.x; })) return null;
+    while (p.length > 2 && (r = raizRacPoliLm(p))) poner([fr(-r.n), fr(r.d)]);
+    if (p.length === 2) poner(p);
+    if (p.length === 3) { if (frValor(discNt(p)) >= 0) return null; fs.push({ p: p, e: 1 }); p = [fr(1)]; }
+    if (p.length > 3) return null;
+    function poner(f) {
+      p = cocientePoliLm(p, f);
+      var k = claveLm(dePoliLm(f)), u = fs.filter(function (q) { return claveLm(dePoliLm(q.p)) === k; })[0];
+      if (u) u.e++; else fs.push({ p: f, e: 1 });
+    }
+    return { c: frMul(P.c, coefPolNt(p, 0)), fs: fs };
+  }
+  function potPolNt(f) { var n = dePoliLm(f.p); return f.e === 1 ? n : { k: "^", a: n, b: nLm(f.e) }; }
+  function racionalNt(g, v, D, queda) {
+    var P, Q, L = [], W = { v: v, sinLim: true, ln: true };
+    if (g.k !== "/" || !(P = poliLm(g.a)) || !(Q = poliLm(g.b)) || Q.length < 2 || terminosLm(Q) < 2) return null;
+    if (P.concat(Q).some(function (c) { return c.x; })) return null;
+    var par = function (n) { return n.k === "+" ? parLm(itsLm(n, W)) : itsLm(n, W); };
+    var va = function (h, nota, mas) { var q = pruebaNt(function () { return algebraNt(h, nota, v, D, queda, mas); }); if (q) L.push(q); };
+    if (P.length >= Q.length) {
+      var d = divPolNt(P, Q), qn = dePoliLm(d.q), rn = dePoliLm(d.r), dv = dePoliLm(Q);
+      va(sumDr([qn].concat(d.r.length ? [{ k: "/", a: rn, b: g.b }] : [])), txNt("Dividir los polinomios: ", itsLm(dePoliLm(P), W), " = ", par(dv), " · ", par(qn),
+        d.r.length ? (negativoLm(rn) && rn.k !== "+" ? [TF(" − ")].concat(itsLm(opuestoLm(rn), W)) : [TF(" + ")].concat(par(rn))) : []), { tec: "fracc" });
+      return L;
+    }
+    if (Q.length === 3) {
+      var disc = discNt(Q), a = Q[2], b = coefPolNt(Q, 1);
+      if (frValor(disc) < 0 || P.length === 1 && raizRacPoliLm(primitivoNt(Q).p) === null) {
+        if (P.length === 2) {
+          // el numerador como k · Q′ más un número
+          var k = frDiv(P[1], frMul(fr(2), a)), resto = frRes(coefPolNt(P, 0), frMul(k, b));
+          if (frCero(resto)) return null;
+          var Dq = dePoliLm(limpioLm([b, frMul(fr(2), a)])), nu = frCero(b) ? dePoliLm([fr(0), P[1]]) : Dq, n1 = { k: "/", a: nu, b: g.b };
+          if (!frCero(b) && !frUno(k)) n1 = { k: "*", l: [nLm(k), n1] };
+          va({ k: "+", l: [n1, resto.d === 1 ? { k: "/", a: nLm(resto), b: g.b } : { k: "*", l: [nLm(resto), { k: "/", a: UNO_NT, b: g.b }] }] }, frCero(b) ? "Separar en dos fracciones" : txNt("Armar en el numerador la derivada del denominador: ", itsLm(Dq, W)), { tec: "fracc" });
+          return L;
+        }
+        if (g.b.k === "+" && g.b.l.some(function (q) { return q.k === "^" && q.a.k === "+"; })) return null; // ya está completado
+        if (frCero(b)) {
+          if (!frUno(a)) va({ k: "/", a: g.a, b: { k: "*", l: [nLm(a), dePoliLm([frDiv(Q[0], a), fr(0), fr(1)])] } }, txNt("Sacar factor común ", itsLm(nLm(a), W), " en el denominador"));
+          return L;
+        }
+        var hh = frDiv(b, frMul(fr(2), a)), m = frRes(frDiv(Q[0], a), frMul(hh, hh)), cu = { k: "+", l: [{ k: "^", a: { k: "+", l: [XLm, nLm(hh)] }, b: nLm(2) }, nLm(m)] };
+        va({ k: "/", a: g.a, b: frUno(a) ? cu : { k: "*", l: [nLm(a), cu] } }, "Completar el cuadrado en el denominador", { tec: "fracc" });
+        return L;
+      }
+    }
+    var F = factorizarNt(Q);
+    if (!F || F.fs.length < 2 && F.fs[0].e < 2) return null;
+    // factores comunes con el numerador
+    var comun = F.fs.filter(function (f) { return f.p.length === 2 && P.length && cocientePoliLm(P, f.p); })[0];
+    var fac = F.fs.map(potPolNt), den = fac.length === 1 ? fac[0] : { k: "*", l: fac };
+    if (comun) {
+      var fn = dePoliLm(comun.p), ot = dePoliLm(cocientePoliLm(P, comun.p));
+      var fz = { k: "/", a: mulDr(esNLm(ot, 1) ? [fn] : [ot, fn]), b: frUno(F.c) ? den : mulDr([nLm(F.c), den]) };
+      var sim = simpNt(fz);
+      if (claveLm(fz) !== claveLm(g) && claveLm(sim) !== claveLm(g)) {
+        var I2 = intNt(sim, v, D, queda - 1);
+        L.push({ n: { k: "I", a: pinNt(fz), v: v, plan: { n: Object.assign({}, I2, { a: pinNt(sim) }), notas: [txNt("Simplificar ", par(fn))], caro: 1 + I2.plan.caro } }, notas: ["Factorizar el numerador y el denominador"], caro: 2 + I2.plan.caro, tec: "fracc" });
+        return L;
+      }
+    }
+    if (F.fs.length < 2) { // (x + 1)², escrito como x² + 2x + 1
+      if (g.b.k !== "^") va({ k: "/", a: g.a, b: frUno(F.c) ? den : mulDr([nLm(F.c), den]) }, "Factorizar el denominador", { tec: "fracc" });
+      return L;
+    }
+    var esc = frUno(F.c) ? den : mulDr([nLm(F.c), den]);
+    if (claveLm(esc) !== claveLm(g.b)) { va({ k: "/", a: g.a, b: esc }, "Factorizar el denominador", { tec: "fracc" }); return L; }
+    L.push(simplesNt(g, P, F, den, v, D, queda));
+    return L;
+  }
+  // descomposición en fracciones simples: el paso y, aparte, cómo se hallan A, B, C...
+  function simplesNt(g, P, F, den, v, D, queda) {
+    var W = { v: v, sinLim: true, ln: true }, T = [], tot = multPolNt([].concat.apply([], F.fs.map(function (f) { var l = []; for (var i = 0; i < f.e; i++) l.push(f.p); return l; })));
+    F.fs.forEach(function (f, i) {
+      for (var j = 1; j <= f.e; j++) {
+        var dn = potPolNt({ p: f.p, e: j }), N = cocientePoliLm(tot, poliLm(dn)), t = { den: dn, N: N, f: f, tope: j === f.e && f.p.length === 2, vars: [] };
+        (f.p.length === 3 ? [1, 0] : [0]).forEach(function (g1) { t.vars.push({ g: g1, N: g1 ? multPolNt([N, [fr(0), fr(1)]]) : N }); });
+        T.push(t);
+      }
+    });
+    var X = [].concat.apply([], T.map(function (t) { return t.vars.map(function (q) { q.t = t; return q; }); })), nX = X.length;
+    if (nX > 6) return noNt();
+    X.forEach(function (q, i) { q.l = "ABCDEF"[i]; });
+    // sistema: los coeficientes de cada potencia
+    var M = [], i, j, k;
+    for (i = 0; i < nX; i++) M.push(X.map(function (q) { return coefPolNt(q.N, i); }).concat([coefPolNt(P, i)]));
+    for (i = 0; i < nX; i++) {
+      for (k = i; k < nX && frCero(M[k][i]); k++);
+      if (k === nX) return noNt();
+      var z = M[i]; M[i] = M[k]; M[k] = z;
+      M[i] = M[i].map(function (c, q, l) { return frDiv(c, l[i]); });
+      for (k = 0; k < nX; k++) if (k !== i) { var c0 = M[k][i]; M[k] = M[k].map(function (c, q) { return frRes(c, frMul(c0, M[i][q])); }); }
+    }
+    X.forEach(function (q, i2) { q.v = M[i2][nX]; });
+
+    var letra = function (l, col) { return { k: "c", c: l, ref: { v: NaN }, col: col }; };
+    var numL = function (t) { return t.vars.length === 1 ? letra(t.vars[0].l, "@") : { k: "+", l: [{ k: "*", l: [letra(t.vars[0].l, "@"), XLm] }, letra(t.vars[1].l, "@")] }; };
+    var fracs = sumDr(T.map(function (t) { return { k: "/", a: numL(t), b: t.den }; }));
+    // A(x + 2) + B(x − 1)
+    var prods = sumDr(T.map(function (t) {
+      var o = F.fs.map(function (f) { return f !== t.f ? f : { p: f.p, e: f.e - (t.den.k === "^" ? enteroLm(t.den.b) : 1) }; }).filter(function (f) { return f.e; }).map(potPolNt);
+      return { k: "*", l: [numL(t)].concat(o) };
+    }));
+    var filas = [], sabe = {};
+    var ecuacion = function (x0) { // con x = x0: { its, falta: [vars] }
+      var kn = fr(0), falta = [], ts = [];
+      X.forEach(function (q) {
+        var c = valorPoliLm(q.N, x0);
+        if (frCero(c)) return;
+        if (sabe[q.l]) kn = frSuma(kn, frMul(c, q.v)); else { falta.push(q); ts.push(frUno(c) ? letra(q.l) : { k: "*", l: [nLm(c), letra(q.l)] }); }
+      });
+      if (!frCero(kn)) ts.unshift(nLm(kn));
+      return { falta: falta, ya: falta.length === 1 && frCero(kn) && frUno(valorPoliLm(falta[0].N, x0)), its: [TF("Si " + v + " = ")].concat(itsLm(nLm(x0), W), [TF(":   ")], itsLm(nLm(valorPoliLm(P, x0)), W), [TF(" = ")], ts.length ? itsLm(sumDr(ts), W) : [TF("0")]) };
+    };
+    var halla = function (q) { sabe[q.l] = true; return [TF(q.l + " = ", "@")].concat(itsLm(pinNt(nLm(q.v)), W)); };
+    var una = function (e, x0) { // «Si x = 2:   3 = 2C   ⇒   C = 3/2»
+      return e.ya ? [TF("Si " + v + " = ")].concat(itsLm(nLm(x0), W), [TF(":   ")], halla(e.falta[0])) : e.its.concat([TF("   ⇒   ")], halla(e.falta[0]));
+    };
+    F.fs.forEach(function (f) {
+      if (f.p.length !== 2) return;
+      var x0 = frDiv(frNeg(f.p[0]), f.p[1]), e = ecuacion(x0);
+      filas.push(una(e, x0));
+    });
+    var libres = X.filter(function (q) { return !sabe[q.l]; }), prueba = [0, 1, -1, 2, -2, 3, -3, 4, 5].map(function (n) { return fr(n); }).filter(function (n) { return !frCero(valorPoliLm(tot, n)); });
+    if (libres.length) {
+      var eqs = [], piv = [];
+      prueba.forEach(function (x0) {
+        if (eqs.length === libres.length) return;
+        var fila = libres.map(function (q) { return frValor(valorPoliLm(q.N, x0)); }), f2 = fila.slice();
+        piv.forEach(function (p) { var r = f2[p.i] / p.f[p.i]; f2 = f2.map(function (c, n) { return c - r * p.f[n]; }); });
+        var i1 = f2.findIndex(function (c) { return Math.abs(c) > 1e-9; });
+        if (i1 < 0) return;
+        piv.push({ i: i1, f: f2 });
+        eqs.push(Object.assign(ecuacion(x0), { x0: x0 }));
+      });
+      if (libres.length === 1) filas.push(una(eqs[0], eqs[0].x0));
+      else {
+        eqs.forEach(function (e) { filas.push(e.its); });
+        filas.push([].concat.apply([TF("Resolver el sistema:   ")], libres.map(function (q, n) { return (n ? [TF(";   ")] : []).concat(halla(q)); })));
+      }
+    }
+    var fin = sumDr(T.map(function (t) {
+      var nu = t.vars.length === 1 ? nLm(t.vars[0].v) : dePoliLm(limpioLm([t.vars[1].v, t.vars[0].v]));
+      if (esNLm(nu, 0)) return null;
+      // (1/3)/(x − 1) se escribe 1/3 · 1/(x − 1)
+      return nu.k === "n" && nu.v.d !== 1 ? { k: "*", l: [nu, { k: "/", a: UNO_NT, b: t.den }] } : { k: "/", a: nu, b: t.den };
+    }).filter(Boolean));
+    var I = intNt(fin, v, D, queda);
+    I.a = pinNt(fin);
+    return { n: I, notas: [["Reemplazar " + (nX > 1 ? X.slice(0, -1).map(function (q) { return q.l; }).join(", ") + " y " : "") + X[nX - 1].l]], caro: 5 + I.plan.caro, grande: true, tec: "fracc",
+      aux: { izq: itsLm(g, W), fracs: itsLm(fracs, W), num: itsLm(dePoliLm(P), W), prods: itsLm(prods, W), den: den.k === "+" ? parLm(itsLm(den, W)) : itsLm(den, W), filas: filas } };
+  }
+
+  // ---- lectura: { v, E, a, b (nodos o null) } o { error }
+  function leerIntegralNt(fila) {
+    try {
+      var t = String(fila.texto || "").trim(), W = {}, R = {}, m;
+      if (!t) fallaLm("Escribí la función, por ejemplo x·e^x");
+      t = t.replace(/^∫\s*/, "").replace(/^[a-zA-Z]\s*\(\s*[a-zA-Z]\s*\)\s*=\s*/, "");
+      if ((m = /^d([a-z])\s*\/\s*(.+)$/.exec(t))) { W.v = m[1]; t = "1/" + m[2]; } // ∫ dx/(x + 1)
+      else if ((m = /^(.*[^a-zA-Z]|.*[a-zA-Z]\s+|.*x)\s*d([a-z])$/.exec(t)) && m[1].trim()) { W.v = m[2]; t = m[1].replace(/·\s*$/, "").trim(); }
+      if (/\bsi\b/.test(t)) fallaLm("Una función por tramos no se puede integrar acá");
+      if (/[=<>≤≥≠;∫]/.test(t)) fallaLm("Escribí solo la función, sin «" + /[=<>≤≥≠;∫]/.exec(t)[0] + "»");
+      R.E = leerExprLm(t, W);
+      R.v = W.v || "x";
+      if (R.v === "d") fallaLm("La d se usa para el diferencial: usá otra variable");
+      if (algunoLm(R.E, function (n) { return n.k === "f" && n.f === "abs" && tieneXLm(n); })) fallaLm("Las integrales con valor absoluto todavía no se pueden resolver acá");
+      R.a = R.b = null;
+      var de = String(fila.desde === undefined || fila.desde === null ? "" : fila.desde).trim(), ha = String(fila.hasta === undefined || fila.hasta === null ? "" : fila.hasta).trim();
+      if (!de !== !ha) fallaLm("Para una integral definida hacen falta los dos límites: desde y hasta");
+      if (de) [["a", de], ["b", ha]].forEach(function (q) {
+        var p = leerPuntoLm(q[1]);
+        if (p.inf) fallaLm("Con un límite infinito es una integral impropia: todavía no se puede resolver acá");
+        if (p.lado) fallaLm("Los límites de integración tienen que ser números: 0, −1/2, √2, π");
+        R[q[0]] = p.a;
+      });
+      return R;
+    } catch (e) {
+      var msj = e && (e.msjLm || e.msjAbs);
+      if (!msj) throw e;
+      return { error: msj };
+    }
+  }
+
+  // ---- el desarrollo. C: { L, W, C0 (se escribe + C), orig (∫ del principio) }
+  function filaNt(C, E, notas, corte) {
+    var its = itsLm(E, C.W);
+    if (C.C0 && !hayNt(E)) its = its.concat([TF(" + C")]);
+    var nota = [].concat.apply([], (C.pend || []).concat(notas || []).map(function (z) { return notaF(z.t, z.color); }));
+    var l = LnF(C.resto || null, C.L.length ? "=" : null, unirLm(its), nota.length ? nota : null);
+    C.pend = null;
+    if (C.resto || corte) l.corte = true;
+    C.resto = null;
+    C.L.push(l);
+    C.visto = vistoNt(l.der);
+    return l;
+  }
+  function cadenaNt(C, E) {
+    for (var n = 0; hayNt(E); n++) {
+      if (n > 60) fallaLm("El desarrollo es demasiado largo");
+      E = limpiaNt(E);
+      var P = [], listos = [], notas = [];
+      (function ver(q) {
+        if (q.k === "I") P.push(q);
+        else { if (q.k === "U" && !hayNt(q)) listos.push(q); else hijosLm(q).forEach(ver); }
+      })(E);
+      var chicos = P.filter(function (q) { return !q.plan.grande && !q.plan.fin; });
+      if (!chicos.length && listos.length) { E = volverNt(C, E, listos[0]); continue; }
+      var hacer = chicos.length ? chicos : P.filter(function (q) { return !q.plan.fin; }).slice(0, 1);
+      if (!hacer.length) return E; // solo queda la integral del principio
+      var h = hacer[0];
+      if (h.plan.cic && !C.cic) { E = ciclicaNt(C, E, h); continue; }
+      if (h.plan.aux) auxNt(C, h.plan.aux);
+      var F = mapaNt(E, function (q) {
+        if (hacer.indexOf(q) < 0) return q;
+        var cs = q.plan.notas.map(function (t) {
+          var k = JSON.stringify(t), u = notas.filter(function (z) { return z.k === k; })[0];
+          if (!u) notas.push(u = { k: k, t: t, color: COLORES_DR[notas.length % COLORES_DR.length] });
+          return u.color;
+        });
+        return coloresNt(q.plan.n, function (c) { return c === "@" ? cs[0] : c === "@2" ? cs[1] || cs[0] : c; });
+      });
+      if (vistoNt(itsLm(F, C.W)) !== C.visto || C.resto) filaNt(C, F, notas);
+      E = F;
+    }
+    E = limpiaNt(E);
+    for (n = 0; ; n++) { // las sustituciones que faltan deshacer
+      if (n > 20) fallaLm("El desarrollo es demasiado largo");
+      var u = null;
+      (function ver(q) { if (q.k === "U") { u = u || q; } else hijosLm(q).forEach(ver); })(E);
+      if (!u) return E;
+      E = volverNt(C, E, u);
+    }
+  }
+  function cambiaNt(n, viejo, nuevo) {
+    if (n === viejo) return nuevo;
+    if (n.k === "raw0") return conParNt(cambiaNt(n.a, viejo, nuevo));
+    if (n.k === "U" || n.k === "/") return Object.assign({}, n, { a: cambiaNt(n.a, viejo, nuevo) });
+    if (n.k === "+") return sumDr(n.l.map(function (t) { return cambiaNt(t, viejo, nuevo); }));
+    return n.k === "*" ? mulDr(n.l.map(function (t) { return cambiaNt(t, viejo, nuevo); })) : n;
+  }
+  // t = u: resuelve las cuentas en t y vuelve a la variable anterior
+  function volverNt(C, E, U) {
+    var dentro = U.a;
+    while (algunoLm(dentro, function (q) { return q.k === "U"; })) { // una sustitución adentro de otra
+      var U2 = null;
+      (function ver(q) { if (q.k === "U") U2 = U2 || q; else hijosLm(q).forEach(ver); })(dentro);
+      var mudo = function (d) { return cambiaNt(E, U, Object.assign({}, U, { a: d })); };
+      dentro = volverUnoNt(C, U2, function (z) { return mudo(cambiaNt(dentro, U2, z)); });
+      return mudo(limpiaNt(cambiaNt(U.a, U2, dentro)));
+    }
+    var fin = volverUnoNt(C, U, function (z) { return cambiaNt(E, U, z); });
+    return limpiaNt(cambiaNt(E, U, fin));
+  }
+  function volverUnoNt(C, U, arma) {
+    var a = cuentasNt(C, U.a, function (z) { return arma(Object.assign({}, U, { a: z })); });
+    var Wx = { v: C.W.v, sinLim: true, ln: true };
+    var fin = ponerDd(a, U.s), col = ponerDd(a, pintaLm(U.s, CNLm));
+    if (U.s.k !== "+") { fin = pegaNt(fin); col = pegaNt(col); }
+    var hubo = false, sinAbs = function (n) {
+      if (n.k === "f" && n.f === "ln" && n.a.k === "f" && n.a.f === "abs" && positivoNt(n.a.a)) { hubo = true; return Object.assign({}, n, { a: n.a.a }); }
+      return n.l ? Object.assign({}, n, { l: n.l.map(sinAbs) }) : n.k === "/" ? Object.assign({}, n, { a: sinAbs(n.a) }) : n;
+    };
+    fin = sinAbs(fin); hubo = false; col = sinAbs(col);
+    filaNt(C, arma(col), [{ t: txNt("Volver a la variable anterior: " + U.v + " = ", itsLm(U.s, Object.assign(Wx, { v: U.vx || C.W.v }))), color: CNLm }].concat(hubo ? [{ t: "(es positivo: sin valor absoluto)", color: CNLm }] : []));
+    return fin;
+  }
+  function pegaNt(n) { return n.k === "*" ? mulDr(n.l) : n.k === "+" ? sumDr(n.l) : n; }
+  // distributiva (si hay k(a + b)) y las cuentas; arma(z): la expresión completa con z en su lugar
+  function cuentasNt(C, E, arma) {
+    var ir = function (F, nota, color, G) {
+      var vieja = C.visto;
+      var its = vistoNt(itsLm(arma(F), C.W).concat(C.C0 && !hayNt(arma(F)) ? [TF(" + C")] : []));
+      if (its !== vieja) filaNt(C, arma(G || F), [{ t: nota, color: color }]);
+      return F;
+    };
+    var ab = abrirNt(E);
+    if (claveLm(ab) !== claveLm(abrirSolo(E))) E = ir(ab, "Aplicar la distributiva", CPLm);
+    function abrirSolo(n) { return n.k === "raw0" ? n.a : n.k === "+" ? sumDr(n.l.map(abrirSolo)) : n.k === "*" ? mulDr(n.l) .k === "*" ? { k: "*", l: [].concat.apply([], n.l.map(function (t) { t = abrirSolo(t); return t.k === "*" ? t.l : [t]; })) } : n : n; }
+    var pot = false;
+    (function ver(n) { if (n.k === "^" && n.a.k === "x" && (n.b.k === "+" || n.b.k === "n" && (n.b.v.n < 0 || n.b.v.d > 1))) pot = true; hijosLm(n).forEach(ver); })(E);
+    if (pot) {
+      E = ir(lindoNt(simpNt(E, true)), "Resolver las cuentas", CSLm);
+      return ir(lindoNt(simpNt(E)), "Escribir sin exponentes negativos ni fraccionarios", CPLm);
+    }
+    E = simpNt(E);
+    // eˣ(x + 1) − eˣ: con la distributiva se cancelan términos
+    var ds = E.k === "+" && pruebaNt(function () { return distDr(E); }), ds2 = ds && simpNt(ds);
+    if (ds2 && (ds2.k === "+" ? ds2.l.length : 1) <= E.l.length && E.l.some(function (t) { return t.k === "*" && t.l.some(function (q) { return q.k === "+"; }) && t.l.some(function (q) { return !poliLm(q); }); })) {
+      ir(lindoNt(E), "Resolver las cuentas", CSLm);
+      ir(ds, "Aplicar la distributiva", CPLm);
+      E = ds2;
+    }
+    return ir(lindoNt(E), "Resolver las cuentas", CSLm);
+  }
+  // cómo se hallan A, B, C... en un bloque aparte; después sigue la cadena
+  function auxNt(C, X) {
+    var pin = function (its, col) { return JSON.parse(JSON.stringify(its), function (k, v) { return k === "color" && v === "@" ? col : v; }); };
+    var l = LnF(X.izq, "=", pin(X.fracs, CFLm), notaF("Fracciones simples: una por cada factor del denominador", CFLm));
+    l.corte = true; l.izqFija = true;
+    C.L.push(l);
+    l = LnF(X.num, "=", pin(X.prods, CFLm), notaF(txNt("Multiplicar ambos miembros por ", X.den), CPLm));
+    l.izqFija = true;
+    C.L.push(l);
+    X.filas.forEach(function (f, i) {
+      l = libreF(LnF(null, null, pin(f, CFLm), i ? null : notaF("Dar valores a la variable: primero los que anulan un factor", TINTA)));
+      if (!i) l.corte = true;
+      C.L.push(l);
+    });
+    C.resto = C.orig;
+    C.visto = null;
+  }
+  // la integral vuelve a aparecer: se despeja como una ecuación
+  function ciclicaNt(C, E, h) {
+    var sola = E === h || C.L.length === 1 && E.k === "I", I0 = { k: "I", a: h.a, v: h.v }, izq = itsIntNt(I0, C.W), W = { v: h.v, sinLim: true, ln: true };
+    var S = { L: C.L, W: W, C0: false, orig: izq, cic: true, visto: C.visto };
+    if (!sola) {
+      var l0 = libreF(LnF(null, null, [TF("Se resuelve aparte:")])); l0.corte = true;
+      C.L.push(l0);
+      S.resto = izq;
+    }
+    var F = cadenaNt(S, h);
+    F = cuentasNt(S, F, function (z) { return z; });
+    var ts = (F.k === "+" ? F.l : [F]), esI = function (t) { return algunoLm(t, function (q) { return q.k === "I"; }); };
+    var A = sumDr(ts.filter(function (t) { return !esI(t); })), kI = separaNt(ts.filter(esI)[0]).c; // I = A + kI · I
+    var m = frNeg(kI.v), mI = function (col, sig) { return prodNt([nLm(frAbs(m)), I0]); }, sg = m.n > 0 ? " + " : " − ";
+    var pinta = function (its, col) { return its.map(function (it) { return Object.assign({}, it, { color: col }); }); };
+    var t0 = itsLm(mI(), W), tacha = function (its) { return its.map(function (it) { return Object.assign({}, it, { tachar: COLOR_TACHADO, entera: true }); }); };
+    var pon = function (i, d, nota, col) { var l = LnF(unirLm(i), "=", unirLm(d), nota ? notaF(nota, col) : null); l.izqFija = true; C.L.push(l); return l; };
+    var suma = [TF(sg)].concat(t0);
+    pon(izq.concat(pinta(suma, CSLm)), itsLm(A, W).concat(tacha([TF(m.n > 0 ? " − " : " + ")].concat(t0)), [{ esp: 0 }], tacha(pinta(suma, CSLm))), ["Vuelve a aparecer la integral del principio:", txNt((m.n > 0 ? "sumar " : "restar "), t0, " en ambos miembros")], CSLm).corte = true;
+    var tot = frSuma(fr(1), m);
+    if (frCero(tot)) fallaLm("No se pudo resolver con las técnicas disponibles");
+    var R = lindoNt(simpNt({ k: "*", l: [nLm(frDiv(fr(1), tot)), A.k === "+" ? A : { k: "raw0", a: A }] }));
+    pon(itsLm(prodNt([pintaLm(nLm(tot), CPLm), I0]), W), itsLm(A, W), "Sumar las integrales", CPLm);
+    pon(izq, itsLm(R, W).concat(C.C0 && sola ? [TF(" + C")] : []), txNt("Despejar: dividir ambos miembros por ", itsLm(nLm(tot), W)), COLOR_TACHADO);
+    if (sola) { C.visto = vistoNt(C.L[C.L.length - 1].der); return R; }
+    C.resto = C.orig; C.visto = null;
+    var G = cambiaNt(E, h, R);
+    filaNt(C, G, [{ t: "Reemplazar la integral que se resolvió aparte", color: CFLm }]);
+    return G;
+  }
+
+  // la función tiene que ser continua en [a; b]
+  function continuaNt(f, a, b) {
+    var N = 3000, h = (b - a) / N, i, max = 0, im = 0, y, ys = [];
+    for (i = 0; i <= N; i++) {
+      y = Math.abs(f(a + i * h));
+      if (!isFinite(y)) return false;
+      ys.push(y);
+      if (y > max) { max = y; im = i; }
+    }
+    // si cerca del máximo sigue creciendo sin parar, hay una asíntota
+    var c = a + im * h, paso = h, m0 = ys.sort(function (p, q) { return p - q; })[N / 2];
+    for (i = 0; i < 40; i++) {
+      paso /= 2;
+      [c - paso, c + paso].forEach(function (x) { if (x < Math.min(a, b) || x > Math.max(a, b)) return; y = Math.abs(f(x)); if (!isFinite(y)) y = Infinity; if (y > max) { max = y; c = x; } });
+    }
+    return max < 1e6 * (m0 + 1);
+  }
+  // { L: renglones, r, v, tecs, valor } o { error }
+  function resolverIntegralNt(fila, op, color) {
+    var R = leerIntegralNt(fila);
+    if (R.error) return R;
+    try {
+      var v = R.v, W = { v: v, sinLim: true, ln: true }, L = [], def = !!R.a, D = { memo: {}, pila: [], cuenta: 0 };
+      var f = function (x) { return numLm(R.E, x); }, no = "No se pudo resolver con las técnicas disponibles (tabla, sustitución, partes, fracciones simples e identidades trigonométricas)";
+      var a = def && numLm(R.a, 0), b = def && numLm(R.b, 0);
+      if (def && !continuaNt(f, Math.min(a, b), Math.max(a, b))) fallaLm("La función no es continua en todo el intervalo: es una integral impropia y todavía no se puede resolver acá");
+      var plan = planNt(R.E, v, D, PASOS_NT);
+      if (!plan) fallaLm(no);
+      var I = { k: "I", a: R.E, v: v, plan: plan }, lims = def && [itsLm(R.a, W), itsLm(R.b, W)];
+      if (def) L.push(libreF(LnF(null, null, itsIntNt(I, W, lims))), Object.assign(libreF(LnF(null, null, [TF("Primero se busca una primitiva:")])), { corte: true }));
+      var C = { L: L, W: W, C0: !def, orig: itsIntNt(I, W) };
+      if (def) { var l0 = LnF(null, null, C.orig); l0.corte = true; L.push(l0); C.visto = vistoNt(C.orig); }
+      else filaNt(C, I);
+      var E = cadenaNt(C, I);
+      E = cuentasNt(C, E, function (z) { return z; });
+      // el control: la derivada del resultado es la función
+      var ok = 0, F = function (x) { return numLm(E, x); };
+      [0.7390851, 0.3141593, 1.2182818, 2.6457513, 3.8729833, 5.1961524, 0.0915729, 12.328828, -0.5772157, -1.4142136, -2.7182818, -4.5825757].forEach(function (x) {
+        var y = f(x), d = (4 * (F(x + 5e-4) - F(x - 5e-4)) / 1e-3 - (F(x + 1e-3) - F(x - 1e-3)) / 2e-3) / 3;
+        if (!isFinite(y) || !isFinite(f(x + 2e-3)) || !isFinite(f(x - 2e-3)) || Math.abs(y) > 1e6 || !isFinite(d) && y === 0) return;
+        if (!(Math.abs(d - y) < 1e-4 * Math.max(1, Math.abs(y), Math.abs(F(x)) * 1e-3))) fallaLm(no);
+        ok++;
+      });
+      if (!ok) fallaLm("La función no está definida en los números reales");
+      var res = { L: L, r: E, v: v, tecs: {} };
+      (function ver(n) { if (n.k === "I" && n.plan) { if (n.plan.tec) res.tecs[n.plan.tec] = true; if (n.plan.n) ver(n.plan.n); } else hijosLm(n).forEach(ver); })(I);
+      if (def) res.valor = barrowNt(C, I, E, R, lims, a, b, op || {});
+      var u = L[L.length - 1];
+      u.caja = color || TINTA; u.sepCaja = true;
+      if (op && op.notas === false) L.forEach(function (l) { l.nota = null; });
+      return res;
+    } catch (e) {
+      if (e && e.noNt) return { error: "No se pudo resolver con las técnicas disponibles" };
+      var msj = e && (e.msjLm || e.msjAbs || e.errorM);
+      if (!msj) throw e;
+      return { error: msj };
+    }
+  }
+  // F(b) − F(a)
+  function barrowNt(C, I, E, R, lims, a, b, op) {
+    var L = C.L, W = C.W, sup = altoNt(itsLm(E, W)) > 2 ? 0.75 : 0.2;
+    var fila = function (its, nota, col, izq) { var l = LnF(izq || null, "=", unirLm(its), nota ? notaF(nota, col) : null); if (izq) { l.corte = true; l.izqFija = true; } L.push(l); return l; };
+    fila([TF("[", CPLm)].concat(itsLm(E, W), [TF("]", CPLm), { supsub: [lims[1], lims[0]], alto: sup, color: CPLm }]),
+      txNt("Regla de Barrow: ", { integral: true, desde: [TF("a")], hasta: [TF("b")] }, " f(" + R.v + ") d" + R.v + " = F(b) − F(a)"), CPLm, itsIntNt(I, W, lims));
+    var en = function (p, col) { return itsLm(E, Object.assign({}, W, { val: p, cv: col })); }, par = function (its) { return [TF("[")].concat(its, [TF("]")]); };
+    fila(par(en(R.b, CPLm)).concat([TF(" − ")], par(en(R.a, CSLm))), [txNt("Reemplazar " + R.v + " = ", lims[1], " y " + R.v + " = ", lims[0])], CPLm);
+    var val = function (p) { return lindoNt(simpNt(enLm(E, p))); }, B = val(R.b), A = val(R.a), visto = vistoNt(L[L.length - 1].der);
+    var otra = function (its, nota, col) { var p = vistoNt(its); if (p !== visto) fila(its, nota, col); visto = p; };
+    var dos = function (n) { return n.k === "+" || negativoLm(n) ? parLm(itsLm(n, W)) : itsLm(n, W); };
+    otra(itsLm(B, W).concat([TF(" − ")], dos(A)), "Resolver cada parte", CSLm);
+    var Z = lindoNt(simpNt({ k: "+", l: [B, { k: "*", l: [MEN_NT, A.k === "+" ? A : { k: "raw0", a: A }] }] }));
+    otra(itsLm(Z, W), "Resolver", CNLm);
+    // k ln a − k ln b = k ln(a/b)
+    if (Z.k === "+" && Z.l.length === 2) {
+      var s = Z.l.map(function (t) { return coefLm(t); }), ln = function (q) { return q.r && q.r.k === "f" && q.r.f === "ln" && q.r.a.k === "n"; };
+      if (s.every(ln) && frCero(frSuma(s[0].c, s[1].c))) {
+        var p = s[0].c.n > 0 ? s : [s[1], s[0]];
+        Z = prodLm([nLm(p[0].c), funLm("ln", divLm(p[0].r.a, p[1].r.a))]);
+        otra(itsLm(Z, W), txNt("Propiedad: ln(a) − ln(b) = ln(", FrF("a", "b"), ")"), CFLm);
+      }
+    }
+    var z = numLm(Z, 0), s0 = integralR(function (x) { return numLm(R.E, x); }, a, b);
+    if (!(Math.abs(z - s0) < 1e-4 * Math.max(1, Math.abs(s0)))) fallaLm("No se pudo resolver con las técnicas disponibles");
+    if (op.decimal !== false && !(Z.k === "n" && !Z.v.x && (Z.v.d === 1 || Z.v.d <= 10))) L[L.length - 1].der = unirLm(L[L.length - 1].der.concat([TF(" ≈ " + formatear(Number(z.toFixed(4))))]));
+    return Z;
+  }
+
+  function generarIntegrales(op, ox, oy, agregar) {
+    var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20, lh = tam * fuente.lh, y = oy, n = 0;
+    var filas = (op.filas || []).filter(function (f) { return String(f.texto || "").trim(); });
+    filas.forEach(function (fila) {
+      var R = resolverIntegralNt(fila, op, fila.color);
+      if (R.error) return;
+      var x = ox;
+      if (op.numerar !== false && filas.length > 1) {
+        var m0 = medirItsF(R.L[0].der, tam, fuente);
+        agregar(texto(ox, y + m0.ar - lh / 2, "abcdefghijklmnopqrstuvwxyz"[n % 26] + ")", tam, fuente, TINTA, "left"));
+        x += tam * 2;
+      }
+      n++;
+      y = dibujarBloqueF(R.L, x, y, op, agregar) + lh * 1.3;
+    });
+  }
+  function textoIntegralNt(fila) {
+    var R = leerIntegralNt(fila), t = legibleEn(String(fila.texto || "").trim().replace(/^∫\s*/, ""));
+    if (!/d[a-z]$|^d[a-z]\s*\//.test(t)) t = (R.E && R.E.k === "+" ? "(" + t + ")" : t) + " d" + R.v;
+    return "∫ " + t + (R.a ? ", desde " + legibleEn(String(fila.desde)) + " hasta " + legibleEn(String(fila.hasta)) : "");
+  }
+
+  function enunciadoIntNt(fila) {
+    var R = leerIntegralNt(fila), W = { v: R.v, sinLim: true, ln: true };
+    return itsIntNt({ k: "I", a: R.E, v: R.v }, W, R.a && [itsLm(R.a, W), itsLm(R.b, W)]);
+  }
+
+  // integrales al azar. op.tecnica: la que se practica ("todas", mezcladas); op.tipoIntegral:
+  // indefinidas o definidas; op.cantidad: cuántas, todas distintas
+  function aleatorioIntegrales(azar, dificultad, op) {
+    var facil = dificultad === "facil", dif = dificultad === "dificil", E = azar.elegir, def = op && op.tipoIntegral === "def";
+    var nz = function (a, b) { var n = 0; while (!n) n = azar.entero(a, b); return n; };
+    var P = function (l) { return textoPoliEnteros(l, "x"); }, sg = function (n) { return n ? (n < 0 ? " − " + -n : " + " + n) : ""; };
+    var co = function (n) { return n === 1 ? "" : n === -1 ? "−" : String(n).replace("-", "−"); }, F = function () { return Array.prototype.slice.call(arguments)[azar.entero(0, arguments.length - 1)](); };
+    var mas = function (n, t) { return (n < 0 ? " − " : " + ") + (Math.abs(n) === 1 ? "" : Math.abs(n)) + t; };
+    var lin = function () { return P([nz(-5, 5), azar.entero(2, 5)]); }, k = function () { return azar.entero(2, 5); }, trans = function () { return E(["sen(x)", "cos(x)", "e^x"]); };
+    var tipos = {
+      tabla: function () {
+        if (facil) return F(function () { return P([nz(-9, 9), 2 * nz(-4, 4), 3 * nz(-2, 3)]); }, function () { return P([azar.entero(-9, 9), nz(-6, 6), 0, 4 * nz(1, 2)]); }, function () { return co(azar.entero(1, 5)) + trans() + mas(nz(-5, 5), "x"); });
+        if (!dif) return F(function () { return k() + "/x" + mas(nz(-4, 4), "x²"); }, function () { return "√x" + mas(nz(-4, 4), "x"); }, function () { return k() + "/x²" + mas(nz(-5, 5), trans()); }, function () { return "x(x" + sg(nz(-5, 5)) + ")"; });
+        return F(function () { return "(x²" + mas(nz(-4, 4), "x") + sg(nz(-5, 5)) + ")/x"; }, function () { return "(x" + sg(nz(-5, 5)) + ")/√x"; }, function () { return "√x·(x" + sg(nz(-4, 4)) + ")"; }, function () { return "∛x" + mas(nz(-4, 4), "/x³"); }, function () { return k() + "/(x² + " + E([1, 4, 9]) + ")"; });
+      },
+      sust: function () {
+        if (facil) return F(function () { return "(" + lin() + ")^" + azar.entero(2, 6); }, function () { return E(["sen", "cos"]) + "(" + lin() + ")"; }, function () { return "e^(" + k() + "x)"; }, function () { return "1/(" + lin() + ")"; });
+        var c = azar.entero(1, 9);
+        if (!dif) return F(function () { return "x·(x² + " + c + ")^" + azar.entero(2, 5); }, function () { return "x·e^(x²)"; }, function () { return "x/(x² + " + c + ")"; }, function () { return "x·√(x² + " + c + ")"; }, function () { return E(["ln(x)/x", "sen²(x)·cos(x)", "cos³(x)·sen(x)", "e^x/(e^x + " + c + ")"]); }, function () { return "x²·" + E(["sen", "cos"]) + "(x³)"; });
+        return F(function () { return "x·√(x + " + c + ")"; }, function () { return "e^(√x)/√x"; }, function () { return "1/(x·ln(x))"; }, function () { return "x³·√(x² + " + c + ")"; }, function () { return "e^x/(1 + e^(2x))"; }, function () { return "x/(x + " + c + ")²"; }, function () { return "arctg(x)/(1 + x²)"; });
+      },
+      partes: function () {
+        if (facil) return F(function () { return co(azar.entero(1, 5)) + "x·" + trans(); }, function () { return "(x" + sg(nz(-5, 5)) + ")·" + trans(); });
+        if (!dif) return F(function () { return "x·e^(" + co(E([2, 3, -1, -2])) + "x)"; }, function () { return "ln(x)"; }, function () { return E(["x", "x²", "x³"]) + "·ln(x)"; }, function () { return "x²·" + trans(); }, function () { return "x·" + E(["sen", "cos"]) + "(" + k() + "x)"; });
+        return F(function () { return "x²·e^(" + co(E([2, 3, -1])) + "x)"; }, function () { return E(["arctg(x)", "x·arctg(x)", "ln²(x)", "x·ln²(x)"]); }, function () { return "e^x·" + E(["sen(x)", "cos(x)"]); }, function () { return "e^(" + E(["2x", "−x"]) + ")·" + E(["sen(x)", "cos(x)"]); }, function () { return "ln(x)/" + E(["x²", "√x"]); });
+      },
+      fracc: function () {
+        var a = nz(-4, 4), b, c;
+        do b = nz(-5, 5); while (b === a);
+        var q = "(x" + sg(-a) + ")(x" + sg(-b) + ")", qd = P(multiplicarPolis([-a, 1], [-b, 1]));
+        if (facil) return nz(1, 6) + "/(" + (a === -b ? "x² − " + a * a : q) + ")";
+        if (!dif) return F(function () { return "(" + P([nz(-6, 6), azar.entero(1, 5)]) + ")/(" + qd + ")"; }, function () { return "x²/(x" + sg(a) + ")"; }, function () { return "1/(" + qd + ")"; });
+        c = azar.entero(1, 4);
+        return F(function () { return "(x + " + c + ")/(x(x − " + azar.entero(1, 3) + ")²)"; }, function () { return "1/(x(x² + " + E([1, 4]) + "))"; }, function () { return "1/(x² + " + 2 * c + "x + " + (c * c + E([1, 4, 9])) + ")"; }, function () { return "x³/(" + qd + ")"; },
+          function () { return "(" + P([nz(-6, 6), nz(-5, 5), 1]) + ")/(" + "x" + q + ")"; });
+      },
+      trigo: function () {
+        if (facil) return E(["sen²(x)", "cos²(x)", "tg(x)", "tg²(x)"]);
+        if (!dif) return F(function () { return E(["sen", "cos"]) + "³(x)"; }, function () { return E(["sen", "cos"]) + "²(" + k() + "x)"; }, function () { return E(["sen²(x)·cos³(x)", "sen³(x)·cos²(x)"]); }, function () { return "tg(" + k() + "x)"; });
+        return F(function () { return E(["sen", "cos"]) + E(["⁴", "⁵"]) + "(x)"; }, function () { return "sen²(x)·cos²(x)"; }, function () { return "sen(" + azar.entero(3, 5) + "x)·cos(" + E(["x", "2x"]) + ")"; }, function () { return "x·" + E(["sen", "cos"]) + "²(x)"; });
+      },
+    };
+    var tec = op && op.tecnica || "todas", q = Math.max(1, Math.min(10, +(op && op.cantidad) || 1)), l = [], vistas = {};
+    var mezcla = facil ? ["tabla", "sust", "partes"] : ["tabla", "sust", "partes", "fracc", "trigo"], giro = azar.entero(0, mezcla.length - 1);
+    for (var i = 0; l.length < q && i < 200; i++) {
+      var t = (tipos[tec] || tipos[mezcla[(giro + l.length) % mezcla.length]])(), f = { texto: t, desde: "", hasta: "" };
+      if (vistas[t]) continue;
+      if (def) {
+        var pares = /sen|cos|tg/.test(t) && !/arctg|e\^/.test(t) ? [["0", "π/2"], ["0", "π"], ["0", "π/4"]] : /ln/.test(t) ? [["1", "e"], ["1", "2"]] : [["0", "1"], ["1", "2"], ["0", "2"], ["1", "4"], ["2", "3"]];
+        pares = pares.slice(azar.entero(0, pares.length - 1)).concat(pares);
+        var va = pares.filter(function (p) { return !resolverIntegralNt({ texto: t, desde: p[0], hasta: p[1] }, {}).error; })[0];
+        if (!va) continue;
+        f.desde = va[0]; f.hasta = va[1];
+      } else if (resolverIntegralNt(f, {}).error) continue;
+      vistas[t] = true;
+      l.push(f);
+    }
+    return l;
+  }
+  var TECNICAS_NT = [["todas", "Todas", "Una de cada técnica, mezcladas"], ["tabla", "Inmediatas", "Tabla, sumas y potencias"], ["sust", "Sustitución"], ["partes", "Por partes"],
+    ["fracc", "Fracciones simples", "Cocientes de polinomios"], ["trigo", "Trigonométricas", "Con identidades: sen², cos³, tg"]];
+
   var GEN = {
     recta: {
       titulo: "Recta real",
@@ -44477,6 +45622,63 @@
         ui.seg("Texto", "tamTexto", Object.keys(TAMANOS).map(function (k) { return [k, k]; }));
         ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
         ui.chk("Título («Reglas de derivación»)", "titulos");
+      },
+    },
+
+    integrales: {
+      titulo: "Cálculo de integrales",
+      dibujo: "desarrollo", femenino: false,
+      clave: "pizarra-generador-integrales",
+      defecto: {
+        filas: [{ nombre: "", texto: "x·e^x", desde: "", hasta: "", color: COLORES[0] }],
+        notas: true, decimal: true, numerar: true, titulos: false, tamTexto: "M", fuente: "normal",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false, tecnica: "todas", tipoIntegral: "indef", cantidad: 4,
+      },
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado", "tecnica", "tipoIntegral", "cantidad"],
+      aleatorio: aleatorioIntegrales,
+      opcionesPractica: [["tecnica", "Técnica", TECNICAS_NT], ["tipoIntegral", "Integrales", [["indef", "Indefinidas"], ["def", "Definidas"]]],
+        ["cantidad", "Cantidad", [1, 2, 4, 6, 8].map(function (n) { return [n, String(n), "Cuántas integrales tiene el ejercicio"]; })]],
+      agregarFila: "+ Integral",
+      placeholder: "Ej: x·e^x  ·  x·√(x² + 1)  ·  (x + 5)/(x² − 1)  ·  ln(x)  ·  sen²(x)",
+      extrasFila: ["desde", "hasta"].map(function (c) {
+        return { clave: c, etiqueta: c === "desde" ? "Desde" : "Hasta",
+          placeholder: c === "desde" ? "Vacío: indefinida. Ej: 0" : "Vacío: indefinida. Ej: 1, π/2",
+          titulo: "Límite " + (c === "desde" ? "inferior" : "superior") + " de la integral definida: 0, −1/2, √2, π. Los dos vacíos: integral indefinida",
+          errores: function (f) {
+            if (!String(f[c] || "").trim()) return [];
+            var R = leerIntegralNt({ texto: "x", desde: f[c], hasta: f[c] });
+            return R.error ? [R.error] : [];
+          } };
+      }),
+      simbolos: [["x²", "x²", "x al cuadrado (también x^2)"], ["−", " − ", "Resta"], ["·", "·", "Producto"], ["/", "/", "Fracción: 2/(x + 1)"],
+        ["^", "^", "Potencia: x^3, 2^x"], ["√", "√(", "Raíz cuadrada: √(x + 1). Cúbica: ∛(x)"],
+        ["sen", "sen(", "Seno (también cos, tg, arctg)"], ["ln", "ln(", "Logaritmo natural"], ["e", "e^", "Exponencial: e^x"], ["π", "π", "Pi"]],
+      ayuda: "Cada fila es la función que se integra (el ∫ y el dx son optativos). Con «Desde» y «Hasta» vacíos se calcula la integral indefinida; con dos números, la definida, con la regla de Barrow. " +
+        "Técnicas: tabla, sustitución, partes, fracciones simples e identidades trigonométricas; se elige el desarrollo más corto. " +
+        "Cada resultado se controla derivándolo: si no se pudo resolver, la fila lo dice. " +
+        "No resuelve integrales impropias ni con valor absoluto, ni las que piden una sustitución trigonométrica, como √(1 − x²). " +
+        "En «Practicar» se elige la técnica, si son definidas o indefinidas y cuántas.",
+      erroresFila: function (t, op, i) {
+        var f = Object.assign({}, op && op.filas[i] || {}, { texto: t });
+        // un límite mal escrito va en su campo
+        if ([f.desde, f.hasta].some(function (p) { return String(p || "").trim() && leerIntegralNt({ texto: "x", desde: p, hasta: p }).error; })) return [];
+        var R = resolverIntegralNt(f, op || {}, TINTA);
+        return R.error ? [R.error] : [];
+      },
+      posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 200 }; },
+      generar: function (op, ox, oy, agregar) {
+        conTitulo(op.titulos && "Cálculo de integrales", TAMANOS[op.tamTexto] || 20, FUENTES[op.fuente] || FUENTES.normal,
+          agregar, function (ag) { generarIntegrales(op, ox, oy, ag); });
+      },
+      opciones: function (ui) {
+        ui.arriba(function () {
+          ui.chk("Escribir qué se hace en cada paso", "notas");
+          ui.chk("Aproximar el resultado con decimales (definidas)", "decimal");
+        });
+        ui.chk("Numerar las integrales (a), b), c)...)", "numerar");
+        ui.seg("Texto", "tamTexto", Object.keys(TAMANOS).map(function (k) { return [k, k]; }));
+        ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
+        ui.chk("Título («Cálculo de integrales»)", "titulos");
       },
     },
 
@@ -47745,6 +48947,25 @@
       ej("Producto con cadena", "x² · e^(−3x), con factor común", { filas: filasEj([{ texto: "x²·e^(−3x)" }]) }),
       ej("Función elevada a función", "x^x", { filas: filasEj([{ texto: "x^x" }]) }),
     ],
+    integrales: [
+      ej("Polinomio", "3x² − 4x + 5: suma y constante por función", { filas: filasEj([{ texto: "3x² − 4x + 5", desde: "", hasta: "" }]) }),
+      ej("Potencias y raíces", "√x + 1/x², escritas como potencias", { filas: filasEj([{ texto: "√x + 1/x²", desde: "", hasta: "" }]) }),
+      ej("Sustitución con raíz", "x · √(x² + 1), con t = x² + 1", { filas: filasEj([{ texto: "x·√(x² + 1)", desde: "", hasta: "" }]) }),
+      ej("Sustitución: argumento lineal", "cos(3x) y e^(2x − 1)", { filas: filasEj([{ texto: "cos(3x)", desde: "", hasta: "" }, { texto: "e^(2x − 1)", desde: "", hasta: "" }]) }),
+      ej("Sustitución con logaritmo", "ln(x)/x, con t = ln(x)", { filas: filasEj([{ texto: "ln(x)/x", desde: "", hasta: "" }]) }),
+      ej("Por partes", "x · eˣ", { filas: filasEj([{ texto: "x·e^x", desde: "", hasta: "" }]) }),
+      ej("Por partes, dos veces", "x² · sen(x)", { filas: filasEj([{ texto: "x²·sen(x)", desde: "", hasta: "" }]) }),
+      ej("Por partes: logaritmo", "ln(x) y x² · ln(x)", { filas: filasEj([{ texto: "ln(x)", desde: "", hasta: "" }, { texto: "x²·ln(x)", desde: "", hasta: "" }]) }),
+      ej("Por partes: vuelve la integral", "eˣ · sen(x): se despeja como una ecuación", { filas: filasEj([{ texto: "e^x·sen(x)", desde: "", hasta: "" }]) }),
+      ej("Fracciones simples", "(x + 5)/(x² − 1)", { filas: filasEj([{ texto: "(x + 5)/(x² − 1)", desde: "", hasta: "" }]) }),
+      ej("Fracciones simples con raíz doble", "(x + 1)/(x(x − 2)²)", { filas: filasEj([{ texto: "(x + 1)/(x(x − 2)²)", desde: "", hasta: "" }]) }),
+      ej("División de polinomios", "x³/(x² − 4)", { filas: filasEj([{ texto: "x³/(x² − 4)", desde: "", hasta: "" }]) }),
+      ej("Completar el cuadrado", "1/(x² + 4x + 13)", { filas: filasEj([{ texto: "1/(x² + 4x + 13)", desde: "", hasta: "" }]) }),
+      ej("Seno al cuadrado y coseno al cubo", "sen²(x) y cos³(x), con identidades", { filas: filasEj([{ texto: "sen²(x)", desde: "", hasta: "" }, { texto: "cos³(x)", desde: "", hasta: "" }]) }),
+      ej("Definida: polinomio", "x² + 1 desde 0 hasta 2", { filas: filasEj([{ texto: "x² + 1", desde: "0", hasta: "2" }]) }),
+      ej("Definida: por partes", "ln(x) desde 1 hasta e", { filas: filasEj([{ texto: "ln(x)", desde: "1", hasta: "e" }]) }),
+      ej("Definida: con π", "x · sen(x) desde 0 hasta π", { filas: filasEj([{ texto: "x·sen(x)", desde: "0", hasta: "π" }]) }),
+    ],
     derivada: [
       ej("Cuadrática", "x² en x₀ = 1: f′(1) = 2",
         { filas: filasEj([{ nombre: "f", texto: "x²" }]), a: "1", signo: "der", h: 1.5, xMin: "-1", xMax: "3", yMin: "", yMax: "" }),
@@ -48710,7 +49931,7 @@
   Object.keys(EJEMPLOS).forEach(function (k) { GEN[k].ejemplos = EJEMPLOS[k]; });
 
   // orden de las pestanas del panel (la primera es la que se abre por defecto)
-  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "rectaH", "operaciones", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "explorar", "inecGeneral", "inecuaciones2", "racionales", "exponenciales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "sistemas", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "baseDim", "espVectorial", "propEspacios", "subEspacios", "apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias", "calcLimite", "limite", "derivadaDef", "reglasDer", "derivada", "valorMedio", "riemann"];
+  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "rectaH", "operaciones", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "explorar", "inecGeneral", "inecuaciones2", "racionales", "exponenciales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "sistemas", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "baseDim", "espVectorial", "propEspacios", "subEspacios", "apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias", "calcLimite", "limite", "derivadaDef", "reglasDer", "derivada", "valorMedio", "integrales", "riemann"];
   // nombre e icono (un simbolo) de cada generador en el menu desplegable
   // panel: titulo del panel cuando no es el nombre del item (los items solos
   // en su seccion no repiten el nombre de la seccion)
@@ -48790,6 +50011,7 @@
     reglasDer: { nombre: "Reglas de derivación paso a paso", panel: "Reglas de derivación", icono: "u′v" },
     derivada: { nombre: "Definición de derivada (h → 0)", panel: "Definición de derivada", icono: "f′" },
     valorMedio: { nombre: "Teorema del valor medio", icono: "f′(c)" },
+    integrales: { nombre: "Cálculo de integrales paso a paso", panel: "Cálculo de integrales", icono: "∫" },
     riemann: { nombre: "Sumas de Riemann (área bajo la curva)", panel: "Sumas de Riemann", icono: "Σ∫" },
     // no es un generador: abre el panel de hojas.js
     hojas: { nombre: "Hojas A4", icono: "A4", externo: true },
@@ -48810,7 +50032,7 @@
   var MENU_CALCULO = [
     { grupo: "Límites", seccion: true, items: ["calcLimite", "limite"] },
     { grupo: "Derivadas", seccion: true, items: ["derivadaDef", "reglasDer", "derivada", "valorMedio"] },
-    { grupo: "Integrales", seccion: true, items: ["riemann"] },
+    { grupo: "Integrales", seccion: true, items: ["integrales", "riemann"] },
     MENU_OTROS,
   ];
   var MENU_LINEAL = [

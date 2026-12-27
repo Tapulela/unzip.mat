@@ -73,7 +73,7 @@ Para empezar un ejercicio propio, escribilo en el panel y tocá «Insertar en el
 | --- | --- |
 | Límites | Cálculo paso a paso (0/0, ∞/∞, ∞ − ∞, 1^∞, límites notables, laterales, L'Hôpital), definición con ε y δ |
 | Derivadas | Derivada por definición paso a paso, en un punto o la función derivada; reglas de derivación paso a paso (tabla, producto, cociente, cadena), con práctica por regla; definición como límite de la secante (gráfico), teorema del valor medio |
-| Integrales | Sumas de Riemann |
+| Integrales | Cálculo de integrales paso a paso, Sumas de Riemann |
 
 ## Cómo se hace
 

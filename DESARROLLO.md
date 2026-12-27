@@ -151,7 +151,7 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   (Unidad 7)» (Formas y operaciones, Raíces n-ésimas). Al elegir uno se abre el panel
   con ese generador. Arriba del menú, un botón muestra la materia («Matemática discreta») y
   pasa a la siguiente («Álgebra lineal», «Cálculo» y vuelta a empezar); cada materia tiene sus secciones (en
-  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Vectores» → Operaciones con vectores, Módulo, versor y ángulos, Hallar un vector o una componente, y Puntos y vectores (gráfico); «Rectas y planos» → Ecuaciones de una recta, Posición relativa de dos rectas y Ecuación del plano; «Espacios vectoriales» → ¿Es un espacio vectorial?, Propiedades, Subespacios vectoriales, Combinación lineal, Dependencia lineal, Subespacio generado y Base y dimensión; «Aplicaciones lineales» → ¿Es una aplicación lineal?, Núcleo, imagen y clasificación, Hallar f a partir de imágenes, Matriz asociada, Transformaciones (gráfico) y Dibujar y transformar; «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud; en Cálculo, «Límites» → Cálculo de límites paso a paso y Definición de límite (ε–δ), «Derivadas» → Definición de derivada (h → 0) y Teorema del valor medio, e «Integrales» → Sumas de Riemann) y «Otros» está en
+  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Vectores» → Operaciones con vectores, Módulo, versor y ángulos, Hallar un vector o una componente, y Puntos y vectores (gráfico); «Rectas y planos» → Ecuaciones de una recta, Posición relativa de dos rectas y Ecuación del plano; «Espacios vectoriales» → ¿Es un espacio vectorial?, Propiedades, Subespacios vectoriales, Combinación lineal, Dependencia lineal, Subespacio generado y Base y dimensión; «Aplicaciones lineales» → ¿Es una aplicación lineal?, Núcleo, imagen y clasificación, Hallar f a partir de imágenes, Matriz asociada, Transformaciones (gráfico) y Dibujar y transformar; «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud; en Cálculo, «Límites» → Cálculo de límites paso a paso y Definición de límite (ε–δ), «Derivadas» → Definición de derivada (h → 0) y Teorema del valor medio, e «Integrales» → Cálculo de integrales paso a paso y Sumas de Riemann) y «Otros» está en
   todas. La materia elegida se recuerda (`localStorage`, `pizarra-materia`).
   **Raíces en los datos** (todos los de álgebra lineal con números: matrices, sistemas, espacios vectoriales y
   aplicaciones lineales): √2, 2√3/3, (1 + √2)/2, √(3/2), ∛2, ∜2. No hay opción: si los datos no tienen raíces, todo
@@ -543,6 +543,19 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   «Mostrar cada c recién cuando la tangente lo encuentra» (`op.descubrir`) solo se ven los c que ya pasó. A y B también
   se arrastran sobre la curva (marco con `customData.pizarra.manija.valorMedio`), sin cruzarse ni salir de la ventana;
   si el eje x era automático, al arrastrarlos queda fijo. Los campos del panel con `arrastra` se actualizan con la manija.
+  **Cálculo → Cálculo de integrales paso a paso** (`integrales`; las funciones terminan en `Nt` y usan los árboles y
+  renglones de los límites, `Lm`): el nodo `{ k: "I", a, v, plan }` es una integral pendiente y `{ k: "U", … }`, algo
+  escrito en la variable nueva de una sustitución. Primero `planNt` busca el camino completo más corto (con memoria y
+  hasta `PASOS_NT` pasos) entre `tablaNt`, `potenciaNt`, `repartirNt` (suma y constante), `trigoNt` (identidades),
+  `sustituirNt`, `partesNt` y `racionalNt` (división, fracciones simples, completar el cuadrado); después `cadenaNt` lo
+  escribe renglón por renglón, cada nota con el color de lo que aplica. Si por partes vuelve la integral del principio,
+  `ciclicaNt` la despeja como una ecuación. La variable de la sustitución es t (luego w y z): u y v quedan para partes.
+  Con «Desde» y «Hasta», `barrowNt` aplica la regla de Barrow a la primitiva; antes, `continuaNt` descarta las que son
+  impropias. El resultado se controla derivándolo numéricamente (y la definida, con Simpson): si no coincide o no hay
+  plan, la fila da error. No resuelve impropias, valor absoluto ni sustituciones trigonométricas (√(1 − x²)). La ∫ es el
+  ítem `{ integral: true, alto, desde, hasta }` (`medidasIntF`); `entera` en un ítem tachado hace que una sola raya
+  atraviese la ∫, los exponentes y las fracciones. En los enunciados, un párrafo con `its` se dibuja con esos ítems en
+  lugar de su `texto`. `aleatorioIntegrales` arma la práctica según `tecnica`, `tipoIntegral` y `cantidad`.
   **Cálculo → Sumas de Riemann** (`riemann`, `generarRiemann`): una función y el intervalo [a; b] (con π, se escribe
   π: `textoPiR`). [a; b] se divide en n subintervalos de ancho Δx = (b − a)/n (escrito como fracción si no es un
   decimal corto) y sobre cada uno va un rectángulo de altura f(cᵢ), con cᵢ en el extremo izquierdo, el punto medio o
@@ -1005,7 +1018,7 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   ejercicios de los demás;
   `VERSION_PRACTICA` es la de todos. Un generador puede sumar opciones a la práctica con
   `opcionesPractica` ([[clave, título, valores]]; en Reglas de derivación, la regla y la cantidad de
-  funciones): se eligen debajo de la dificultad, `aleatorio` las recibe en su tercer argumento, son parte
+  funciones; en Cálculo de integrales, la técnica, si son definidas y la cantidad): se eligen debajo de la dificultad, `aleatorio` las recibe en su tercer argumento, son parte
   de la semilla y se escriben en el enunciado. Cada generador tiene su `aleatorio(azar, dificultad)`
   (`aleatorioRecta`, `aleatorioBoole`...), que devuelve las filas y, si hace
   falta, opciones que fija el ejercicio (el universo en Conjuntos, las variables

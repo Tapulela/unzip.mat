@@ -1116,6 +1116,22 @@ REGLAS DE DERIVACION
 - El valor absoluto y las funciones por tramos van en "Derivada por
   definicion".
 
+CALCULO DE INTEGRALES
+- En el menu del boton, con la materia "Calculo", en "Integrales", elegi
+  "Calculo de integrales paso a paso".
+- Cada fila es la funcion que se integra (el ∫ y el dx son optativos). Con
+  "Desde" y "Hasta" vacios se calcula la integral indefinida; con dos
+  numeros (0, 1/2, π, e), la definida, con la regla de Barrow.
+- Tecnicas: tabla, sustitucion, por partes, fracciones simples e
+  identidades trigonometricas. Se elige sola la del desarrollo mas corto, y
+  cada renglon lleva al costado lo que se hace.
+- Cada resultado se controla derivandolo. Si no se pudo resolver, la fila
+  lo dice.
+- No resuelve integrales impropias, con valor absoluto, ni las que piden
+  una sustitucion trigonometrica, como √(1 − x²).
+- "Practicar" inventa ejercicios de tres dificultades: se elige la tecnica
+  (o todas), si son indefinidas o definidas y cuantas (1, 2, 4, 6 u 8).
+
 RAICES N-ESIMAS DE UN NUMERO COMPLEJO (prototipo)
 - En el menu del boton, en "Numeros complejos", elegi "Raices n-esimas".
 - Cada fila es un numero complejo en cualquier forma (8i, 1 + i, (3; 4),
