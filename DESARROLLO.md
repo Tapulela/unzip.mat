@@ -144,7 +144,7 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   herramientas», así hereda el estilo y el tema) con un ítem por generador,
   ordenados en secciones con la unidad del programa de la materia
   (`MENU_ORDEN`): Plantillas suelta; «Lógica proposicional (Unidad 1)»
-  (Tablas de verdad, Simplificación paso a paso, Razonamiento deductivo); «Teoría de conjuntos (Unidad 2)» (Conjuntos, Diagramas de Venn, Relaciones
+  (Tablas de verdad, Simplificación paso a paso, Razonamiento deductivo, Cuantificadores, Demostraciones con ∀ y ∃); «Teoría de conjuntos (Unidad 2)» (Conjuntos, Diagramas de Venn, Relaciones
   binarias, Estructuras algebraicas, Simplificación paso a paso); «Álgebra de
   Boole (Unidad 3)» (Funciones booleanas, Simplificación paso a paso); «Sistemas numéricos (Unidad 5)» (Recta real, Combinatoria, Expresiones combinatorias, MCM y
   MCD, Identidad de Bézout, Factorización de polinomios, División de polinomios, Explorar paso a paso, la sección «Inecuaciones», que se despliega ahí mismo (un objeto `{ grupo, icono, items }` entre los `items`; la arma `seccionSub`), con Inecuaciones generales, Inecuaciones de segundo grado, Inecuaciones racionales, Inecuaciones exponenciales y Expresiones con valor absoluto, y después Sucesiones aritméticas y geométricas e Inducción matemática); «Funciones (Unidad 6)» (Gráfico de funciones, Análisis de funciones, Recta horizontal (inyectividad) y Operaciones con funciones) y «Números complejos
@@ -723,6 +723,17 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   interruptores (∧ en serie, ∨ en paralelo; →, ↔, ⊻ y las negaciones de
   expresiones compuestas se reescriben antes, con De Morgan), con interruptores
   abiertos/cerrados o con espacios en blanco con la variable escrita.
+  **Demostraciones con ∀ y ∃** (`demoCuant`; las funciones terminan en `PQ`): lógica de predicados sin conjunto.
+  La fila es A ⇒ B, A ⇔ B (dos partes) o premisas ∴ tesis; la lee `leerPQ` (predicados p(x) o r(x, y), proposiciones p,
+  constantes a, b, c; «:» alcanza hasta ⇒ o el cierre del corchete). `contraejemploPQ` busca primero un universo de 1 a 4
+  elementos con las premisas V y la tesis F: si existe, se dibuja con su tabla. Si no, `demostrarPQ` busca la demostración con
+  profundidad creciente: `saturar` aplica P.U., P.E., M.P., M.T., S.H., S.D... a lo que se tiene y `armar` arma la meta de atrás
+  para adelante (G.U., G.E., adición, conjunción); si no alcanza, `resolver` separa en casos una disyunción, toma una
+  constante arbitraria, supone el antecedente o niega la tesis (absurdo). **G.U. solo vale con una constante de P.U.** que no
+  esté en un supuesto abierto y de la que no dependa una de P.E. que quede en la fórmula (`libre`, `genericas`): no aflojar esas
+  condiciones, porque se «demostrarían» cosas falsas. `limpiar` saca los renglones que no se usan y nombra las constantes en
+  orden. Los casos van en columnas, cada una hasta la tesis; la opción «Dejar las justificaciones para completar» pone
+  una línea en su lugar. Con cuantificadores que no usan su variable puede no encontrar la demostración: lo avisa.
   **Álgebra de Boole** usa las mismas variables en notación de Boole
   (`AB + A'C`, `⊕`, `⊙`) o por índices (`m(1, 3, 5)`, `M(0, 2)`): tabla de
   verdad, formas canónicas Σm y ΠM, mapa de Karnaugh (hasta 4 variables,

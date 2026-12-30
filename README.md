@@ -48,7 +48,7 @@ Para empezar un ejercicio propio, escribilo en el panel y tocá «Insertar en el
 
 | Unidad | Temas |
 | --- | --- |
-| Lógica proposicional | Tablas de verdad, simplificación paso a paso, razonamiento deductivo, cuantificadores |
+| Lógica proposicional | Tablas de verdad, simplificación paso a paso, razonamiento deductivo, cuantificadores, demostraciones con cuantificadores (con las reglas de inferencia, o un contraejemplo si no vale) |
 | Teoría de conjuntos | Operaciones con conjuntos, diagramas de Venn, relaciones binarias, estructuras algebraicas, simplificación paso a paso |
 | Álgebra de Boole | Funciones booleanas, simplificación paso a paso |
 | Sistemas numéricos | Recta real, combinatoria, MCM y MCD, identidad de Bézout, valor absoluto, factorización y división de polinomios, exploración paso a paso (cada estudiante elige las operaciones), inecuaciones (generales, de segundo grado, racionales, exponenciales y con valor absoluto), sucesiones aritméticas y geométricas, inducción matemática |
