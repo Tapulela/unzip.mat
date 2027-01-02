@@ -35489,7 +35489,7 @@
   }
 
   // ============================================ GEOMETRÍA ANALÍTICA: CÓNICAS Y CUÁDRICAS
-  // (Matemática discreta, unidad 8) Cada fila es una ecuación de segundo grado en x, y
+  // (Matemática 1, unidad 8) Cada fila es una ecuación de segundo grado en x, y
   // (cónicas) o en x, y, z (cuádricas), sin términos xy, xz ni yz:
   //   x² + y² − 4x + 6y − 3 = 0     (x − 1)²/9 + (y + 2)²/4 = 1     y² = 8x
   // o, en las cónicas, los datos que la determinan:
@@ -62294,11 +62294,11 @@
   // como se ordenan en el menu: los sueltos arriba (si hay) y despues las secciones,
   // con la unidad del programa de la materia a la que pertenecen
   // Hay un menú por materia: el botón de arriba del menú pasa a la siguiente
-  // (Matemática discreta → Álgebra lineal → Cálculo → Matemática 5 → ...; se recuerda en
-  // localStorage). «Otros» va en todas.
+  // (Matemática 1 → Álgebra lineal → Cálculo → Matemática 5 → ...; se recuerda en
+  // localStorage). «Otros» va en todas. `temas` (opcional) es la leyenda debajo del nombre.
   var MENU_OTROS = { grupo: "Otros", icono: "⋯", items: ["plantillas", "hojas", "solucion"] };
   var MATERIAS = {
-    discreta: { nombre: "Matemática discreta", otra: "lineal" },
+    discreta: { nombre: "Matemática 1", temas: "Matemática discreta, álgebra y geometría analítica", otra: "lineal" },
     lineal: { nombre: "Álgebra lineal", otra: "calculo" },
     calculo: { nombre: "Cálculo", otra: "mate5" },
     mate5: { nombre: "Matemática 5", otra: "discreta" },
@@ -63149,6 +63149,8 @@
     ".excalidraw .pz-menu-gen .pz-menu-materia{margin:4px 4px 0;width:calc(100% - 8px);border:1px solid rgba(127,127,127,.3);" +
       "border-radius:8px;background:var(--island-bg-color,#fff)}",
     ".pz-menu-gen .pz-menu-materia span{font-weight:600}",
+    ".excalidraw .pz-menu-gen .pz-menu-materia{height:auto;min-height:2rem;padding-top:4px;padding-bottom:4px}",
+    ".pz-menu-gen .pz-menu-materia .pz-menu-temas{white-space:normal;text-align:left;opacity:.85;margin:1px 0 3px}",
     ".pz-menu-gen .pz-menu-flecha{margin-left:auto;opacity:.5;font-size:16px;line-height:1}",
     ".excalidraw .pz-menu-gen .pz-menu-unidad.abierta{background-color:var(--button-hover-bg)}",
     ".excalidraw .dropdown-menu.pz-menu-gen.pz-submenu-gen{width:260px}",
@@ -65760,7 +65762,7 @@
       materia.type = "button";
       materia.className = "radix-menu-item dropdown-menu-item dropdown-menu-item-base pz-menu-unidad pz-menu-materia";
       materia.setAttribute("data-seccion", "materia");
-      materia.innerHTML = '<div class="dropdown-menu-item__icon">⇄</div><div class="dropdown-menu-item__text"><span></span><small></small></div>';
+      materia.innerHTML = '<div class="dropdown-menu-item__icon">⇄</div><div class="dropdown-menu-item__text"><span></span><small class="pz-menu-temas"></small><small class="pz-menu-cambiar"></small></div>';
       materia.onclick = function () {
         var otra = MATERIAS[materiaActual()].otra;
         try { localStorage.setItem("pizarra-materia", otra); } catch (e) {}
@@ -65795,7 +65797,10 @@
       this.cerrarSub(false);
       isla.innerHTML = "";
       this.materia.querySelector("span").textContent = MATERIAS[m].nombre;
-      this.materia.querySelector("small").textContent = "Cambiar a " + MATERIAS[MATERIAS[m].otra].nombre;
+      var temas = this.materia.querySelector(".pz-menu-temas");
+      temas.textContent = MATERIAS[m].temas || "";
+      temas.style.display = MATERIAS[m].temas ? "" : "none";
+      this.materia.querySelector(".pz-menu-cambiar").textContent = "Cambiar a " + MATERIAS[MATERIAS[m].otra].nombre;
       this.materia.title = "Cambiar a " + MATERIAS[MATERIAS[m].otra].nombre;
       // cada seccion es una fila que despliega sus items al costado; una linea
       // separa los sueltos, las unidades y las secciones sin unidad (Otros)

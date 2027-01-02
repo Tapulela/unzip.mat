@@ -44,7 +44,9 @@ Para empezar un ejercicio propio, escribilo en el panel y tocá «Insertar en el
 
 ## Qué temas tiene
 
-### Matemática discreta
+### Matemática 1
+
+Matemática discreta, álgebra y geometría analítica.
 
 | Unidad | Temas |
 | --- | --- |
