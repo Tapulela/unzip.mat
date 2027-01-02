@@ -1230,6 +1230,34 @@ ECUACIONES DIFERENCIALES DE SEGUNDO ORDEN
 - "Practicar" inventa ecuaciones: se elige el tipo (o todos mezclados), si se
   pide la solucion general o con condiciones, y cuantas (1, 2, 4 o 6).
 
+MATEMATICA 4: CALCULO NUMERICO
+- En el menu del boton, el primer renglon cambia de materia: pasa a
+  "Matematica 4" (despues de "Calculo"). Los temas estan por unidad.
+- Las funciones se escriben con x^2, raiz( ), e^( ), ln, sen, cos, tg, arctg;
+  los numeros, con coma o como fraccion; los puntos, (1; 2), (2; 3).
+- Casi todos los temas tienen "Metodo" arriba: al cambiarlo se resuelve el
+  mismo ejercicio de otra forma. "Comparar" los muestra juntos.
+- Con el dibujo seleccionado, los circulos se arrastran (el punto inicial, los
+  datos, un extremo) y todo se vuelve a calcular. Los botones con una flecha
+  animan un deslizador. "Avance en el grafico" muestra las iteraciones de a una.
+- Unidad 1: Errores, Raices de ecuaciones, Interpolacion, Trazadores cubicos,
+  Derivacion numerica e Integracion numerica.
+- Unidad 2:
+  - Valor inicial: la ecuacion, y' = x + y, la condicion, el paso h y hasta
+    donde. Un sistema lleva una ecuacion por fila; las de segundo orden se
+    escriben con y''. Si se conoce la solucion exacta, se compara con ella.
+  - Estabilidad y convergencia: la region de estabilidad, el orden medido al
+    achicar h, y la condicion de la raiz de los metodos multipaso.
+  - Sistemas: metodos iterativos (Jacobi, Gauss-Seidel, relajacion) y metodos
+    directos (Gauss, LU, Cholesky, numero de condicion). Una ecuacion por fila.
+- Unidad 3: Minimos cuadrados (con "Comparar con otra recta" se busca a mano
+  la mejor), Aproximacion de funciones y Autovalores (una fila por renglon).
+- Unidad 4: Sistemas no lineales (las "cuencas" pintan a que solucion llega
+  cada comienzo), Problemas de contorno y Ecuaciones en derivadas parciales
+  (el deslizador "Momento" recorre el tiempo; con λ o σ grandes se ve cuando
+  el metodo deja de ser estable).
+- "Practicar" inventa ejercicios de cada metodo, con tres dificultades.
+
 MATEMATICA 5: INVESTIGACION OPERATIVA
 - En el menu del boton, el primer renglon cambia de materia: pasa a
   "Matematica 5" (despues de "Calculo").

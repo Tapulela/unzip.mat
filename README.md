@@ -80,6 +80,18 @@ Matemática discreta, álgebra y geometría analítica.
 | Series | Serie de Taylor: el polinomio se acerca a la función al agregar términos (gráfico) |
 | Ecuaciones diferenciales | Ecuaciones de primer orden paso a paso: variables separables, lineales, homogéneas, exactas y de Bernoulli; solución general o con condición inicial, con práctica por tipo. Ecuaciones de segundo orden: homogéneas con coeficientes constantes, coeficientes indeterminados, variación de parámetros, Cauchy-Euler y reducción de orden; solución general o con condiciones, con práctica por tipo |
 
+### Matemática 4
+
+| Unidad | Temas |
+| --- | --- |
+| 1. Errores, raíces e interpolación | Errores y cifras significativas, propagación y cálculo con pocas cifras; raíces de ecuaciones (bisección, regla falsa, punto fijo, Newton-Raphson, secante) y aceleración de la convergencia; interpolación de Lagrange y de Newton, error y nodos de Chebyshev; trazadores cúbicos; derivación e integración numéricas (trapecio, Simpson, Romberg, cuadratura de Gauss) |
+| 2. Problemas de valor inicial y sistemas lineales | Euler, Heun, punto medio, Taylor, Runge-Kutta y métodos multipaso, para ecuaciones, sistemas y ecuaciones de segundo orden, con campo de direcciones y plano de fases; estabilidad y orden de convergencia; Jacobi, Gauss-Seidel y relajación; Gauss con pivoteo, LU, Cholesky y número de condición |
+| 3. Aproximación y autovalores | Mínimos cuadrados (recta, polinomio, exponencial, potencial y otras funciones), polinomios de Legendre y de Chebyshev, economización, aproximantes de Padé, aproximación trigonométrica; método de la potencia, potencia inversa, deflación, QR y círculos de Gershgorin |
+| 4. No lineales, contorno y derivadas parciales | Sistemas no lineales (Newton, Broyden, mayor pendiente) y a qué solución llega cada punto de partida; problemas de contorno (disparo, diferencias finitas, Rayleigh-Ritz, elementos finitos); ecuaciones de Laplace, del calor y de la onda |
+
+En los gráficos se pueden arrastrar los puntos y los datos, mover los deslizadores y animar las iteraciones para ver cómo cambia
+el resultado.
+
 ### Matemática 5
 
 | Unidad | Temas |

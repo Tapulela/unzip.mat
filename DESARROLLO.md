@@ -633,6 +633,23 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   integral; y″ = f(x) se integra dos veces. `op.metodo` puede pedir uno. `controlE2` deriva numéricamente la
   solución, la reemplaza en la ecuación con varios valores de C₁ y C₂ y comprueba las condiciones: si no cumple, no se
   dibuja y la fila lo avisa. No se resuelven las no lineales donde aparece y (y · y″ = (y′)²).
+  **Matemática 4** (cálculo numérico; todas las funciones terminan en `Nm`, los paneles están en `GEN_NM`). Usa la base de
+  Matemática 5: `hojaIo`, `fallaIo`/`tratarIo`, `leerExIo` (se le agregaron tg, arctg, senh, cosh y erf) y `evNm` para evaluar. Cada
+  tema tiene su lector (`leer…Nm`, que devuelve `{ error, fila }` o los datos ya resueltos) y su dibujo.
+  **Gráficos**: `ejesNm(H, D, dibujar, manijas)` dibuja los ejes y registra las manijas; cada una dice qué opción cambia (`k`), su
+  eje (`x`, `y`, `xy`), paso y límites, y `moverNm` escribe el valor nuevo en `op` o en la lista de puntos de la fila. Mientras
+  se arrastra, `op.ventanaNm` deja fija la ventana. `logNm` es la curva en escala logarítmica (`marca`: la iteración que se
+  mira, de `marcaNm`), `mapaNm` pinta regiones y `calorNm` los mapas de calor.
+  **Valor inicial** (`edoNum`, `estabEdo`): `leerEcEdoNm` acepta una ecuación, un sistema o una de orden 2 (la pasa a
+  sistema); `pasoEdoNm` da un paso de cada método de un paso y `resolverEdoNm` recorre, con los multipaso arrancados con Runge-Kutta 4. Sin
+  solución exacta, la referencia es Runge-Kutta 4 con un paso mucho más chico.
+  **Sistemas** (`sistIter`, `sistDirectos`): `leerSisNm` lee las filas; `matTNm` arma T y c, y `radioNm` el radio espectral.
+  **Autovalores** (`autovalores`): `potenciaNm`, `qrNm` (Gram-Schmidt). **Aproximación** (`minCuad`, `aproxFun`): `legNm`, `chebNm`,
+  `serieNm` y `familiaNm`; los coeficientes salen por integración numérica.
+  **No lineales** (`sistNoLin`): `iteraSnlNm` hace las iteraciones; `raicesSnlNm` busca todas las raíces de la ventana desde una
+  grilla y `llegaNm` pinta las cuencas. Como tardan (unos 0,5 s la primera vez), `memoNm` las guarda mientras no cambien las ecuaciones.
+  **Contorno y derivadas parciales** (`contorno`, `edp`): los valores en la malla son siempre los del método elegido; no se
+  corrige nada cuando es inestable, porque esa es la idea del deslizador de λ o σ.
   **Matemática 5** (investigación operativa; todas las funciones terminan en `Io`, los paneles están en `GEN_IO`, los
   ejemplos en `ejemplosIo` y `ejemplosIo2`, y los enunciados en `enunciadosIo2`). Los errores de lectura se lanzan con `fallaIo(mensaje, fila)` y `tratarIo` los convierte en
   `{ error, fila }`. `hojaIo` lleva lo que se escribe de arriba abajo (`H.t` título, `H.p` frase, `H.b` renglones, `H.g` tabla
