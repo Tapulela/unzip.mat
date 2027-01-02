@@ -1120,6 +1120,23 @@ REGLAS DE DERIVACION
 - El valor absoluto y las funciones por tramos van en "Derivada por
   definicion".
 
+REGLA DE L'HOPITAL
+- En el menu del boton, con la materia "Calculo", en "Derivadas", elegi
+  "Regla de L'Hopital paso a paso".
+- Cada fila es una funcion y, en "Tiende a", el numero, ∞ o −∞ (0+ o 0−
+  para un limite lateral).
+- En cada paso comprueba que sea 0/0 o ∞/∞, deriva el numerador y el
+  denominador por separado y repite si sigue indeterminado.
+- 0 · ∞ y ∞ − ∞ se escriben antes como un cociente; 1^∞, 0^0 e ∞^0, con
+  base e y logaritmo.
+- Si no hay indeterminacion, avisa que la regla no se puede aplicar. Si la
+  regla no permite concluir, lo dice y usa otra tecnica.
+- Opciones: las derivadas en el mismo renglon, aparte o paso a paso con sus
+  reglas; escribir o no el enunciado de la regla.
+- "Practicar" inventa ejercicios de tres dificultades: se elige la
+  indeterminacion (o todas) y cuantos limites. "¿Se aplica?" mezcla limites
+  donde la regla no se puede usar.
+
 CALCULO DE INTEGRALES
 - En el menu del boton, con la materia "Calculo", en "Integrales", elegi
   "Calculo de integrales paso a paso".

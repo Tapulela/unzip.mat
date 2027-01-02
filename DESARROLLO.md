@@ -529,6 +529,17 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   racionales (`facDr`, `armarDr`), saca factor común (`comunDr`), distribuye (`distDr`) y usa sen² + cos² = 1
   (`pitagorasDr`). El resultado se compara con la derivada numérica y, si no coincide, la fila da error. Valor absoluto
   y funciones por tramos no: van por la definición. `aleatorioReglas` arma la práctica según `reglaPractica` y `cantidad`.
+  **Cálculo → Regla de L'Hôpital paso a paso** (`lhopital`, `generarLh`; las funciones terminan en `Lh`): cada fila es un
+  límite (`texto`, `punto`) y lo resuelve `resolverLimiteLm`, el de los límites, con `op.lh`: en cada indeterminación
+  `reglaLm` llama primero a `reglaLh`. 0/0 e ∞/∞ van a `hopitalLh`, que deriva el numerador y el denominador con
+  `derivarLh` (las reglas de derivación, `expandirDr` y `terminarDr`); `op.derivadas` dice si van en el renglón del límite
+  («directo»), aparte («aparte») o con sus reglas («reglas»). 0 · ∞ pasa a cociente en `productoLh`, que prueba los dos
+  (bajar lo que tiende a 0 o lo que tiende a ∞) con `largoLh` y elige el desarrollo más corto. ∞ − ∞ usa el denominador
+  común, el conjugado o la resta de logaritmos de siempre y, si no alcanzan, `comunLh` (x − ln(x) = x · (1 − ln(x)/x), con el
+  límite del cociente aparte). 1^∞, 0^0 e ∞^0 van por `expLogLm`. Si lím f′/g′ oscila o vuelve un límite anterior
+  (`C.vistosLh`), `sinReglaLh` lo dice y sigue con las otras técnicas; `partidoLh` divide cada término por el mayor del
+  denominador. Si no hay indeterminación, `avisoLh` lo escribe. Por tramos no: va en «Cálculo de límites». `aleatorioLh` arma
+  la práctica según `formaPractica` («decidir» mezcla límites donde la regla no se puede aplicar) y `cantidad`.
   **Cálculo → Definición de derivada (h → 0)** (`derivada`, `generarDerivada`): una función (como en el límite:
   `funcionLimite`) y el punto x₀. Se grafican f, la secante por P = (x₀; f(x₀)) y Q = (x₀ + h; f(x₀ + h)) (violeta),
   la tangente en P (verde, de trazos, encima de la secante para que se vea cómo se juntan) y los incrementos h y

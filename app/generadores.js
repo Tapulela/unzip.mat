@@ -27872,6 +27872,14 @@
       return pedirEn(L.length > 1 ? "calcular la derivada de las siguientes funciones" : "calcular la derivada de", L);
     },
 
+    lhopital: function (op) {
+      var L = (op.filas || []).filter(function (f) { return String(f.texto || "").trim() && !leerLimiteLm(f).error && !leerLimiteLm(f).tramos; });
+      if (!L.length) return [];
+      var cabeza = L.length > 1 ? "Calcular los siguientes límites aplicando, cuando corresponda, la regla de L'Hôpital:" : "Calcular el límite aplicando, si corresponde, la regla de L'Hôpital:";
+      // el «lím» dibujado, con la fracción
+      return [cabeza].concat((L.length > 1 ? letrasEn(L.map(textoLimiteLm)) : [{ letra: "", texto: textoLimiteLm(L[0]) + "." }]).map(function (p, i) { return Object.assign(p, { its: enunciadoLh(L[i]).concat([TF(p.texto.slice(-1))]) }); }));
+    },
+
     integrales: function (op) {
       var L = (op.filas || []).filter(function (f) { return String(f.texto || "").trim() && !leerIntegralNt(f).error; });
       var r = pedirEn(L.length > 1 ? "calcular las siguientes integrales" : "calcular la integral", L.map(textoIntegralNt));
@@ -47325,6 +47333,10 @@
   function signoLm(n, P) {
     var r = [1e-2, 1e-3, 1e-4].map(function (h) { return cercaLm(P, h).map(function (x) { return Math.sign(numLm(n, x)); }); });
     var u = r[2], v = r[1];
+    if (P.inf && !u[0]) { // e⁻ˣ con x = 10.000 ya es 0 en la máquina: se mira más cerca
+      r = [0.1, 0.05, 0.02].map(function (h) { return Math.sign(numLm(n, P.inf / h)); });
+      return r[0] && r[0] === r[1] && r[1] === r[2] ? r[0] : null;
+    }
     if (u.some(function (s, i) { return isNaN(s) || !s || s !== v[i]; })) return null;
     return u.length === 1 || u[0] === u[1] ? u[0] : 0;
   }
@@ -48427,6 +48439,11 @@
       try { r = reglaLm(C, dentro.n, P, formaLm(dentro.n, P).f); } finally { C.W.env = env0; }
       return !r || r.t ? r : env(r);
     }
+    if (C.op.lh) { // «Regla de L'Hôpital»
+      r = reglaLh(C, E, P, forma);
+      if (r) return r;
+      hop = "nunca";
+    }
     if (forma === "1^∞") return E.k === "^" ? unoALaInfLm(C, E, P) : null;
     if (/\^/.test(forma)) return E.k === "^" ? expLogLm(C, E, P) : null;
     // (con raíces en el infinito, la regla da vueltas sin llegar)
@@ -48480,7 +48497,7 @@
       r = simplificarLm(C, E, P) || infSobreInfLm(C, E, P) || expSobreExpLm(C, E, P);
       if (r) return r;
     }
-    if (hop === "nunca") return null;
+    if (hop === "nunca") return C.op.lh && forma === "∞ − ∞" ? comunLh(C, E, P) : null;
     if (forma === "0 · ∞" && E.k === "*") {
       // x · ln(x) = ln(x)/(1/x): queda arriba lo que no es una potencia
       var arr = E.l.filter(function (t) { return !poliLm(t); }), ab = E.l.filter(function (t) { return poliLm(t); });
@@ -48529,9 +48546,9 @@
       var f = formaLm(E, P);
       if (f.t !== "v" && moduloEnCeroLm(E, P)) return { t: "lat", E: E };
       if (f.t === "ind") {
-        if (!vuelta) C.notaPend = notaFormaLm(C, E, P, f.f);
+        if (!vuelta || C.op.lh) C.notaPend = notaFormaLm(C, E, P, f.f);
         var r = reglaLm(C, E, P, f.f);
-        if (!r) fallaLm("Quedó " + f.f.replace("^", " elevado a ") + " y no se pudo resolver con las técnicas disponibles" + (C.op.lhopital === "nunca" ? " (probá permitir la regla de L'Hôpital)" : ""));
+        if (!r) fallaLm("Quedó " + f.f.replace("^", " elevado a ") + " y no se pudo resolver con las técnicas disponibles" + (C.op.lhopital === "nunca" && !C.op.lh && !C.sinRegla ? " (probá permitir la regla de L'Hôpital)" : ""));
         if (r.t) { if (r.t === "v" || r.t === "inf") finalLm(C, r); return r; }
         E = r;
         continue;
@@ -48690,6 +48707,7 @@
       if (!partido) {
         C.nuevo = true;
         pasoLm(C, expr, P);
+        if (op.lh) avisoLh(C, expr, P);
         r = desarrollarLm(C, expr, P);
       } else r = { t: "lat" };
       if (r.t === "lat" && P.lado) r = { t: "no" };
@@ -48849,6 +48867,371 @@
     k = nz(2, 6);
     return R("(1/x − 1/" + k + ")/(x − " + k + ")", k);
   }
+
+  // ============================ REGLA DE L'HÔPITAL
+  // Cada fila es un límite, como en «Cálculo de límites», y se resuelve con el mismo motor
+  // (resolverLimiteLm) con op.lh: en cada indeterminación, reglaLm prueba primero reglaLh.
+  //   0/0, ∞/∞     derivar el numerador y el denominador (hopitalLh), las veces que haga falta
+  //   0 · ∞        escribir el producto como cociente (productoLh: prueba cuál conviene abajo)
+  //   ∞ − ∞        un solo cociente (las técnicas de siempre) o factor común (comunLh)
+  //   1^∞ 0^0 ∞^0  e^(lím b · ln a) (expLogLm)
+  // Si la regla no concluye (lím f′/g′ oscila, o vuelve el límite del principio) lo dice y
+  // sigue con las otras técnicas (sinReglaLh). Si no hay indeterminación, no se aplica.
+  // op.derivadas: "aparte" (f′ y g′ en su renglón), "reglas" (con las reglas de derivación,
+  // paso a paso) o "directo" (las dos en el renglón del límite).
+
+  // (u)′ con las reglas de derivación: { L: renglones, r: la derivada }
+  function derivarLh(u, v, modo) {
+    var W = { v: v, sinLim: true }, izq = unirLm(parLm(itsLm(u, W)).concat([TF("′")]));
+    var C = { L: [LnF(null, null, izq)], W: W, op: {}, color: TINTA, aux: [], nuevo: false }, E = dDr(u), n = 0;
+    while (hayDr(E)) {
+      if (n++ > 14) fallaLm("La derivada es demasiado larga");
+      var notas = [], F;
+      notas.colores = 0;
+      F = expandirDr(E, notas, n === 1);
+      C.L.push(LnF(null, "=", unirLm(itsLm(F, W)), [].concat.apply([], notas.map(function (z) { return notaF(z.t, z.color); }))));
+      E = sinMarcasLm(F); C.visto = E;
+    }
+    E = unCocienteLh(sinMarcasLm(terminarDr(C, E)));
+    C.L[C.L.length - 1].der = unirLm(itsLm(E, W));
+    // cos(x) − (cos(x) − x · sen(x)) = x · sen(x)
+    var S = E.k === "+" && textoItsLh(itsLm(E, W)).length < 200 && E.l.some(function (t) { return t.k === "*" && t.l.some(function (q) { return q.k === "+"; }); }) && pruebaNt(function () { return distDr(E); });
+    if (S && textoItsLh(itsLm(S = simpDr(S), W)).length <= textoItsLh(itsLm(E, W)).length) {
+      E = S;
+      C.L.push(LnF(null, "=", unirLm(itsLm(E, W)), notaF("Sacar los paréntesis y sumar", CSLm)));
+    }
+    var L = modo === "reglas" ? C.L.slice(1) : [LnF(null, "=", unirLm(itsLm(E, W)))];
+    L[0].izq = izq; L[0].izqFija = true;
+    return { L: L, r: E };
+  }
+
+  // tg(u) que tiende a infinito (en una resta, todas), como sen(u)/cos(u)
+  function tgEnCocienteLh(E, P, col, todas) {
+    if (n0(E)) return null;
+    return cambia(E);
+    function n0(n) { return !algunoLm(n, esTg); }
+    function esTg(n) { return n.k === "f" && n.f === "tg" && (todas && tieneXLm(n.a) || formaLm(n, P).t === "inf"); }
+    function cambia(n) {
+      if (esTg(n)) { var c = { k: "/", a: funLm("sen", n.a), b: funLm("cos", n.a) }; return col ? pintaLm(c, col) : c; }
+      return n.l ? Object.assign({}, n, { l: n.l.map(cambia) }) : n.k === "/" || n.k === "^" ? Object.assign({}, n, { a: cambia(n.a), b: cambia(n.b) }) : n;
+    }
+  }
+
+  // un paso para la indeterminación de E; null si la resuelven las técnicas de siempre
+  function reglaLh(C, E, P, forma) {
+    var F;
+    if (/\^/.test(forma)) return E.k === "^" ? expLogLm(C, E, P) : null;
+    if (forma !== "0/0" && forma !== "∞/∞" && (F = tgEnCocienteLh(E, P, CFLm, forma === "∞ − ∞"))) {
+      pasoLm(C, F, P, "tg(u) = sen(u)/cos(u)", CFLm);
+      return sinMarcasLm(F);
+    }
+    if (forma === "0 · ∞") return productoLh(C, E, P);
+    if (E.k !== "/" || forma !== "0/0" && forma !== "∞/∞") return null;
+    return simplificarLm(C, E, P) || hopitalLh(C, E, P);
+  }
+
+  function hopitalLh(C, E, P) {
+    C.hop = (C.hop || 0) + 1;
+    C.vistosLh = C.vistosLh || [];
+    // por este camino las derivadas crecen sin parar: al probar cuál conviene, se descarta enseguida
+    if (textoItsLh(itsLm(E, C.W)).length > (C.op.pruebaLh ? 200 : 800)) fallaLm("Las derivadas son cada vez más largas: no se pudo resolver con la regla de L'Hôpital");
+    var clave = claveLm(simpLh(E)), v = C.W.v, modo = C.op.derivadas || "aparte";
+    if (C.vistosLh.some(function (z) { return z.k === clave; }))
+      return sinReglaLh(C, E, P, "Volvió a aparecer un límite anterior: la regla de L'Hôpital no alcanza.");
+    if (C.op.topeLh && C.hop > C.op.topeLh) fallaLm("Hay un camino más corto");
+    if (C.hop > 8) return sinReglaLh(C, E, P, "Al derivar no se simplifica: la regla de L'Hôpital no alcanza.");
+    C.vistosLh.push({ k: clave });
+    var N = derivarLh(E.a, v, modo), D = derivarLh(E.b, v, modo);
+    if (esNLm(D.r, 0)) return null;
+    var F = { k: "/", a: N.r, b: D.r }, G = simpLh(F), f = formaLm(G, P), nada = f.t === "osc" || f.t === "no", regla = notaItsF([TF("Regla de L'Hôpital: lím "), FrF("f", "g"), TF(" = lím "), FrF("f′", "g′")]);
+    if (modo === "directo") {
+      pasoLm(C, { k: "/", a: pintaLm(N.r, CNLm), b: pintaLm(D.r, CNLm) }, P, ["Regla de L'Hôpital: derivar el numerador", "y el denominador, por separado"], CNLm);
+    } else {
+      var hasta = function (L, col) { // la derivada terminada, en el color que lleva en el cociente
+        var u = L[L.length - 1];
+        u.der = sinColorLh(u.der).map(function (it) { return Object.assign({}, it, { color: col }); });
+      };
+      hasta(N.L, CPLm); hasta(D.L, CSLm);
+      N.L[0].corte = true;
+      N.L[0].nota = (C.notaPend || []).concat(notaF("Derivar el numerador y el denominador, por separado", CNLm), N.L[0].nota || []);
+      if (modo === "reglas") D.L[0].corte = true;
+      C.notaPend = null;
+      C.L.push.apply(C.L, N.L.concat(D.L));
+      pasoLm(C, { k: "/", a: pintaLm(N.r, CPLm), b: pintaLm(D.r, CSLm) }, P, regla, CNLm);
+      C.L[C.L.length - 1].corte = true;
+    }
+    if (nada) { // no es igual al límite que se busca: sin el «=»
+      var ul = C.L[C.L.length - 1];
+      ul.rel = null; ul.corte = true;
+      ul.nota = notaF(notaItsF([TF("Probar la regla: mirar lím "), FrF("f′", "g′")]), CNLm);
+    }
+    if (sinColorLm(itsLm(G, C.W)) !== sinColorLm(itsLm(F, C.W))) pasoLm(C, G, P, "Simplificar", COLOR_TACHADO);
+    if (nada) return sinReglaLh(C, E, P, "El límite de f′/g′ no existe (oscila): la regla de L'Hôpital no permite concluir nada.");
+    return G;
+  }
+  function sinColorLh(its) { return JSON.parse(sinColorLm(its)); }
+  // simplificado, en un solo cociente: cos(x)/6, no (1/6)cos(x)
+  function simpLh(F) {
+    return unCocienteLh(pruebaNt(function () { return ordenarLm(simpDr(F)); }) || porLm([F]));
+  }
+  function unCocienteLh(G) {
+    var c = G.k === "*" && G.l[0].k === "n" && G.l[0].v;
+    return c && !c.x && c.d !== 1 ? { k: "/", a: prodLm([nLm(c.n)].concat(G.l.slice(1))), b: nLm(c.d) } : G;
+  }
+
+  // la regla no sirve: se vuelve a E con las otras técnicas
+  function sinReglaLh(C, E, P, motivo) {
+    C.op = Object.assign({}, C.op, { lh: false, lhopital: "nunca" });
+    C.sinRegla = true;
+    C.notaPend = null;
+    [[TF(motivo, CILm)], [TF("Con otra técnica:")]].forEach(function (its, i) {
+      var l = libreF(LnF(null, null, its));
+      if (!i) l.corte = true;
+      C.L.push(l);
+    });
+    C.nuevo = true;
+    pasoLm(C, E, P);
+    C.notaPend = notaFormaLm(C, E, P, formaLm(E, P).f);
+    return partidoLh(C, E, P) || E;
+  }
+  // (x + sen(x))/x, (eˣ − e⁻ˣ)/(eˣ + e⁻ˣ): cada término dividido por uno del denominador, el que da un límite
+  function partidoLh(C, E, P) {
+    if (!P.inf || E.k !== "/" || gradoLm(E.a, P.inf) && gradoLm(E.b, P.inf)) return null;
+    var G = null, m = null;
+    var lado = function (n, crudo) {
+      var l = (n.k === "+" ? n.l : [n]).map(function (t) {
+        var neg = negativoLm(t), u = neg ? opuestoLm(t) : t;
+        var q = crudo ? { k: "/", a: u, b: pintaLm(m, CPLm) } : simpDr({ k: "/", a: u, b: m });
+        return neg ? prodLm([nLm(-1), q]) : q;
+      });
+      return l.length === 1 ? l[0] : { k: "+", l: l };
+    };
+    (E.b.k === "+" ? E.b.l : [E.b]).some(function (t) {
+      m = partesDr(t).u;
+      G = tieneXLm(m) && pruebaNt(function () { return divLm(lado(E.a), lado(E.b)); });
+      return G && formaLm(G, P).t === "v" ? true : (G = null);
+    });
+    if (!G) return null;
+    pasoLm(C, { k: "/", a: lado(E.a, true), b: lado(E.b, true) }, P, notaConLm("Dividir cada término por ", m, C.W), CPLm);
+    return pasoLm(C, G, P, "Simplificar cada fracción", COLOR_TACHADO);
+  }
+
+  // cuánto ocupa el desarrollo desde F (Infinity si no sale), para elegir el camino más corto.
+  // res.hop: cuántas veces derivó; tope: no probar con más derivadas que esas
+  function largoLh(C, F, P, finito, res, tope) {
+    var C2 = Object.assign({}, C, { L: [LnF(null, null, [TF("")])], aux: [], W: Object.assign({}, C.W, { env: null }), nuevo: false, notaPend: null, hondo: 1,
+      vistosLh: (C.vistosLh || []).slice(), op: Object.assign({}, C.op, { derivadas: "directo", pruebaLh: (C.op.pruebaLh || 0) + 1 }) });
+    if (tope) C2.op.topeLh = Math.min(tope, C2.op.topeLh || tope);
+    try {
+      var r = desarrollarLm(C2, F, P);
+      if (res) res.hop = C2.hop;
+      if (r.t !== "v" && (finito || r.t !== "inf" && r.t !== "lat")) return Infinity;
+      return C2.L.reduce(function (s, l) { return s + 12 + sinColorLm(l.der).replace(/"(t|frac|sup|raiz|lim)"|[{}\[\]",:]/g, "").length; }, 0) + (C2.sinRegla ? 5000 : 0);
+    } catch (e) {
+      if (e && (e.msjLm || e.msjAbs || e.errorM)) return Infinity;
+      throw e;
+    }
+  }
+
+  // 0 · ∞: a · b = a/(1/b). Abajo va la inversa de lo que tiende a 0 o de lo que tiende a ∞
+  function productoLh(C, E, P) {
+    var una = armarLm(factoresLm(E));
+    if (E.k === "*" && una.k === "/" && claveLm(una) !== claveLm(E)) {
+      pasoLm(C, una, P, "Escribir como una sola fracción", CFLm);
+      return simplificarLm(C, una, P) || una;
+    }
+    var J = juntarLm(factoresLm(E)), nodo = function (q) { return q.e === 1 ? q.b : potLm(q.b, nLm(q.e)); };
+    var ns = J.n.map(function (q) { return { n: nodo(q), f: formaLm(q.b, P) }; }), ds = J.d.map(nodo);
+    var c = J.c.x ? [nLm(J.c), nLm(1)] : [nLm(J.c.n), nLm(J.c.d)];
+    var cands = [function (z) { return z.f.cero; }, function (z) { return z.f.t === "inf"; }].map(function (baja) {
+      var a = ns.filter(function (z) { return !baja(z); }).map(function (z) { return z.n; }), b = ns.filter(baja).map(function (z) { return z.n; });
+      if (!a.length || !b.length) return null;
+      return pruebaNt(function () {
+        var inv = ordenarLm(potLm(prodLm(b), nLm(-1))), D = prodLm([c[1]].concat(ds, [inv]));
+        var F = { k: "/", a: prodLm([c[0]].concat(a)), b: D }, f = formaLm(F, P);
+        return f.t === "ind" && /\//.test(f.f) ? { fea: b.some(function (n) { return algunoLm(n, function (q) { return q.k === "f"; }); }), F: F, M: { k: "/", a: F.a, b: pintaLm(D, CFLm) } } : null;
+      });
+    }).filter(Boolean);
+    if (!cands.length) return null;
+    // primero la que no deja un logaritmo (o un seno) en el denominador del denominador
+    if (cands.length > 1 && cands[0].fea && !cands[1].fea) cands.reverse();
+    var mejor = cands[0];
+    if (cands.length > 1 && (C.op.pruebaLh || 0) < 2) {
+      var res = {}, l0 = largoLh(C, cands[0].F, P, false, res);
+      if (largoLh(C, cands[1].F, P, false, null, isFinite(l0) ? res.hop : 0) < l0) mejor = cands[1];
+    }
+    pasoLm(C, mejor.M, P, notaItsF([TF("Escribir el producto como cociente: a · b = "), FrF([TF("a")], [FrF("1", "b")])]), CFLm);
+    return mejor.F;
+  }
+
+  // ∞ − ∞ sin fracciones ni raíces: x − ln(x) = x · (1 − ln(x)/x). Los cocientes, aparte
+  function comunLh(C, E, P) {
+    if (E.k !== "+") return null;
+    var W = C.W, mejor = null, cl = E.l.map(coefLm), il = cl.map(function (q) { return !!q.r && q.r.k === "f" && q.r.f === "ln" && frIgual(frAbs(q.c), fr(1)); }).indexOf(true);
+    // ln(eˣ + 1) − x = ln(eˣ + 1) − ln(eˣ): la resta de logaritmos sigue por su regla
+    if (E.l.length === 2 && il >= 0 && algunoLm(cl[il].r.a, function (n) { return n.k === "^" && tieneXLm(n.b); }) && poliLm(E.l[1 - il])) {
+      var sg = cl[il].c.n, p = prodLm([nLm(-sg), E.l[1 - il]]), lp = { k: "f", f: "ln", a: potLm({ k: "c", c: "e" }, p) };
+      var con = function (z) { var l = E.l.slice(); l[1 - il] = sg > 0 ? { k: "*", l: [nLm(-1), z] } : z; return { k: "+", l: l }; };
+      pasoLm(C, con(pintaLm(lp, CFLm)), P, notaItsF([TF("Escribir como logaritmo: u = ln(e"), SupF("u"), TF(")")]), CFLm);
+      return con(lp);
+    }
+    E.l.forEach(function (T) {
+      var fT = formaLm(T, P), sT = negativoLm(T), base = sT ? opuestoLm(T) : T;
+      if (fT.t !== "inf" || !fT.s) return;
+      var k = coefLm(base).c; // el número queda adentro: 2x − ln(x) = x(2 − ln(x)/x)
+      if (!k.x) base = porLm([base, nLm(frDiv(fr(1), k))]);
+      var cs = E.l.map(function (t) { return pruebaNt(function () { return simpDr({ k: "/", a: t, b: base }); }); });
+      if (cs.some(function (q) { return !q; })) return;
+      var largo = 0, suma = 0;
+      cs.forEach(function (q) {
+        var f = formaLm(q, P);
+        if (f.t === "v") { suma += numLm(f.v, 0); return; }
+        largo += f.t === "ind" && (C.op.pruebaLh || 0) < 2 ? largoLh(C, q, P, true) : Infinity;
+      });
+      if (isFinite(largo) && (!mejor || largo < mejor.largo)) mejor = { b: base, s: formaLm(base, P).s, cs: cs, largo: largo };
+    });
+    if (!mejor) return null;
+    var S = { k: "+", l: mejor.cs }, M = { k: "*", l: [pintaLm(mejor.b, CPLm), S] }, total = [];
+    pasoLm(C, M, P, notaConLm("Sacar factor común ", mejor.b, W), CPLm);
+    for (var i = 0; i < mejor.cs.length; i++) {
+      var q = mejor.cs[i], f = formaLm(q, P);
+      if (f.t === "v") { total.push(f.v); continue; }
+      var t = libreF(LnF(null, null, [TF("Límite aparte:")]));
+      t.corte = true;
+      C.L.push(t);
+      var neg = negativoLm(q), u = neg ? opuestoLm(q) : q;
+      var C2 = Object.assign({}, C, { nuevo: true, notaPend: null, hondo: (C.hondo || 0) + 1, ult: null, W: Object.assign({}, W, { env: null }) });
+      pasoLm(C2, u, P);
+      var r = desarrollarLm(C2, u, P);
+      if (r.t !== "v") return null;
+      total.push(neg ? porLm([nLm(-1), r.v]) : r.v);
+    }
+    var v = sumaLm(total), x = numLm(v, 0);
+    if (Math.abs(x) < 1e-12) return null;
+    var e = libreF(LnF(null, null, [TF("Entonces:")]));
+    e.corte = true;
+    C.L.push(e);
+    C.nuevo = true; C.notaPend = null;
+    pasoLm(C, sinMarcasLm(M), P);
+    return { t: "inf", s: mejor.s * Math.sign(x), nota: notaF(notaItsF(unirLm([TF("Forma ")].concat(parLm(itsInfLm(mejor.s)), [TF(" · ")], negativoLm(v) ? parLm(itsLm(v, W)) : itsLm(v, W)))), CFLm) };
+  }
+
+  // sin indeterminación no se deriva (es el error más común)
+  function avisoLh(C, E, P) {
+    var f = formaLm(E, P);
+    if (f.t !== "v" && f.t !== "inf") return;
+    var l = libreF(LnF(null, null, [TF("No es una indeterminación: la regla de L'Hôpital no se puede aplicar.", CILm)]));
+    C.L.push(l);
+  }
+
+  function resolverLh(fila, op, color) {
+    var R = leerLimiteLm(fila);
+    if (R.error) return R;
+    if (R.tramos) return { error: "Una función por tramos va en «Cálculo de límites paso a paso»" };
+    R = resolverLimiteLm(fila, Object.assign({}, op, { lh: true, lhopital: "nunca", ruffini: false }), color);
+    if (!R.error && op.notas === false) R.L.forEach(function (l) { l.nota = null; });
+    return R;
+  }
+  function teoremaLh() {
+    var lim = function (a, b) { return [{ lim: [TF("x → a")] }, TF(" "), FrF(a, b)]; };
+    return [
+      libreF(LnF(null, null, [TF("Regla de L'Hôpital: si "), FrF("f(x)", "g(x)"), TF(" tiende a "), FrF("0", "0"), TF(" o a "), FrF("∞", "∞"), TF(" y existe (o es infinito) el límite de "), FrF("f′(x)", "g′(x)"), TF(":")])),
+      libreF(LnF(null, null, lim("f(x)", "g(x)").concat([TF(" = ")], lim("f′(x)", "g′(x)")))),
+    ];
+  }
+  function generarLh(op, ox, oy, agregar) {
+    var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20, lh = tam * fuente.lh, y = oy, n = 0;
+    var filas = (op.filas || []).filter(function (f) { return String(f.texto || "").trim(); });
+    var Rs = filas.map(function (f) { return resolverLh(f, op, f.color); });
+    if (op.teorema && Rs.some(function (R) { return !R.error; })) y = dibujarBloqueF(teoremaLh(), ox, y, op, agregar) + lh;
+    Rs.forEach(function (R) {
+      if (R.error) return;
+      var x = ox;
+      if (op.numerar !== false && filas.length > 1) {
+        var m0 = medirItsF(R.L[0].der, tam, fuente);
+        agregar(texto(ox, y + m0.ar - lh / 2, "abcdefghijklmnopqrstuvwxyz"[n % 26] + ")", tam, fuente, TINTA, "left"));
+        x += tam * 2;
+      }
+      n++;
+      y = dibujarBloqueF(R.L, x, y, op, agregar) + lh * 1.3;
+    });
+  }
+  // «lím (eˣ − 1)/x», dibujado en el enunciado
+  function enunciadoLh(fila) {
+    var R = leerLimiteLm(fila), W = { v: R.v, env: null };
+    return filaLimLm(R.E, R.P, W);
+  }
+
+  function textoItsLh(its) { var s = ""; JSON.stringify(its, function (k, v) { if (typeof v === "string" && k !== "color") s += v; return v; }); return s; }
+
+  // límites al azar. op.formaPractica: qué indeterminación ("todas", mezcladas; "decidir", con
+  // límites donde la regla no se puede aplicar); op.cantidad: cuántos, todos distintos
+  function aleatorioLh(azar, dificultad, op) {
+    var facil = dificultad === "facil", dif = dificultad === "dificil", E = azar.elegir;
+    var nz = function (a, b) { var n = 0; while (!n) n = azar.entero(a, b); return n; }, k = function (a, b) { return azar.entero(a || 2, b || 6); };
+    var P = function (l) { return textoPoliEnteros(l, "x"); }, sg = function (n) { return n ? (n < 0 ? " − " + -n : " + " + n) : ""; }, me = function (n) { return String(n).replace("-", "−"); };
+    var F = function (l) { return E(l)(); }, co = function (n) { return n === 1 ? "" : String(n); };
+    var tipos = {
+      cero: function () {
+        var a = nz(-4, 4), b, n = k(), m = k();
+        do b = nz(-5, 5); while (b === a);
+        if (facil) return F([function () { return ["(" + P(multiplicarPolis([-a, 1], [-b, 1])) + ")/(x" + sg(-a) + ")", me(a)]; }, function () { return ["(" + P([-Math.pow(a, 3), 0, 0, 1]) + ")/(" + P([-a * a, 0, 1]) + ")", me(a)]; },
+          function () { return ["sen(" + n + "x)/(" + co(azar.entero(1, 6)) + "x)", "0"]; }, function () { return ["(e^(" + n + "x) − 1)/x", "0"]; }, function () { return ["ln(x)/(x − 1)", "1"]; }, function () { return ["ln(1 + " + n + "x)/x", "0"]; }]);
+        if (!dif) return F([function () { return ["(1 − cos(" + n + "x))/x²", "0"]; }, function () { return ["(e^x − 1 − x)/x²", "0"]; }, function () { return ["sen(" + n + "x)/sen(" + (n === m ? m + 1 : m) + "x)", "0"]; }, function () { return ["(x − sen(x))/x³", "0"]; },
+          function () { return ["(e^(" + n + "x) − 1)/sen(" + m + "x)", "0"]; }, function () { return ["(" + n + "^x − 1)/x", "0"]; }, function () { return ["(√(x + " + n * n + ") − " + n + ")/x", "0"]; }, function () { return ["(x − 1 − ln(x))/(x − 1)²", "1"]; }, function () { return ["arctg(" + n + "x)/x", "0"]; }]);
+        return F([function () { return ["(tg(x) − x)/x³", "0"]; }, function () { return ["(e^x − e^(−x) − 2x)/(x − sen(x))", "0"]; }, function () { return ["(e^x − 1 − x − x²/2)/x³", "0"]; }, function () { return ["(cos(" + n + "x) − cos(" + (n === m ? m + 1 : m) + "x))/x²", "0"]; },
+          function () { return ["(x·cos(x) − sen(x))/x³", "0"]; }, function () { return ["ln(cos(" + n + "x))/x²", "0"]; }, function () { return ["(x·e^x − sen(x))/x²", "0"]; }, function () { return ["(" + n + "^x − " + (n === m ? m + 1 : m) + "^x)/x", "0"]; }]);
+      },
+      inf: function () {
+        var n = k(), c = nz(-5, 5);
+        if (facil) return F([function () { return ["ln(x)/x", "∞"]; }, function () { return ["x/e^x", "∞"]; }, function () { return ["(" + P([nz(-9, 9), nz(-9, 9), k(1, 6)]) + ")/(" + P([nz(-9, 9), 0, k(1, 6)]) + ")", "∞"]; }, function () { return ["(" + P([c, k()]) + ")/e^x", "∞"]; }, function () { return ["e^x/(" + P([c, n]) + ")", "∞"]; }]);
+        if (!dif) return F([function () { return ["ln(x)/√x", "∞"]; }, function () { return ["x²/e^(" + E(["x", "2x", "3x"]) + ")", "∞"]; }, function () { return ["e^x/x²", "∞"]; }, function () { return ["ln(x² + " + n + ")/ln(x)", "∞"]; }, function () { return ["ln(" + n + "x" + sg(k()) + ")/x", "∞"]; }, function () { return ["ln²(x)/x", "∞"]; }]);
+        return F([function () { return ["x³/e^(" + E(["x", "2x"]) + ")", "∞"]; }, function () { return ["ln(1 + e^(" + n + "x))/x", "∞"]; }, function () { return ["ln(sen(x))/ln(x)", "0+"]; }, function () { return ["(x + ln(x))/(x·ln(x))", "∞"]; }, function () { return ["ln(ln(x))/ln(x)", "∞"]; }, function () { return ["(e^x + " + n + "x)/(e^x + x²)", "∞"]; }]);
+      },
+      prod: function () {
+        var n = k();
+        if (facil) return F([function () { return ["x·ln(x)", "0+"]; }, function () { return ["x²·ln(x)", "0+"]; }, function () { return ["x·e^(−x)", "∞"]; }, function () { return [n + "x·e^(−x)", "∞"]; }, function () { return ["x·e^x", "−∞"]; }, function () { return ["x³·ln(x)", "0+"]; }]);
+        if (!dif) return F([function () { return ["√x·ln(x)", "0+"]; }, function () { return ["x²·e^(−" + E(["", "2", "3"]) + "x)", "∞"]; }, function () { return ["x·sen(" + n + "/x)", "∞"]; }, function () { return ["x·(e^(" + n + "/x) − 1)", "∞"]; }, function () { return ["x·ln(1 + " + n + "/x)", "∞"]; }, function () { return ["x²·e^x", "−∞"]; }]);
+        return F([function () { return ["(x − π/2)·tg(x)", "π/2"]; }, function () { return ["x·ln²(x)", "0+"]; }, function () { return ["sen(x)·ln(x)", "0+"]; }, function () { return ["x³·e^(−x)", "∞"]; }, function () { return ["x·(π/2 − arctg(x))", "∞"]; }]);
+      },
+      resta: function () {
+        var n = k();
+        if (facil) return F([function () { return ["1/x − 1/sen(x)", "0"]; }, function () { return ["1/x − 1/(e^x − 1)", "0"]; }, function () { return ["1/ln(x) − 1/(x − 1)", "1"]; }, function () { return ["x − ln(x)", "∞"]; }]);
+        if (!dif) return F([function () { return ["x/(x − 1) − 1/ln(x)", "1"]; }, function () { return [n + "x − ln(x)", "∞"]; }, function () { return ["e^x − " + E(["x²", n + "x"]), "∞"]; }, function () { return ["1/x − 1/ln(1 + x)", "0"]; }, function () { return ["1/cos(x) − tg(x)", "π/2"]; }, function () { return [n + "/x − " + n + "/sen(x)", "0"]; }]);
+        return F([function () { return ["1/x² − 1/(x·sen(x))", "0"]; }, function () { return ["1/x² − 1/(x·tg(x))", "0"]; }, function () { return ["ln(e^x + " + n + ") − x", "∞"]; }, function () { return ["√x − ln(x)", "∞"]; }, function () { return [n + "/ln(x) − " + n + "/(x − 1)", "1"]; }]);
+      },
+      expo: function () {
+        var n = k(), m = k(2, 4);
+        if (facil) return F([function () { return ["x^x", "0+"]; }, function () { return ["(1 + " + n + "/x)^x", "∞"]; }, function () { return ["(1 + " + n + "x)^(1/x)", "0"]; }, function () { return ["x^(1/x)", "∞"]; }, function () { return ["x^(" + m + "x)", "0+"]; }]);
+        if (!dif) return F([function () { return ["(1 + " + n + "/x)^(" + m + "x)", "∞"]; }, function () { return ["x^(1/(x − 1))", "1"]; }, function () { return ["(1 + sen(x))^(" + n + "/x)", "0"]; }, function () { return ["(e^x + x)^(1/x)", "0"]; }, function () { return ["(x² + " + n + ")^(1/x)", "∞"]; }, function () { return ["(1 + 1/x)^x", "0+"]; }]);
+        return F([function () { return ["cos(x)^(1/x²)", "0"]; }, function () { return ["(e^x + " + n + "x)^(1/x)", "0"]; }, function () { return ["(e^x + x)^(" + n + "/x)", "∞"]; }, function () { return ["sen(x)^x", "0+"]; }, function () { return ["ln(x)^(1/x)", "∞"]; }, function () { return ["cos(" + n + "x)^(1/x²)", "0"]; }]);
+      },
+      noVa: function () {
+        var n = k(), a = nz(1, 4);
+        return F([function () { return ["(x² + " + n + ")/(x + " + a + ")", String(a)]; }, function () { return ["cos(x)/(x + " + n + ")", "0"]; }, function () { return ["(e^x + " + n + ")/(x + " + a + ")", "0"]; }, function () { return ["(x + " + n + ")/e^(−x)", "∞"]; },
+          function () { return ["sen(x)/(x + " + n + ")", "0"]; }, function () { return [n + "/(x + ln(x))", "∞"]; }, function () { return ["ln(x)/x", "0+"]; }]);
+      },
+    };
+    var forma = op && op.formaPractica || "todas", q = Math.max(1, Math.min(10, +(op && op.cantidad) || 1)), l = [], vistas = {};
+    var mezcla = ["cero", "inf", "prod", "resta", "expo"], giro = azar.entero(0, 4);
+    for (var i = 0; l.length < q && i < 200; i++) {
+      var tipo = forma === "decidir" ? (azar.entero(0, 1) ? "noVa" : E(["cero", "inf"])) : tipos[forma] ? forma : mezcla[(giro + l.length) % 5];
+      var t = tipos[tipo]();
+      if (vistas[t.join()]) continue;
+      vistas[t.join()] = true;
+      var f = { texto: t[0], punto: t[1] };
+      var id = t.join("@");
+      if (VALE_LH[id] === undefined) {
+        var R = resolverLh(f, { derivadas: "directo" }, TINTA);
+        VALE_LH[id] = !R.error && R.L.every(function (z) { return textoItsLh(z.der).length < 90; });
+      }
+      if (VALE_LH[id]) l.push(f);
+    }
+    return l;
+  }
+  var VALE_LH = {}; // los de la práctica que ya se probaron
+  var FORMAS_LH = [["todas", "Todas", "Una de cada tipo, mezcladas"], ["cero", "0/0"], ["inf", "∞/∞"], ["prod", "0 · ∞", "Hay que escribir el producto como cociente"],
+    ["resta", "∞ − ∞", "Hay que llegar a un solo cociente"], ["expo", "1^∞, 0^0, ∞^0", "Con base e y logaritmo"], ["decidir", "¿Se aplica?", "Mezclados con límites donde la regla no se puede usar"]];
 
   // ============================ INECUACIONES GENERALES
   // Una fila es cualquier inecuación en una variable real. Si es de un tipo que ya tiene
@@ -51796,6 +52179,7 @@
     if (n.k === "+") return sumDr(n.l.map(f));
     if (n.k === "*") return mulDr(n.l.map(f));
     if (n.k === "/") return { k: "/", a: f(n.a), b: n.b };
+    if (n.k === "raw0") return { k: "raw0", a: f(n.a), col: n.col }; // x · (−sen(3x) · (3x)′)
     return n;
   }
   var COLORES_DR = [CPLm, CSLm, CNLm, CFLm];
@@ -57226,6 +57610,63 @@
       },
     },
 
+    lhopital: {
+      titulo: "Regla de L'Hôpital",
+      dibujo: "desarrollo", femenino: false,
+      clave: "pizarra-generador-lhopital",
+      defecto: {
+        filas: [{ texto: "(e^x − 1 − x)/x²", punto: "0", color: COLORES[0] }],
+        derivadas: "aparte", teorema: true, reemplazo: true, notas: true, numerar: true, titulos: false, tamTexto: "M", fuente: "normal",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false, formaPractica: "todas", cantidad: 4,
+      },
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado", "formaPractica", "cantidad"],
+      aleatorio: aleatorioLh,
+      opcionesPractica: [["formaPractica", "Indeterminación", FORMAS_LH], ["cantidad", "Límites", [1, 2, 4, 6, 8].map(function (n) { return [n, String(n), "Cuántos límites tiene el ejercicio"]; })]],
+      agregarFila: "+ Límite",
+      placeholder: "Ej: (e^x − 1 − x)/x²  ·  ln(x)/x  ·  x·ln(x)  ·  1/x − 1/sen(x)  ·  x^x",
+      extrasFila: [
+        { clave: "punto", etiqueta: "Tiende a",
+          placeholder: "Ej: 0, 1, π/2, 0+, 3−, ∞, −∞",
+          titulo: "A qué tiende la variable: un número (2, −1/2, √2, π), ∞ o −∞. Con + o − al final, el límite lateral: 0+ por derecha, 0− por izquierda",
+          errores: function (f) {
+            if (/^\s*l[ií]m\b/i.test(f.texto || "")) return [];
+            try { leerPuntoLm(f.punto); return []; } catch (e) { if (e && (e.msjLm || e.msjAbs)) return [e.msjLm || e.msjAbs]; throw e; }
+          } },
+      ],
+      simbolos: [["x²", "x²", "x al cuadrado (también x^2)"], ["−", " − ", "Resta"], ["·", "·", "Producto"], ["/", "/", "Fracción: (e^x − 1)/x"],
+        ["^", "^", "Potencia: (1 + 1/x)^x"], ["√", "√(", "Raíz cuadrada: √(x + 1). Cúbica: ∛(x)"],
+        ["sen", "sen(", "Seno (también cos, tg, arctg)"], ["ln", "ln(", "Logaritmo natural (también log)"], ["e", "e^", "Exponencial: e^x"], ["π", "π", "Pi"], ["∞", "∞", "Infinito (va en «Tiende a»)"]],
+      ayuda: "Cada fila es un límite: la función y, en «Tiende a», el número, ∞ o −∞ (0+ o 0− para un límite lateral). También se puede pegar todo junto: lím x→0 sen(x)/x. " +
+        "En cada paso se comprueba que sea 0/0 o ∞/∞, se derivan el numerador y el denominador por separado y se repite si sigue indeterminado. " +
+        "0 · ∞ y ∞ − ∞ se escriben antes como un cociente; 1^∞, 0^0 e ∞^0, con base e y logaritmo. " +
+        "Si no hay indeterminación, avisa que la regla no se puede aplicar; si la regla no permite concluir, como en (x + sen(x))/x con x → ∞, lo dice y usa otra técnica. " +
+        "En «Practicar» se elige la indeterminación y cuántos límites; «¿Se aplica?» mezcla límites donde no corresponde usarla. " +
+        "Cada resultado se controla con valores de la función cerca del punto: si no se pudo resolver, la fila lo dice.",
+      erroresFila: function (t, op, i) {
+        var f = Object.assign({}, op && op.filas[i] || {}, { texto: t });
+        if (!/^\s*l[ií]m\b/i.test(t)) { try { leerPuntoLm(f.punto); } catch (e) { f.punto = "∞"; var Q = leerLimiteLm(f); return Q.error ? [Q.error] : []; } }
+        var R = resolverLh(f, op || {}, TINTA);
+        return R.error ? [R.error] : [];
+      },
+      posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 200 }; },
+      generar: function (op, ox, oy, agregar) {
+        conTitulo(op.titulos && "Regla de L'Hôpital", TAMANOS[op.tamTexto] || 20, FUENTES[op.fuente] || FUENTES.normal,
+          agregar, function (ag) { generarLh(op, ox, oy, ag); });
+      },
+      opciones: function (ui) {
+        ui.arriba(function () {
+          ui.seg("Derivadas", "derivadas", [["directo", "En el límite", "Las dos derivadas, directo en el renglón del límite"], ["aparte", "Aparte", "f′ y g′ en su propio renglón"], ["reglas", "Paso a paso", "Aparte y con las reglas de derivación, una por renglón"]]);
+          ui.chk("Escribir el enunciado de la regla", "teorema");
+          ui.chk("Escribir qué se hace en cada paso", "notas");
+          ui.chk("Mostrar el reemplazo que da 0/0", "reemplazo");
+        });
+        ui.chk("Numerar los límites (a), b), c)...)", "numerar");
+        ui.seg("Texto", "tamTexto", Object.keys(TAMANOS).map(function (k) { return [k, k]; }));
+        ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
+        ui.chk("Título («Regla de L'Hôpital»)", "titulos");
+      },
+    },
+
     integrales: {
       titulo: "Cálculo de integrales",
       dibujo: "desarrollo", femenino: false,
@@ -61010,6 +61451,23 @@
       ej("Producto con cadena", "x² · e^(−3x), con factor común", { filas: filasEj([{ texto: "x²·e^(−3x)" }]) }),
       ej("Función elevada a función", "x^x", { filas: filasEj([{ texto: "x^x" }]) }),
     ],
+    lhopital: [
+      ej("0/0: polinomios", "(x³ − 8)/(x² − 4), con x → 2", { filas: filasEj([{ texto: "(x³ − 8)/(x² − 4)", punto: "2" }]) }),
+      ej("0/0: dos veces", "(eˣ − 1 − x)/x², con x → 0", { filas: filasEj([{ texto: "(e^x − 1 − x)/x²", punto: "0" }]) }),
+      ej("0/0: tres veces", "(x − sen(x))/x³, con x → 0", { filas: filasEj([{ texto: "(x − sen(x))/x³", punto: "0" }]) }),
+      ej("∞/∞: logaritmo, potencia y exponencial", "ln(x)/x y x²/eˣ, con x → ∞", { filas: filasEj([{ texto: "ln(x)/x", punto: "∞" }, { texto: "x²/e^x", punto: "∞" }]) }),
+      ej("0 · ∞: producto como cociente", "x · ln(x) con x → 0⁺ y x · e⁻ˣ con x → ∞", { filas: filasEj([{ texto: "x·ln(x)", punto: "0+" }, { texto: "x·e^(−x)", punto: "∞" }]) }),
+      ej("∞ − ∞: resta de fracciones", "1/x − 1/sen(x), con x → 0", { filas: filasEj([{ texto: "1/x − 1/sen(x)", punto: "0" }]) }),
+      ej("∞ − ∞: factor común", "x − ln(x), con x → ∞", { filas: filasEj([{ texto: "x − ln(x)", punto: "∞" }]) }),
+      ej("0^0", "xˣ, con x → 0⁺", { filas: filasEj([{ texto: "x^x", punto: "0+" }]) }),
+      ej("1^∞", "(1 + 2/x)ˣ, con x → ∞", { filas: filasEj([{ texto: "(1 + 2/x)^x", punto: "∞" }]) }),
+      ej("∞^0", "x^(1/x), con x → ∞", { filas: filasEj([{ texto: "x^(1/x)", punto: "∞" }]) }),
+      ej("Laterales distintos", "(eˣ − 1)/x², con x → 0", { filas: filasEj([{ texto: "(e^x − 1)/x²", punto: "0" }]) }),
+      ej("No se puede aplicar", "(x² + 1)/(x + 1), con x → 1: no es indeterminado", { filas: filasEj([{ texto: "(x² + 1)/(x + 1)", punto: "1" }]) }),
+      ej("La regla no concluye", "(x + sen(x))/x, con x → ∞: f′/g′ oscila, pero el límite existe", { filas: filasEj([{ texto: "(x + sen(x))/x", punto: "∞" }]) }),
+      ej("La regla da vueltas", "√(x² + 1)/x, con x → ∞", { filas: filasEj([{ texto: "√(x² + 1)/x", punto: "∞" }]) }),
+      ej("Con las derivadas paso a paso", "ln(cos(x))/x², con x → 0", { filas: filasEj([{ texto: "ln(cos(x))/x²", punto: "0" }]), derivadas: "reglas" }),
+    ],
     integrales: [
       ej("Polinomio", "3x² − 4x + 5: suma y constante por función", { filas: filasEj([{ texto: "3x² − 4x + 5", desde: "", hasta: "" }]) }),
       ej("Potencias y raíces", "√x + 1/x², escritas como potencias", { filas: filasEj([{ texto: "√x + 1/x²", desde: "", hasta: "" }]) }),
@@ -62168,7 +62626,7 @@
   Object.keys(EJEMPLOS).forEach(function (k) { GEN[k].ejemplos = EJEMPLOS[k]; });
 
   // orden de las pestanas del panel (la primera es la que se abre por defecto)
-  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "demoCuant", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "rectaH", "operaciones", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "explorar", "inecGeneral", "inecuaciones2", "racionales", "exponenciales", "sucesiones", "induccion", "complejos", "raicesC", "euclideo", "conicas", "cuadricas", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "filasPaso", "sistemas", "filasSistema", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "baseDim", "espVectorial", "propEspacios", "subEspacios", "apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias", "calcLimite", "limite", "derivadaDef", "reglasDer", "derivada", "valorMedio", "integrales", "areaCurvas", "riemann", "taylor", "ecDif", "ecDif2", "optUna", "optVarias", "lagrange", "numUna", "numVarias", "kkt", "penaliza", "convexos", "plGrafico", "basicas", "simplex", "simplexDual", "dualPL", "transporte", "asignacion", "sensibPL", "karmarkar", "cuadratica", "geometrica", "dinamica", "dinContinua", "entera", "viajero", "redes", "cpm", "inventario"];
+  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "demoCuant", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "rectaH", "operaciones", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "explorar", "inecGeneral", "inecuaciones2", "racionales", "exponenciales", "sucesiones", "induccion", "complejos", "raicesC", "euclideo", "conicas", "cuadricas", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "filasPaso", "sistemas", "filasSistema", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "baseDim", "espVectorial", "propEspacios", "subEspacios", "apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias", "calcLimite", "limite", "derivadaDef", "reglasDer", "lhopital", "derivada", "valorMedio", "integrales", "areaCurvas", "riemann", "taylor", "ecDif", "ecDif2", "optUna", "optVarias", "lagrange", "numUna", "numVarias", "kkt", "penaliza", "convexos", "plGrafico", "basicas", "simplex", "simplexDual", "dualPL", "transporte", "asignacion", "sensibPL", "karmarkar", "cuadratica", "geometrica", "dinamica", "dinContinua", "entera", "viajero", "redes", "cpm", "inventario"];
   // nombre e icono (un simbolo) de cada generador en el menu desplegable
   // panel: titulo del panel cuando no es el nombre del item (los items solos
   // en su seccion no repiten el nombre de la seccion)
@@ -62252,6 +62710,7 @@
     limite: { nombre: "Definición de límite (ε–δ)", panel: "Definición de límite (ε–δ)", icono: "ε δ" },
     derivadaDef: { nombre: "Derivada por definición", icono: "f′=" },
     reglasDer: { nombre: "Reglas de derivación paso a paso", panel: "Reglas de derivación", icono: "u′v" },
+    lhopital: { nombre: "Regla de L'Hôpital paso a paso", panel: "Regla de L'Hôpital", icono: "f′/g′" },
     derivada: { nombre: "Definición de derivada (h → 0)", panel: "Definición de derivada", icono: "f′" },
     valorMedio: { nombre: "Teorema del valor medio", icono: "f′(c)" },
     integrales: { nombre: "Cálculo de integrales paso a paso", panel: "Cálculo de integrales", icono: "∫" },
@@ -62305,7 +62764,7 @@
   };
   var MENU_CALCULO = [
     { grupo: "Límites", seccion: true, items: ["calcLimite", "limite"] },
-    { grupo: "Derivadas", seccion: true, items: ["derivadaDef", "reglasDer", "derivada", "valorMedio"] },
+    { grupo: "Derivadas", seccion: true, items: ["derivadaDef", "reglasDer", "lhopital", "derivada", "valorMedio"] },
     { grupo: "Integrales", seccion: true, items: ["integrales", "areaCurvas", "riemann"] },
     { grupo: "Series", seccion: true, items: ["taylor"] },
     { grupo: "Ecuaciones diferenciales", seccion: true, items: ["ecDif", "ecDif2"] },
