@@ -1138,6 +1138,22 @@ REGLA DE L'HOPITAL
   indeterminacion (o todas) y cuantos limites. "¿Se aplica?" mezcla limites
   donde la regla no se puede usar.
 
+APLICACIONES LINEALES: OPERACIONES Y ESPACIO L(E; F)
+- En el menu del boton, con la materia "Matematica 2", en "Aplicaciones
+  lineales": "Operaciones y composicion" y "El espacio L(E; F)".
+- Operaciones: primero las funciones y, despues de una flecha, lo que se pide:
+  f(x; y) = (y; x), g(x; y) = (0; x) → f + g, 2f − 3g, g ∘ f, (g ∘ f)(1; 2)
+  La composicion tambien se puede escribir "g o f", y f² es f ∘ f.
+- Si no se puede sumar o componer, explica por que. Se puede verificar con las
+  matrices asociadas.
+- El espacio L(E; F): los botones numerados escriben cada propiedad, y se
+  demuestra paso a paso.
+- "¿Es una aplicacion lineal?", "Nucleo, imagen y clasificacion" y "Matriz
+  asociada" aceptan tambien matrices y polinomios:
+  L[a b; c d] = [0 a − d; −a a + 2c]     D(a + bx + cx²) = b + 2cx
+- En el menu de Matematica 2, cada grupo dice a que unidad del programa
+  corresponde.
+
 DIAGONALIZACION Y FORMAS CUADRATICAS
 - En el menu del boton, con la materia "Matematica 2", en "Diagonalizacion y
   formas": "Autovalores y autovectores", "Diagonalizacion", "Teorema de
