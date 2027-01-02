@@ -1059,7 +1059,8 @@ NUMEROS COMPLEJOS (prototipo)
   La misma opcion esta en Matematica 3 (definicion de limite, definicion de
   derivada, teorema del valor medio, sumas de Riemann) y en la prueba de la
   recta horizontal: c = 2√3/3 en vez de c ≈ 1,155.
-  En matrices, sistemas, espacios vectoriales y aplicaciones lineales no hay
+  En matrices, sistemas, espacios vectoriales, aplicaciones lineales,
+  autovalores y formas cuadraticas no hay
   opcion: se escriben las raices en los datos (√2, 2√3/3, (1 + √2)/2, ∛2; hay
   un boton √) y todo el desarrollo sale exacto. Una raiz adentro de otra no
   se admite. Delante de una matriz, (1 + √3)/2 se escribe 1/2(1 + √3)A.
@@ -1136,6 +1137,26 @@ REGLA DE L'HOPITAL
 - "Practicar" inventa ejercicios de tres dificultades: se elige la
   indeterminacion (o todas) y cuantos limites. "¿Se aplica?" mezcla limites
   donde la regla no se puede usar.
+
+DIAGONALIZACION Y FORMAS CUADRATICAS
+- En el menu del boton, con la materia "Matematica 2", en "Diagonalizacion y
+  formas": "Autovalores y autovectores", "Diagonalizacion", "Teorema de
+  Cayley-Hamilton" y "Formas cuadraticas".
+- En los tres primeros, cada fila es una matriz de 2×2 a 4×4 (2 1; 1 2) o una
+  funcion: f(x; y) = (2x + y; x + 2y).
+- Autovalores: el polinomio caracteristico, sus raices y, para cada una, el
+  subespacio propio, una base y la dimension. En el plano y en el espacio, el
+  grafico.
+- Diagonalizacion: dice si se puede y por que, y da P y D. Con → 5 al final
+  (2 1; 1 2 → 5) calcula A⁵.
+- Cayley-Hamilton: comprueba que p(A) = 0 y, con eso, halla la inversa.
+- Formas cuadraticas: se escribe 3x² + 2xy + 3y² o la matriz simetrica. Da la
+  matriz y el tipo (definida, semidefinida o indefinida) con los menores
+  principales, los autovalores o los dos, y si se pide, la forma canonica.
+  Tambien formas bilineales: x₁y₁ + 2x₁y₂.
+- Si los autovalores no se pueden escribir en forma exacta, van con decimales y
+  no se hallan los autovectores.
+- "Practicar" inventa ejercicios de tres dificultades.
 
 INTEGRAL POR DEFINICION
 - En el menu del boton, con la materia "Matematica 3", en "Integrales", elegi

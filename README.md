@@ -70,6 +70,7 @@ Matemática discreta, álgebra y geometría analítica.
 | Rectas y planos | Ecuaciones de la recta y del plano, posición relativa de dos rectas |
 | Espacios vectoriales | Verificación de los axiomas, propiedades, subespacios, combinación y dependencia lineal, subespacio generado, base y dimensión |
 | Aplicaciones lineales | Verificación, núcleo e imagen, matriz asociada, transformaciones en un gráfico |
+| Diagonalización y formas cuadráticas | Autovalores y autovectores, diagonalización, potencias de una matriz, teorema de Cayley-Hamilton, formas cuadráticas y bilineales |
 | Teoría de grafos | Representación y grados, matrices de un grafo, complemento, caminos y ciclos, caminos eulerianos |
 
 ### Matemática 3

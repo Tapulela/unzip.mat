@@ -7745,6 +7745,11 @@
         c.mar = Math.max(c.mar, celda.some(function (x) { return x.marca; }) ? mar.w : 0);
       });
     });
+    // «altas»: las filas (todas iguales) toman el alto de la celda más alta, por las fracciones
+    if (it.altas) it.tabla.forEach(function (f) { f.forEach(function (celda) {
+      var m = medirItsF(celda, tam, fuente);
+      altoF = Math.max(altoF, 2 * Math.max(m.ar, m.ab) + lh * 0.3);
+    }); });
     // con «lineas» queda el mismo margen dentro del marco, a cada lado
     var pad = it.lineas ? gap / 2 : 0, x = pad;
     cols.forEach(function (c) { c.x = x; x += c.txt + c.mar + gap; });
@@ -40665,7 +40670,9 @@
     var cD = COLOR_PROD_M, pasoN = 0;
     var color = function () { return COLORES_PASO_C[(++pasoN) % COLORES_PASO_C.length]; };
     var nota = P.nota;
-    var its = function (p) { return itemsPoliDiv(p, v); };
+    // (con op.numeroPrimero, 2 − λ en lugar de −λ + 2: ver piezasAV)
+    var numAntes = function (p) { return !!op.numeroPrimero && p.length === 2 && p[1].n < 0 && !frCero(p[0]); };
+    var its = function (p) { return numAntes(p) ? itsRac(p[0]).concat([TF(" − ")], itemsPoliDiv([fr(0), frNeg(p[1])], v)) : itemsPoliDiv(p, v); };
     var terminos = function (p) { return p.filter(function (c) { return !frCero(c); }).length; };
     // un factor: entre paréntesis si es una suma o (si no va primero) un negativo
     var factor = function (p, primero) {
@@ -40819,6 +40826,13 @@
     function igual0(x, nt) { var l = poner(x, [TF("0")], nt); l.sub = true; return l; }
     // a·xᵍ + b = 0: se pasa b (explícito en los dos miembros) y se divide por a
     function despejar(a, g, b) {
+      if (g === 1 && numAntes([b, a]) && a.n === -1 && a.d === 1) {
+        // 2 − λ = 0: se suma λ en los dos miembros
+        var cs = color();
+        poner(itsRac(b).concat(tachS([TF(" − " + v)]), tachS([TF(" + " + v, cs)])), [TF("0"), TF(" + " + v, cs)], nota("Sumar " + v + " en ambos miembros", cs));
+        poner([TF(v)], itsRac(b), nota("Simplificar y dar vuelta la igualdad", TINTA));
+        return b;
+      }
       var mono = its(rangoM(g).map(function () { return fr(0); }).concat([a])), ab = colorearM(itF(itemRac(frAbs(b))), null), c = color(), neg = b.n < 0;
       var op1 = function (sg, col) { return [TF(sg, col)].concat(colorearM(ab, col)); };
       poner(mono.concat(tachS(op1(neg ? " − " : " + ")), tachS(op1(neg ? " + " : " − ", c))), [TF("0")].concat(op1(neg ? " + " : " − ", c)),
@@ -44663,6 +44677,757 @@
     };
   }
 
+  // ============================================ AUTOVALORES, DIAGONALIZACIÓN Y FORMAS CUADRÁTICAS
+  // (Matemática 2, unidad 6) Cuatro generadores. En los tres primeros, cada fila es una
+  // matriz cuadrada o una aplicación lineal de ℝⁿ en ℝⁿ (se usa su matriz):
+  //   autovectores:  2 1; 1 2      f(x; y) = (2x + y; x + 2y)    autovalores y subespacios propios
+  //   diagonalizar:  2 1; 1 2 → 5                 P, D y, después de la flecha, el exponente de Aᵏ
+  //   cayley:        1 2; 3 4                     p(A) = 0 y la inversa
+  //   formasCuad:    3x² + 2xy + 3y²,  3 1; 1 3,  f(x; y) = 2x₁y₁ + x₁y₂ + x₂y₁   clasificar
+  // El determinante y la ecuación son los de «Matrices invertibles con parámetro»
+  // (piezasParametro); cada subespacio propio, el núcleo de A − λI (subAL y baseDeSub).
+  var TIPOS_AV = ["autovectores", "diagonalizar", "cayley"], MAX_POT_AV = 10;
+  function caracAV(op) { return op.caracteristica === "I" ? "λI − A" : "A − λI"; }
+  // la matriz A − λI (o λI − A), de POLI
+  function polM_AV(A, op) {
+    var s = op.caracteristica === "I" ? -1 : 1;
+    return A.map(function (f, i) { return f.map(function (x, j) { return ppLimpio([frMul(x, fr(s)), fr(i === j ? -s : 0)]); }); });
+  }
+  // A − λI con λ reemplazado
+  function restaAV(A, val, op) {
+    var s = op.caracteristica === "I" ? -1 : 1;
+    return A.map(function (f, i) { return f.map(function (x, j) { return frMul(fr(s), i === j ? frRes(x, val) : x); }); });
+  }
+  function identidadAV(n) { return rangoM(n).map(function (i) { return rangoM(n).map(function (j) { return fr(i === j ? 1 : 0); }); }); }
+  // un producto = 0: si un factor de grado 2 o más empieza con «−», antes se cambian los signos
+  function anularAV(Q, F, L, P) {
+    var neg = function (f) { return f.length > 2 && f[f.length - 1].n < 0; };
+    if (!F.some(neg)) { Q.anular(F); return; }
+    var l = LnF([].concat.apply([], F.map(function (f, i) { return (i ? [TF(" · ")] : []).concat(F.length > 1 ? Q.factor(f, !i) : Q.its(f)); })), "=", [TF("0")]), i = L.length + 1;
+    l.sub = true;
+    L.push(l);
+    Q.anular(F.map(function (f) { return neg(f) ? ppEsc(f, fr(-1)) : f; }));
+    L[i].nota = P.nota("Multiplicar ambos miembros por −1", COLOR_ESCALAR_M);
+    L[i].sub = false;
+  }
+  function valorRaizAV(R) {
+    return R.r ? R.r : R.aprox !== undefined ? null : frSuma(R.u, frMul(fr(R.s * R.w.n, R.w.d), raizFr(fr(R.m), 2)));
+  }
+  // completa r con p (el polinomio característico), vals: [{ val, ma, S }] en el orden en que
+  // salen de la ecuación, faltan (cuántas raíces no son reales) y aprox (valores sin escritura exacta)
+  function calcularAV(r, op, sinVectores) {
+    var o = { metodoDet: "cofactores" }, M = polM_AV(r.mat, op), L = [], P = piezasM(o), Q = piezasParametro("λ", o, P, L);
+    r.p = detPoliM(M);
+    anularAV(Q, Q.determinante(M, "A"), L, P);
+    r.vals = []; r.aprox = null; r.faltan = 0;
+    if (Q.hayAprox()) { r.aprox = Q.raices.map(Q.valorR); return; }
+    var k = 0;
+    try {
+      Q.raices.forEach(function (R) {
+        var e = { val: valorRaizAV(R), ma: 0 }, q = r.p;
+        while (q.length > 1 && frCero(ppValor(q, e.val))) { q = ppRuffini(q, e.val).q; e.ma++; }
+        r.vals.push(e);
+        if (sinVectores) return;
+        e.S = subAL(r, "S(" + frTexto(e.val) + ")", r.cs, restaAV(r.mat, e.val, op).map(function (f) {
+          return f.map(function (x, j) { return { v: r.cs[j], k: x, m: armarExp(r.cs[j]) }; }).filter(function (t) { return !frCero(t.k); });
+        }), "B" + subindice(String(r.vals.length)));
+        e.S.todosV.forEach(function (v) { v.n = "v" + subindice(String(++k)); });
+      });
+    } catch (x) {
+      if (!x || !x.errorM) throw x;
+      // (quedan raíces adentro de raíces: se dan los valores aproximados)
+      r.vals = []; r.aprox = Q.raices.map(Q.valorR);
+      return;
+    }
+    r.faltan = r.n - r.vals.reduce(function (s, e) { return s + e.ma; }, 0);
+    r.V = sinVectores ? [] : [].concat.apply([], r.vals.map(function (e) { return e.S.V; }));
+    r.diag = !sinVectores && r.V.length === r.n;
+  }
+  function analizarAV(tipo, op) {
+    var letra = 0, usados = op.filas.map(function (f) { return normNombreM(f.nombre || ""); }), vistos = {};
+    return op.filas.map(function (f, i) {
+      var r = { color: f.color, errores: [], nombre: usados[i], tipo: "op", dim: 0 };
+      try {
+        leerFilaAV(tipo, r, raicesM(f.texto).trim(), op);
+        for (var k = 0; !r.nombre && k < LETRAS_M.length; k++) if (!/[DPIS]/.test(LETRAS_M[k]) && usados.indexOf(LETRAS_M[k]) < 0) usados.push(r.nombre = LETRAS_M[k]);
+        if (!/^[A-Z][₀-₉]*$/.test(r.nombre)) fallaM("El nombre tiene que ser una letra mayúscula (A, B, C...)");
+        if (/^[DPIS]$/.test(r.nombre)) fallaM(r.nombre + " se usa en la resolución: elegí otra letra para la matriz");
+        if (vistos[r.nombre]) fallaM("Ya hay otra matriz llamada " + r.nombre);
+        vistos[r.nombre] = true;
+        r.etiqueta = "abcdefghijklmnopqrstuvwxyz".charAt(letra++ % 26) + ")";
+      } catch (e) {
+        if (!e || !e.errorM) throw e;
+        r.errores.push(e.errorM);
+      }
+      return r;
+    });
+  }
+  function leerFilaAV(tipo, r, t, op) {
+    if (!t) fallaM("Escribí la matriz: los elementos separados con espacios y las filas con «;» (2 1; 1 2)");
+    // f: ℝ² → ℝ² tiene una flecha que no separa nada
+    var fun = /^[a-zφψ]\s*[(:]/.test(t), cuerpo = fun ? leerFirmaAL(r, t) : t, partes = cuerpo.split(/→|⇒|->|=>/).map(function (x) { return x.trim(); });
+    if (partes.length > 1) {
+      if (tipo !== "diagonalizar") fallaM("Acá solo va la matriz, sin flecha");
+      var m = partes.length === 2 && /^(?:[A-Z]\s*\^?\s*)?([0-9]+|[⁰¹²³⁴-⁹]+)$/.exec(partes[1]);
+      if (!m) fallaM("Después de la flecha va el exponente de la potencia que se quiere calcular: 2 1; 1 2 → 5");
+      r.pot = +m[1].replace(/[⁰¹²³⁴-⁹]/g, function (c) { return "⁰¹²³⁴⁵⁶⁷⁸⁹".indexOf(c); });
+      if (r.pot < 2 || r.pot > MAX_POT_AV) fallaM("El exponente puede ir de 2 a " + MAX_POT_AV);
+    }
+    if (fun) {
+      leerReglaAL(r, partes[0]);
+      if (!r.lineal) fallaM("No es una aplicación lineal (se puede ver en «¿Es una aplicación lineal?»)");
+      if (r.n !== r.m) fallaM("Solo tienen autovalores las aplicaciones de un espacio en sí mismo: esta va de " + espacioAL(r.n) + " en " + espacioAL(r.m));
+      r.mat = r.M; r.fun = true;
+    } else {
+      var s = partes[0], q = /^([A-Z][\d₀-₉]*)\s*=\s*/.exec(s);
+      if (q) { if (!r.nombre) r.nombre = normNombreM(q[1]); s = s.slice(q[0].length); }
+      var M = leerMatrizM(s);
+      if (!M) fallaM("No entiendo la matriz: van solo números, 2 1; 1 2, o una función, f(x; y) = (2x + y; x + 2y)");
+      if (M.error) fallaM(M.error);
+      r.mat = M.m;
+    }
+    r.n = r.mat.length;
+    if (r.n !== r.mat[0].length) fallaM("Solo las matrices cuadradas tienen autovalores (esta es de " + ordenM(r.mat) + ")");
+    if (r.n < 2 || r.n > 4) fallaM("La matriz tiene que ser de 2×2 a 4×4");
+    r.cs = r.fun ? r.vars : r.n < 4 && op.coordenadasEV !== "sub" ? ["x", "y", "z"].slice(0, r.n) : nombresAL("x", r.n);
+    if (tipo === "cayley") { r.p = detPoliM(polM_AV(r.mat, op)); return; }
+    calcularAV(r, op);
+    if (r.n < 4 && r.vals.length) r.dim = r.n;
+  }
+  function erroresAV(tipo) {
+    return function (t, op, i) { var f = analizarAV(tipo, op)[i]; return f ? f.errores : []; };
+  }
+
+  // ---------------------------------------------- los renglones
+  var PALETA_AV = ["#1971c2", "#2f9e44", "#9c36b5", "#0c8599", "#c2255c", "#5c940d"];
+  function coloresAV(r) { return PALETA_AV.filter(function (c) { return c !== r.color; }); }
+  function piezasAV(tipo, op) {
+    op = Object.assign({ parametros: "incognitas", escalares: "griegas" }, op, { numeroPrimero: true });
+    var E = piezasEV(tipo, op).h, P = piezasM(op), nota = P.nota, num = P.num, suelta = E.suelta, seccion = E.seccion, unir = E.unir, lista = E.lista, caja = E.caja;
+    var sep = op.separador === "coma" ? ", " : "; ", carI = op.caracteristica === "I", R = { que: "tupla" };
+    function titulo(t) { return suelta([TF(t, GUIA)]); }
+    function tup(l) { return [TF("(")].concat(unir(l, sep), [TF(")")]); }
+    function vec(c, color) { var l = tup(c.map(function (k) { return num(k); })); return color ? colorearM(l, color) : l; }
+    function nom(v, c) { return TF(flechaPL(v.n), c); }
+    function columna(c, color) { return P.matriz(c.map(function (x) { return [x]; }), color); }
+    function letrasCol(l) { return MatrizF(l.map(function (v) { return [[TF(v)]]; })); }
+    // A − 3I, A − (−2)I, A − I
+    function carCon(r, val) {
+      var k = frUno(val) ? "" : val.n < 0 || val.x || val.d > 1 ? "(" + frTexto(val) + ")" : frTexto(val) + (frCero(val) ? " · " : "");
+      return carI ? k + "I − " + r.nombre : r.nombre + " − " + k + "I";
+    }
+    function car(r) { return caracAV(op).replace("A", r.nombre); }
+    function lambda(e, c) { return [TF("λ = ", c)].concat(num(e.val, c)); }
+    function veces(k) { return ["", "", "doble", "triple", "cuádruple"][k]; }
+    // un polinomio con la letra x; con A, «A² − 4A + 3I»
+    function enA(r, p, desde) {
+      var its = [];
+      for (var g = p.length - 1; g >= (desde || 0); g--) {
+        var k = p[g];
+        if (frCero(k)) continue;
+        its.push(TF(k.n < 0 ? (its.length ? " − " : "−") : its.length ? " + " : ""));
+        its = its.concat(frUno(frAbs(k)) ? [] : itF(itemRac(frAbs(k))), [TF(potA(r, g))]);
+      }
+      return its.length ? its.filter(function (x) { return x.t !== ""; }) : [TF("0")];
+    }
+    function potA(r, g) { return g ? r.nombre + (g > 1 ? superindice(String(g)) : "") : "I"; }
+
+    function deFuncion(r, L) {
+      if (!r.fun) return;
+      L.push(titulo("Matriz de " + r.f + " en la base canónica: en cada columna, los coeficientes de una letra"));
+      L.push(seccion(LnF([TF(r.nombre)], "=", [P.matriz(r.mat)])));
+    }
+    // A − λI y su determinante; devuelve los factores
+    function polinomio(r, L, Q) {
+      var M = polM_AV(r.mat, op), cE = COLOR_ESCALAR_M, id = identidadAV(r.n), a = [P.matriz(r.mat)], b = [TF("λ · ", cE), P.matriz(id)];
+      L.push(seccion(LnF([TF(car(r))], "=", carI ? b.concat([TF(" − ")], a) : a.concat([TF(" − ")], b))));
+      L.push(LnF(null, "=", [MatrizF(M.map(function (f, i) { return f.map(function (p, j) { return i === j ? colorearM(Q.its(p), cE) : Q.its(p); }); }))],
+        nota(carI ? ["Restar: λ queda en la diagonal y los", "elementos de " + r.nombre + " cambian de signo"] : "Restar λ en la diagonal", cE)));
+      var F = Q.determinante(M, car(r));
+      L.push(suelta([TF("Polinomio característico:  p(λ) = ")].concat(itemsPoliDiv(r.p, "λ"))));
+      return F;
+    }
+    function autovalores(r, L, conVectores) {
+      var Q = piezasParametro("λ", op, P, L), A = r.nombre;
+      L.push(titulo("Autovalores"));
+      L.push(suelta([TF("λ es autovalor de " + A + " si hay un vector "), TF(flechaPL("v")), TF(" ≠ "), E.cero(R), TF(" tal que " + A + " · "), TF(flechaPL("v")), TF(" = λ · "), TF(flechaPL("v")),
+        TF(", es decir, (" + car(r) + ") · "), TF(flechaPL("v")), TF(" = "), E.cero(R), TF(".")]));
+      L.push(suelta([TF("Ese sistema homogéneo tiene soluciones no nulas solo si |" + car(r) + "| = 0.")]));
+      var F = polinomio(r, L, Q);
+      L.push(titulo("Los autovalores son las raíces reales del polinomio característico:"));
+      anularAV(Q, F, L, P);
+      if (r.aprox) {
+        L.push(caja(r, r.aprox.length ? [TF("Autovalores de " + A + " (aproximados): ")].concat(lista(r.aprox.map(function (x) { return [TF("λ ≈ " + aproxV(x))]; }))) : [TF(A + " no tiene autovalores reales")]));
+        if (r.aprox.length && conVectores) L.push(suelta([TF("Como no se pueden escribir en forma exacta, no se hallan los autovectores.")]));
+        return;
+      }
+      if (r.faltan && r.vals.length) L.push(suelta([TF(r.faltan > 1 ? "Las otras " + r.faltan + " raíces no son reales: no son autovalores en ℝ." : "La otra raíz no es real.")]));
+      if (!r.vals.length) { L.push(caja(r, [TF(A + " no tiene autovalores reales")])); return; }
+      L.push(caja(r, [TF((r.vals.length > 1 ? "Autovalores de " : "Autovalor de ") + A + ": ")].concat(lista(r.vals.map(function (e) { return lambda(e).concat(e.ma > 1 ? [TF(" (" + veces(e.ma) + ")")] : []); })))));
+    }
+    function propio(r, e, L, color) {
+      var S = e.S, M = restaAV(r.mat, e.val, op), cE = COLOR_ESCALAR_M;
+      var tit = suelta([TF("Autovectores para ", color)].concat(lambda(e, color)));
+      L.push(tit);
+      var conj = function () {
+        return [TF(S.nombre + " = ")].concat(S.rango === r.n ? [TF(espacioAL(r.n))] : [TF("{")].concat(tup(S.val.map(function (p) { return linItsM(p); })), [TF(" / " + S.libres.join(", ") + " ∈ ℝ}")]));
+      };
+      if (op.pasosAV === "resumen") {
+        L.push(caja(r, conj()));
+        L.push(caja(r, [TF(S.nBase + " = {")].concat(unir(S.V.map(function (v) { return [nom(v), TF(" = ")].concat(vec(v.c)); }), ", "), [TF("} es una base de " + S.nombre + ",  dim " + S.nombre + " = " + S.rango)])));
+      } else {
+        var cel = function (x, i, j) {
+          if (i !== j) return carI ? num(frNeg(x)) : num(x);
+          return carI ? num(e.val, cE, false).concat([TF(" − ")], num(x, null, true)) : num(x).concat([TF(" − ", cE)], num(e.val, cE, true));
+        };
+        L.push(seccion(LnF([TF(carCon(r, e.val))], "=", [MatrizF(mapM(r.mat, cel))], nota(["Reemplazar λ por " + frTexto(e.val) + " en " + car(r)], cE))));
+        L.push(LnF(null, "=", [P.matriz(M)], nota("Resolver", TINTA)));
+        L.push(seccion(LnF([P.matriz(M), TF(" · "), letrasCol(r.cs)], "=", [columna(nuloAL(r.n))])));
+        if (!S.conds.length) L.push(suelta([TF("Se cumple siempre: todos los vectores de " + espacioAL(r.n) + ", salvo el nulo, son autovectores.")]));
+        S.alResolver = function () { L.push(caja(r, conj())); return false; };
+        var desde = L.length;
+        E.baseDeSub(S, L, true);
+        // (acá A es la matriz dada: la del sistema es A − λI)
+        L.slice(desde).forEach(function (l) {
+          if (l.izq && l.izq[0].t === "(A | B)") l.izq = [TF("(" + carCon(r, e.val) + " | 0)")];
+          if (!l.izq && l.der[0] && l.der[0].t === "Se resuelve el sistema que forman las condiciones:") l.der = [TF("Se resuelve el sistema:")];
+        });
+      }
+      if (!op.verificar) return;
+      L.push(titulo("Verificación:"));
+      S.V.forEach(function (v) {
+        var y = prodM(r.mat, v.c.map(function (x) { return [x]; })).map(function (f) { return f[0]; });
+        L.push(seccion(LnF([TF(r.nombre + " · "), nom(v)], "=", [P.matriz(r.mat), TF(" · "), columna(v.c), TF(" = "), columna(y), TF(" = ")].concat(num(e.val, null, false), [TF(" · "), columna(v.c), TF(" = ")],
+          num(e.val, null, false), [TF(" · "), nom(v), MarcaF(true)]))));
+      });
+    }
+    function propios(r, L) {
+      var pal = coloresAV(r);
+      r.vals.forEach(function (e, i) { propio(r, e, L, pal[i % pal.length]); });
+    }
+
+    // ---- diagonalización
+    function criterio(r, L) {
+      var A = r.nombre, n = r.n, pal = coloresAV(r), simetrica = igualesM({ mat: r.mat }, { mat: trasM(r.mat) });
+      L.push(titulo("¿Es diagonalizable?"));
+      L.push(suelta([TF(A + " es diagonalizable si y solo si tiene " + n + " autovectores linealmente independientes. Eso pasa cuando las " + n)]));
+      L.push(libreF(LnF(null, null, [TF("raíces de p(λ) son reales y, para cada una, dim S(λ) es igual a su multiplicidad.")])));
+      if (r.vals.length) {
+        var filas = [[[TF("λ")], [TF("multiplicidad")], [TF("dim S(λ)")], [TF("")]]].concat(r.vals.map(function (e, i) {
+          return [num(e.val, pal[i % pal.length]), [TF(String(e.ma))], [TF(String(e.S.rango))], [MarcaF(e.ma === e.S.rango)]];
+        }));
+        var tb = TablaF(filas);
+        tb.lineas = true;
+        tb.altas = r.vals.some(function (e) { return e.val.x || e.val.d !== 1; });
+        L.push(suelta([tb]));
+      }
+      var mal = r.vals.filter(function (e) { return e.S.rango < e.ma; });
+      if (r.faltan) L.push(suelta([TF("p(λ) tiene raíces que no son reales: no alcanzan los autovectores.")]));
+      mal.forEach(function (e) { L.push(suelta([TF("Para ")].concat(lambda(e), [TF(", la dimensión " + e.S.rango + " es menor que la multiplicidad " + e.ma + ": " + (e.ma - e.S.rango > 1 ? "faltan autovectores." : "falta un autovector."))]))); });
+      if (r.vals.length === n) L.push(suelta([TF("(Con " + n + " autovalores distintos siempre es diagonalizable: autovectores de autovalores distintos son L.I.)", GUIA)]));
+      else if (simetrica) L.push(suelta([TF("(" + A + " es simétrica: las matrices simétricas siempre son diagonalizables.)", GUIA)]));
+      L.push(caja(r, [TF(A + (r.diag ? " es diagonalizable" : " no es diagonalizable" + (r.faltan ? " en ℝ" : "")))]));
+    }
+    function PyD(r) {
+      var d = [], pal = coloresAV(r), cols = [];
+      r.vals.forEach(function (e, i) { e.S.V.forEach(function (v) { d.push(e.val); cols.push(pal[i % pal.length]); }); });
+      var diag = function (l) { return identidadAV(r.n).map(function (f, i) { return f.map(function (x, j) { return i === j ? l[i] : fr(0); }); }); };
+      return { P: trasM(r.V.map(function (v) { return v.c; })), D: diag(d), d: d, cols: cols, diag: diag,
+        itP: function () { return MatrizF(r.cs.map(function (_, i) { return r.V.map(function (v, j) { return num(v.c[i], cols[j]); }); })); },
+        itD: function (l) { return MatrizF(r.cs.map(function (_, i) { return r.cs.map(function (_, j) { return i === j ? num((l || d)[i], cols[i]) : [TF("0")]; }); })); } };
+    }
+    function diagonaliza(r, L) {
+      var q = PyD(r), A = r.nombre, inv = null, t = [TF("P"), SupF("−1")];
+      L.push(titulo("Matrices P y D"));
+      L.push(suelta([TF("P lleva los autovectores en las columnas y D, los autovalores en la diagonal, en el mismo orden:")]));
+      L.push(seccion(LnF([TF("P")], "=", [MatrizF([r.V.map(function (v, j) { return [nom(v, q.cols[j])]; })]), TF(" = "), q.itP()])));
+      L.push(seccion(LnF([TF("D")], "=", [q.itD()])));
+      // (con raíces, la inversa puede quedar sin escritura exacta)
+      if (op.comprobar === "inversa" || r.pot) {
+        var I = null;
+        try { I = P.bloqueInversa(q.P, "P"); } catch (x) { if (!x || !x.errorM) throw x; }
+        if (I) { I.L.forEach(function (l) { L.push(l); }); inv = I.inv; }
+      }
+      if (op.comprobar === "inversa" && inv) {
+        var ia = prodM(inv, r.mat);
+        L.push(titulo("Comprobación:"));
+        L.push(seccion(LnF(t.concat([TF(" · " + A + " · P")]), "=", [P.matriz(inv), TF(" · "), P.matriz(r.mat), TF(" · "), q.itP()])));
+        L.push(LnF(null, "=", [P.matriz(ia, COLOR_PROD_M), TF(" · "), q.itP()], nota(["Multiplicar las dos", "primeras matrices"], COLOR_PROD_M)));
+        L.push(LnF(null, "=", [q.itD(), TF(" = D"), MarcaF(true)], nota("Multiplicar", TINTA)));
+      } else if (op.comprobar !== "no") {
+        var ap = prodM(r.mat, q.P);
+        L.push(titulo("Comprobación, sin calcular la inversa: A · P = P · D".replace("A ·", A + " ·")));
+        L.push(seccion(LnF([TF(A + " · P")], "=", [P.matriz(r.mat), TF(" · "), q.itP(), TF(" = "), P.matriz(ap)])));
+        L.push(seccion(LnF([TF("P · D")], "=", [q.itP(), TF(" · "), q.itD(), TF(" = "), P.matriz(ap), MarcaF(true)])));
+      }
+      L.push(caja(r, t.concat([TF(" · " + A + " · P = D,   o sea,   " + A + " = P · D · P"), SupF("−1")])));
+      if (!r.pot) return;
+      var k = superindice(String(r.pot)), An = r.nombre + k;
+      if (!inv) { L.push(suelta([TF("La inversa de P no se puede escribir en forma exacta: " + An + " no se calcula.", COLOR_MAL)])); return; }
+      var dk = q.d.map(function (x) { var s = fr(1); for (var i = 0; i < r.pot; i++) s = frMul(s, x); return s; }), pd = prodM(q.P, q.diag(dk));
+      L.push(titulo("Potencia " + An));
+      L.push(suelta([TF("Al multiplicar " + r.pot + " veces P · D · P"), SupF("−1"), TF(", cada P"), SupF("−1"), TF(" · P del medio es la identidad:")]));
+      L.push(seccion(LnF([TF(An)], "=", [TF("P · D" + k + " · P"), SupF("−1")])));
+      L.push(LnF(null, "=", [q.itP(), TF(" · "), MatrizF(r.cs.map(function (_, i) { return r.cs.map(function (_, j) { return i === j ? num(q.d[i], q.cols[i], true).concat([SupF(TF(String(r.pot), q.cols[i]))]) : [TF("0")]; }); })), TF(" · "), P.matriz(inv)],
+        nota("La potencia de D: la de cada elemento de la diagonal", TINTA)));
+      L.push(LnF(null, "=", [q.itP(), TF(" · "), q.itD(dk), TF(" · "), P.matriz(inv)], nota("Resolver las potencias", TINTA)));
+      L.push(LnF(null, "=", [P.matriz(pd, COLOR_PROD_M), TF(" · "), P.matriz(inv)], nota(["Multiplicar las dos", "primeras matrices"], COLOR_PROD_M)));
+      var fin = LnF(null, "=", [P.matriz(prodM(pd, inv), op.colorResultado ? r.color : null)], nota("Multiplicar", TINTA));
+      L.push(fin);
+    }
+
+    // ---- Cayley-Hamilton
+    function cayley(r) {
+      var L = [], A = r.nombre, Q = piezasParametro("λ", op, P, L), n = r.n, p = r.p, pots = [identidadAV(n), r.mat], g;
+      deFuncion(r, L);
+      L.push(titulo("Polinomio característico:  p(λ) = |" + car(r) + "|"));
+      polinomio(r, L, Q);
+      L.push(titulo("Teorema de Cayley-Hamilton: toda matriz cuadrada anula a su polinomio característico"));
+      L.push(suelta([TF("Hay que ver que p(" + A + ") = 0. Se cambia λ por " + A + ", y el término independiente se multiplica por la identidad:")]));
+      L.push(seccion(LnF([TF("p(" + A + ")")], "=", enA(r, p))));
+      for (g = 2; g <= n; g++) {
+        pots.push(prodM(pots[g - 1], r.mat));
+        if (frCero(p[g]) && !p.slice(g).some(function (c) { return !frCero(c); })) continue;
+        var nodo = function (k) { return { k: "nom", n: potA(r, k) }; }, val = function (k) { return { k: "val", v: { mat: pots[k] }, nom: potA(r, k) }; };
+        P.desarrollo({ nombre: potA(r, g), arbol: { k: "prod", a: nodo(g - 1), b: nodo(1) }, conMatrices: { k: "prod", a: val(g - 1), b: val(1) }, color: r.color })
+          .forEach(function (l, i) { L.push(i ? l : seccion(l)); });
+      }
+      if (op.verificar) {
+        var usa = rangoM(n + 1).reverse().filter(function (k) { return !frCero(p[k]); }), cE = COLOR_ESCALAR_M;
+        L.push(titulo("Verificación:"));
+        L.push(seccion(LnF([TF("p(" + A + ")")], "=", enA(r, p))));
+        L.push(LnF(null, "=", [].concat.apply([], usa.map(function (k, i) {
+          var c = p[k], ab = frAbs(c);
+          return [TF(c.n < 0 ? (i ? " − " : "−") : i ? " + " : "", cE)].concat(frUno(ab) ? [] : num(ab, cE, false).concat([TF(" · ", cE)]), [P.matriz(pots[k])]);
+        })).filter(function (x) { return x.t !== ""; }), nota("Reemplazar las potencias de " + A, TINTA)));
+        L.push(LnF(null, "=", unir(usa.map(function (k) { return [P.matriz(mapM(pots[k], function (x) { return frMul(p[k], x); }), cE)]; }), " + "), nota("Multiplicar cada matriz por su coeficiente, con el signo", cE)));
+        L.push(LnF(null, "=", [P.matriz(mapM(r.mat, function () { return fr(0); }), op.colorResultado ? r.color : null), MarcaF(true)], nota("Sumar elemento a elemento", COLOR_SUMA_M)));
+        L.push(caja(r, [TF("p(" + A + ") = 0")]));
+      }
+      if (op.inversa) inversaCH(r, L, p, pots);
+      return L;
+    }
+    function inversaCH(r, L, p, pots) {
+      var A = r.nombre, c = p[0], inv = [TF(A), SupF("−1")], n = r.n, neg = c.n < 0, ab = frAbs(c), cS = COLOR_SUMA_M, cP = COLOR_PROD_M, cE = COLOR_ESCALAR_M;
+      L.push(titulo("La inversa, con el teorema"));
+      if (frCero(c)) {
+        L.push(suelta([TF("El término independiente de p(λ) es p(0) = " + (carI ? "|−" + A + "|" : "|" + A + "|") + " = 0.")]));
+        L.push(caja(r, [TF(A + " no es invertible")]));
+        return;
+      }
+      var kI = function (sg, col) { return [TF(sg, col)].concat(frUno(ab) ? [] : colorearM(itF(itemRac(ab)), col), [TF("I", col)]); };
+      var q = p.slice(1), resto = enA(r, p, 1), m = frNeg(c), coefInv = function (its) { return (frUno(frAbs(m)) ? [TF(m.n < 0 ? "−" : "")] : num(m).concat([TF(" · ")])).filter(function (x) { return x.t !== ""; }).concat(its); };
+      L.push(seccion(LnF(enA(r, p), "=", [TF("0")])));
+      L.push(LnF(resto.concat(tachS(kI(neg ? " − " : " + ")), tachS(kI(neg ? " + " : " − ", cS))), "=", [TF("0")].concat(kI(neg ? " + " : " − ", cS)), nota((neg ? "Sumar " : "Restar ") + (frUno(ab) ? "" : frTexto(ab)) + "I en ambos miembros", cS)));
+      L.push(LnF(resto, "=", kI(neg ? "" : "−").filter(function (x) { return x.t !== ""; }), nota("Simplificar", TINTA)));
+      L.push(LnF(colorearM(inv, cP).concat([TF(" · (", cP)], resto, [TF(")", cP)]), "=", colorearM(inv, cP).concat([TF(" · (", cP)], kI(neg ? "" : "−").filter(function (x) { return x.t !== ""; }), [TF(")", cP)]), nota(["Multiplicar ambos miembros", "por la inversa"], cP)));
+      L.push(LnF(enA(r, q), "=", coefInv(inv), nota("Cada potencia baja un grado, porque la inversa por la matriz es I", TINTA)));
+      var k = frDiv(fr(1), m), f = num(k, cE, false).concat([TF(" · (", cE)]);
+      if (!frUno(m)) L.push(LnF(f.concat(enA(r, q), [TF(")", cE)]), "=", f.concat(coefInv(inv), [TF(")", cE)]), nota(notaItsF(["Multiplicar ambos miembros por ", itemRac(k)]), cE)));
+      // (un −1 se reparte: A⁻¹ = A² − 4I, sin el factor adelante)
+      if (k.n === -1 && k.d === 1) { q = ppEsc(q, k); k = fr(1); }
+      var uno = frUno(k) ? [] : num(k, null, false).concat([TF(" · ")]), par = function (l) { return uno.length && q.filter(function (x) { return !frCero(x); }).length > 1 ? [TF("(")].concat(l, [TF(")")]) : l; };
+      L.push(seccion(LnF(inv, "=", uno.concat(par(enA(r, q))), nota("Simplificar", TINTA))));
+      var s = mapM(r.mat, function () { return fr(0); }), usa = rangoM(n).reverse().filter(function (g) { return !frCero(q[g]); });
+      L.push(LnF(null, "=", uno.concat(par(unir(usa.map(function (g) {
+        var t = mapM(pots[g], function (x) { return frMul(q[g], x); });
+        s = mapM(s, function (x, i, j) { return frSuma(x, t[i][j]); });
+        return [P.matriz(t, cP)];
+      }), " + "))), nota(["Reemplazar cada término", "por su matriz"], cP)));
+      if (usa.length > 1 && uno.length) L.push(LnF(null, "=", uno.concat([P.matriz(s, cS)]), nota("Sumar", cS)));
+      L.push(LnF(null, "=", [P.matriz(mapM(s, function (x) { return frMul(k, x); }), op.colorResultado ? r.color : null)], nota(uno.length ? "Multiplicar por el número" : "Sumar", TINTA)));
+    }
+
+    var res = {
+      autovectores: function (r) { var L = []; deFuncion(r, L); autovalores(r, L, true); propios(r, L); return L; },
+      diagonalizar: function (r) {
+        var L = res.autovectores(r);
+        if (r.aprox) {
+          // todas reales y distintas: es diagonalizable aunque no se escriban
+          var todas = r.aprox.length === r.n;
+          L.push(caja(r, [TF(r.nombre + (todas ? " es diagonalizable: tiene " + r.n + " autovalores distintos" : " no es diagonalizable en ℝ: p(λ) tiene raíces que no son reales"))]));
+          return L;
+        }
+        criterio(r, L);
+        if (r.diag) diagonaliza(r, L);
+        else if (r.pot) L.push(suelta([TF("Sin una matriz diagonal, " + r.nombre + superindice(String(r.pot)) + " no se puede calcular por este camino.")]));
+        return L;
+      },
+      cayley: cayley,
+    };
+    function dada(r) {
+      return r.fun ? [TF(r.f + "(" + r.vars.join(sep) + ") = ")].concat(tup(r.F.map(function (p) { return linItsM(p); }))) : [TF(r.nombre + " = "), P.matriz(r.mat)];
+    }
+    function pedido(r) {
+      var d = (r.fun ? [TF("la aplicación lineal ")] : []).concat(dada(r));
+      if (tipo === "autovectores") return [TF("Hallar los autovalores y los autovectores de ")].concat(d);
+      if (tipo === "cayley") return [TF((op.verificar ? "Verificar el teorema de Cayley-Hamilton para " : "Aplicar el teorema de Cayley-Hamilton a "))].concat(d, op.inversa ? [TF(" y hallar con él la inversa" + (r.fun ? " de su matriz" : ""))] : []);
+      return [TF("Determinar si ")].concat(d, [TF(" es diagonalizable y, si lo es, hallar P y D" + (r.pot ? ". Calcular " + r.nombre + superindice(String(r.pot)) : ""))]);
+    }
+    return { resolucion: function (r) { return res[tipo](r); }, pedido: pedido, dato: function () { return []; }, h: {
+      titulo: titulo, suelta: suelta, seccion: seccion, caja: caja, unir: unir, lista: lista, tup: tup, vec: vec, nom: nom, num: num, nota: nota, lambda: lambda,
+      autovalores: autovalores, propios: propios, columna: columna, letrasCol: letrasCol, P: P,
+    } };
+  }
+
+  // ---------------------------------------------- gráfico
+  // los subespacios propios, sus vectores y la imagen de cada uno, que queda en la misma recta
+  function graficoAV(op, r) {
+    var N = function (c) { return c.map(decEV); }, O = rangoM(r.dim).map(function () { return 0; }), G = [], pal = coloresAV(r), A = r.nombre;
+    G.dim = r.dim; G.versores = []; G.arcos = []; G.lineas = []; G.marcas = []; G.rectas = []; G.interes = [O]; G.ejes = r.cs;
+    // lo más lejos que llega algo: una imagen que casi no se separa de su autovector no se
+    // dibuja (quedarían los dos nombres encimados)
+    var largo = 0;
+    r.vals.forEach(function (e) { e.S.V.forEach(function (q) { var v = normaS(N(q.c)); largo = Math.max(largo, v, op.imagenes ? v * Math.abs(decEV(e.val)) : 0); }); });
+    r.vals.forEach(function (e, i) {
+      var c = pal[i % pal.length], S = e.S, k = decEV(e.val);
+      if (op.verSubespacio && S.rango < r.dim) ponerAfinEV(G, { que: ["punto", "recta", "plano"][S.rango], p: O, us: S.V.map(function (v) { return N(v.c); }) }, [TF(S.nombre, c)], c, S.nombre);
+      S.V.forEach(function (q) {
+        var v = N(q.c), w = v.map(function (x) { return k * x; }), nv = flechaPL(q.n), igual = frUno(e.val);
+        G.interes.push(v, w);
+        if (op.imagenes && !igual && normaS(w) > 1e-9 && normaS(v) * Math.abs(k - 1) > largo * 0.14) G.versores.push({ o: O, v: w, its: [TF(A + " · " + nv, c)], color: c, punteado: true });
+        G.versores.push({ o: O, v: v, its: [TF(op.imagenes && igual ? A + " · " + nv + " = " + nv : nv, c)], color: c, comun: true });
+      });
+    });
+    return G;
+  }
+  function vistaAV(r) {
+    var e = (r.vals || []).filter(function (q) { return q.S && q.S.rango === 2; })[0];
+    return e ? vistaEV(e.S) : null;
+  }
+  function generarAV(tipo) {
+    return function (op, ox, oy, agregar) {
+      var gf = GRAFICOS_FILA[tipo], filas = gf ? gf.leer(op) : analizarAV(tipo, op), P = tipo === "formasCuad" ? piezasFC(op) : piezasAV(tipo, op), esp = filas.filter(function (r) { return !r.errores.length && r.dim === 3; });
+      if (op.grafico && gf) P.despues = function (r, x, y, ag, y0, x1) {
+        if (r.dim !== 2 && r.dim !== 3) return y;
+        var tam = TAMANOS[op.tamTexto] || 20, abajo = !!op.anchoHoja;
+        nuevoPaso();
+        var b = dibujarGraficoV(r.dim === 3 ? opCamara(tipo, op, esp.indexOf(r)) : opGraficoEV(op), gf.grafico(op, r), piezasV(op), abajo ? x : x1 + tam * 3, abajo ? y : y0, ag);
+        return Math.max(y, b.y1 + tam * 2);
+      };
+      P.anchoPedido = (TAMANOS[op.tamTexto] || 20) * 70;
+      dibujarPedidosV(tipo, op, filas, P, function () { return ""; }, ox, oy, agregar);
+    };
+  }
+
+  // ---------------------------------------------- ejercicios al azar
+  // A = P · D · P⁻¹ con P de determinante ±1: todo queda entero
+  function aleatorioAV(tipo) {
+    return function (azar, dificultad) {
+      var F = function (A) { return A.map(function (f) { return f.map(function (x) { return fr(x); }); }); };
+      var tx = function (A) { return A.map(function (f) { return f.map(frTexto).join(" "); }).join("; "); };
+      // sortear(): los autovalores (si no se llega a una matriz con números chicos, se sortean
+      // otros); bloque: un 1 arriba de la diagonal (no es diagonalizable)
+      var hacer = function (sortear, bloque, max) {
+        var d = sortear(), n = d.length;
+        for (var k = 1; k < 6000; k++) {
+          if (k % 200 === 0) d = sortear();
+          var B = F(rangoM(n).map(function () { return rangoM(n).map(function () { return azar.entero(-2, 2); }); }));
+          if (Math.abs(detM(B).n) !== 1) continue;
+          var J = F(rangoM(n).map(function (i) { return rangoM(n).map(function (j) { return i === j ? d[i] : bloque && i === 0 && j === 1 ? 1 : 0; }); }));
+          var A = prodM(prodM(B, J), gaussJordanM(B).inv), ceros = [].concat.apply([], A).filter(frCero).length;
+          if (A.every(function (f) { return f.every(function (x) { return Math.abs(x.n) <= max; }); }) && ceros <= (n === 2 ? 0 : 3)) return tx(A);
+        }
+        return n === 2 ? "2 1; 1 2" : "2 0 0; 1 2 1; −1 0 1";
+      };
+      var distintos = function (n, m) { return function () { var l = []; while (l.length < n) { var x = azar.entero(-m, m); if (l.indexOf(x) < 0) l.push(x); } return l; }; };
+      // el primero, repetido (con un tercero, si son tres)
+      var doble = function (n) { return function () { var a = distintos(2, 3)(); return [a[0], a[0], a[1]].slice(0, n); }; };
+      var f = function (t) { return [{ nombre: "A", texto: t, color: COLORES[0] }]; }, moneda = azar.real() < 0.5;
+      if (tipo === "cayley") return f(dificultad === "facil" ? hacer(distintos(2, 4), false, 6) : hacer(dificultad === "media" ? doble(3) : distintos(3, 3), false, 5));
+      if (dificultad === "facil") return f(tipo === "diagonalizar" && azar.real() < 0.3 ? hacer(doble(2), true, 7) : hacer(distintos(2, 5), false, 9));
+      if (dificultad === "media") return f(tipo === "diagonalizar" && moneda ? hacer(distintos(2, 2), false, 6) + " → " + azar.entero(3, 5) : hacer(distintos(3, 3), false, 6));
+      return f(hacer(doble(3), tipo === "diagonalizar" && moneda, 7));
+    };
+  }
+
+  // ---------------------------------------------- formas cuadráticas
+  // La fila es la expresión (3x² + 2xy + 3y²), su matriz simétrica (3 1; 1 3) o una forma
+  // bilineal (x₁y₁ + 2x₁y₂: cada término, una x por una y). r.mat es la matriz simétrica
+  // A de Q(x) = xᵗ · A · x y r.clase, el tipo.
+  var CLASES_FC = {
+    dp: ["definida positiva", "Q > 0 para todo vector no nulo"], dn: ["definida negativa", "Q < 0 para todo vector no nulo"],
+    sp: ["semidefinida positiva", "Q ≥ 0 siempre, y vale 0 también en algún vector no nulo"], sn: ["semidefinida negativa", "Q ≤ 0 siempre, y vale 0 también en algún vector no nulo"],
+    ind: ["indefinida", "Q toma valores positivos y negativos"],
+  };
+  function analizarFC(op) {
+    var letra = 0;
+    return op.filas.map(function (f) {
+      var r = { color: f.color, errores: [], nombre: "A", tipo: "op", dim: 0 };
+      try {
+        leerFilaFC(r, raicesM(f.texto).trim(), op);
+        r.etiqueta = "abcdefghijklmnopqrstuvwxyz".charAt(letra++ % 26) + ")";
+      } catch (e) {
+        if (!e || !e.errorM) throw e;
+        r.errores.push(e.errorM);
+      }
+      return r;
+    });
+  }
+  function leerFilaFC(r, t, op) {
+    var s = t.replace(/^[A-Za-zφψ]\s*(?:\([^=]*\))?\s*=\s*/, "");
+    if (!s) fallaM("Escribí la forma cuadrática, 3x² + 2xy + 3y², o su matriz, 3 1; 1 3");
+    var M = leerMatrizM(s);
+    if (M) {
+      if (M.error) fallaM(M.error);
+      r.mat = M.m; r.n = r.mat.length; r.porMatriz = true;
+      if (r.n !== r.mat[0].length) fallaM("La matriz de una forma cuadrática es cuadrada (esta es de " + ordenM(r.mat) + ")");
+      if (r.n < 2 || r.n > 4) fallaM("La matriz tiene que ser de 2×2 a 4×4");
+      if (!igualesM({ mat: r.mat }, { mat: trasM(r.mat) })) fallaM("La matriz de una forma cuadrática es simétrica: el elemento de la fila i y la columna j es igual al de la fila j y la columna i");
+      r.vars = r.n < 4 && op.coordenadasEV !== "sub" ? ["x", "y", "z"].slice(0, r.n) : nombresAL("x", r.n);
+    } else {
+      var p = leerExprEV(s), l = polLetrasEV(p), ind = function (v) { return +leerSubindiceEV(v.slice(1)); };
+      if (!p.length) fallaM("Es la forma nula: vale 0 para todos los vectores");
+      p.forEach(function (q) { if (gradoEV(q) !== 2) fallaM("Todos los términos tienen que ser de grado 2, como 3x² o 2xy" + (gradoEV(q) ? " (sobra " + q.v + ")" : "")); });
+      var par = p.map(function (q) { return Object.keys(q.m); });
+      r.bilineal = l.every(function (v) { return /^[xy][₁-₄]$/.test(v); }) && par.every(function (q) { return q.length === 2 && q[0][0] !== q[1][0]; });
+      if (r.bilineal) {
+        r.n = Math.max.apply(null, [2].concat(l.map(ind)));
+        r.vars = nombresAL("x", r.n); r.ys = nombresAL("y", r.n);
+        r.mat = r.vars.map(function (x) { return r.ys.map(function (y) { var q = p.filter(function (k) { return k.m[x] && k.m[y]; })[0]; return q ? q.k : fr(0); }); });
+        r.simetrica = igualesM({ mat: r.mat }, { mat: trasM(r.mat) });
+      } else {
+        var xyz = l.every(function (v) { return /^[xyz]$/.test(v); }), sub = l.every(function (v) { return /^x[₁-₄]$/.test(v); });
+        if (xyz) r.vars = ["x", "y", "z"].slice(0, l.indexOf("z") >= 0 || /^[A-Za-z]\s*\([^=]*z/.test(t) ? 3 : 2);
+        else if (sub) r.vars = nombresAL("x", Math.max.apply(null, [2].concat(l.map(ind))));
+        else r.vars = l.slice().sort();
+        r.n = r.vars.length;
+        if (r.n < 2 || r.n > 4) fallaM("Van de 2 a 4 variables");
+        r.mat = r.vars.map(function (x, i) { return r.vars.map(function (y, j) {
+          var q = p.filter(function (k) { return i === j ? k.m[x] === 2 : k.m[x] && k.m[y]; })[0];
+          return q ? frMul(q.k, fr(1, i === j ? 1 : 2)) : fr(0);
+        }); });
+      }
+      r.pol = p;
+    }
+    if ([].concat.apply([], r.mat).every(frCero)) fallaM("Es la forma nula: vale 0 para todos los vectores");
+    if (r.bilineal && !r.simetrica) return;
+    r.cs = r.vars;
+    r.clase = claseFC(r.mat);
+    calcularAV(r, op, true);
+    if (r.n === 2) { r.dim = 3; }
+  }
+  // los menores principales, con sus filas: { ks, d }
+  function principalesFC(M) {
+    var n = M.length, l = [];
+    for (var b = 1; b < 1 << n; b++) {
+      var ks = rangoM(n).filter(function (i) { return b >> i & 1; });
+      l.push({ ks: ks, M: ks.map(function (i) { return ks.map(function (j) { return M[i][j]; }); }) });
+    }
+    l.forEach(function (q) { q.d = detM(q.M); });
+    return l.sort(function (a, c) { return a.ks.length - c.ks.length || (a.ks.join() < c.ks.join() ? -1 : 1); });
+  }
+  function claseFC(M) {
+    var T = principalesFC(M), con = function (f) { return T.every(function (q) { return f(q.d.n, q.ks.length % 2 ? -1 : 1); }); };
+    return con(function (d) { return d > 0; }) ? "dp" : con(function (d, s) { return d * s > 0; }) ? "dn" : con(function (d) { return d >= 0; }) ? "sp" : con(function (d, s) { return d * s >= 0; }) ? "sn" : "ind";
+  }
+  function piezasFC(op) {
+    var H = piezasAV("autovectores", Object.assign({ caracteristica: "A" }, op)).h, P = H.P, num = H.num, nota = H.nota, suelta = H.suelta, seccion = H.seccion, caja = H.caja, titulo = H.titulo, cE = COLOR_ESCALAR_M, sep = op.separador === "coma" ? ", " : "; ";
+    function signo(d) { return d.n > 0 ? " > 0" : d.n < 0 ? " < 0" : " = 0"; }
+    function fila(l) { return MatrizF([l.map(function (v) { return [TF(v)]; })]); }
+    function letrasP(v) { return "(" + v.join(sep) + ")"; }
+    function Q(r) { return [TF("Q" + letrasP(r.vars))]; }
+    // ax² + 2bxy + cy², de una matriz simétrica; con `separados`, xy y yx aparte
+    function expr(r, separados) {
+      var l = [], n = r.n;
+      rangoM(n).forEach(function (i) {
+        for (var j = separados ? 0 : i; j < n; j++) {
+          var k = i === j || separados ? r.mat[i][j] : frMul(fr(2), r.mat[i][j]);
+          if (!frCero(k)) l.push({ v: i === j ? r.vars[i] + "²" : separados ? r.vars[i] + " · " + r.vars[j] : r.vars[i] + (r.vars[i].length > 1 ? " · " : "") + r.vars[j], k: k });
+        }
+      });
+      return linItsM(l);
+    }
+    function dada(r) {
+      if (r.porMatriz) return [TF("A = "), P.matriz(r.mat)];
+      if (!r.bilineal) return Q(r).concat([TF(" = ")], expr(r));
+      return [TF("f(" + letrasP(r.vars) + sep + letrasP(r.ys) + ") = ")].concat(linItsM([].concat.apply([], r.vars.map(function (x, i) {
+        return r.ys.map(function (y, j) { return { v: x + " · " + y, k: r.mat[i][j] }; });
+      })).filter(function (q) { return !frCero(q.k); })));
+    }
+    function matriz(r, L) {
+      var n = r.n, conFr = false;
+      if (r.porMatriz) {
+        L.push(titulo("Forma cuadrática de la matriz:  Q = xᵗ · A · x"));
+        L.push(seccion(LnF(Q(r), "=", [fila(r.vars), TF(" · "), P.matriz(r.mat), TF(" · "), H.letrasCol(r.vars)])));
+        L.push(LnF(null, "=", [MatrizF([rangoM(n).map(function (j) { return linItsM(r.vars.map(function (v, i) { return { v: v, k: r.mat[i][j] }; }).filter(function (q) { return !frCero(q.k); })); })]), TF(" · "), H.letrasCol(r.vars)],
+          nota("Multiplicar la fila por la matriz", COLOR_PROD_M)));
+        if (r.mat.some(function (f, i) { return f.some(function (x, j) { return i !== j && !frCero(x); }); })) L.push(LnF(null, "=", expr(r, true), nota("Multiplicar por la columna", COLOR_PROD_M)));
+        L.push(LnF(null, "=", expr(r), nota("Sumar los términos semejantes", COLOR_SUMA_M)));
+        return;
+      }
+      if (r.bilineal) {
+        L.push(titulo("Matriz de la forma bilineal:  f = xᵗ · A · y"));
+        L.push(suelta([TF("En la fila i y la columna j va f(eᵢ; eⱼ), que es el coeficiente de xᵢ · yⱼ:")]));
+        L.push(seccion(LnF([TF("A")], "=", [P.matriz(r.mat)])));
+        L.push(suelta([TF("f = "), fila(r.vars), TF(" · "), P.matriz(r.mat), TF(" · "), H.letrasCol(r.ys)]));
+        L.push(caja(r, [TF(r.simetrica ? "A es simétrica: f es una forma bilineal simétrica" : "A no es simétrica: f es bilineal, pero no simétrica")]));
+        if (r.simetrica) {
+          L.push(titulo("Forma cuadrática asociada:  Q(x) = f(x; x)"));
+          L.push(seccion(LnF(Q(r), "=", expr(r), null)));
+        }
+        return;
+      }
+      L.push(titulo("Matriz simétrica de la forma cuadrática:  Q = xᵗ · A · x"));
+      L.push(suelta([TF("En la diagonal van los coeficientes de los cuadrados; fuera de ella, la mitad del coeficiente de cada producto:")]));
+      var cel = MatrizF(mapM(r.mat, function (x, i, j) {
+        if (i === j || frCero(x)) return num(x);
+        conFr = true;
+        return [FrF(itsRac(frMul(fr(2), x)), "2")].map(function (f) { f.barra = cE; return f; });
+      }));
+      if (conFr && op.detallar) {
+        L.push(seccion(LnF([TF("A")], "=", [cel])));
+        L.push(LnF(null, "=", [P.matriz(r.mat)], nota("Resolver", TINTA)));
+      } else L.push(seccion(LnF([TF("A")], "=", [P.matriz(r.mat)])));
+    }
+    function det(M) { var it = P.matriz(M); it.delim = "|"; return it; }
+    function menores(r, L) {
+      var n = r.n, D = rangoM(n).map(function (k) { return r.mat.slice(0, k + 1).map(function (f) { return f.slice(0, k + 1); }); }), d = D.map(detM), cl = r.clase;
+      L.push(titulo("Clasificación con los menores principales (criterio de Sylvester)"));
+      D.forEach(function (M, k) {
+        var l = P.lineasDet(M, "Δ");
+        l[0].izq = [TF("Δ" + subindice(String(k + 1)))];
+        if (!k) { L.push(seccion(LnF(l[0].izq, "=", num(d[0]).concat([TF(signo(d[0]))])))); return; }
+        l[l.length - 1].der = l[l.length - 1].der.concat([TF(signo(d[k]))]);
+        l.forEach(function (x, i) { L.push(i ? x : seccion(x)); });
+      });
+      if (cl === "dp") L.push(suelta([TF("Todos son positivos.")]));
+      else if (cl === "dn") L.push(suelta([TF("Los de orden impar son negativos y los de orden par, positivos: los signos se alternan empezando por −.")]));
+      else if (!frCero(d[n - 1])) L.push(suelta([TF("El último no es 0, y los signos no son todos + ni se alternan empezando por −.")]));
+      else if (d.some(function (x, k) { return k % 2 && x.n < 0; })) L.push(suelta([TF("Un menor de orden par es negativo.")]));
+      else {
+        L.push(suelta([TF("Como |A| = 0, no es definida. Hay que mirar todos los menores principales, los que usan las mismas filas que columnas:")]));
+        var T = principalesFC(r.mat), ord = 0, ren = [];
+        var cerrar = function () { if (ren.length) L.push(suelta([TF("De orden " + ord + ":  ")].concat(H.unir(ren, ",   ")))); ren = []; };
+        T.forEach(function (q) {
+          if (q.ks.length !== ord) { cerrar(); ord = q.ks.length; }
+          ren.push((ord > 1 ? [det(q.M), TF(" = ")] : [TF("a" + subindice(String(q.ks[0] + 1) + (q.ks[0] + 1)) + " = ")]).concat(num(q.d)));
+        });
+        cerrar();
+        L.push(suelta([TF(cl === "sp" ? "Ninguno es negativo." : cl === "sn" ? "Los de orden impar son ≤ 0 y los de orden par, ≥ 0." : "Hay signos que no corresponden ni a una semidefinida positiva (todos ≥ 0) ni a una negativa (impares ≤ 0 y pares ≥ 0).")]));
+      }
+      conclusion(r, L);
+    }
+    function conclusion(r, L) {
+      var c = CLASES_FC[r.clase];
+      L.push(caja(r, [TF("Q es " + c[0])]));
+      L.push(suelta([TF("(" + c[1] + ")", GUIA)]));
+    }
+    function porAutovalores(r, L) {
+      H.autovalores(r, L, false);
+      L.push(titulo("Clasificación con los signos de los autovalores (A es simétrica: son todos reales)"));
+      L.push(suelta([TF({ dp: "Todos son positivos.", dn: "Todos son negativos.", sp: "Ninguno es negativo, y uno es 0.", sn: "Ninguno es positivo, y uno es 0.", ind: "Hay positivos y negativos." }[r.clase])]));
+      conclusion(r, L);
+    }
+    // Q = λ₁x′² + λ₂y′², con P ortogonal
+    function canonica(r, L) {
+      var nuevas = r.vars.map(function (v) { return v + "′"; }), s = Object.assign({}, r), val = [], W = [], U = [], punto = function (a, b) { return a.reduce(function (z, x, i) { return frSuma(z, frMul(x, b[i])); }, fr(0)); };
+      L.push(titulo("Forma canónica: un cambio de variables que elimina los productos"));
+      if (r.aprox) { L.push(suelta([TF("Los coeficientes de la forma canónica son los autovalores de A, que no se escriben en forma exacta.")])); return; }
+      r.vals.forEach(function (e) { for (var i = 0; i < e.ma; i++) val.push(e.val); });
+      var exacto = true, cuentas = [];
+      try {
+        calcularAV(s, op);
+        s.vals.forEach(function (e) {
+          var de = [];
+          e.S.V.forEach(function (v) {
+            // (Gram-Schmidt: los de un mismo autovalor pueden no ser ortogonales)
+            var w = v.c;
+            de.forEach(function (b) { var k = frDiv(punto(v.c, b), punto(b, b)); w = w.map(function (x, i) { return frRes(x, frMul(k, b[i])); }); });
+            var m = w.reduce(function (z, x) { return z * x.d / mcdAbs(z, x.d); }, 1);
+            w = w.map(function (x) { return frMul(x, fr(m)); });
+            cuentas.push({ v: v, w: w, igual: igualesAL(w, v.c) });
+            de.push(w); W.push(w);
+            var q = punto(w, w), norma = raizFr(q, 2);
+            U.push(w.map(function (x) { return frDiv(x, norma); }));
+          });
+        });
+      } catch (x) { if (!x || !x.errorM) throw x; exacto = false; }
+      if (exacto && U.length === r.n) {
+        H.propios(Object.assign(s, { vals: s.vals }), L);
+        cuentas.forEach(function (c) {
+          if (!c.igual) L.push(suelta([H.nom(c.v), TF(" no es ortogonal a los otros del mismo autovalor. Con Gram-Schmidt se lo cambia por ")].concat(H.vec(c.w), [TF(".")])));
+        });
+        L.push(suelta([TF("Los autovectores son ortogonales. Cada uno se divide por su módulo:")]));
+        W.forEach(function (w, i) {
+          var q = punto(w, w);
+          L.push(seccion(LnF([TF(flechaPL("u" + subindice(String(i + 1))))], "=", [FrF("1", [RzF(itsRac(q))]), TF(" · ")].concat(H.vec(w), [TF(" = ")], H.vec(U[i])))));
+        });
+        L.push(suelta([TF("Con P, que los tiene en las columnas, el cambio de variables es:")]));
+        L.push(seccion(LnF([H.letrasCol(r.vars)], "=", [P.matriz(trasM(U)), TF(" · "), H.letrasCol(nuevas)])));
+      } else L.push(suelta([TF("Con una matriz P de autovectores ortogonales y de módulo 1, los coeficientes son los autovalores:")]));
+      L.push(caja(r, [TF("Q = ")].concat(linItsM(val.map(function (k, i) { return { v: nuevas[i] + "²", k: k }; }).filter(function (q) { return !frCero(q.k); })))));
+    }
+    return {
+      dato: function () { return []; },
+      pedido: function (r) {
+        if (r.bilineal) return [TF("Hallar la matriz de la forma bilineal ")].concat(dada(r), r.simetrica ? [TF(" y clasificar su forma cuadrática")] : []);
+        return [TF(r.porMatriz ? "Escribir y clasificar la forma cuadrática de matriz " : "Hallar la matriz y clasificar la forma cuadrática ")].concat(dada(r), op.canonica ? [TF(". Llevarla a la forma canónica")] : []);
+      },
+      resolucion: function (r) {
+        var L = [];
+        matriz(r, L);
+        if (r.bilineal && !r.simetrica) return L;
+        if (op.metodoFC !== "autovalores") menores(r, L);
+        if (op.metodoFC !== "menores") porAutovalores(r, L);
+        if (op.canonica) canonica(r, L);
+        return L;
+      },
+    };
+  }
+  // la superficie z = Q(x; y), con lo que queda arriba del plano xy de un color y lo de abajo, de otro
+  var COLOR_BAJO_FC = "#e8590c";
+  function graficoFC(op, r) {
+    var a = decEV(r.mat[0][0]), b = decEV(r.mat[0][1]), c = decEV(r.mat[1][1]), m = (a + c) / 2, h = Math.hypot((a - c) / 2, b), l1 = m + h, l2 = m - h;
+    var R = 1.5 / Math.max(Math.abs(l1), Math.abs(l2)), z = function (x, y) { return a * x * x + 2 * b * x * y + c * y * y; }, G = [];
+    G.dim = 3; G.versores = []; G.arcos = []; G.lineas = []; G.marcas = []; G.ejes = r.vars.concat(["z"]); G.ajustado = true;
+    G.interes = [[0, 0, 0], [R, R, Math.max(0, l1 * R * R)], [-R, -R, Math.min(0, l2 * R * R)]];
+    G.fondo = function (zona, K) {
+      var p = function (q, t) { var x = q * Math.cos(t), y = q * Math.sin(t); return [x, y, z(x, y)]; };
+      var eps = 1e-9 * Math.max(Math.abs(l1), Math.abs(l2)) * R * R, ve = function (q) { return !K.lado || Math.max(Math.abs(q[0]), Math.abs(q[1])) <= K.lado; };
+      // (se corta donde cambia el signo y donde se sale del cuadro)
+      var curva = function (l, grueso) {
+        var act = [], col = null, cerrar = function () { if (act.length > 1) { K.agregar(trazo(act, { strokeColor: col, strokeWidth: grueso ? 2 : 1, opacity: grueso ? 100 : 70 })); } act = []; };
+        l.forEach(function (q, i) {
+          if (!i) return;
+          var u = K.H(l[i - 1]), v = K.H(q), s = l[i - 1][2] + q[2], k = Math.abs(s) < eps ? GUIA : s > 0 ? r.color === COLOR_BAJO_FC ? COLORES[0] : r.color : COLOR_BAJO_FC;
+          if (!ve(u) || !ve(v)) { cerrar(); return; }
+          if (k !== col) { cerrar(); col = k; }
+          if (!act.length) act.push(u);
+          act.push(v);
+          if (grueso) K.marcar(u, v, 2);
+        });
+        cerrar();
+      };
+      rangoM(5).forEach(function (i) { curva(rangoM(49).map(function (k) { return p(R * (i + 1) / 5, k * Math.PI / 24); }), i === 4); });
+      rangoM(12).forEach(function (i) { curva(rangoM(25).map(function (k) { return p(R * (k - 12) / 12, i * Math.PI / 12); })); });
+      // el nombre, en el punto más alto del borde (o en el más bajo)
+      var t = 0.5 * Math.atan2(2 * b, a - c) + (Math.abs(l1) >= Math.abs(l2) ? 0 : Math.PI / 2), e = K.H(p(R, t)), ec = Math.abs(l1) >= Math.abs(l2) ? r.color : COLOR_BAJO_FC;
+      if (ve(e)) K.etiquetas.push({ p: e, its: [TF("z = Q" + "(" + r.vars.join("; ") + ")", ec)], color: ec, paso: pasoActual });
+    };
+    return G;
+  }
+  function erroresFC(t, op, i) { var f = analizarFC(op)[i]; return f ? f.errores : []; }
+  // fácil: dos variables; media: tres, con pocos productos; difícil: semidefinidas e indefinidas con tres
+  function aleatorioFC(azar, dificultad) {
+    var n = dificultad === "facil" ? 2 : 3, quiere = azar.elegir(dificultad === "dificil" ? ["sp", "sn", "ind"] : ["dp", "dn", "ind"]), v = ["x", "y", "z"].slice(0, n);
+    for (var k = 0; k < 4000; k++) {
+      var M = rangoM(n).map(function () { return []; });
+      rangoM(n).forEach(function (i) { for (var j = i; j < n; j++) M[i][j] = M[j][i] = fr(i === j ? azar.entero(-5, 5) : n === 3 && dificultad === "media" && azar.real() < 0.5 ? 0 : azar.entero(-2, 2)); });
+      if (claseFC(M) !== quiere || M.some(function (f, i) { return frCero(f[i]) || f.filter(frCero).length > n - 2; })) continue;
+      // (que los autovalores también se puedan hallar)
+      if (!ppRaizRac(detPoliM(polM_AV(M, {})))) continue;
+      var l = [];
+      rangoM(n).forEach(function (i) { l.push({ v: v[i] + "²", k: M[i][i] }); });
+      rangoM(n).forEach(function (i) { for (var j = i + 1; j < n; j++) if (!frCero(M[i][j])) l.push({ v: v[i] + v[j], k: frMul(fr(2), M[i][j]) }); });
+      return [{ texto: linTextoM(l).replace(/(.)([+−])/g, "$1 $2 "), color: COLORES[0] }];
+    }
+    return [{ texto: "3x² + 2xy + 3y²", color: COLORES[0] }];
+  }
+  GRAFICOS_FILA.autovectores = { leer: function (op) { return analizarAV("autovectores", op); }, grafico: graficoAV, op: opGraficoEV, vista: vistaAV };
+  GRAFICOS_FILA.diagonalizar = { leer: function (op) { return analizarAV("diagonalizar", op); }, grafico: graficoAV, op: opGraficoEV, vista: vistaAV };
+  GRAFICOS_FILA.formasCuad = { leer: analizarFC, grafico: graficoFC, op: opGraficoEV };
+
   // ============================================ ¿ES ESPACIO VECTORIAL?
   // Cada fila es una cuaterna, (ℝ, +, ℚ, ·), o un conjunto con sus operaciones:
   //   ℝ²: (x₁; x₂) + (y₁; y₂) = (x₁ + y₁ + 2; x₂ + y₂ − 3), α · (x₁; x₂) = (αx₁; αx₂)
@@ -47069,6 +47834,66 @@
       },
     };
     if (x.nombreFila) g.nombreFila = x.nombreFila;
+    return g;
+  }
+
+  // lo común a los generadores de autovalores, diagonalización y formas cuadráticas
+  function especAV(tipo, x) {
+    var au = tipo === "autovectores", di = tipo === "diagonalizar", ch = tipo === "cayley", fc = tipo === "formasCuad";
+    var g = {
+      titulo: x.titulo, dibujo: "cálculo", femenino: false, clave: x.clave, enunciadoDibujado: true,
+      defecto: Object.assign({
+        enunciado: true, filas: [{ nombre: "", texto: x.fila, color: COLORES[0] }],
+        numerar: true, detallar: true, notas: true, pivoteUno: true, separador: "punto", coordenadasEV: "xyz", metodoDet: "cofactores", caracteristica: "A", clasificar: false,
+        colorResultado: true, tamTexto: "M", fuente: "normal",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
+      }, ch ? { verificar: true, inversa: true } : { grafico: !di, tamGrafico: "medio", guiasEV: false, perspectiva: "libre", cuadricula: true, piso: false, numeros: true },
+        au ? { verificar: true, verSubespacio: true, imagenes: true, pasosAV: "completo" } : di ? { verificar: false, verSubespacio: true, imagenes: true, pasosAV: "completo", comprobar: "directa" }
+          : fc ? { metodoFC: "menores", canonica: false, verificar: false, pasosAV: "resumen" } : {}),
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"].concat(ch ? ["inversa", "verificar"] : fc ? ["canonica"] : []),
+      aleatorio: fc ? aleatorioFC : aleatorioAV(tipo), agregarFila: fc ? "+ Forma" : "+ Matriz", placeholder: "Ej: " + x.ejemplo,
+      simbolos: x.simbolos, ayuda: x.ayuda + " Seleccioná un cálculo ya insertado para editarlo.",
+      erroresFila: fc ? erroresFC : erroresAV(tipo),
+      posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 250 }; },
+      generar: generarAV(tipo),
+      opciones: function (ui, op) {
+        if (!ch) ui.chk(fc ? "Dibujar la superficie z = Q(x; y) (con dos variables)" : "Dibujar el gráfico (en ℝ² y ℝ³)", "grafico", true);
+        if (!ch && op.grafico) {
+          if (!fc) { ui.chk("La recta o el plano de cada subespacio propio", "verSubespacio"); ui.chk("La imagen de cada autovector, A · v", "imagenes"); ui.chk("Líneas de trazos hasta los ejes", "guiasEV"); }
+          ui.seg("Tamaño del gráfico", "tamGrafico", [["chico", "Chico"], ["medio", "Medio"], ["grande", "Grande"]]);
+          ui.seg("Espacio", "perspectiva", [["caballera", "Caballera", "El eje x hacia adelante, en diagonal"], ["axonometrica", "Axonométrica", "Vista desde un costado, con los ejes x e y en diagonal"],
+            ["libre", "Cámara libre", "Se gira, se acerca y se aleja con la barra que aparece al seleccionar el dibujo"]], true);
+          if (op.perspectiva === "libre") {
+            ui.nota("Con el dibujo seleccionado aparece una barra al costado del gráfico del espacio: con la mano, arrastrar gira la cámara, " +
+              "la rueda acerca o aleja, y arrastrar con Mayús (o el botón derecho) desplaza. Si hay varios, cada gráfico tiene su cámara.");
+            ui.camaraMovida();
+          }
+          if (!fc) ui.chk("Cuadrícula (en el plano)", "cuadricula");
+          ui.chk("Cuadrícula del plano xy (en el espacio)", "piso");
+          ui.chk("Numerar los ejes", "numeros");
+        }
+        if (fc) {
+          ui.seg("Clasificar con", "metodoFC", [["menores", "Menores principales", "El criterio de Sylvester"], ["autovalores", "Autovalores", "Los signos de los autovalores de la matriz"], ["ambos", "Los dos"]], true);
+          ui.chk("Llevar a la forma canónica (sin productos)", "canonica", true);
+        }
+        if (!fc || op.metodoFC !== "menores") ui.seg("Polinomio p(λ)", "caracteristica", [["A", "|A − λI|"], ["I", "|λI − A|", "El coeficiente principal queda siempre 1"]]);
+        if (au || di || fc && op.canonica) ui.seg("Autovectores", "pasosAV", [["completo", "Paso a paso", "Con el sistema de cada autovalor"], ["resumen", "Solo el resultado", "El subespacio propio, una base y la dimensión"]], true);
+        if (au || ch) ui.chk(ch ? "Verificar que p(A) = 0" : "Verificar que A · v = λ · v", "verificar");
+        if (ch) ui.chk("Hallar la inversa con el teorema", "inversa");
+        if (di) ui.seg("Comprobar", "comprobar", [["directa", "A · P = P · D", "Sin calcular la inversa"], ["inversa", "P⁻¹ · A · P = D", "Con la inversa de P por Gauss-Jordan"], ["no", "No"]], true);
+        ui.seg("Determinante de 3×3", "metodoDet", [["cofactores", "Cofactores"], ["sarrus", "Sarrus"]]);
+        ui.seg("Coordenadas", "coordenadasEV", [["xyz", "x, y, z"], ["sub", "x₁, x₂, x₃"]]);
+        if (au || di) ui.chk("Intercambiar filas para tener un 1 de pivote", "pivoteUno");
+        ui.chk("Numerar las filas a), b)...", "numerar");
+        ui.chk("Escribir las cuentas intermedias", "detallar");
+        ui.chk("Escribir qué se hace en cada paso", "notas");
+        ui.seg("Componentes", "separador", [["punto", "(a; b; c)"], ["coma", "(a, b, c)"]]);
+        ui.seg("Texto", "tamTexto", Object.keys(TAMANOS).map(function (k) { return [k, k]; }));
+        ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
+        ui.chk("Resultado en el color de la fila", "colorResultado");
+      },
+    };
+    if (!fc) g.nombreFila = { porDefecto: nombreMatriz, titulo: "Nombre de la matriz: A, B, C..." };
     return g;
   }
 
@@ -62618,6 +63443,37 @@
         "Después de una flecha se puede dar un conjunto para ver si genera y si es base del núcleo, → N: (0; 3; −3), (0; −1; 1), o de la imagen, → I: (1; 2), (−2; 1); o con → f: si sus imágenes son una base del codominio. Pueden ir varias flechas.",
     }),
 
+    autovectores: especAV("autovectores", {
+      titulo: "Autovalores y autovectores", clave: "pizarra-generador-autovectores",
+      fila: "2 1; 1 2", ejemplo: "2 1; 1 2   o   f(x; y) = (2x + y; x + 2y)",
+      simbolos: [[";", "; ", "Nueva fila de la matriz"], ["−", "−", "Menos"], ["f(x; y)", "f(x; y) = (; )", "Una aplicación lineal del plano en el plano"], ["f(x; y; z)", "f(x; y; z) = (; ; )", "Una aplicación lineal del espacio en el espacio"]],
+      ayuda: "Cada fila es una matriz cuadrada de 2×2 a 4×4, con los elementos separados con espacios y las filas con punto y coma, 2 1; 1 2, o una aplicación lineal de ℝⁿ en ℝⁿ, f(x; y) = (2x + y; x + 2y). " +
+        "Se halla el polinomio característico, sus raíces y, para cada autovalor, el subespacio propio con una base y su dimensión. En ℝ² y ℝ³ se dibuja el gráfico.",
+    }),
+
+    diagonalizar: especAV("diagonalizar", {
+      titulo: "Diagonalización de matrices", clave: "pizarra-generador-diagonalizar",
+      fila: "4 −2; 1 1", ejemplo: "4 −2; 1 1 → 5",
+      simbolos: [[";", "; ", "Nueva fila de la matriz"], ["−", "−", "Menos"], ["→", " → ", "Después de la flecha, el exponente de la potencia que se quiere calcular"], ["f(x; y)", "f(x; y) = (; )", "Una aplicación lineal del plano en el plano"]],
+      ayuda: "Cada fila es una matriz cuadrada de 2×2 a 4×4, 4 −2; 1 1, o una aplicación lineal de ℝⁿ en ℝⁿ. Se hallan los autovalores y los autovectores, se decide si es diagonalizable comparando multiplicidades y dimensiones " +
+        "y, si lo es, se escriben P y D. Con una flecha y un número, 4 −2; 1 1 → 5, también se calcula esa potencia: A⁵ = P · D⁵ · P⁻¹.",
+    }),
+
+    cayley: especAV("cayley", {
+      titulo: "Teorema de Cayley-Hamilton", clave: "pizarra-generador-cayley-hamilton",
+      fila: "1 2; 3 4", ejemplo: "1 2; 3 4",
+      simbolos: [[";", "; ", "Nueva fila de la matriz"], ["−", "−", "Menos"]],
+      ayuda: "Cada fila es una matriz cuadrada de 2×2 a 4×4: 1 2; 3 4. Se halla el polinomio característico, se verifica que la matriz lo anula y, si es invertible, se calcula con eso la inversa.",
+    }),
+
+    formasCuad: especAV("formasCuad", {
+      titulo: "Formas cuadráticas y bilineales", clave: "pizarra-generador-formas-cuadraticas",
+      fila: "3x² + 2xy + 3y²", ejemplo: "3x² + 2xy + 3y²   o   3 1; 1 3",
+      simbolos: [["x²", "²", "Cuadrado (también x^2)"], ["x₁", "x₁", "Variable con subíndice (también x1)"], ["y₁", "y₁", "Para las formas bilineales: x₁y₁ + 2x₁y₂"], [";", "; ", "Nueva fila de la matriz"], ["−", "−", "Menos"]],
+      ayuda: "Cada fila es una forma cuadrática, 3x² + 2xy + 3y², con x, y, z o con x₁, x₂, x₃, x₄; o su matriz simétrica, 3 1; 1 3. Se halla su matriz y se la clasifica: definida o semidefinida, positiva o negativa, o indefinida. " +
+        "También puede ser una forma bilineal, con una x y una y en cada término: x₁y₁ + 2x₁y₂ + 2x₂y₁. Con dos variables se dibuja la superficie z = Q(x; y): lo que queda debajo del plano xy va en naranja.",
+    }),
+
     teoremaAL: especAL("teoremaAL", {
       titulo: "Hallar f a partir de imágenes", clave: "pizarra-generador-teorema-aplicaciones",
       fila: "f(1; 1; 1) = (1; 2), f(1; 1; 0) = (1; 2), f(1; 0; 0) = (−1; 1)", ejemplo: "f(1; 2) = (−1; 0; 2), f(2; 1) = (0; 2; −1) → (3; 3)",
@@ -63354,6 +64210,11 @@
         return analizarAL(tipo, op).filter(function (r) { return !r.errores.length; }).map(function (r) { return espacioAL(r.n) + " → " + espacioAL(r.m); }).filter(function (x, i, l) { return l.indexOf(x) === i; });
       };
     };
+    var ordenAV = function (tipo) {
+      return function (op) {
+        return (tipo === "formasCuad" ? analizarFC(op) : analizarAV(tipo, op)).filter(function (r) { return !r.errores.length; }).map(function (r) { return ordenM(r.mat); }).filter(function (x, i, l) { return l.indexOf(x) === i; });
+      };
+    };
     return {
       apLineal: entre("apLineal"), nucleoImagen: entre("nucleoImagen"), teoremaAL: entre("teoremaAL"), matrizAL: entre("matrizAL"), verAL: entre("verAL"), dibujoAL: entre("dibujoAL"),
       vectores: vectores(analizarVectores), moduloVectores: vectores(analizarModulo), graficoVectores: vectores(analizarGraficoV),
@@ -63361,6 +64222,7 @@
       hallarVectores: function (op) { var l = vectores(analizarHallar)(op); return l.length ? l : ["ℝ²"]; },
       ecRectas: conDim(analizarRectas), posRectas: conDim(analizarPosRectas), ecPlano: conDim(analizarPlanos), euclideo: conDim(analizarEuclideo),
       combLineal: espacios(analizarCombLineal), depLineal: espacios(analizarDepLineal), subGenerado: espacios(analizarSubGenerado), baseDim: espacios(analizarBaseDim), subEspacios: espacios(analizarSubEspacios), espVectorial: espacios(function (op) { return analizarEspVectorial(op).filter(function (r) { return r.dim || r.que && r.que !== "tupla"; }); }),
+      autovectores: ordenAV("autovectores"), diagonalizar: ordenAV("diagonalizar"), cayley: ordenAV("cayley"), formasCuad: ordenAV("formasCuad"),
       filasPaso: ordenEM, filasSistema: sistemas, sistemas: sistemas, cramer: sistemas,
       matrices: matrices(analizarMatrices), cofactores: matrices(analizarCofactores), determinantes: matrices(analizarDeterminantes),
       propDeterminantes: matrices(analizarPropDet), rango: matrices(analizarRango), invertibles: matrices(analizarParametro),
@@ -63380,7 +64242,7 @@
 
   // álgebra lineal, polinomios, inecuaciones, sucesiones e inducción: los números también pueden llevar raíces
   ("matrices ecMatriciales cofactores determinantes propDeterminantes rango invertibles igualdadMatrices filasPaso filasSistema sistemas cramer combLineal depLineal " +
-    "subGenerado baseDim subEspacios apLineal nucleoImagen teoremaAL matrizAL verAL " +
+    "subGenerado baseDim subEspacios apLineal nucleoImagen teoremaAL matrizAL verAL autovectores diagonalizar cayley formasCuad " +
     "valorAbsoluto inecuaciones2 racionales factorizacion divPolinomios sucesiones induccion").split(" ").forEach(function (k) {
     GEN[k].simbolos = (GEN[k].simbolos || []).concat([["√", "√", "Raíz cuadrada: √2, 2√3/3, (1 + √2)/2, √(3/2). También ∛2"]]);
     if (/^(valorAbsoluto|inecuaciones2|racionales|factorizacion|divPolinomios|sucesiones|induccion)$/.test(k)) {
@@ -64465,6 +65327,55 @@
         ej("De 4×4", "Con varios ceros", fi(["λ 0 0 1; 2 λ−1 0 3; 0 0 λ+2 0; 4 0 5 λ"])),
       ];
     })(),
+    autovectores: (function () {
+      function fa(l, o) { return Object.assign({ filas: filasEj(l.map(function (t, i) { return { nombre: /^f/.test(t) ? "" : "ABCE"[i], texto: t, color: COLORES[[0, 2, 4, 5][i]] }; })) }, o || {}); }
+      return [
+        ej("Matriz simétrica de 2×2", "Dos autovalores y autovectores perpendiculares", fa(["2 1; 1 2"])),
+        ej("Una aplicación lineal del plano", "Con la matriz en la base canónica", fa(["f(x; y) = (x + 4y; 2x + 3y)"])),
+        ej("De 3×3, triangular", "Los autovalores son los elementos de la diagonal", fa(["3 6 −8; 0 0 6; 0 0 2"])),
+        ej("Un plano de autovectores", "Un autovalor doble con subespacio propio de dimensión 2", fa(["4 −1 6; 2 1 6; 2 −1 8"])),
+        ej("Un autovalor doble con una sola recta", "Un deslizamiento: falta un autovector", fa(["1 2; 0 1"])),
+        ej("Con 0 como autovalor", "La matriz no es invertible", fa(["1 2; 2 4"])),
+        ej("Autovalores irracionales", "Las raíces no son exactas", fa(["1 1; 1 0"])),
+        ej("Sin autovalores reales", "Un giro de 90° no deja ninguna recta en su lugar", fa(["0 −1; 1 0"])),
+        ej("De 4×4", "Con varios ceros", fa(["2 0 0 0; 1 3 0 0; 0 0 1 2; 0 0 2 1"])),
+      ];
+    })(),
+    diagonalizar: (function () {
+      function fd(t, o) { return Object.assign({ filas: filasEj([{ nombre: "A", texto: t, color: COLORES[0] }]) }, o || {}); }
+      return [
+        ej("De 2×2, diagonalizable", "Dos autovalores distintos", fd("4 −2; 1 1")),
+        ej("Con la inversa de P", "P⁻¹ · A · P = D", fd("7 2; −4 1", { comprobar: "inversa" })),
+        ej("Una potencia", "A⁵ con la matriz diagonal", fd("4 −3; 2 −1 → 5", { pasosAV: "resumen" })),
+        ej("De 3×3 con un autovalor doble", "Alcanzan los autovectores: es diagonalizable", fd("1 3 3; −3 −5 −3; 3 3 1")),
+        ej("De 3×3, no diagonalizable", "Falta un autovector del autovalor doble", fd("2 4 3; −4 −6 −3; 3 3 1")),
+        ej("Matriz simétrica", "Siempre es diagonalizable", fd("2 1 1; 1 2 1; 1 1 2")),
+        ej("Con raíces complejas", "No es diagonalizable en los reales", fd("1 −2; 1 1")),
+      ];
+    })(),
+    cayley: (function () {
+      function fc(t, o) { return Object.assign({ filas: filasEj([{ nombre: "A", texto: t, color: COLORES[0] }]) }, o || {}); }
+      return [
+        ej("De 2×2", "La verificación y la inversa", fc("1 2; 3 4")),
+        ej("De 3×3", "Con A² y A³", fc("1 0 2; 0 −1 1; 1 1 0")),
+        ej("Solo la inversa", "Sin verificar el teorema", fc("2 1 0; 1 1 1; 0 1 3", { verificar: false })),
+        ej("No invertible", "El término independiente es 0", fc("1 2; 2 4")),
+      ];
+    })(),
+    formasCuad: (function () {
+      function fq(l, o) { return Object.assign({ filas: filasEj(l.map(function (t, i) { return { nombre: "", texto: t, color: COLORES[[0, 2, 4, 5][i]] }; })) }, o || {}); }
+      return [
+        ej("Definida positiva", "Dos variables: un paraboloide que se abre hacia arriba", fq(["3x² + 2xy + 3y²"])),
+        ej("Indefinida", "Una silla de montar", fq(["x² − 8xy − 5y²"], { metodoFC: "ambos" })),
+        ej("Semidefinida", "Vale 0 a lo largo de una recta", fq(["x² + 4xy + 4y²"])),
+        ej("Tres variables", "Con los menores principales", fq(["5x² + 3y² + 2z² − 2xy + 4yz"])),
+        ej("Definida negativa", "Los signos de los menores se alternan", fq(["−2x² − 3y² − z² + 2xy"])),
+        ej("A partir de la matriz", "Se escribe la forma y se la clasifica", fq(["4 0; 0 3", "3 −2; −2 7"])),
+        ej("Forma canónica", "Un cambio de variables que elimina el producto", fq(["5x² − 4xy + 5y²"], { metodoFC: "autovalores", canonica: true })),
+        ej("Forma bilineal", "Su matriz y la forma cuadrática asociada", fq(["2x₁y₁ + x₁y₂ + x₂y₁ + 3x₂y₂"])),
+        ej("Forma bilineal no simétrica", "Solo la matriz", fq(["x₁y₁ + 2x₁y₂ − x₂y₁"])),
+      ];
+    })(),
     igualdadMatrices: (function () {
       // mats: los textos de A, B, C...; ec: la ecuación
       function fi(mats, ec) {
@@ -64835,7 +65746,7 @@
   Object.keys(EJEMPLOS).forEach(function (k) { GEN[k].ejemplos = EJEMPLOS[k]; });
 
   // orden de las pestanas del panel (la primera es la que se abre por defecto)
-  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "demoCuant", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "rectaH", "operaciones", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "explorar", "inecGeneral", "inecuaciones2", "racionales", "exponenciales", "sucesiones", "induccion", "complejos", "raicesC", "euclideo", "conicas", "cuadricas", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "filasPaso", "sistemas", "filasSistema", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "baseDim", "espVectorial", "propEspacios", "subEspacios", "apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias", "calcLimite", "limite", "derivadaDef", "reglasDer", "lhopital", "derivada", "valorMedio", "integrales", "areaCurvas", "integralDef", "riemann", "taylor", "ecDif", "ecDif2", "errores", "raices", "interpolacion", "splines", "derivNum", "integNum", "edoNum", "estabEdo", "sistIter", "sistDirectos", "minCuad", "aproxFun", "autovalores", "sistNoLin", "contorno", "edp", "optUna", "optVarias", "lagrange", "numUna", "numVarias", "kkt", "penaliza", "convexos", "plGrafico", "basicas", "simplex", "simplexDual", "dualPL", "transporte", "asignacion", "sensibPL", "karmarkar", "cuadratica", "geometrica", "dinamica", "dinContinua", "entera", "viajero", "redes", "cpm", "inventario"];
+  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "demoCuant", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "rectaH", "operaciones", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "explorar", "inecGeneral", "inecuaciones2", "racionales", "exponenciales", "sucesiones", "induccion", "complejos", "raicesC", "euclideo", "conicas", "cuadricas", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "filasPaso", "sistemas", "filasSistema", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "baseDim", "espVectorial", "propEspacios", "subEspacios", "apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL", "autovectores", "diagonalizar", "cayley", "formasCuad", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias", "calcLimite", "limite", "derivadaDef", "reglasDer", "lhopital", "derivada", "valorMedio", "integrales", "areaCurvas", "integralDef", "riemann", "taylor", "ecDif", "ecDif2", "errores", "raices", "interpolacion", "splines", "derivNum", "integNum", "edoNum", "estabEdo", "sistIter", "sistDirectos", "minCuad", "aproxFun", "autovalores", "sistNoLin", "contorno", "edp", "optUna", "optVarias", "lagrange", "numUna", "numVarias", "kkt", "penaliza", "convexos", "plGrafico", "basicas", "simplex", "simplexDual", "dualPL", "transporte", "asignacion", "sensibPL", "karmarkar", "cuadratica", "geometrica", "dinamica", "dinContinua", "entera", "viajero", "redes", "cpm", "inventario"];
   // nombre e icono (un simbolo) de cada generador en el menu desplegable
   // panel: titulo del panel cuando no es el nombre del item (los items solos
   // en su seccion no repiten el nombre de la seccion)
@@ -64904,6 +65815,10 @@
     propEspacios: { nombre: "Propiedades", panel: "Propiedades de los espacios vectoriales", icono: "0·v" },
     subEspacios: { nombre: "Subespacios vectoriales", icono: "S⊂E" },
     apLineal: { nombre: "¿Es una aplicación lineal?", icono: "f(u)" },
+    autovectores: { nombre: "Autovalores y autovectores", icono: "λ, v" },
+    diagonalizar: { nombre: "Diagonalización", panel: "Diagonalización de matrices", icono: "PDP⁻¹" },
+    cayley: { nombre: "Teorema de Cayley-Hamilton", icono: "p(A)=0" },
+    formasCuad: { nombre: "Formas cuadráticas", panel: "Formas cuadráticas y bilineales", icono: "xᵗAx" },
     nucleoImagen: { nombre: "Núcleo, imagen y clasificación", icono: "N, I" },
     teoremaAL: { nombre: "Hallar f a partir de imágenes", icono: "f = ?" },
     matrizAL: { nombre: "Matriz asociada", panel: "Matriz asociada a una aplicación lineal", icono: "M(f)" },
@@ -65022,6 +65937,7 @@
     { grupo: "Rectas y planos", seccion: true, items: ["ecRectas", "posRectas", "ecPlano"] },
     { grupo: "Espacios vectoriales", seccion: true, items: ["espVectorial", "propEspacios", "subEspacios", "combLineal", "depLineal", "subGenerado", "baseDim"] },
     { grupo: "Aplicaciones lineales", seccion: true, items: ["apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL"] },
+    { grupo: "Diagonalización y formas", seccion: true, items: ["autovectores", "diagonalizar", "cayley", "formasCuad"] },
     { grupo: "Teoría de grafos", seccion: true, items: ["grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias"] },
     MENU_OTROS,
   ];
@@ -67103,7 +68019,7 @@
     graficoVectores: "Mano: arrastrar gira la cámara, la rueda acerca o aleja y con Mayús se desplaza (Escape: salir)",
     moduloVectores: "Mano: arrastrar gira la cámara, la rueda acerca o aleja y con Mayús se desplaza (Escape: salir)",
   };
-  TITULO_MANO.sistemas = TITULO_MANO.cramer = TITULO_MANO.ecRectas = TITULO_MANO.ecPlano = TITULO_MANO.posRectas = TITULO_MANO.euclideo = TITULO_MANO.cuadricas = TITULO_MANO.combLineal = TITULO_MANO.depLineal = TITULO_MANO.subGenerado = TITULO_MANO.baseDim = TITULO_MANO.subEspacios = TITULO_MANO.apLineal = TITULO_MANO.nucleoImagen = TITULO_MANO.teoremaAL = TITULO_MANO.matrizAL = TITULO_MANO.verAL = TITULO_MANO.dibujoAL = TITULO_MANO.graficoVectores;
+  TITULO_MANO.sistemas = TITULO_MANO.cramer = TITULO_MANO.ecRectas = TITULO_MANO.ecPlano = TITULO_MANO.posRectas = TITULO_MANO.euclideo = TITULO_MANO.cuadricas = TITULO_MANO.combLineal = TITULO_MANO.depLineal = TITULO_MANO.subGenerado = TITULO_MANO.baseDim = TITULO_MANO.subEspacios = TITULO_MANO.apLineal = TITULO_MANO.nucleoImagen = TITULO_MANO.teoremaAL = TITULO_MANO.matrizAL = TITULO_MANO.verAL = TITULO_MANO.dibujoAL = TITULO_MANO.autovectores = TITULO_MANO.diagonalizar = TITULO_MANO.formasCuad = TITULO_MANO.graficoVectores;
   function conCamara(tipo) { return tipo === "graficoVectores" || tipo === "moduloVectores" || variasCamaras(tipo); }
   function camaraLibre(tipo, op) { return op.perspectiva === "libre" && (tipo === "graficoVectores" || !!op.grafico); }
   // cual: el n.º de gráfico, en los que pueden tener varios (sin él, alguno)
@@ -68777,7 +69693,7 @@
       b.type = "button";
       b.className = "ToolIcon ToolIcon_type_toggle ToolIcon_size_medium pz-boton-generadores";
       b.setAttribute("data-testid", "toolbar-generadores");
-      b.title = "Generadores: lógica proposicional (tablas de verdad, razonamientos deductivos, cuantificadores y sus demostraciones), álgebra de Boole, conjuntos, diagramas de Venn, relaciones, recta real, gráficos de funciones, estructuras algebraicas, combinatoria (cálculos y expresiones), MCM y MCD, identidad de Bézout, expresiones con valor absoluto, factorización de polinomios, números complejos, simplificación paso a paso, plantillas y, en Matemática 2, operaciones con matrices, igualdad de matrices con incógnitas, ecuaciones matriciales, vectores, espacios vectoriales y teoría de grafos y, en Matemática 3, los límites paso a paso, la definición de límite con ε y δ que se arrastran y la de derivada, con la secante que tiende a la tangente cuando h → 0, y las sumas de Riemann, con rectángulos que llenan el área bajo la curva cuando n crece (el botón de arriba del menú cambia de materia); en Matemática 4, cálculo numérico: errores, raíces, interpolación, trazadores, derivadas e integrales numéricas, valor inicial, sistemas lineales y no lineales, aproximación, autovalores, problemas de contorno y derivadas parciales; en Matemática 5, investigación operativa: optimización, programación no lineal, lineal, geométrica, dinámica y entera, redes e inventarios";
+      b.title = "Generadores: lógica proposicional (tablas de verdad, razonamientos deductivos, cuantificadores y sus demostraciones), álgebra de Boole, conjuntos, diagramas de Venn, relaciones, recta real, gráficos de funciones, estructuras algebraicas, combinatoria (cálculos y expresiones), MCM y MCD, identidad de Bézout, expresiones con valor absoluto, factorización de polinomios, números complejos, simplificación paso a paso, plantillas y, en Matemática 2, operaciones con matrices, igualdad de matrices con incógnitas, ecuaciones matriciales, vectores, espacios vectoriales, autovalores, diagonalización, formas cuadráticas y teoría de grafos y, en Matemática 3, los límites paso a paso, la definición de límite con ε y δ que se arrastran y la de derivada, con la secante que tiende a la tangente cuando h → 0, y las sumas de Riemann, con rectángulos que llenan el área bajo la curva cuando n crece (el botón de arriba del menú cambia de materia); en Matemática 4, cálculo numérico: errores, raíces, interpolación, trazadores, derivadas e integrales numéricas, valor inicial, sistemas lineales y no lineales, aproximación, autovalores, problemas de contorno y derivadas parciales; en Matemática 5, investigación operativa: optimización, programación no lineal, lineal, geométrica, dinámica y entera, redes e inventarios";
       b.setAttribute("aria-label", b.title);
       b.innerHTML = '<div class="ToolIcon__icon">' + ICONO + "</div>";
       b.setAttribute("aria-haspopup", "menu");
