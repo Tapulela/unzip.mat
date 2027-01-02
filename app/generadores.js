@@ -65418,7 +65418,12 @@
     });
     A.updateScene({ elements: escena, captureUpdate: "NEVER" });
   }
-  function aplicar(tipo, op, nueva, captura, restaurar) {
+  // fijar: { i, p }, con una manija agarrada: que el punto p (en la hoja) del marco n.º i siga
+  // en el mismo lugar de la pantalla aunque cambie el alto de lo que va arriba del gráfico; si
+  // no, el gráfico se corre debajo del mouse y la manija queda en otro valor. Mientras se
+  // arrastra (NEVER) se corre el dibujo, sin tocar su `origen`; al soltar, el dibujo vuelve a
+  // su lugar y lo que se corre es la vista.
+  function aplicar(tipo, op, nueva, captura, restaurar, fijar) {
     var A = api(), gen = GEN[tipo];
     if (!A || !gen) return;
     var mio = ++turno;
@@ -65426,6 +65431,11 @@
     // medir con la fuente ya cargada
     cargarFuentes(fuente.css).then(function () {
       if (mio !== turno) return;
+      var marco = function (els) {
+        var m = els.filter(function (e) { return datosDe(e) && datosDe(e).manija; })[fijar.i];
+        return m ? caja(m) : null;
+      };
+      var fijo = fijar && vinculo && !nueva ? marco(elementosDe(vinculo, A.getSceneElements())) : null;
       if (restaurar && restaurar.length && vinculo && !nueva) reponer(A, vinculo, restaurar);
       var todos = A.getSceneElementsIncludingDeleted();
       var gid = nueva ? null : vinculo, ox, oy, viejos = [];
@@ -65547,6 +65557,20 @@
         if (hoy.y1 > antes.y1 && corre > 0) resto = resto.map(function (e) {
           return debajo.indexOf(e) < 0 ? e : Object.assign({}, e, { y: e.y + corre, version: e.version + 1, versionNonce: rnd(), updated: ahora });
         });
+      }
+      // (ver `fijar`, arriba)
+      var ahi = fijo && !recien ? marco(nuevos) : null;
+      if (ahi) {
+        // (por si en la hoja quedó con otro tamaño, el mismo punto del marco)
+        var corrido = function (p, a0, a1, b0, b1) {
+          var t = a1 > a0 ? Math.max(0, Math.min(1, (p - a0) / (a1 - a0))) : 0;
+          return a0 + t * (a1 - a0) - (b0 + t * (b1 - b0));
+        };
+        var cx = corrido(fijar.p[0], fijo.x0, fijo.x1, ahi.x0, ahi.x1), cy = corrido(fijar.p[1], fijo.y0, fijo.y1, ahi.y0, ahi.y1);
+        if (Math.abs(cx) > 1e-6 || Math.abs(cy) > 1e-6) {
+          if (captura === "NEVER") nuevos.forEach(function (e) { e.x += cx; e.y += cy; });
+          else { vista.scrollX = st.scrollX + cx; vista.scrollY = st.scrollY + cy; }
+        }
       }
       // generadores que redibujan seguido (los parámetros que se arrastran): lo que no cambió
       // queda como estaba y lo que cambió se actualiza con el mismo id (ver reutilizar)
@@ -67714,6 +67738,7 @@
         var f = document.activeElement;
         if (f && panel.el && panel.el.contains(f)) f.blur();
         self.arrastre = { m: m, i: m._i, id: e.pointerId, gid: g.gid, tipo: g.tipo, op: copiar(g.op), param: d.param, cambio: false,
+          agarrada: d.nm, marco: g.marcas.indexOf(d.marca),
           originales: elementosDe(g.gid, api().getSceneElements()) };
         m.classList.add("agarrada");
         self.ubicar();
@@ -67790,6 +67815,15 @@
             titulo: "Arrastrar para llevar " + c.nombre + " hasta su imagen (0 % a 100 %)" });
         });
       });
+      // (los puntos van ordenados por x: el que se arrastra conserva su manija aunque cruce a otro)
+      var q = this.arrastre, n = q && q.gid === g.gid && q.agarrada;
+      if (n) for (var j = 0; j < l.length; j++) {
+        var o = l[j].nm;
+        if (!o || o.k !== n.k || o.i !== n.i || o.fila !== n.fila || o.tipo !== n.tipo || o.eje !== n.eje) continue;
+        if (g.marcas.indexOf(l[j].marca) !== q.marco) continue;
+        if (q.i < l.length) { var x = l[q.i]; l[q.i] = l[j]; l[j] = x; }
+        break;
+      }
       return l;
     },
 
@@ -67848,6 +67882,7 @@
       var q = this.arrastre, g = q && this.elegido(), d = g && g.gid === q.gid && this.lista(g)[q.i];
       if (!q || !d || d.param !== q.param) return false;
       var st = api().getAppState(), M = d.M, c = caja(d.marca), p = this.hoja(st, px, py), v;
+      q.fijar = { i: q.marco, p: p }; // (ver aplicar)
       if (d.nm) return moverNm(q, d, M, [M.xmin + (p[0] - c.x0) / (c.x1 - c.x0) * (M.xmax - M.xmin), M.ymax - (p[1] - c.y0) / (c.y1 - c.y0) * (M.ymax - M.ymin)]);
       if (q.param === "avance") {
         // el punto del camino más cercano al puntero
@@ -67929,8 +67964,8 @@
       clearTimeout(panel.temporizador);
       if (fin) delete q.op.ventanaNm; // (los ejes vuelven a ajustarse solos)
       if (fin && this.alPanel(q)) panel.guardar();
-      if (fin) aplicar(q.tipo, copiar(q.op), false, null, q.vivo ? q.originales : null);
-      else { q.vivo = true; aplicar(q.tipo, copiar(q.op), false, "NEVER"); }
+      if (fin) aplicar(q.tipo, copiar(q.op), false, null, q.vivo ? q.originales : null, q.fijar);
+      else { q.vivo = true; aplicar(q.tipo, copiar(q.op), false, "NEVER", null, q.fijar); }
     },
 
     // pone cada manija en su lugar (o las oculta)

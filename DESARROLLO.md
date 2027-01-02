@@ -505,6 +505,9 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   `captureUpdate: "NEVER"`; al soltar, `aplicar` repone el dibujo de antes del arrastre (`reponer`) y redibuja desde
   él con IMMEDIATELY, así todo el arrastre es un solo paso de Ctrl+Z (con EVENTUALLY, Excalidraw deshace mal un
   reemplazo de elementos). La ventana no depende de ε ni de δ, para que el dibujo no salte al moverlos.
+  Con una manija agarrada, el marco del gráfico queda quieto en la pantalla aunque lo de arriba cambie de alto
+  (`fijar`, en `aplicar`; vale para todos los generadores con manijas): durante el arrastre se corre el dibujo sin
+  tocar su `origen`, y al soltar vuelve a su lugar y se corre la vista.
   Con «δ automático» (`deltaAuto`), δ es el mayor que sirve para ε, escrito como en el texto (`deltaLindoL`: una
   fracción chica, o hacia abajo con 3 decimales, así sigue sirviendo); si ninguno sirve, el más chico, y si sirve
   cualquiera, el que llena la ventana. El deslizador de δ queda desactivado mostrando el calculado (`ui.parametro`
