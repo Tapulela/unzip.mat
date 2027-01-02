@@ -1138,6 +1138,20 @@ REGLA DE L'HOPITAL
   indeterminacion (o todas) y cuantos limites. "¿Se aplica?" mezcla limites
   donde la regla no se puede usar.
 
+CAMBIO DE BASE, SUBESPACIOS DE FUNCIONES Y RECTA PERPENDICULAR A UN PLANO
+- En el menu del boton, con la materia "Matematica 2".
+- "Coordenadas y cambio de base" (en "Espacios vectoriales"): dos bases y,
+  despues de una flecha, un vector o sus coordenadas en la primera base:
+  A = {(2; 0), (1; 2)}, B = {(1; 1), (1; −1)} → (3; 4)
+  A = {(2; 0), (1; 2)}, B = {(1; 1), (1; −1)} → [v]A = (1; 2)
+  Con una sola base, la otra es la canonica. Tambien con matrices y polinomios.
+- "Subespacios vectoriales" acepta conjuntos de funciones de ℝ en ℝ:
+  f(−x) = f(x)     f(0) = 1     f(x) ≤ 0     f′(x) = 2f(x)     f(x) = ax + b
+  f continua (tambien derivable, par, impar, constante, creciente)
+- "Ecuaciones de una recta" (en "Rectas y planos"): la que pasa por un punto y
+  es perpendicular a un plano, P(5; 4; 0) ⊥ 2x + y − z = 2. Con → corte al
+  final, el punto donde corta al plano.
+
 APLICACIONES LINEALES: OPERACIONES Y ESPACIO L(E; F)
 - En el menu del boton, con la materia "Matematica 2", en "Aplicaciones
   lineales": "Operaciones y composicion" y "El espacio L(E; F)".
