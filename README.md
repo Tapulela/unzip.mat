@@ -64,8 +64,8 @@ Matemática discreta, álgebra y geometría analítica.
 
 | Unidad | Temas |
 | --- | --- |
-| Matrices (unidades 2 y 3) | Operaciones, inversa, cofactores, determinantes y sus propiedades, rango, operaciones de filas paso a paso (cada estudiante elige cada operación, hasta la forma reducida, el rango o la inversa), matrices con parámetro, ecuaciones matriciales |
-| Sistemas de ecuaciones (unidades 1 y 3) | Gauss-Jordan, resolución paso a paso (cada estudiante elige cada operación y escribe la solución, que se comprueba), regla de Cramer |
+| Matrices (unidades 2 y 3) | Matrices especiales (triangular, diagonal, simétrica, idempotente…), operaciones, inversa, cofactores, determinantes y sus propiedades, rango, operaciones de filas paso a paso (cada estudiante elige cada operación, hasta la forma reducida, el rango o la inversa), matrices con parámetro, ecuaciones matriciales |
+| Sistemas de ecuaciones (unidades 1 y 3) | Eliminación gaussiana y Gauss-Jordan, teorema de Rouché-Frobenius, sistemas con un parámetro, resolución paso a paso (cada estudiante elige cada operación y escribe la solución, que se comprueba), regla de Cramer |
 | Vectores (unidad 4) | Operaciones, módulo, versor y ángulos, gráficos en el plano y en el espacio |
 | Rectas y planos (unidad 4) | Ecuaciones de la recta y del plano, recta perpendicular a un plano, posición relativa de dos rectas |
 | Espacios vectoriales (unidad 4) | Verificación de los axiomas, propiedades, subespacios (también de matrices, polinomios y funciones), combinación y dependencia lineal, subespacio generado, base y dimensión, coordenadas y cambio de base |

@@ -1138,6 +1138,19 @@ REGLA DE L'HOPITAL
   indeterminacion (o todas) y cuantos limites. "¿Se aplica?" mezcla limites
   donde la regla no se puede usar.
 
+MATRICES ESPECIALES, GAUSS Y ROUCHE-FROBENIUS
+- En el menu del boton, con la materia "Matematica 2".
+- "Matrices especiales" (en "Matrices"): dice de que tipo es una matriz y por
+  que (triangular, diagonal, escalar, simetrica, antisimetrica...). Para
+  preguntar por un tipo, despues de una flecha: 2 −1; 2 −1 → idempotente
+- "Gauss y Gauss-Jordan" (en "Sistemas de ecuaciones"): con el metodo "Gauss",
+  la matriz queda escalonada y se despeja con sustitucion hacia atras.
+- "Teorema de Rouche-Frobenius" (en "Sistemas de ecuaciones"): compara los
+  rangos de A y de la ampliada y dice si el sistema es compatible determinado
+  (SCD), compatible indeterminado (SCI) o incompatible (SI). Acepta un
+  parametro: x + y = 1; ax + ay = 2. El parametro es una letra que no sea x, y,
+  z, w, t, u ni v.
+
 CAMBIO DE BASE, SUBESPACIOS DE FUNCIONES Y RECTA PERPENDICULAR A UN PLANO
 - En el menu del boton, con la materia "Matematica 2".
 - "Coordenadas y cambio de base" (en "Espacios vectoriales"): dos bases y,
