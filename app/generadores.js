@@ -29761,6 +29761,8 @@
 
     areaCurvas: enunciadoAc,
 
+    integralDef: enunciadoRs,
+
     ecDif: enunciadoEd,
 
     ecDif2: enunciadoE2,
@@ -54388,7 +54390,10 @@
     var Wi = { v: n.v, sinLim: true, ln: true };
     var b = n.raw || (esNLm(n.a, 1) && !n.a.col ? [TF("d" + n.v)] : (n.a.k === "+" || negativoLm(n.a) ? parLm(itsLm(n.a, Wi)) : itsLm(n.a, Wi)).concat([TF(" d" + n.v)]));
     var s = { integral: true, alto: altoNt(b) };
-    if (lim) { s.desde = lim[0]; s.hasta = lim[1]; }
+    if (lim) {
+      s.desde = lim[0]; s.hasta = lim[1];
+      if (altoNt(lim[0].concat(lim[1])) > s.alto) s.alto = 2.6; // con 1/2 en un límite, para que no se pisen
+    }
     if (n.cs) {
       s.color = n.cs;
       b = b.slice();
@@ -56133,6 +56138,270 @@
   var TECNICAS_NT = [["todas", "Todas", "Una de cada técnica, mezcladas"], ["tabla", "Inmediatas", "Tabla, sumas y potencias"], ["sust", "Sustitución"], ["partes", "Por partes"],
     ["fracc", "Fracciones simples", "Cocientes de polinomios"], ["trigo", "Trigonométricas", "Con identidades: sen², cos³, tg"],
     ["trigSust", "Sust. trigonométrica", "√(a² − x²), √(x² + a²), √(x² − a²)"], ["abs", "Valor absoluto", "Se separa donde cambia el signo"]];
+
+  // ============================ CÁLCULO: INTEGRAL POR DEFINICIÓN
+  // ∫ de a a b de un polinomio de grado 3 o menos, como límite de sumas de Riemann:
+  //   Δx = (b − a)/n, xᵢ = a + i · Δx, Sₙ = Σ f(xᵢ) · Δx y la integral es lím Sₙ con n → ∞.
+  // Con x = a + L · i/n (L = b − a), f(xᵢ) = Σ dⱼ iʲ/nʲ y Sₙ = Σ Kⱼ/nʲ⁺¹ · Σ iʲ, con Kⱼ = dⱼ · L. Las
+  // sumas de iʲ tienen fórmula; cada n del denominador se reparte con un factor de la fórmula y
+  // queda 1 + 1/n o 2 + 1/n. op.extremo: "der" (i de 1 a n) o "izq" (i de 0 a n − 1).
+  var GRADO_RS = 3;
+  function leerRs(fila) {
+    var R = leerIntegralNt(fila);
+    if (R.error) return R;
+    if (R.tramos) return { error: "Una función por tramos va en «Cálculo de integrales paso a paso»" };
+    if (!R.a) return { error: "Escribí los dos límites de integración: desde y hasta" };
+    if (R.a.inf || R.b.inf) return { error: "El intervalo tiene que ser finito: con ∞ no se puede dividir en n partes iguales" };
+    var rac = function (c) { return !c.x && Number.isSafeInteger(c.n) && Math.abs(c.n) <= 999 && c.d <= 99; };
+    if ([R.a.n, R.b.n].some(function (q) { return q.k !== "n" || !rac(q.v); })) return { error: "Los límites de integración tienen que ser enteros o fracciones, como −1 o 3/2" };
+    if (!(R.a.x < R.b.x)) return { error: "El límite inferior tiene que ser menor que el superior" };
+    if (R.v === "i" || R.v === "n") return { error: "La " + R.v + " se usa en la sumatoria: usá otra variable" };
+    var p = poliLm(R.E);
+    if (!p || p.length - 1 > GRADO_RS) return { error: "Por definición, tiene que ser un polinomio de grado " + GRADO_RS + " o menos: las fórmulas son para las sumas de i, i² e i³" };
+    if (!p.length) return { error: "La función es 0: la integral da 0" };
+    if (!p.every(rac)) return { error: "Los coeficientes tienen que ser enteros o fracciones" };
+    R.p = p; R.fa = R.a.n.v; R.fb = R.b.n.v;
+    return R;
+  }
+
+  function numRs(c) { return itsLm(nLm(c), { v: "x" }); }
+  function pinRs(its, col) { return col ? its.map(function (it) { return Object.assign({}, it, { color: col }); }) : its; }
+  // c · iʲ/nᵐ, con c > 0, en una sola fracción
+  function monoRs(c, j, m) {
+    var num = (c.n !== 1 || !j ? String(c.n) : "") + (j ? "i" + (j > 1 ? superindice(j) : "") : "");
+    var den = (c.d !== 1 ? String(c.d) : "") + (m ? "n" + (m > 1 ? superindice(m) : "") : "");
+    return den ? [FrF(num, den)] : [TF(num)];
+  }
+  // [{ c, its }]: la suma con sus signos; cada its va sin el signo de c
+  function sumaRs(l) {
+    return [].concat.apply([], l.map(function (t, i) {
+      var s = t.c.n < 0 ? (i ? " − " : "−") : i ? " + " : "";
+      return (s ? [TF(s, t.col)] : []).concat(t.its);
+    }));
+  }
+  function binomRs(g, k) { return [[1], [1, 1], [1, 2, 1], [1, 3, 3, 1]][g][k]; }
+  function potRs(a, e) { for (var r = fr(1); e > 0; e--) r = frMul(r, a); return r; }
+
+  function resolverRs(fila, op, color) {
+    var R = leerRs(fila);
+    if (R.error) return R;
+    var L = [], W = { v: R.v, sinLim: true, ln: true }, izq = op.extremo === "izq", a = R.fa, b = R.fb, p = R.p, xi = R.v + "ᵢ";
+    var largo = frRes(b, a), cero = frCero(a), col = COLORES_DR, visto = null, j, g;
+    var fila0 = function (iz, its, nota, c) {
+      its = unirLm(its);
+      var s = sinColorLm(its);
+      if (!iz && s === visto) return null;
+      var l = LnF(iz ? itF(iz) : null, "=", its, nota ? (nota[0] && nota[0].color !== undefined ? nota : notaF(nota, c)) : null);
+      if (iz) { l.izqFija = true; l.corte = true; }
+      visto = s;
+      L.push(l);
+      return l;
+    };
+    var titulo = function (its) { var l = libreF(LnF(null, null, itF(its))); l.corte = true; L.push(l); };
+    // (con un espacio: pegada a un paréntesis, las flechas de la distributiva la tomarían como factor)
+    var sigma = function (c) { return [{ sumatoria: true, desde: itF(izq ? "i = 0" : "i = 1"), hasta: itF(izq ? "n − 1" : "n"), color: c }, TF(" ")]; };
+    var conSigno = function (c) { return c.n < 0 ? parLm(numRs(c)) : numRs(c); };
+    var lim = function () { return [{ lim: [TF("n → ∞")] }, TF(" ")]; };
+    var cab = function () { return cabezaNt(R, W, [itsExtNt(R.a, W), itsExtNt(R.b, W)]); };
+
+    // ---- lo que se pide
+    var l0 = LnF(cab(), "=", lim().concat(sigma(), [TF("f(" + xi + ") · Δ" + R.v)]));
+    l0.izqFija = true;
+    L.push(l0);
+
+    // ---- 1. Δx
+    titulo("Ancho de cada subintervalo:");
+    fila0("Δ" + R.v, [FrF("b − a", "n")]);
+    fila0(null, [FrF(pinRs(numRs(b), CPLm).concat([TF(" − ")], pinRs(conSigno(a), CPLm)), "n")], notaItsF([TF("Reemplazar a = ")].concat(numRs(a), [TF(" y b = ")], numRs(b))), CPLm);
+    var dx = monoRs(largo, 0, 1);
+    fila0(null, dx, "Resolver", CSLm);
+
+    // ---- 2. xᵢ
+    var U = monoRs(largo, 1, 1), X = cero ? U : sumaRs([{ c: a, its: numRs(frAbs(a)) }, { c: fr(1), its: U }]);
+    titulo(izq ? "Extremo izquierdo de cada subintervalo (i = 0, 1, ..., n − 1):" : "Extremo derecho de cada subintervalo (i = 1, 2, ..., n):");
+    fila0(xi, [TF("a + i · Δ" + R.v)]);
+    fila0(null, pinRs(numRs(a), CPLm).concat([TF(" + i · ")], pinRs(dx, CPLm)), notaItsF([TF("Reemplazar a y Δ" + R.v)]), CPLm);
+    fila0(null, X, cero ? "Resolver" : "Resolver el producto", CSLm);
+
+    // ---- 3. f(xᵢ)
+    var ts = [];
+    for (g = p.length - 1; g >= 0; g--) if (!frCero(p[g])) ts.push({ g: g, c: p[g] });
+    // cada término: su signo, el coeficiente y lo que da cuerpo(g) (suma: si es una suma)
+    var armar = function (cuerpo) {
+      return sumaRs(ts.map(function (t) {
+        var k = frAbs(t.c);
+        if (!t.g) return { c: t.c, its: numRs(k) };
+        var q = cuerpo(t.g), uno = frUno(k);
+        return { c: t.c, its: (uno ? [] : numRs(k).concat([TF(" · ")])).concat(q.suma && (!uno || t.c.n < 0) ? parLm(q.its) : q.its) };
+      }));
+    };
+    titulo("Altura de cada rectángulo, f(" + xi + "):");
+    var W0 = itsLm(R.E, W), W1 = itsLm(dePoliLm(p), W);
+    if (sinColorLm(W0) !== sinColorLm(W1)) { fila0("f(" + R.v + ")", W0); fila0(null, W1, "Escribir como polinomio", CSLm); }
+    if (p.length === 1) fila0("f(" + xi + ")", numRs(p[0]));
+    else {
+      fila0("f(" + xi + ")", itsLm(dePoliLm(p), Object.assign({}, W, { v: xi })));
+      var Xc = pinRs(X, CPLm);
+      fila0(null, armar(function (e) { return e > 1 ? { its: parLm(Xc).concat([TF(superindice(e))]) } : { its: Xc, suma: !cero }; }), notaItsF([TF("Reemplazar " + xi + " = ")].concat(X)), CPLm);
+      if (!cero && p.length > 2) {
+        var A = conSigno(a), P = function (its, e) { return e > 1 ? parLm(its).concat([TF(superindice(e))]) : its; };
+        var PA = function (e) { return a.n < 0 || a.d !== 1 ? (e > 1 ? P(numRs(a), e) : A) : A.concat(e > 1 ? [TF(superindice(e))] : []); };
+        var nb = [];
+        if (!frCero(p[2] || fr(0))) nb.push("Cuadrado de un binomio: (a + b)² = a² + 2ab + b²");
+        if (p.length > 3) nb.push("Cubo de un binomio: (a + b)³ = a³ + 3a²b + 3ab² + b³");
+        fila0(null, armar(function (e) {
+          if (e === 1) return { its: X, suma: true };
+          var r = [];
+          for (var k = 0; k <= e; k++) {
+            if (k) r.push(TF(" + "));
+            if (binomRs(e, k) > 1) r.push(TF(binomRs(e, k) + " · "));
+            if (k < e) r = r.concat(PA(e - k));
+            if (k && k < e) r.push(TF(" · "));
+            if (k) r = r.concat(P(U, k));
+          }
+          return { its: pinRs(r, CNLm), suma: true };
+        }), nb, CNLm);
+      }
+      // (a + L · i/n)ᵉ: [{ j, c }]
+      var des = function (e) { var r = []; for (var k = cero ? e : 0; k <= e; k++) r.push({ j: k, c: frMul(fr(binomRs(e, k)), frMul(potRs(a, e - k), potRs(largo, k))) }); return r; };
+      var monos = function (l) { return sumaRs(l.map(function (q) { return { c: q.c, its: monoRs(frAbs(q.c), q.j, q.j) }; })); };
+      if (p.length > 2) fila0(null, armar(function (e) { var q = des(e); return { its: monos(q), suma: q.length > 1 }; }), cero ? "Resolver las potencias" : "Resolver las potencias y los productos", CSLm);
+      var abierto = [];
+      ts.forEach(function (t) { (t.g ? des(t.g) : [{ j: 0, c: fr(1) }]).forEach(function (q) { abierto.push({ j: q.j, c: frMul(t.c, q.c) }); }); });
+      fila0(null, monos(abierto), cero ? "Resolver cada producto" : ts.some(function (t) { return t.g && !frUno(frAbs(t.c)); }) ? "Aplicar la distributiva" : "Sacar los paréntesis", CFLm);
+    }
+    var d = [];
+    (abierto || [{ j: 0, c: p[0] }]).forEach(function (q) { d[q.j] = frSuma(d[q.j] || fr(0), q.c); });
+    var D = [];
+    for (j = d.length - 1; j >= 0; j--) if (d[j] && !frCero(d[j])) D.push({ j: j, c: d[j], K: frMul(d[j], largo), col: col[D.length % col.length] });
+    if (abierto) fila0(null, monos(D), "Sumar los términos semejantes", CPLm);
+
+    // ---- 4. Sₙ
+    var varios = D.length > 1, den = [1, 2, 6, 4], s = izq ? " − " : " + ", abs = function (q) { return frAbs(q.K); };
+    var termino = function (q) { return monoRs(abs(q), q.j, q.j + 1); }, suma = function (f) { return sumaRs(D.map(function (q) { return { c: q.K, its: f(q) }; })); };
+    titulo("Suma de las áreas de los n rectángulos:");
+    fila0([TF("Sₙ")], sigma().concat([TF("f(" + xi + ") · Δ" + R.v)]));
+    var F = sumaRs(D.map(function (q) { return { c: q.c, its: monoRs(frAbs(q.c), q.j, q.j) }; }));
+    if (varios || D[0].c.n < 0) F = parLm(F);
+    fila0(null, sigma().concat(pinRs(F, CPLm), [TF(" · ")], pinRs(dx, CPLm)), "Reemplazar f(" + xi + ") y Δ" + R.v, CPLm);
+    var S = suma(termino);
+    fila0(null, sigma().concat(varios || D[0].K.n < 0 ? parLm(S) : S), varios ? "Aplicar la distributiva" : "Resolver el producto", CSLm);
+    if (varios) fila0(null, suma(function (q) { return sigma(CFLm).concat(termino(q)); }), "Separar: la sumatoria de una suma es la suma de las sumatorias", CFLm);
+    var pi = function (q) { return q.j ? "i" + (q.j > 1 ? superindice(q.j) : "") : "1"; };
+    fila0(null, suma(function (q) { return pinRs(monoRs(abs(q), 0, q.j + 1), CNLm).concat([TF(" · ")], sigma(), [TF(pi(q))]); }), "Sacar de la sumatoria los factores que no dependen de i", CNLm);
+    // las fórmulas de Σ iʲ
+    var formula = function (i) {
+      if (!i) return [TF("n")];
+      if (i === 1) return [FrF(izq ? "(n − 1) · n" : "n · (n + 1)", "2")];
+      if (i === 2) return [FrF(izq ? "(n − 1) · n · (2n − 1)" : "n · (n + 1) · (2n + 1)", "6")];
+      return [FrF("n² · (n" + s + "1)²", "4")];
+    };
+    fila0(null, suma(function (q) { return monoRs(abs(q), 0, q.j + 1).concat([TF(" · ")], pinRs(formula(q.j), q.col)); }),
+      [].concat.apply([], D.map(function (q) { var f = [TF("Σ " + pi(q) + " = ")].concat(formula(q.j)); return notaF({ its: f, t: "Σ " + pi(q) }, q.col); })));
+    // cada factor de la fórmula con un n del denominador
+    var tach = function (t) { return Object.assign(TF(t), { tachar: COLOR_TACHADO }); };
+    fila0(null, suma(function (q) {
+      var k = abs(q), c = k.d * den[q.j] === 1 ? [TF(String(k.n))] : [FrF(String(k.n), String(k.d * den[q.j]))], n2 = q.j === 3 ? "n²" : "n", r = c.concat([TF(" · "), FrF([tach(n2)], [tach(n2)])]);
+      if (q.j === 1 || q.j === 2) r = r.concat([TF(" · "), FrF("n" + s + "1", "n")]);
+      if (q.j === 2) r = r.concat([TF(" · "), FrF("2n" + s + "1", "n")]);
+      if (q.j === 3) r = r.concat([TF(" · "), FrF("(n" + s + "1)²", "n²")]);
+      return r;
+    }), D.some(function (q) { return q.j; }) ? "Repartir los factores n del denominador" : "Escribir en una fracción", CPLm);
+    // u: lo que queda en lugar de 1/n
+    var final = function (u, c) {
+      return suma(function (q) {
+        var k = frDiv(abs(q), fr(den[q.j])), r = q.j && frUno(k) ? [] : numRs(k), f = function (x) { return parLm([TF(x + s, c && c[0])].concat(pinRs(u, c && c[1]))); };
+        var pon = function (its) { r = r.concat(r.length ? [TF(" · ")] : [], its); };
+        if (q.j) pon(f("1"));
+        if (q.j === 2) pon(f("2"));
+        if (q.j === 3) r.push(TF("²"));
+        return r;
+      });
+    };
+    var hayJ = D.some(function (q) { return q.j; }), u1 = [FrF("1", "n")];
+    fila0(null, final(u1, [CSLm, CSLm]), notaF("Simplificar", COLOR_TACHADO).concat(hayJ ? notaF("Dividir cada término por n", CSLm) : []));
+
+    // ---- 5. el límite
+    titulo("Límite cuando la cantidad de rectángulos tiende a infinito:");
+    var enLim = function (its) { return lim().concat(varios ? parLm(its) : its); };
+    fila0(cab(), lim().concat([TF("Sₙ")]));
+    fila0(null, enLim(final(u1)), "Reemplazar Sₙ", CPLm);
+    if (hayJ) fila0(null, final([TF("0")], [null, CNLm]), notaItsF([TF("Cuando n → ∞, "), FrF("1", "n"), TF(" → 0")]), CNLm);
+    var v = D.map(function (q) { return frDiv(q.K, fr(q.j + 1)); }), total = v.reduce(frSuma);
+    fila0(null, sumaRs(v.map(function (c) { return { c: c, its: numRs(frAbs(c)) }; })), hayJ ? "Resolver cada término" : "Límite de una constante", CSLm);
+    fila0(null, numRs(total), "Resolver", CPLm);
+    L[L.length - 1].der = pinRs(numRs(total), color || TINTA);
+
+    // control: la integral exacta con la primitiva del polinomio
+    var exacta = p.reduce(function (r, c, e) { return frSuma(r, frMul(frDiv(c, fr(e + 1)), frRes(potRs(b, e + 1), potRs(a, e + 1)))); }, fr(0));
+    if (!frIgual(exacta, total)) return { error: "No se pudo resolver en forma exacta: probá con números más chicos" };
+    R.total = total;
+    if (op.barrow) {
+      titulo("Verificación con la regla de Barrow:");
+      try { definidaNt(L, R.E, R.v, R.a, R.b, op, {}, null); } catch (e) { if (!e || !e.msjLm) throw e; L.pop(); }
+    }
+    if (op.notas === false) L.forEach(function (l) { l.nota = null; });
+    R.L = L;
+    return R;
+  }
+
+  function generarRs(op, ox, oy, agregar) {
+    var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20, lh = tam * fuente.lh, y = oy, n = 0;
+    var filas = (op.filas || []).filter(function (f) { return String(f.texto || "").trim(); });
+    filas.forEach(function (fila) {
+      var R = resolverRs(fila, op, fila.color);
+      if (R.error) return;
+      var x = ox;
+      if (op.numerar !== false && filas.length > 1) {
+        var m0 = medirItsF(R.L[0].der, tam, fuente), m1 = medirItsF(R.L[0].izq, tam, fuente);
+        agregar(texto(ox, y + Math.max(m0.ar, m1.ar) - lh / 2, "abcdefghijklmnopqrstuvwxyz"[n % 26] + ")", tam, fuente, TINTA, "left"));
+        x += tam * 2;
+      }
+      n++;
+      y = dibujarBloqueF(R.L, x, y, op, agregar) + lh * 1.3;
+    });
+  }
+  function enunciadoRs(op) {
+    var L = (op.filas || []).filter(function (f) { return String(f.texto || "").trim() && !leerRs(f).error; });
+    if (!L.length) return [];
+    var cabeza = "Calcular, usando la definición (como límite de sumas de Riemann), " + (L.length > 1 ? "las siguientes integrales:" : "la integral:");
+    return [cabeza].concat((L.length > 1 ? letrasEn(L.map(textoIntegralNt)) : [{ letra: "", texto: textoIntegralNt(L[0]) + "." }]).map(function (q, i) {
+      return Object.assign(q, { its: enunciadoIntNt(L[i]).concat([TF(q.texto.slice(-1))]) });
+    }));
+  }
+
+  // integrales al azar. op.gradoRs: "todas" (según la dificultad), "lineal", "cuad" o "cub"; op.cantidad:
+  // cuántas, distintas. Fácil: desde 0 y uno o dos términos; difícil: a ≠ 0 y todos los términos
+  function aleatorioRs(azar, dificultad, op) {
+    var facil = dificultad === "facil", dif = dificultad === "dificil", vistas = {}, l = [];
+    var nz = function (x, y) { var n = 0; while (!n) n = azar.entero(x, y); return n; }, me = function (n) { return String(n).replace("-", "−"); };
+    var tipo = op && op.gradoRs || "todas", q = Math.max(1, Math.min(10, +(op && op.cantidad) || 1));
+    var mezcla = facil ? ["lineal", "cuad"] : dif ? ["cuad", "cub"] : ["lineal", "cuad", "cuad"], giro = azar.entero(0, mezcla.length - 1);
+    for (var i = 0; l.length < q && i < 200; i++) {
+      var t = { lineal: 1, cuad: 2, cub: 3 }[tipo === "todas" ? mezcla[(giro + l.length) % mezcla.length] : tipo], c = [], a, b;
+      if (facil) {
+        c[t] = azar.entero(1, t === 1 ? 5 : 3);
+        c[0] = azar.entero(0, 1) ? azar.entero(1, 6) : 0;
+        a = 0; b = azar.entero(1, t === 3 ? 2 : 4);
+      } else if (!dif) {
+        c[t] = t === 3 ? 1 : nz(-3, 3);
+        c[0] = nz(-5, 5);
+        if (t === 2) c[1] = azar.entero(-4, 4);
+        a = t === 3 ? 0 : azar.entero(0, 2); b = a + azar.entero(t === 1 && !a ? 2 : 1, t === 3 ? 2 : 3);
+      } else {
+        c[t] = t === 3 ? nz(-2, 2) : nz(-4, 4);
+        c[0] = nz(-6, 6); c[1] = nz(-5, 5);
+        if (t === 3) c[azar.entero(1, 2)] = 0;
+        a = t === 3 ? azar.elegir([-1, 1]) : azar.elegir([-3, -2, -1, 1, 2]); b = a + azar.entero(2, t === 3 ? 3 : 4);
+      }
+      for (var k = 0; k <= t; k++) c[k] = c[k] || 0;
+      var f = { texto: textoPoliEnteros(c, "x"), desde: me(a), hasta: me(b) };
+      if (vistas[f.texto] || leerRs(f).error) continue;
+      vistas[f.texto] = true;
+      l.push(f);
+    }
+    return l;
+  }
 
   // ============================ CÁLCULO: ÁREA ENTRE CURVAS
   // Una función y el eje x, o dos funciones. Sin intervalo, la región encerrada: del primer al último
@@ -59923,6 +60192,61 @@
       },
     },
 
+    integralDef: {
+      titulo: "Integral por definición",
+      dibujo: "desarrollo", femenino: false,
+      clave: "pizarra-generador-integralDef",
+      defecto: {
+        filas: [{ nombre: "", texto: "x² + 1", desde: "0", hasta: "2", color: COLORES[0] }],
+        extremo: "der", notas: true, barrow: false, numerar: true, titulos: false, tamTexto: "M", fuente: "normal",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false, gradoRs: "todas", cantidad: 1,
+      },
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado", "gradoRs", "cantidad"],
+      aleatorio: aleatorioRs,
+      opcionesPractica: [["gradoRs", "Función", [["todas", "Todas", "Mezcladas, según la dificultad"], ["lineal", "Lineal", "Con Σ i"], ["cuad", "Cuadrática", "Con Σ i²"], ["cub", "Cúbica", "Con Σ i³"]]],
+        ["cantidad", "Cantidad", [1, 2, 4, 6].map(function (n) { return [n, String(n), "Cuántas integrales tiene el ejercicio"]; })]],
+      agregarFila: "+ Integral",
+      placeholder: "Ej: x²  ·  3x − 2  ·  x² − 4x + 1  ·  x³ + 2",
+      extrasFila: ["desde", "hasta"].map(function (c) {
+        return { clave: c, etiqueta: c === "desde" ? "Desde" : "Hasta", placeholder: c === "desde" ? "Ej: 0, −1" : "Ej: 2, 3/2",
+          titulo: "Límite " + (c === "desde" ? "inferior" : "superior") + " de la integral: un entero o una fracción",
+          errores: function (f) {
+            if (!String(f[c] || "").trim()) return ["Escribí un número"];
+            var R = leerIntegralNt({ texto: "x", desde: f[c], hasta: f[c] });
+            return R.error ? [R.error] : [];
+          } };
+      }),
+      simbolos: [["x²", "x²", "x al cuadrado (también x^2)"], ["x³", "x³", "x al cubo (también x^3)"], ["−", " − ", "Resta"], ["·", "·", "Producto"], ["/", "/", "Fracción: x/2"]],
+      ayuda: "Cada fila es un polinomio de grado 3 o menos, con sus límites de integración. Se divide [a; b] en n partes iguales, se escribe la suma de las áreas de " +
+        "los n rectángulos, Sₙ = Σ f(xᵢ) · Δx, se resuelve con las fórmulas de Σ i, Σ i² y Σ i³ y se calcula el límite cuando n → ∞. " +
+        "«Altura» elige el extremo derecho (i de 1 a n) o el izquierdo (i de 0 a n − 1): el límite es el mismo. " +
+        "Se puede agregar la verificación con la regla de Barrow. Otras funciones van en «Cálculo de integrales paso a paso»; para ver los rectángulos, «Sumas de Riemann». " +
+        "En «Practicar» se elige el tipo de función y cuántas integrales.",
+      erroresFila: function (t, op, i) {
+        var f = Object.assign({}, op && op.filas[i] || {}, { texto: t });
+        // un límite mal escrito o vacío va en su campo
+        if ([f.desde, f.hasta].some(function (p) { return !String(p || "").trim() || leerIntegralNt({ texto: "x", desde: p, hasta: p }).error; })) { f.desde = "0"; f.hasta = "1"; }
+        var R = resolverRs(f, op || {}, TINTA);
+        return R.error ? [R.error] : [];
+      },
+      posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 200 }; },
+      generar: function (op, ox, oy, agregar) {
+        conTitulo(op.titulos && "Integral por definición", TAMANOS[op.tamTexto] || 20, FUENTES[op.fuente] || FUENTES.normal,
+          agregar, function (ag) { generarRs(op, ox, oy, ag); });
+      },
+      opciones: function (ui) {
+        ui.arriba(function () {
+          ui.seg("Altura", "extremo", [["der", "Extremo derecho", "xᵢ = a + i · Δx, con i de 1 a n"], ["izq", "Extremo izquierdo", "xᵢ = a + i · Δx, con i de 0 a n − 1"]]);
+          ui.chk("Escribir qué se hace en cada paso", "notas");
+          ui.chk("Verificar con la regla de Barrow", "barrow");
+        });
+        ui.chk("Numerar las integrales (a), b), c)...)", "numerar");
+        ui.seg("Texto", "tamTexto", Object.keys(TAMANOS).map(function (k) { return [k, k]; }));
+        ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
+        ui.chk("Título («Integral por definición»)", "titulos");
+      },
+    },
+
     riemann: {
       titulo: "Sumas de Riemann",
       dibujo: "gráfico", femenino: false,
@@ -63460,6 +63784,17 @@
     ].map(function (q) {
       return ej(q[0], q[1], { filas: filasEj(q[2].map(function (t, i) { return { nombre: "fg"[i], texto: t }; })), a: q[3] || "", b: q[4] || "", xMin: "", xMax: "", yMin: "", yMax: "" });
     }),
+    integralDef: [
+      ej("Recta", "2x + 1 desde 0 hasta 3: con Σ i", { filas: filasEj([{ texto: "2x + 1", desde: "0", hasta: "3" }]) }),
+      ej("Parábola", "x² desde 0 hasta 2: con Σ i²", { filas: filasEj([{ texto: "x²", desde: "0", hasta: "2" }]) }),
+      ej("Cuadrática completa", "x² − 2x + 3 desde 1 hasta 3: con el cuadrado de un binomio", { filas: filasEj([{ texto: "x² − 2x + 3", desde: "1", hasta: "3" }]) }),
+      ej("Desde un número negativo", "4 − x² desde −2 hasta 2", { filas: filasEj([{ texto: "4 − x²", desde: "−2", hasta: "2" }]) }),
+      ej("Cúbica", "x³ desde 0 hasta 1: con Σ i³", { filas: filasEj([{ texto: "x³", desde: "0", hasta: "1" }]) }),
+      ej("Cúbica con a ≠ 0", "x³ − x desde 1 hasta 2: con el cubo de un binomio", { filas: filasEj([{ texto: "x³ − x", desde: "1", hasta: "2" }]) }),
+      ej("Con extremos izquierdos", "x² desde 0 hasta 2, con i de 0 a n − 1", { filas: filasEj([{ texto: "x²", desde: "0", hasta: "2" }]), extremo: "izq" }),
+      ej("Integral negativa", "x − 3 desde 0 hasta 2: el área está debajo del eje x", { filas: filasEj([{ texto: "x − 3", desde: "0", hasta: "2" }]) }),
+      ej("Con verificación", "3x² + 2x desde 0 hasta 1, y la regla de Barrow", { filas: filasEj([{ texto: "3x² + 2x", desde: "0", hasta: "1" }]), barrow: true }),
+    ],
     riemann: [
       ej("Parábola", "x² en [0; 2] con extremos derechos: ∫ = 8/3",
         { filas: filasEj([{ nombre: "f", texto: "x²" }]), a: "0", b: "2", n: 4, metodo: "der", xMin: "", xMax: "", yMin: "", yMax: "" }),
@@ -64500,7 +64835,7 @@
   Object.keys(EJEMPLOS).forEach(function (k) { GEN[k].ejemplos = EJEMPLOS[k]; });
 
   // orden de las pestanas del panel (la primera es la que se abre por defecto)
-  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "demoCuant", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "rectaH", "operaciones", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "explorar", "inecGeneral", "inecuaciones2", "racionales", "exponenciales", "sucesiones", "induccion", "complejos", "raicesC", "euclideo", "conicas", "cuadricas", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "filasPaso", "sistemas", "filasSistema", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "baseDim", "espVectorial", "propEspacios", "subEspacios", "apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias", "calcLimite", "limite", "derivadaDef", "reglasDer", "lhopital", "derivada", "valorMedio", "integrales", "areaCurvas", "riemann", "taylor", "ecDif", "ecDif2", "errores", "raices", "interpolacion", "splines", "derivNum", "integNum", "edoNum", "estabEdo", "sistIter", "sistDirectos", "minCuad", "aproxFun", "autovalores", "sistNoLin", "contorno", "edp", "optUna", "optVarias", "lagrange", "numUna", "numVarias", "kkt", "penaliza", "convexos", "plGrafico", "basicas", "simplex", "simplexDual", "dualPL", "transporte", "asignacion", "sensibPL", "karmarkar", "cuadratica", "geometrica", "dinamica", "dinContinua", "entera", "viajero", "redes", "cpm", "inventario"];
+  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "demoCuant", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "rectaH", "operaciones", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "explorar", "inecGeneral", "inecuaciones2", "racionales", "exponenciales", "sucesiones", "induccion", "complejos", "raicesC", "euclideo", "conicas", "cuadricas", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "filasPaso", "sistemas", "filasSistema", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "baseDim", "espVectorial", "propEspacios", "subEspacios", "apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias", "calcLimite", "limite", "derivadaDef", "reglasDer", "lhopital", "derivada", "valorMedio", "integrales", "areaCurvas", "integralDef", "riemann", "taylor", "ecDif", "ecDif2", "errores", "raices", "interpolacion", "splines", "derivNum", "integNum", "edoNum", "estabEdo", "sistIter", "sistDirectos", "minCuad", "aproxFun", "autovalores", "sistNoLin", "contorno", "edp", "optUna", "optVarias", "lagrange", "numUna", "numVarias", "kkt", "penaliza", "convexos", "plGrafico", "basicas", "simplex", "simplexDual", "dualPL", "transporte", "asignacion", "sensibPL", "karmarkar", "cuadratica", "geometrica", "dinamica", "dinContinua", "entera", "viajero", "redes", "cpm", "inventario"];
   // nombre e icono (un simbolo) de cada generador en el menu desplegable
   // panel: titulo del panel cuando no es el nombre del item (los items solos
   // en su seccion no repiten el nombre de la seccion)
@@ -64589,6 +64924,7 @@
     valorMedio: { nombre: "Teorema del valor medio", icono: "f′(c)" },
     integrales: { nombre: "Cálculo de integrales paso a paso", panel: "Cálculo de integrales", icono: "∫" },
     areaCurvas: { nombre: "Área entre curvas", icono: "A" },
+    integralDef: { nombre: "Integral por definición (límite de sumas de Riemann)", panel: "Integral por definición", icono: "lím Σ" },
     riemann: { nombre: "Sumas de Riemann (área bajo la curva)", panel: "Sumas de Riemann", icono: "Σ∫" },
     taylor: { nombre: "Serie de Taylor (aproximar con polinomios)", panel: "Serie de Taylor", icono: "Pₙ" },
     ecDif: { nombre: "EDO de primer orden", icono: "y′" },
@@ -64651,12 +64987,12 @@
     lineal: { nombre: "Matemática 2", temas: "Álgebra lineal", otra: "calculo" },
     calculo: { nombre: "Matemática 3", temas: "Cálculo", otra: "mate4" },
     mate4: { nombre: "Matemática 4", temas: "Cálculo numérico", otra: "mate5" },
-    mate5: { nombre: "Matemática 5", otra: "discreta" },
+    mate5: { nombre: "Matemática 5", temas: "Investigación Operativa", otra: "discreta" },
   };
   var MENU_CALCULO = [
     { grupo: "Límites", seccion: true, items: ["calcLimite", "limite"] },
     { grupo: "Derivadas", seccion: true, items: ["derivadaDef", "reglasDer", "lhopital", "derivada", "valorMedio"] },
-    { grupo: "Integrales", seccion: true, items: ["integrales", "areaCurvas", "riemann"] },
+    { grupo: "Integrales", icono: "∫", seccion: true, items: ["integralDef", "riemann", "integrales", "areaCurvas"] },
     { grupo: "Series", seccion: true, items: ["taylor"] },
     { grupo: "Ecuaciones diferenciales", seccion: true, items: ["ecDif", "ecDif2"] },
     MENU_OTROS,

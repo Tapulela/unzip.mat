@@ -1137,6 +1137,20 @@ REGLA DE L'HOPITAL
   indeterminacion (o todas) y cuantos limites. "¿Se aplica?" mezcla limites
   donde la regla no se puede usar.
 
+INTEGRAL POR DEFINICION
+- En el menu del boton, con la materia "Matematica 3", en "Integrales", elegi
+  "Integral por definicion (limite de sumas de Riemann)".
+- Cada fila es un polinomio de grado 3 o menos, con "Desde" y "Hasta"
+  (enteros o fracciones).
+- Escribe paso a paso el ancho Δx, el punto xᵢ, la altura f(xᵢ), la suma Sₙ
+  con las formulas de Σ i, Σ i² y Σ i³, y el limite cuando n → ∞.
+- Opciones: extremo derecho o izquierdo de cada subintervalo, y verificar el
+  resultado con la regla de Barrow.
+- "Practicar" inventa ejercicios de tres dificultades: se elige el tipo de
+  funcion (lineal, cuadratica, cubica o todas) y cuantas integrales.
+- Otras funciones van en "Calculo de integrales paso a paso"; para ver los
+  rectangulos, "Sumas de Riemann".
+
 CALCULO DE INTEGRALES
 - En el menu del boton, con la materia "Matematica 3", en "Integrales", elegi
   "Calculo de integrales paso a paso".

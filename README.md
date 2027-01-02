@@ -80,7 +80,7 @@ Cálculo.
 | --- | --- |
 | Límites | Cálculo paso a paso (0/0, ∞/∞, ∞ − ∞, 1^∞, límites notables, laterales, L'Hôpital), definición con ε y δ |
 | Derivadas | Derivada por definición paso a paso, en un punto o la función derivada; reglas de derivación paso a paso (tabla, producto, cociente, cadena), con práctica por regla; regla de L'Hôpital paso a paso (0/0, ∞/∞, 0 · ∞, ∞ − ∞ y exponenciales), con práctica por indeterminación; definición como límite de la secante (gráfico), teorema del valor medio |
-| Integrales | Cálculo de integrales paso a paso, Área entre curvas, Sumas de Riemann |
+| Integrales | Integral por definición paso a paso, como límite de sumas de Riemann (polinomios), con práctica por tipo de función; Sumas de Riemann (gráfico), Cálculo de integrales paso a paso, Área entre curvas |
 | Series | Serie de Taylor: el polinomio se acerca a la función al agregar términos (gráfico) |
 | Ecuaciones diferenciales | Ecuaciones de primer orden paso a paso: variables separables, lineales, homogéneas, exactas y de Bernoulli; solución general o con condición inicial, con práctica por tipo. Ecuaciones de segundo orden: homogéneas con coeficientes constantes, coeficientes indeterminados, variación de parámetros, Cauchy-Euler y reducción de orden; solución general o con condiciones, con práctica por tipo |
 
@@ -97,6 +97,8 @@ En los gráficos se pueden arrastrar los puntos y los datos, mover los deslizado
 el resultado.
 
 ### Matemática 5
+
+Investigación Operativa.
 
 | Unidad | Temas |
 | --- | --- |
