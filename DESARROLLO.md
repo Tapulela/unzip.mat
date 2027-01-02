@@ -148,10 +148,10 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   binarias, Estructuras algebraicas, Simplificación paso a paso); «Álgebra de
   Boole (Unidad 3)» (Funciones booleanas, Simplificación paso a paso); «Sistemas numéricos (Unidad 5)» (Recta real, Combinatoria, Expresiones combinatorias, MCM y
   MCD, Identidad de Bézout, Factorización de polinomios, División de polinomios, Explorar paso a paso, la sección «Inecuaciones», que se despliega ahí mismo (un objeto `{ grupo, icono, items }` entre los `items`; la arma `seccionSub`), con Inecuaciones generales, Inecuaciones de segundo grado, Inecuaciones racionales, Inecuaciones exponenciales y Expresiones con valor absoluto, y después Sucesiones aritméticas y geométricas e Inducción matemática); «Funciones (Unidad 6)» (Gráfico de funciones, Análisis de funciones, Recta horizontal (inyectividad) y Operaciones con funciones); «Números complejos
-  (Unidad 7)» (Formas y operaciones, Raíces n-ésimas) y «Geometría analítica (Unidad 8)» (Espacio euclidiano y normado, la sección «Vectores», Ecuaciones de una recta, Posición relativa de dos rectas, Ecuación del plano, Cónicas y Cuádricas; los vectores, las rectas y el plano son los mismos generadores de Álgebra lineal). Al elegir uno se abre el panel
+  (Unidad 7)» (Formas y operaciones, Raíces n-ésimas) y «Geometría analítica (Unidad 8)» (Espacio euclidiano y normado, la sección «Vectores», Ecuaciones de una recta, Posición relativa de dos rectas, Ecuación del plano, Cónicas y Cuádricas; los vectores, las rectas y el plano son los mismos generadores de Matemática 2). Al elegir uno se abre el panel
   con ese generador. Arriba del menú, un botón muestra la materia («Matemática 1», con una leyenda de sus temas: `temas` en `MATERIAS`) y
-  pasa a la siguiente («Álgebra lineal», «Cálculo», «Matemática 5» y vuelta a empezar); cada materia tiene sus secciones (en
-  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Operar filas paso a paso, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Vectores» → Operaciones con vectores, Módulo, versor y ángulos, Hallar un vector o una componente, y Puntos y vectores (gráfico); «Rectas y planos» → Ecuaciones de una recta, Posición relativa de dos rectas y Ecuación del plano; «Espacios vectoriales» → ¿Es un espacio vectorial?, Propiedades, Subespacios vectoriales, Combinación lineal, Dependencia lineal, Subespacio generado y Base y dimensión; «Aplicaciones lineales» → ¿Es una aplicación lineal?, Núcleo, imagen y clasificación, Hallar f a partir de imágenes, Matriz asociada, Transformaciones (gráfico) y Dibujar y transformar; «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud; en Cálculo, «Límites» → Cálculo de límites paso a paso y Definición de límite (ε–δ), «Derivadas» → Definición de derivada (h → 0) y Teorema del valor medio, «Integrales» → Cálculo de integrales paso a paso, Área entre curvas y Sumas de Riemann, «Series» → Serie de Taylor y «Ecuaciones diferenciales» → EDO de primer orden y EDO de segundo orden; en Matemática 5, en el orden del programa, «Introducción a la optimización» → Funciones de una variable, Funciones de varias variables y Multiplicadores de Lagrange, «Programación no lineal» → Métodos numéricos (una y varias variables), Condiciones de KKT y Métodos con restricciones, «Programación lineal» → Conjuntos convexos, Método gráfico, Soluciones básicas, Método simplex, Simplex dual y revisado, Problema dual, Problema de transporte, Problema de asignación, Análisis de sensibilidad, Método de Karmarkar y Programación cuadrática, «Geométrica, dinámica, entera» → Programación geométrica, Programación dinámica, Programación dinámica continua, Programación lineal entera y Heurísticas (problema del viajero), «Análisis de redes» → Modelos de redes y Ruta crítica (CPM y PERT), y «Teoría de inventarios» → Modelos de inventario) y «Otros» está en
+  pasa a la siguiente («Matemática 2», «Matemática 3», «Matemática 4», «Matemática 5» y vuelta a empezar); cada materia tiene sus secciones (en
+  Matemática 2, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Operar filas paso a paso, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Vectores» → Operaciones con vectores, Módulo, versor y ángulos, Hallar un vector o una componente, y Puntos y vectores (gráfico); «Rectas y planos» → Ecuaciones de una recta, Posición relativa de dos rectas y Ecuación del plano; «Espacios vectoriales» → ¿Es un espacio vectorial?, Propiedades, Subespacios vectoriales, Combinación lineal, Dependencia lineal, Subespacio generado y Base y dimensión; «Aplicaciones lineales» → ¿Es una aplicación lineal?, Núcleo, imagen y clasificación, Hallar f a partir de imágenes, Matriz asociada, Transformaciones (gráfico) y Dibujar y transformar; «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud; en Matemática 3, «Límites» → Cálculo de límites paso a paso y Definición de límite (ε–δ), «Derivadas» → Definición de derivada (h → 0) y Teorema del valor medio, «Integrales» → Cálculo de integrales paso a paso, Área entre curvas y Sumas de Riemann, «Series» → Serie de Taylor y «Ecuaciones diferenciales» → EDO de primer orden y EDO de segundo orden; en Matemática 5, en el orden del programa, «Introducción a la optimización» → Funciones de una variable, Funciones de varias variables y Multiplicadores de Lagrange, «Programación no lineal» → Métodos numéricos (una y varias variables), Condiciones de KKT y Métodos con restricciones, «Programación lineal» → Conjuntos convexos, Método gráfico, Soluciones básicas, Método simplex, Simplex dual y revisado, Problema dual, Problema de transporte, Problema de asignación, Análisis de sensibilidad, Método de Karmarkar y Programación cuadrática, «Geométrica, dinámica, entera» → Programación geométrica, Programación dinámica, Programación dinámica continua, Programación lineal entera y Heurísticas (problema del viajero), «Análisis de redes» → Modelos de redes y Ruta crítica (CPM y PERT), y «Teoría de inventarios» → Modelos de inventario) y «Otros» está en
   todas. La materia elegida se recuerda (`localStorage`, `pizarra-materia`).
   **Raíces en los datos** (todos los de álgebra lineal con números: matrices, sistemas, espacios vectoriales y
   aplicaciones lineales): √2, 2√3/3, (1 + √2)/2, √(3/2), ∛2, ∜2. No hay opción: si los datos no tienen raíces, todo
@@ -475,7 +475,7 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   los caminos entre los pares que se indiquen. Siguen la teoría de la materia: un lazo suma 1 al grado
   y las aristas paralelas son un solo 1 en la matriz de adyacencia (se cambia en las opciones), y un
   camino euleriano tiene que pasar por todos los vértices. Todos tienen «Practicar».
-  **Cálculo → Cálculo de límites paso a paso** (`calcLimite`, `generarCalcLimite`; las funciones terminan en `Lm`):
+  **Matemática 3 → Cálculo de límites paso a paso** (`calcLimite`, `generarCalcLimite`; las funciones terminan en `Lm`):
   cada fila es una función (`texto`) y a qué tiende la variable (`punto`: un número, ∞, −∞, o con + o − al final
   para un lateral); también «lím x→2 f(x)» todo junto y funciones por tramos («x + 1 si x < 1; x² si x ≥ 1»).
   `leerExprLm` arma un árbol `{ k: "n" | "c" | "x" | "+" | "*" | "/" | "^" | "r" | "f" }` con números `fr` exactos.
@@ -491,7 +491,7 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   **Control**: `controlLm` compara el resultado con valores de la función cerca del punto; si no coinciden, la fila
   da error en vez de dibujar un resultado dudoso. El «lím» con «x → a» debajo es el item `{ lim: items }` de
   `dibujarBloqueF`; para la distributiva y el factor común corta como un «=».
-  **Cálculo → Definición de límite (ε–δ)** (`limite`, `generarLimite`): una función (con la sintaxis de
+  **Matemática 3 → Definición de límite (ε–δ)** (`limite`, `generarLimite`): una función (con la sintaxis de
   `analisis.js`; lo que no lee, como `sen(x)/x`, se traduce directo a JavaScript con `jsMatematico`), el punto a,
   el límite L (vacío: se calcula con valores de x cada vez más cerca de a, `lateralL`) y si es bilateral o
   lateral. Se grafica f con las rectas x = a ± δ (azul) y y = L ± ε (rojo) y sus bandas, y el tramo de la curva con
@@ -510,7 +510,7 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   cualquiera, el que llena la ventana. El deslizador de δ queda desactivado mostrando el calculado (`ui.parametro`
   con `auto`, que se vuelve a leer cuando cambia ε: `panel.refrescarAutomaticos`) y las manijas de δ no están; al
   desactivarlo, δ se queda con el último automático.
-  **Cálculo → Derivada por definición** (`derivadaDef`, `generarDerivadaDef`; las funciones terminan en
+  **Matemática 3 → Derivada por definición** (`derivadaDef`, `generarDerivadaDef`; las funciones terminan en
   `Dd` y usan los árboles y renglones de los límites, `Lm`): cada fila es una función (`texto`, `nombre`) y,
   optativo, el punto (`punto`); vacío, se calcula f′(x). `desarrollarDd` escribe la definición, f(x + h), el cociente
   y su límite. La variable del límite es h; la x de f queda fija como `{ k: "c", c: "x", ref }`, con `ref.v` el valor
@@ -520,7 +520,7 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   (valor absoluto, por tramos, x → a) lo resuelve `desarrollarLm` con L'Hôpital en «nunca», porque usaría la
   derivada que se busca; si los lados difieren, `lateralesLm`. El resultado se compara con la derivada numérica
   (`derNumDd`, en varios valores de x si es f′(x)) y, si no coincide, la fila da error.
-  **Cálculo → Reglas de derivación paso a paso** (`reglasDer`, `generarReglasDr`; las funciones terminan en
+  **Matemática 3 → Reglas de derivación paso a paso** (`reglasDer`, `generarReglasDr`; las funciones terminan en
   `Dr` y usan los árboles y renglones de los límites, `Lm`, con `W.sinLim` para que no escriban «lím»): el nodo
   `{ k: "d", a: u }` es (u)′, una derivada pendiente. `expandirDr` hace un paso: `reglaDr` aplica una sola regla a cada
   derivada pendiente y cada regla lleva su nota y su color. Un polinomio de adentro (el argumento de una cadena, un
@@ -529,7 +529,7 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   racionales (`facDr`, `armarDr`), saca factor común (`comunDr`), distribuye (`distDr`) y usa sen² + cos² = 1
   (`pitagorasDr`). El resultado se compara con la derivada numérica y, si no coincide, la fila da error. Valor absoluto
   y funciones por tramos no: van por la definición. `aleatorioReglas` arma la práctica según `reglaPractica` y `cantidad`.
-  **Cálculo → Regla de L'Hôpital paso a paso** (`lhopital`, `generarLh`; las funciones terminan en `Lh`): cada fila es un
+  **Matemática 3 → Regla de L'Hôpital paso a paso** (`lhopital`, `generarLh`; las funciones terminan en `Lh`): cada fila es un
   límite (`texto`, `punto`) y lo resuelve `resolverLimiteLm`, el de los límites, con `op.lh`: en cada indeterminación
   `reglaLm` llama primero a `reglaLh`. 0/0 e ∞/∞ van a `hopitalLh`, que deriva el numerador y el denominador con
   `derivarLh` (las reglas de derivación, `expandirDr` y `terminarDr`); `op.derivadas` dice si van en el renglón del límite
@@ -540,7 +540,7 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   (`C.vistosLh`), `sinReglaLh` lo dice y sigue con las otras técnicas; `partidoLh` divide cada término por el mayor del
   denominador. Si no hay indeterminación, `avisoLh` lo escribe. Por tramos no: va en «Cálculo de límites». `aleatorioLh` arma
   la práctica según `formaPractica` («decidir» mezcla límites donde la regla no se puede aplicar) y `cantidad`.
-  **Cálculo → Definición de derivada (h → 0)** (`derivada`, `generarDerivada`): una función (como en el límite:
+  **Matemática 3 → Definición de derivada (h → 0)** (`derivada`, `generarDerivada`): una función (como en el límite:
   `funcionLimite`) y el punto x₀. Se grafican f, la secante por P = (x₀; f(x₀)) y Q = (x₀ + h; f(x₀ + h)) (violeta),
   la tangente en P (verde, de trazos, encima de la secante para que se vea cómo se juntan) y los incrementos h y
   f(x₀ + h) − f(x₀); debajo, f′(x₀) = lím (f(x₀ + h) − f(x₀))/h, la pendiente de la secante con los valores, la de la
@@ -552,7 +552,7 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   sobre la curva (`manijas`, marco con `customData.pizarra.manija.derivada`), o con **«▶ Hacer tender h a 0»**
   (`ui.animar`): h baja de forma geométrica hasta casi 0 en unos 4,5 s, redibujando en vivo como un arrastre
   (`panel.parametroCambio`), y toda la animación es un solo Ctrl+Z; otro clic la detiene donde esté.
-  **Cálculo → Teorema del valor medio** (`valorMedio`, `generarValorMedio`): una función (`funcionLimite`) y dos
+  **Matemática 3 → Teorema del valor medio** (`valorMedio`, `generarValorMedio`): una función (`funcionLimite`) y dos
   puntos a < b. Se grafican f, la secante por A = (a; f(a)) y B = (b; f(b)) (violeta), las tangentes paralelas a ella
   (verdes) en cada c ∈ (a; b) con f′(c) = (f(b) − f(a))/(b − a), y una tangente móvil (naranja; verde cuando queda
   paralela: a menos del 0,6 % de un c se pone en c). Debajo: el teorema, la pendiente de la secante (si f(a) = f(b), dice
@@ -566,7 +566,7 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   «Mostrar cada c recién cuando la tangente lo encuentra» (`op.descubrir`) solo se ven los c que ya pasó. A y B también
   se arrastran sobre la curva (marco con `customData.pizarra.manija.valorMedio`), sin cruzarse ni salir de la ventana;
   si el eje x era automático, al arrastrarlos queda fijo. Los campos del panel con `arrastra` se actualizan con la manija.
-  **Cálculo → Cálculo de integrales paso a paso** (`integrales`; las funciones terminan en `Nt` y usan los árboles y
+  **Matemática 3 → Cálculo de integrales paso a paso** (`integrales`; las funciones terminan en `Nt` y usan los árboles y
   renglones de los límites, `Lm`): el nodo `{ k: "I", a, v, plan }` es una integral pendiente y `{ k: "U", … }`, algo
   escrito en la variable nueva de una sustitución. Primero `planNt` busca el camino completo más corto (con memoria y
   hasta `PASOS_NT` pasos) entre `tablaNt`, `potenciaNt`, `repartirNt` (suma y constante), `trigoNt` (identidades),
@@ -588,7 +588,7 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   atraviese la ∫, los exponentes y las fracciones. En los enunciados, un párrafo con `its` se dibuja con esos ítems en
   lugar de su `texto`. `aleatorioIntegrales` arma la práctica según `tecnica`, `tipoIntegral` y `cantidad`
   («Todas» no incluye la sustitución trigonométrica ni el valor absoluto, para no cambiar los ejercicios de cada semilla).
-  **Cálculo → Área entre curvas** (`areaCurvas`, `generarAc`; las funciones terminan en `Ac`): una función y el eje x, o
+  **Matemática 3 → Área entre curvas** (`areaCurvas`, `generarAc`; las funciones terminan en `Ac`): una función y el eje x, o
   dos. `datosAc` busca las intersecciones con `cerosNt` y las despeja con `ecIg` (el de las inecuaciones): valen los
   nodos exactos del despeje que coinciden con la búsqueda numérica, y los que no verifican la ecuación se descartan por
   escrito. Sin `op.a` y `op.b`, el intervalo va de la primera a la última. Después lo parte donde cambia la que está
@@ -598,7 +598,7 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   opuesta de otra parte; si hay un extremo impropio o no hay primitiva, `definidaNt`. Cada valor se compara con Simpson.
   Si algún punto no tiene forma exacta, todo va aproximado. `dibujarAc` pinta las regiones (polígonos debajo de los ejes
   y las curvas) y ubica los nombres donde no se pisan. En la práctica, `aleatorioAc` fija también `a` y `b`.
-  **Cálculo → Sumas de Riemann** (`riemann`, `generarRiemann`): una función y el intervalo [a; b] (con π, se escribe
+  **Matemática 3 → Sumas de Riemann** (`riemann`, `generarRiemann`): una función y el intervalo [a; b] (con π, se escribe
   π: `textoPiR`). [a; b] se divide en n subintervalos de ancho Δx = (b − a)/n (escrito como fracción si no es un
   decimal corto) y sobre cada uno va un rectángulo de altura f(cᵢ), con cᵢ en el extremo izquierdo, el punto medio o
   el derecho, o el mínimo o el máximo de f en el subintervalo (sumas inferior y superior, muestreando: `sumaRiemannR`).
@@ -609,7 +609,7 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   con n = 1, 2, 5, … 1000. f tiene que estar definida en todo [a; b]. n (1 a 200) se cambia con el deslizador o con
   **«▶ Aumentar n»** (`ui.animar` con `entero`, que ahora también sube): n crece de forma geométrica hasta 200 en
   unos 6 s y toda la animación es un solo Ctrl+Z.
-  **Cálculo → EDO de primer orden** (`ecDif`, `generarEd`; las funciones terminan en `Ed`): cada fila es y′ = f(x; y) o
+  **Matemática 3 → EDO de primer orden** (`ecDif`, `generarEd`; las funciones terminan en `Ed`): cada fila es y′ = f(x; y) o
   M dx + N dy = 0, con una condición inicial optativa (`cond`, «y(0) = 2»). `leerEd` la lee; `resolverEd` prueba los
   métodos de `METODOS_ED` (`sep`, `lin`, `hom`, `ber`, `exa`; el orden es ese, y en M dx + N dy = 0, si ya es exacta, va
   justo después de separables) y devuelve el desarrollo del primero que llega, o solo el pedido en `op.metodo`. Homogénea y Bernoulli
@@ -621,7 +621,7 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   (con condición inicial, también y(x₀) = y₀): si no coincide, no se dibuja y la fila lo avisa. En las implícitas, el
   recuadro encierra toda la igualdad. `aleatorioEd` arma las ecuaciones de la práctica desde su solución o su tipo, y
   solo da las que `resolverEd` resuelve.
-  **Cálculo → EDO de segundo orden** (`ecDif2`, `generarE2`; las funciones terminan en `E2` y usan las `…Ed`): cada fila es
+  **Matemática 3 → EDO de segundo orden** (`ecDif2`, `generarE2`; las funciones terminan en `E2` y usan las `…Ed`): cada fila es
   una ecuación con y″ y, optativas, dos condiciones (`cond`, «y(0) = 1, y′(0) = 2» o en dos puntos). `leerE2` la lee y,
   si es lineal, separa a(x), b(x), c(x) y g(x); `claseE2` dice si es de coeficientes constantes o de Cauchy-Euler
   (también si está multiplicada por algo). `homogeneaE2` propone e^(rx) o x^r, resuelve la característica
@@ -693,7 +693,7 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   Fulkerson. `inventarioIo` lee los datos como «D = 100; K = 100» (`MET_INV_IO`).
   En los paneles donde los datos dependen del método, `porMetodoIo` guarda los de cada uno en `op.otras`. Los ejercicios al
   azar pasan por `azarIo`, que repite hasta que el problema se pueda leer y el resultado sea razonable.
-  **Cálculo → Serie de Taylor** (`taylor`, `generarTaylor`; las funciones terminan en `Ty`): f y, en naranja, su
+  **Matemática 3 → Serie de Taylor** (`taylor`, `generarTaylor`; las funciones terminan en `Ty`): f y, en naranja, su
   polinomio de Taylor en x₀. `op.n` (1 a `N_MAX_TY` = 15) cuenta los términos distintos de cero, no el grado, para que
   cada paso del deslizador agregue algo; si f es un polinomio y no quedan más, se dice que Pₙ = f. Los coeficientes no
   se calculan derivando: `serieTy` evalúa el árbol de f (`Lm`) con series truncadas (recurrencias para el cociente, la
@@ -1144,7 +1144,7 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   polinomio P(x) = 6x² − 7x − 3: a) con la fórmula cuadrática; b) completando
   el cuadrado…» o «Dado el razonamiento p → q, ¬q ∴ ¬p, determinar si es
   válido…». Cada redacción está en `ENUNCIADOS` (Sucesiones usa la suya, por fila).
-  Los de Álgebra lineal la dibujan ellos (`enunciadoDibujado`), con las matrices y los
+  Los de Matemática 2 la dibujan ellos (`enunciadoDibujado`), con las matrices y los
   sistemas: «Dadas las matrices: … Calcular: a) …», «Resolver el siguiente sistema…»; en ellos viene
   activada (en una solución importada, no).
   Los exponentes compuestos (`5^(n-1)`, `x^-1`) se dibujan como un texto aparte, más
@@ -1162,7 +1162,7 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   filas del ejemplo anterior), se mantiene el aspecto elegido y se inserta como
   dibujo nuevo. Se maneja también con el teclado (flechas, Enter, Escape). Los
   conjuntos están en `EJEMPLOS` (`{ nombre, descripcion, op }` por generador).
-  En Álgebra lineal (salvo los grafos) cada ejemplo dice además en qué dimensión
+  En Matemática 2 (salvo los grafos) cada ejemplo dice además en qué dimensión
   es: ℝ², ℝ³ o ℝⁿ en los vectores, rectas, planos y sistemas (según sus
   incógnitas), el orden de las matrices dadas (2×3) o Pₙ en los polinomios. No se escribe a mano: sale
   de leer las filas del ejemplo (`DIMENSION_EJ`, `dimensionEj`).

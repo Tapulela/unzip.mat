@@ -58,7 +58,9 @@ Matemática discreta, álgebra y geometría analítica.
 | Números complejos | Formas y operaciones, raíces n-ésimas |
 | Geometría analítica | Espacio euclidiano y normado (producto escalar, normas, distancia, ángulo, desigualdades, axiomas), vectores, ecuaciones de la recta, paralelismo e intersección de rectas, ecuación del plano, cónicas, cuádricas |
 
-### Álgebra lineal
+### Matemática 2
+
+Álgebra lineal.
 
 | Unidad | Temas |
 | --- | --- |
@@ -70,7 +72,9 @@ Matemática discreta, álgebra y geometría analítica.
 | Aplicaciones lineales | Verificación, núcleo e imagen, matriz asociada, transformaciones en un gráfico |
 | Teoría de grafos | Representación y grados, matrices de un grafo, complemento, caminos y ciclos, caminos eulerianos |
 
-### Cálculo
+### Matemática 3
+
+Cálculo.
 
 | Unidad | Temas |
 | --- | --- |

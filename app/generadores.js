@@ -31767,7 +31767,7 @@
   }
 
   // ============================================ OPERACIONES CON MATRICES
-  // (Álgebra lineal) Cada fila es una matriz con su nombre o una operación con
+  // (Matemática 2) Cada fila es una matriz con su nombre o una operación con
   // las matrices de arriba:
   //   A = 1 0; 2 −1        (las filas se separan con «;» y los elementos con
   //   B = (3 4; −1 2)       espacios o «, »; enteros, fracciones 1/2 o decimales)
@@ -32938,7 +32938,7 @@
   }
 
   // ============================================ OPERACIONES CON VECTORES
-  // (Álgebra lineal) Cada fila es un dato o una operación con los de arriba:
+  // (Matemática 2) Cada fila es un dato o una operación con los de arriba:
   //   u = (−1; 0; 3)   u = −2i + 9j   P(2; 1; 4)   k = −3      (datos)
   //   u + v   −4v + w − 1/2u   k·u   u · v   u × v   PQ   −(w + u)   (operaciones)
   //   (5 − 1/3)u = 5u − 1/3u                                   (igualdad a verificar)
@@ -33818,7 +33818,7 @@
   }
 
   // ============================================ MÓDULO, VERSOR Y ÁNGULOS
-  // (Álgebra lineal) Los datos se escriben como en «Operaciones con vectores»
+  // (Matemática 2) Los datos se escriben como en «Operaciones con vectores»
   // (también w = u + v) y cada pedido en su fila:
   //   |v|   versor de v   ¿v es unitario?   cosenos de v   ángulo u, v   posición u, v
   // El argumento puede ser una expresión (|u + v|, ángulo PQ, PR): primero se calcula.
@@ -34296,7 +34296,7 @@
   }
 
   // ============================================ PUNTOS Y VECTORES (GRÁFICO)
-  // (Álgebra lineal) Los datos se escriben como en «Operaciones con vectores» y se
+  // (Matemática 2) Los datos se escriben como en «Operaciones con vectores» y se
   // dibujan: un punto con sus guías punteadas, un vector desde el origen. Una fila
   // sin nombre dibuja una operación (u + v, 2u, PQ, que va de P a Q) o un vector
   // con otro origen o extremo (u desde P, u hasta B). Si alguno tiene tres
@@ -34891,7 +34891,7 @@
   }
 
   // ============================================ HALLAR UN VECTOR O UNA COMPONENTE
-  // (Álgebra lineal) Los datos se escriben como en «Operaciones con vectores», pero
+  // (Matemática 2) Los datos se escriben como en «Operaciones con vectores», pero
   // una componente puede tener una incógnita: v = (4; r), P(x + 1; 2). Cada fila sin
   // nombre es una condición, y se resuelve por separado:
   //   u ⊥ v   u · v = 5   u ∥ v   ángulo u, v = π/4   |v| = 3   unitario v
@@ -35568,7 +35568,7 @@
   }
 
   // ======================================================= ecuaciones de una recta
-  // (Álgebra lineal) Cada fila es una recta del plano o del espacio, dada por:
+  // (Matemática 2) Cada fila es una recta del plano o del espacio, dada por:
   //   M(−2; 3), v = (−1; 5)      Q(−1; 4), R(3; 1)      O, 60°      A(1; 5), pendiente 3
   //   A(1; 5) ∥ 2x + y + 2 = 0   (o ⊥, en el plano)
   //   una ecuación: (x; y) = (1; 2) + t(3; 1),  x = 2 − 3t; y = 2t,
@@ -36406,7 +36406,7 @@
   }
 
   // ======================================================= ecuación del plano
-  // (Álgebra lineal) Cada fila es un plano del espacio, dado por:
+  // (Matemática 2) Cada fila es un plano del espacio, dado por:
   //   A(2; 0; 0), B(0; −1; 0), C(0; 0; 7)      P(3; −4; 2), n = (1; 1; 1)
   //   P(1; 0; 2), u = (1; 2; 0), v = (0; 1; 3)
   //   P(1; 2; 3) ∥ 2x + y − z = 4              P(1; 2; 3) ⊥ x = 1 + t; y = 2t; z = 3
@@ -37007,7 +37007,7 @@
   }
 
   // ======================================================= posición relativa de dos rectas
-  // (Álgebra lineal) Cada fila tiene dos rectas del plano o del espacio, separadas con |:
+  // (Matemática 2) Cada fila tiene dos rectas del plano o del espacio, separadas con |:
   //   P₁(1; 2; 3), v = (2; −1; 4) | P₂(3; 0; 11), w = (4; −2; 8)
   //   (x − 1)/1 = (y + 3)/2 = (z + 3)/3 | (x − 3)/3 = (y − 1)/6 = (z − 8)/9
   // y, si se quiere, lo que se pide: → paralelas, ortogonales, intersección o posición (todo).
@@ -38789,7 +38789,7 @@
   }
 
   // ============================================ ECUACIONES MATRICIALES
-  // (Álgebra lineal) Las matrices van en sus filas (A = 3 2; 2 −1) y la ecuación
+  // (Matemática 2) Las matrices van en sus filas (A = 3 2; 2 −1) y la ecuación
   // en otra: A · X = B o X · A = B. La incógnita es la letra sin matriz.
   // Con la inversa: se multiplican ambos miembros por A⁻¹ (del lado de A), se
   // calcula A⁻¹ y después el producto. Con Gauss-Jordan: (A | B) ~ … ~ (I | X);
@@ -39105,7 +39105,7 @@
   }
 
   // ============================================ IGUALDAD DE MATRICES
-  // (Álgebra lineal) Matrices con incógnitas en los elementos: «Calcular los
+  // (Matemática 2) Matrices con incógnitas en los elementos: «Calcular los
   // valores de x, y, z en la siguiente suma». Las matrices van en sus filas
   // (A = x−y −1 2; 1 y −x; 0 z 2) y la ecuación en otra (A + B = C), o todo
   // junto en la ecuación: (x 1; 0 y) + (2 3; 1 1) = (4 4; 1 5).
@@ -39796,7 +39796,7 @@
   }
 
   // ============================================ MENOR COMPLEMENTARIO Y COFACTOR
-  // (Álgebra lineal) Cada fila es una matriz (A = 1 2 3; 4 5 6; 7 8 9) o un
+  // (Matemática 2) Cada fila es una matriz (A = 1 2 3; 4 5 6; 7 8 9) o un
   // pedido: M31 (la matriz menor complementaria de a₃₁) o C13 (el cofactor de
   // a₁₃); también «menor a31», «cofactor b13» (la letra dice de qué matriz) y
   // «M31 de B». Se tachan la fila i y la columna j, lo que queda es Mᵢⱼ, y el
@@ -40000,7 +40000,7 @@
   }
 
   // ============================================ DETERMINANTES
-  // (Álgebra lineal) Cada fila es una matriz o por dónde se desarrolla su
+  // (Matemática 2) Cada fila es una matriz o por dónde se desarrolla su
   // determinante: «fila 2», «columna 3» (también F2, C3, «tercera columna» y
   // «fila 2 de B»). Se escribe la suma de cada elemento de la línea por su
   // cofactor, se calculan los cofactores (menos los de los elementos nulos, que
@@ -40106,7 +40106,7 @@
   }
 
   // ============================================ PROPIEDADES DE LOS DETERMINANTES
-  // (Álgebra lineal) «Sabiendo que |a b c; d e f; g h i| = 5, calcular...»: una
+  // (Matemática 2) «Sabiendo que |a b c; d e f; g h i| = 5, calcular...»: una
   // fila con la matriz dada y su determinante (a b c; d e f; g h i = 5) y otras
   // con las matrices a calcular (d e f; g h i; a b c). Se buscan las operaciones
   // que llevan a la matriz dada: T = P · B (de filas), T = B · Q (de columnas) o
@@ -40493,7 +40493,7 @@
   }
 
   // ============================================ MATRICES INVERTIBLES CON PARÁMETRO
-  // (Álgebra lineal) «Encontrar los valores de λ para los cuales la matriz es
+  // (Matemática 2) «Encontrar los valores de λ para los cuales la matriz es
   // invertible»: cada fila es una matriz con un parámetro (λ−1 −4; −2 λ+1). Se
   // calcula el determinante como polinomio, se resuelve |A| = 0 y esos valores se
   // descartan. Los elementos son POLI: coeficientes { n, d } por grado ([−1, 1] es
@@ -41055,7 +41055,7 @@
   }
 
   // ============================================ RANGO DE UNA MATRIZ
-  // (Álgebra lineal) Cada fila es una matriz de cualquier orden y se calcula su
+  // (Matemática 2) Cada fila es una matriz de cualquier orden y se calcula su
   // rango con el método elegido (op.metodoRango): «gauss» (se escalona y se
   // cuentan las filas no nulas), «reducida» (lo mismo hasta la escalonada
   // reducida) o «menores» (el orden del mayor menor distinto de 0, empezando por
@@ -41477,7 +41477,7 @@
   }
 
   // ============================================ SISTEMAS DE ECUACIONES LINEALES
-  // (Álgebra lineal) Cada fila es un sistema, con las ecuaciones separadas con
+  // (Matemática 2) Cada fila es un sistema, con las ecuaciones separadas con
   // «;»: x + y − z = 7; 4x − y + 5z = 4. Se escribe la matriz ampliada, se la
   // lleva a la forma reducida por Gauss-Jordan y se vuelve al sistema. Si sobran
   // incógnitas, las de las columnas sin pivote son libres; si queda 0 = k, no
@@ -42239,7 +42239,7 @@
   }
 
   // ============================================ ESPACIOS VECTORIALES
-  // (Álgebra lineal) Cinco generadores con la misma lectura y los mismos renglones (los otros
+  // (Matemática 2) Cinco generadores con la misma lectura y los mismos renglones (los otros
   // dos, espVectorial y propEspacios, van aparte: ver leerEspacioAX y PROPS_EV):
   //   combLineal:  u = (4; 2), v = (−3; 1) → w = (3; 9), (11; 3)     ¿w es C.L. de u y v?
   //   depLineal:   (3; 1), (6; 5)                                    ¿L.I. o L.D.?
@@ -43699,7 +43699,7 @@
   }
 
   // ============================================ APLICACIONES LINEALES
-  // (Álgebra lineal) Cinco generadores con la misma lectura y los mismos gráficos:
+  // (Matemática 2) Cinco generadores con la misma lectura y los mismos gráficos:
   //   apLineal:     f(x₁; x₂) = (x₁ + 2x₂; −x₂; x₁ − x₂)              ¿es una aplicación lineal?
   //   nucleoImagen: f(x₁; x₂; x₃) = (2x₁; x₂ + x₃) → N: (0; −1; 1)     N(f), I(f), bases y clases
   //   teoremaAL:    f(1; 2) = 3, f(2; 2) = −1 → (3; 3)                la regla, a partir de imágenes
@@ -52789,7 +52789,7 @@
   }
 
   // ============================ OPERACIONES DE FILAS, PASO A PASO
-  // (Álgebra lineal; las funciones terminan en EM) Se parte de una matriz, una ampliada
+  // (Matemática 2; las funciones terminan en EM) Se parte de una matriz, una ampliada
   // (1 2 | 3; 4 5 | 6) o un sistema (x + y = 3; ...) y quien lo usa elige cada operación.
   // op.acciones: [{ a: "filas", d: "F2 → F2 − 2F1" }, { a: "sistema" }, { a: "solucion", d: "x = 1, y = 2" }];
   // el desarrollo se rehace siempre desde la primera fila.
@@ -64643,13 +64643,13 @@
   // como se ordenan en el menu: los sueltos arriba (si hay) y despues las secciones,
   // con la unidad del programa de la materia a la que pertenecen
   // Hay un menú por materia: el botón de arriba del menú pasa a la siguiente
-  // (Matemática 1 → Álgebra lineal → Cálculo → Matemática 4 → Matemática 5 → ...; se recuerda en
+  // (Matemática 1 → Matemática 2 → Matemática 3 → Matemática 4 → Matemática 5 → ...; se recuerda en
   // localStorage). «Otros» va en todas. `temas` (opcional) es la leyenda debajo del nombre.
   var MENU_OTROS = { grupo: "Otros", icono: "⋯", items: ["plantillas", "hojas", "solucion"] };
   var MATERIAS = {
     discreta: { nombre: "Matemática 1", temas: "Matemática discreta, álgebra y geometría analítica", otra: "lineal" },
-    lineal: { nombre: "Álgebra lineal", otra: "calculo" },
-    calculo: { nombre: "Cálculo", otra: "mate4" },
+    lineal: { nombre: "Matemática 2", temas: "Álgebra lineal", otra: "calculo" },
+    calculo: { nombre: "Matemática 3", temas: "Cálculo", otra: "mate4" },
     mate4: { nombre: "Matemática 4", temas: "Cálculo numérico", otra: "mate5" },
     mate5: { nombre: "Matemática 5", otra: "discreta" },
   };
@@ -64661,7 +64661,7 @@
     { grupo: "Ecuaciones diferenciales", seccion: true, items: ["ecDif", "ecDif2"] },
     MENU_OTROS,
   ];
-  // (cálculo numérico; Taylor, las integrales y las EDO exactas son los mismos de Cálculo)
+  // (cálculo numérico; Taylor, las integrales y las EDO exactas son los mismos de Matemática 3)
   var MENU_MATE4 = [
     { grupo: "Errores, raíces e interpolación", icono: "ε", unidad: 1, items: ["errores", "raices", "interpolacion", "splines", "derivNum", "integNum", "taylor", "integrales"] },
     { grupo: "Valor inicial y sistemas lineales", icono: "y′", unidad: 2, items: ["edoNum", "estabEdo", "sistIter", "sistDirectos", "ecDif", "ecDif2"] },
@@ -64709,7 +64709,7 @@
       "sucesiones", "induccion"] },
     { grupo: "Funciones", unidad: 6, items: ["funcion", "analisis", "rectaH", "operaciones"] },
     { grupo: "Números complejos", unidad: 7, items: ["complejos", "raicesC"] },
-    // (los de vectores, rectas y planos son los mismos de Álgebra lineal)
+    // (los de vectores, rectas y planos son los mismos de Matemática 2)
     { grupo: "Geometría analítica", icono: "⬭", unidad: 8, items: ["euclideo",
       { grupo: "Vectores", icono: "u+v", items: ["vectores", "moduloVectores", "hallarVectores", "graficoVectores"] },
       "ecRectas", "posRectas", "ecPlano", "conicas", "cuadricas"] },
@@ -68406,7 +68406,7 @@
       b.type = "button";
       b.className = "ToolIcon ToolIcon_type_toggle ToolIcon_size_medium pz-boton-generadores";
       b.setAttribute("data-testid", "toolbar-generadores");
-      b.title = "Generadores: lógica proposicional (tablas de verdad, razonamientos deductivos, cuantificadores y sus demostraciones), álgebra de Boole, conjuntos, diagramas de Venn, relaciones, recta real, gráficos de funciones, estructuras algebraicas, combinatoria (cálculos y expresiones), MCM y MCD, identidad de Bézout, expresiones con valor absoluto, factorización de polinomios, números complejos, simplificación paso a paso, plantillas y, en Álgebra lineal, operaciones con matrices, igualdad de matrices con incógnitas, ecuaciones matriciales, vectores, espacios vectoriales y teoría de grafos y, en Cálculo, los límites paso a paso, la definición de límite con ε y δ que se arrastran y la de derivada, con la secante que tiende a la tangente cuando h → 0, y las sumas de Riemann, con rectángulos que llenan el área bajo la curva cuando n crece (el botón de arriba del menú cambia de materia); en Matemática 4, cálculo numérico: errores, raíces, interpolación, trazadores, derivadas e integrales numéricas, valor inicial, sistemas lineales y no lineales, aproximación, autovalores, problemas de contorno y derivadas parciales; en Matemática 5, investigación operativa: optimización, programación no lineal, lineal, geométrica, dinámica y entera, redes e inventarios";
+      b.title = "Generadores: lógica proposicional (tablas de verdad, razonamientos deductivos, cuantificadores y sus demostraciones), álgebra de Boole, conjuntos, diagramas de Venn, relaciones, recta real, gráficos de funciones, estructuras algebraicas, combinatoria (cálculos y expresiones), MCM y MCD, identidad de Bézout, expresiones con valor absoluto, factorización de polinomios, números complejos, simplificación paso a paso, plantillas y, en Matemática 2, operaciones con matrices, igualdad de matrices con incógnitas, ecuaciones matriciales, vectores, espacios vectoriales y teoría de grafos y, en Matemática 3, los límites paso a paso, la definición de límite con ε y δ que se arrastran y la de derivada, con la secante que tiende a la tangente cuando h → 0, y las sumas de Riemann, con rectángulos que llenan el área bajo la curva cuando n crece (el botón de arriba del menú cambia de materia); en Matemática 4, cálculo numérico: errores, raíces, interpolación, trazadores, derivadas e integrales numéricas, valor inicial, sistemas lineales y no lineales, aproximación, autovalores, problemas de contorno y derivadas parciales; en Matemática 5, investigación operativa: optimización, programación no lineal, lineal, geométrica, dinámica y entera, redes e inventarios";
       b.setAttribute("aria-label", b.title);
       b.innerHTML = '<div class="ToolIcon__icon">' + ICONO + "</div>";
       b.setAttribute("aria-haspopup", "menu");

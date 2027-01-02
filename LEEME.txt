@@ -1056,7 +1056,7 @@ NUMEROS COMPLEJOS (prototipo)
   raices de otro indice: √[3](2) o ∛2. Quedan con decimales, y con ≈, los
   angulos que no son notables (los multiplos de 15° si lo son) y lo que sale
   de ellos. En el grafico, un valor exacto muy largo va aproximado.
-  La misma opcion esta en Calculo (definicion de limite, definicion de
+  La misma opcion esta en Matematica 3 (definicion de limite, definicion de
   derivada, teorema del valor medio, sumas de Riemann) y en la prueba de la
   recta horizontal: c = 2√3/3 en vez de c ≈ 1,155.
   En matrices, sistemas, espacios vectoriales y aplicaciones lineales no hay
@@ -1076,7 +1076,7 @@ NUMEROS COMPLEJOS (prototipo)
   calculo ya insertado se edita en vivo.
 
 CALCULO DE LIMITES PASO A PASO
-- En el menu del boton, con la materia "Calculo", en "Limites", elegi
+- En el menu del boton, con la materia "Matematica 3", en "Limites", elegi
   "Calculo de limites paso a paso".
 - Cada fila es una funcion y, en "Tiende a", el numero, ∞ o −∞. Para un
   limite lateral, + o − al final: 2+ (por derecha), 2− (por izquierda).
@@ -1090,7 +1090,7 @@ CALCULO DE LIMITES PASO A PASO
 - "Practicar" inventa ejercicios de tres dificultades.
 
 DERIVADA POR DEFINICION
-- En el menu del boton, con la materia "Calculo", en "Derivadas", elegi
+- En el menu del boton, con la materia "Matematica 3", en "Derivadas", elegi
   "Derivada por definicion".
 - Cada fila es una funcion. Con "En el punto" vacio se calcula la funcion
   derivada f'(x); con un numero (2, −1/2, √2, π), la derivada en ese punto.
@@ -1106,7 +1106,7 @@ DERIVADA POR DEFINICION
 - "Practicar" inventa ejercicios de tres dificultades.
 
 REGLAS DE DERIVACION
-- En el menu del boton, con la materia "Calculo", en "Derivadas", elegi
+- En el menu del boton, con la materia "Matematica 3", en "Derivadas", elegi
   "Reglas de derivacion paso a paso".
 - Cada fila es una funcion: polinomios, cocientes, raices, exponenciales,
   logaritmos, sen, cos, tg, arctg y sus composiciones; tambien x^x.
@@ -1121,7 +1121,7 @@ REGLAS DE DERIVACION
   definicion".
 
 REGLA DE L'HOPITAL
-- En el menu del boton, con la materia "Calculo", en "Derivadas", elegi
+- En el menu del boton, con la materia "Matematica 3", en "Derivadas", elegi
   "Regla de L'Hopital paso a paso".
 - Cada fila es una funcion y, en "Tiende a", el numero, ∞ o −∞ (0+ o 0−
   para un limite lateral).
@@ -1138,7 +1138,7 @@ REGLA DE L'HOPITAL
   donde la regla no se puede usar.
 
 CALCULO DE INTEGRALES
-- En el menu del boton, con la materia "Calculo", en "Integrales", elegi
+- En el menu del boton, con la materia "Matematica 3", en "Integrales", elegi
   "Calculo de integrales paso a paso".
 - Cada fila es la funcion que se integra (el ∫ y el dx son optativos). Con
   "Desde" y "Hasta" vacios se calcula la integral indefinida; con dos
@@ -1160,7 +1160,7 @@ CALCULO DE INTEGRALES
   4, 6 u 8).
 
 AREA ENTRE CURVAS
-- En el menu del boton, con la materia "Calculo", en "Integrales", elegi
+- En el menu del boton, con la materia "Matematica 3", en "Integrales", elegi
   "Area entre curvas".
 - Se escriben dos funciones, o una sola para el area entre la curva y el
   eje x. Con el intervalo vacio se calcula la region encerrada, desde el
@@ -1177,7 +1177,7 @@ AREA ENTRE CURVAS
   dos tipos.
 
 SERIE DE TAYLOR
-- En el menu del boton, con la materia "Calculo", en "Series", elegi
+- En el menu del boton, con la materia "Matematica 3", en "Series", elegi
   "Serie de Taylor (aproximar con polinomios)".
 - Se escribe la funcion y el punto x₀. En naranja se grafica el polinomio
   de Taylor con la cantidad de terminos del deslizador "Terminos" (1 a 15).
@@ -1194,7 +1194,7 @@ SERIE DE TAYLOR
 - Si f no tiene todas sus derivadas en x₀ (|x| en 0), el panel lo avisa.
 
 ECUACIONES DIFERENCIALES DE PRIMER ORDEN
-- En el menu del boton, con la materia "Calculo", en "Ecuaciones
+- En el menu del boton, con la materia "Matematica 3", en "Ecuaciones
   diferenciales", elegi "EDO de primer orden".
 - Cada fila es una ecuacion: y' = x·y, dy/dx = x/y, x·y' + 2y = x³ o
   (2x·y + 3) dx + (x² − 1) dy = 0. La variable puede ser x o t, y la
@@ -1212,7 +1212,7 @@ ECUACIONES DIFERENCIALES DE PRIMER ORDEN
   pide la solucion general o con condicion inicial, y cuantas (1, 2, 4 o 6).
 
 ECUACIONES DIFERENCIALES DE SEGUNDO ORDEN
-- En el menu del boton, con la materia "Calculo", en "Ecuaciones
+- En el menu del boton, con la materia "Matematica 3", en "Ecuaciones
   diferenciales", elegi "EDO de segundo orden".
 - Cada fila es una ecuacion: y'' - 3y' + 2y = e^x, x²·y'' + x·y' - y = 0 o
   d²x/dt² + 4x = 0. La derivada segunda se escribe y'' (o y″).
@@ -1232,7 +1232,7 @@ ECUACIONES DIFERENCIALES DE SEGUNDO ORDEN
 
 MATEMATICA 4: CALCULO NUMERICO
 - En el menu del boton, el primer renglon cambia de materia: pasa a
-  "Matematica 4" (despues de "Calculo"). Los temas estan por unidad.
+  "Matematica 4" (despues de "Matematica 3"). Los temas estan por unidad.
 - Las funciones se escriben con x^2, raiz( ), e^( ), ln, sen, cos, tg, arctg;
   los numeros, con coma o como fraccion; los puntos, (1; 2), (2; 3).
 - Casi todos los temas tienen "Metodo" arriba: al cambiarlo se resuelve el
@@ -1260,7 +1260,7 @@ MATEMATICA 4: CALCULO NUMERICO
 
 MATEMATICA 5: INVESTIGACION OPERATIVA
 - En el menu del boton, el primer renglon cambia de materia: pasa a
-  "Matematica 5" (despues de "Calculo").
+  "Matematica 5" (despues de "Matematica 4").
   Los temas estan en el orden del programa, por unidad.
 - Como se escriben las funciones: x1^2 (o con el boton del cuadrado), 2x1x2,
   raiz( ), e^( ), ln, sen, cos. En casi todos los temas la primera fila es la
