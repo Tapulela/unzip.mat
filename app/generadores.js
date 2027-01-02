@@ -250,8 +250,11 @@
       }
       if (resto !== texto) return w + medirExacto(resto, tam, fuente);
     }
+    // (la Σ tambien se dibuja: ocupa lo que ocupa el trazo, ver expandirSigmas)
+    var sigmas = texto.indexOf("Σ") < 0 || texto.indexOf("\n") >= 0 ? 0 : texto.split("Σ").length - 1;
+    if (sigmas) texto = texto.split("Σ").join("");
     lienzo.font = tam + "px " + fuente.css + ", sans-serif";
-    return lienzo.measureText(texto).width;
+    return lienzo.measureText(texto).width + sigmas * tam * ANCHO_SIGMA;
   }
   // REGLA: un subindice que no tiene caracter Unicode (K_b, K_(1, 2)) se
   // escribe _{...} y se dibuja como los indices: mas chico y bajado.
@@ -350,7 +353,33 @@
   function expandirRaices(e) {
     var out = [];
     [].concat.apply([], expandirBarras(e).map(expandirFlechas)).forEach(function (b) {
-      expandirSoloRaices(b).forEach(function (p) { expandirIndices(p).forEach(function (q) { out.push(q); }); });
+      [].concat.apply([], expandirSoloRaices(b).map(expandirSigmas)).forEach(function (p) { expandirIndices(p).forEach(function (q) { out.push(q); }); });
+    });
+    return out;
+  }
+
+  // ---------------------------------------------------- sumatorias dibujadas
+  // REGLA GENERAL: la sumatoria nunca se escribe con el caracter Σ. En una
+  // formula es un item { sumatoria: true, desde, hasta } (ver opGrandeF), del
+  // alto de una fraccion; la que queda dentro de una frase («Σ|aₙ| converge»)
+  // se dibuja aca con el mismo trazo, un poco mas alta que las mayusculas.
+  var ANCHO_SIGMA = 0.9; // lo que ocupa en el renglon, con su aire, en tamaños de letra
+  // la Σ: barra de arriba con su remate, el pico al medio y la barra de abajo
+  function trazoSigma(x, top, w, h, color, grosor) {
+    return trazo([[x + w, top + h * 0.14], [x + w * 0.94, top], [x, top], [x + w * 0.55, top + h / 2],
+      [x, top + h], [x + w * 0.94, top + h], [x + w, top + h * 0.86]], { strokeColor: color, strokeWidth: grosor });
+  }
+  function expandirSigmas(e) {
+    if (e.type !== "text" || e.text.indexOf("Σ") < 0 || /\n/.test(e.text)) return [e];
+    var fuente = fuenteDeId(e.fontFamily), tam = e.fontSize, h = tam * 1.05, out = [], x = e.x;
+    e.text.split("Σ").forEach(function (t, k) {
+      if (k) {
+        out.push(trazoSigma(x + tam * 0.06, e.y + (tam * fuente.lh - h) / 2, tam * 0.7, h, e.strokeColor, Math.max(1, tam / 14)));
+        x += tam * ANCHO_SIGMA;
+      }
+      var lead = t.length - t.replace(/^\s+/, "").length, limpio = t.trim();
+      if (limpio) out.push(texto(x + medirExacto(t.slice(0, lead), tam, fuente), e.y, limpio, tam, fuente, e.strokeColor, "left"));
+      x += medirExacto(t, tam, fuente);
     });
     return out;
   }
@@ -7782,7 +7811,7 @@
     var hasta = it.hasta || [], desde = it.desde || [];
     var mA = medirItsF(hasta, ts, fuente), mB = medirItsF(desde, ts, fuente);
     var col = Math.max(wS, hasta.length ? mA.w : 0, desde.length ? mB.w : 0);
-    return { ts: ts, hS: hS, wS: wS, mA: mA, mB: mB, col: col, pad: tam * 0.12, w: col + tam * 0.27,
+    return { ts: ts, hS: hS, wS: wS, mA: mA, mB: mB, col: col, pad: tam * 0.12, w: col + tam * 0.36,
       ar: hS / 2 + (hasta.length ? 2 + mA.ar + mA.ab : 0), ab: hS / 2 + (desde.length ? 2 + mB.ar + mB.ab : 0) };
   }
   // una raiz escrita con «√» dentro del radicando («4² + (−4√3)²») se dibuja con
@@ -8072,9 +8101,7 @@
       } else if (opGrandeF(it)) {
         var S = medidasOpGrandeF(it, tam, fuente), xS = x + S.pad, xs = xS + (S.col - S.wS) / 2, sT = mid - S.hS / 2, sB = mid + S.hS / 2;
         if (it.sumatoria) {
-          // Σ: barra de arriba con su remate, el pico al medio y la barra de abajo
-          agregar(trazo([[xs + S.wS, sT + S.hS * 0.14], [xs + S.wS * 0.94, sT], [xs, sT], [xs + S.wS * 0.55, mid],
-            [xs, sB], [xs + S.wS * 0.94, sB], [xs + S.wS, sB - S.hS * 0.14]], { strokeColor: c, strokeWidth: 1.8 }));
+          agregar(trazoSigma(xs, sT, S.wS, S.hS, c, 2));
         } else {
           // Π: la barra de arriba, un poco más ancha que las patas, y las dos patas con su pie
           var pI = xs + S.wS * 0.2, pD = xs + S.wS * 0.8, pie = S.wS * 0.1;
@@ -30282,7 +30309,7 @@
   });
 
   // --- criterios para series. Cada uno escribe sus pasos y devuelve "conv", "div" o null (no decide)
-  function sumC3(n0, its) { return [TF("Σ", TINTA), { supsub: [[TF("∞")], [TF("n=" + n0)]], alto: 0.55 }, TF(" ")].concat(its); }
+  function sumC3(n0, its) { return [{ sumatoria: true, desde: itF("n = " + n0), hasta: itF("∞"), color: TINTA }].concat(its); }
   function facPlusC3(f) { var u = { k: "+", l: [{ k: "v", n: "n" }, { k: "n", v: fr(1) }] }, r = { ar: null, t: f.t }; r.ar = facArC3(f); return cambiaArC3(r.ar, "n", u); }
   function redArC3(ar) { try { return leerExIo(txC3(normC3(aEx(ar, 0))), 0); } catch (e) { return ar; } } // n + 1 + 1 → n + 2
   function cocFacC3(f) { // b(n+1)/b(n) de un factor, simplificado: { n: árbol, e: ±exponente } o lista
@@ -30329,7 +30356,7 @@
       var pc = T.Q ? p > 1 ? 1 + Math.round((p - 1) * 6) / 12 : 1 : p; if (T.Q && Math.abs(p - 1) < 1e-9 && T.Q < 0) { H.p("La comparación con 1/nᵖ no decide: conviene el criterio de la integral."); return null; }
       var g = pc > 0 ? unoSobreC3(nPotC3(pc)) : pc < 0 ? nPotC3(-pc) : nuArC3(1), L = T.Q ? p > 1 ? 0 : Infinity : Math.abs(T.C); H.no("Comparación en el límite: se busca una serie conocida cₙ y se calcula L = lím |aₙ|/cₙ. Si L es un número positivo, las dos se comportan igual. Si L = 0 y Σcₙ converge, Σ|aₙ| converge; si L = +∞ y Σcₙ diverge, Σ|aₙ| diverge.");
       H.p([TF("Se compara con  cₙ = ")].concat(itC3(g), [TF(T.Q ? "" : " (el cociente de las mayores potencias)")])); H.b([LnF([limNC3(), TF(" "), FrF([TF("|aₙ|")], [TF("cₙ")])], "=", [limNC3(), TF(" ")].concat(parArC3(pc > 0 ? { k: "·", l: [nPotC3(pc), b] } : { k: "/", a: b, b: g }), isFinite(L) ? igC3(L) : [TF(" = +∞")]))]);
-      H.p([TF("Σ ")].concat(itC3(g), [TF(" es una serie p con p = ")], xC3(pc), [TF(pc > 1 ? " > 1: converge." : pc === 1 ? " (armónica): diverge." : " < 1: diverge.")])); return pc > 1 ? "conv" : "div";
+      H.p([{ sumatoria: true }].concat(itC3(g), [TF(" es una serie p con p = ")], xC3(pc), [TF(pc > 1 ? " > 1: converge." : pc === 1 ? " (armónica): diverge." : " < 1: diverge.")])); return pc > 1 ? "conv" : "div";
     },
     leibniz: function (H, S, op) {
       H.no("Criterio de Leibniz: una serie alternada Σ(−1)ⁿbₙ converge si bₙ es decreciente y tiende a 0."); if (!S.alt) { H.p("La serie no es alternada: el criterio no se aplica."); return null; } H.b([LnF([TF("bₙ")], "=", itC3(S.b))]); var dec = true, d0 = S.n0; for (var n = S.n0; n < S.n0 + 300; n++) { var x = S.bn(n), y = S.bn(n + 1); if (!isFinite(x) || !isFinite(y) || !x) break; if (y > x * (1 + 1e-12)) { dec = false; d0 = n + 1; } } if (d0 < S.n0 + 50) dec = true;
@@ -52367,11 +52394,11 @@
         }
         if (p.sum) {
           // Σ con i = 1 abajo y n arriba
-          var ts = Math.round(tam * 1.6), ws = Math.max(medirL("Σ", ts, fuente), medirL(p.de, tl, fuente), medirL(p.hasta, tl, fuente)), cx = x + ws / 2;
-          agregar(texto(cx, yc - ts * fl / 2, "Σ", ts, fuente, c, "center"));
-          agregar(texto(cx, yc - ts * fl / 2 - tl * fl * 0.55, p.hasta, tl, fuente, c, "center"));
-          agregar(texto(cx, yc + ts * fl / 2 - tl * fl * 0.35, p.de, tl, fuente, c, "center"));
-          x += ws + 4;
+          var hs = tam * 1.7, wS = tam * 1.1, ws = Math.max(wS, medirL(p.de, tl, fuente), medirL(p.hasta, tl, fuente)), cx = x + ws / 2;
+          agregar(trazoSigma(cx - wS / 2, yc - hs / 2, wS, hs, c, 2));
+          agregar(texto(cx, yc - hs / 2 - 2 - tl * fl, p.hasta, tl, fuente, c, "center"));
+          agregar(texto(cx, yc + hs / 2 + 2, p.de, tl, fuente, c, "center"));
+          x += ws + tam * 0.3;
           return;
         }
         if (p.integral) {
@@ -60429,7 +60456,7 @@
       return [FrF("n² · (n" + s + "1)²", "4")];
     };
     fila0(null, suma(function (q) { return monoRs(abs(q), 0, q.j + 1).concat([TF(" · ")], pinRs(formula(q.j), q.col)); }),
-      [].concat.apply([], D.map(function (q) { var f = [TF("Σ " + pi(q) + " = ")].concat(formula(q.j)); return notaF({ its: f, t: "Σ " + pi(q) }, q.col); })));
+      [].concat.apply([], D.map(function (q) { var f = [{ sumatoria: true }, TF(pi(q) + " = ")].concat(formula(q.j)); return notaF({ its: f, t: "Σ " + pi(q) }, q.col); })));
     // cada factor de la fórmula con un n del denominador
     var tach = function (t) { return Object.assign(TF(t), { tachar: COLOR_TACHADO }); };
     fila0(null, suma(function (q) {
