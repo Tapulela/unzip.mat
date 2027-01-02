@@ -75,15 +75,19 @@ Matemática discreta, álgebra y geometría analítica.
 
 ### Matemática 3
 
-Cálculo.
+Cálculo en una y varias variables.
 
 | Unidad | Temas |
 | --- | --- |
-| Límites | Cálculo paso a paso (0/0, ∞/∞, ∞ − ∞, 1^∞, límites notables, laterales, L'Hôpital), definición con ε y δ |
-| Derivadas | Derivada por definición paso a paso, en un punto o la función derivada; reglas de derivación paso a paso (tabla, producto, cociente, cadena), con práctica por regla; regla de L'Hôpital paso a paso (0/0, ∞/∞, 0 · ∞, ∞ − ∞ y exponenciales), con práctica por indeterminación; definición como límite de la secante (gráfico), teorema del valor medio |
-| Integrales | Integral por definición paso a paso, como límite de sumas de Riemann (polinomios), con práctica por tipo de función; Sumas de Riemann (gráfico), Cálculo de integrales paso a paso, Área entre curvas |
-| Series | Serie de Taylor: el polinomio se acerca a la función al agregar términos (gráfico) |
-| Ecuaciones diferenciales | Ecuaciones de primer orden paso a paso: variables separables, lineales, homogéneas, exactas y de Bernoulli; solución general o con condición inicial, con práctica por tipo. Ecuaciones de segundo orden: homogéneas con coeficientes constantes, coeficientes indeterminados, variación de parámetros, Cauchy-Euler y reducción de orden; solución general o con condiciones, con práctica por tipo |
+| 1. Límite y continuidad | Cálculo de límites paso a paso (0/0, ∞/∞, ∞ − ∞, 1^∞, límites notables, laterales), definición con ε y δ; continuidad en un punto y tipos de discontinuidad, teoremas de Bolzano, del valor intermedio y de Weierstrass |
+| 2. Derivada y aplicaciones | Derivada por definición y como límite de la secante (gráfico), reglas de derivación, derivada implícita, de la inversa y sucesivas; recta tangente, normal y diferencial; teoremas de Rolle, Lagrange y Cauchy; regla de L'Hôpital; estudio completo de una función (con asíntotas); máximos y mínimos |
+| 3. Integrales y aplicaciones | Integral por definición, sumas de Riemann (gráfico), cálculo de integrales paso a paso, teorema fundamental del cálculo y valor medio; área entre curvas, volúmenes de revolución, longitud de arco y superficies |
+| 4. Sucesiones y series | Convergencia de sucesiones, criterios para series numéricas, series de potencias (radio e intervalo de convergencia), polinomio de Taylor con su error, serie de Taylor (gráfico) |
+| 5. Ecuaciones diferenciales | Clasificación, verificación, existencia y unicidad con el campo de direcciones; ecuaciones de primer orden (separables, lineales, homogéneas, exactas, de Bernoulli), de segundo orden y de orden superior; sistemas lineales con su plano de fases |
+| 6. Funciones vectoriales | Curvas en el plano y en el espacio (tangente, curvatura, longitud), límite y continuidad en dos variables, derivadas parciales, gradiente y derivada direccional, plano tangente, jacobiano, regla de la cadena, función implícita, divergencia y rotor; extremos libres y multiplicadores de Lagrange |
+| 7. Integrales múltiples | Integrales dobles (con cambio de orden, polares y centro de masa) y triples (cartesianas, cilíndricas y esféricas); integrales de línea, campos conservativos y teorema de Green; integrales de superficie, flujo y teorema de Stokes |
+
+Las superficies y los sólidos se pueden girar, y en muchos gráficos se arrastran los puntos para ver cómo cambia el resultado.
 
 ### Matemática 4
 

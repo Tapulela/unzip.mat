@@ -1077,7 +1077,8 @@ NUMEROS COMPLEJOS (prototipo)
   calculo ya insertado se edita en vivo.
 
 CALCULO DE LIMITES PASO A PASO
-- En el menu del boton, con la materia "Matematica 3", en "Limites", elegi
+- En el menu del boton, con la materia "Matematica 3", en
+  "Limite y continuidad", elegi
   "Calculo de limites paso a paso".
 - Cada fila es una funcion y, en "Tiende a", el numero, ∞ o −∞. Para un
   limite lateral, + o − al final: 2+ (por derecha), 2− (por izquierda).
@@ -1091,7 +1092,8 @@ CALCULO DE LIMITES PASO A PASO
 - "Practicar" inventa ejercicios de tres dificultades.
 
 DERIVADA POR DEFINICION
-- En el menu del boton, con la materia "Matematica 3", en "Derivadas", elegi
+- En el menu del boton, con la materia "Matematica 3", en
+  "Derivada y aplicaciones", elegi
   "Derivada por definicion".
 - Cada fila es una funcion. Con "En el punto" vacio se calcula la funcion
   derivada f'(x); con un numero (2, −1/2, √2, π), la derivada en ese punto.
@@ -1107,7 +1109,8 @@ DERIVADA POR DEFINICION
 - "Practicar" inventa ejercicios de tres dificultades.
 
 REGLAS DE DERIVACION
-- En el menu del boton, con la materia "Matematica 3", en "Derivadas", elegi
+- En el menu del boton, con la materia "Matematica 3", en
+  "Derivada y aplicaciones", elegi
   "Reglas de derivacion paso a paso".
 - Cada fila es una funcion: polinomios, cocientes, raices, exponenciales,
   logaritmos, sen, cos, tg, arctg y sus composiciones; tambien x^x.
@@ -1122,7 +1125,8 @@ REGLAS DE DERIVACION
   definicion".
 
 REGLA DE L'HOPITAL
-- En el menu del boton, con la materia "Matematica 3", en "Derivadas", elegi
+- En el menu del boton, con la materia "Matematica 3", en
+  "Derivada y aplicaciones", elegi
   "Regla de L'Hopital paso a paso".
 - Cada fila es una funcion y, en "Tiende a", el numero, ∞ o −∞ (0+ o 0−
   para un limite lateral).
@@ -1202,7 +1206,8 @@ DIAGONALIZACION Y FORMAS CUADRATICAS
 - "Practicar" inventa ejercicios de tres dificultades.
 
 INTEGRAL POR DEFINICION
-- En el menu del boton, con la materia "Matematica 3", en "Integrales", elegi
+- En el menu del boton, con la materia "Matematica 3", en
+  "Integrales y aplicaciones", elegi
   "Integral por definicion (limite de sumas de Riemann)".
 - Cada fila es un polinomio de grado 3 o menos, con "Desde" y "Hasta"
   (enteros o fracciones).
@@ -1216,7 +1221,8 @@ INTEGRAL POR DEFINICION
   rectangulos, "Sumas de Riemann".
 
 CALCULO DE INTEGRALES
-- En el menu del boton, con la materia "Matematica 3", en "Integrales", elegi
+- En el menu del boton, con la materia "Matematica 3", en
+  "Integrales y aplicaciones", elegi
   "Calculo de integrales paso a paso".
 - Cada fila es la funcion que se integra (el ∫ y el dx son optativos). Con
   "Desde" y "Hasta" vacios se calcula la integral indefinida; con dos
@@ -1238,7 +1244,8 @@ CALCULO DE INTEGRALES
   4, 6 u 8).
 
 AREA ENTRE CURVAS
-- En el menu del boton, con la materia "Matematica 3", en "Integrales", elegi
+- En el menu del boton, con la materia "Matematica 3", en
+  "Integrales y aplicaciones", elegi
   "Area entre curvas".
 - Se escriben dos funciones, o una sola para el area entre la curva y el
   eje x. Con el intervalo vacio se calcula la region encerrada, desde el
@@ -1255,7 +1262,8 @@ AREA ENTRE CURVAS
   dos tipos.
 
 SERIE DE TAYLOR
-- En el menu del boton, con la materia "Matematica 3", en "Series", elegi
+- En el menu del boton, con la materia "Matematica 3", en
+  "Sucesiones y series", elegi
   "Serie de Taylor (aproximar con polinomios)".
 - Se escribe la funcion y el punto x₀. En naranja se grafica el polinomio
   de Taylor con la cantidad de terminos del deslizador "Terminos" (1 a 15).
@@ -1307,6 +1315,39 @@ ECUACIONES DIFERENCIALES DE SEGUNDO ORDEN
   elemental, el panel lo avisa.
 - "Practicar" inventa ecuaciones: se elige el tipo (o todos mezclados), si se
   pide la solucion general o con condiciones, y cuantas (1, 2, 4 o 6).
+
+MATEMATICA 3: LOS DEMAS TEMAS DEL PROGRAMA
+- En el menu de Matematica 3 los temas estan por unidad. Ademas de los de
+  arriba, estan estos. Casi todos tienen arriba una opcion para elegir que se
+  calcula, y todos tienen "Ejemplos" y "Practicar" con tres dificultades.
+- Las funciones se escriben con x^2, raiz( ), e^( ), ln, sen, cos, tg, arctg;
+  los puntos, con punto y coma: 1; 2. Una curva o un campo van entre
+  parentesis: r(t) = (cos(t); sen(t); t), F = (y; x^2).
+- Con el dibujo seleccionado, los circulos se arrastran y todo se vuelve a
+  calcular. Los graficos en el espacio se giran con "Girar" y "Altura de la
+  vista", o con "Dar una vuelta".
+- Unidad 1: Continuidad y sus teoremas (tambien con funciones por tramos).
+- Unidad 2: Derivada implicita e inversa, Recta tangente y diferencial,
+  Rolle, Lagrange y Cauchy, Estudio de una funcion.
+- Unidad 3: Teorema fundamental, Volumen, arco y superficie (el solido que
+  gira se ve en el espacio).
+- Unidad 4: Convergencia de sucesiones, Series numericas, Series de
+  potencias, Polinomio de Taylor y error.
+- Unidad 5: Clasificar, verificar, existencia (se arrastra el punto y se ve
+  la solucion que pasa por el), EDO lineales de orden n, Sistemas de EDO.
+- Unidad 6:
+  - Curvas: la tangente, la curvatura, la longitud, la integral y el limite.
+  - Limite en dos variables: se prueba por distintos caminos y en polares.
+  - Parciales, gradiente, plano: el gradiente sobre las curvas de nivel, la
+    derivada direccional, el plano tangente y el diferencial.
+  - Jacobiano, cadena, implicita: tambien la divergencia y el rotor.
+- Unidad 7:
+  - Integrales dobles: se escriben los limites de x y de y (o de r y θ).
+    "Cambiar el orden" describe la misma region al reves.
+  - Integrales triples: la funcion va siempre con x, y, z; el cambio de
+    coordenadas y el jacobiano se agregan solos.
+  - Integrales de linea y Green, De superficie y Stokes. La superficie se
+    escribe z = ..., sobre una region del plano xy.
 
 MATEMATICA 4: CALCULO NUMERICO
 - En el menu del boton, el primer renglon cambia de materia: pasa a
