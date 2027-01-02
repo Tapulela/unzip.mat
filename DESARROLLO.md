@@ -147,11 +147,11 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   (Tablas de verdad, Simplificación paso a paso, Razonamiento deductivo, Cuantificadores, Demostraciones con ∀ y ∃); «Teoría de conjuntos (Unidad 2)» (Conjuntos, Diagramas de Venn, Relaciones
   binarias, Estructuras algebraicas, Simplificación paso a paso); «Álgebra de
   Boole (Unidad 3)» (Funciones booleanas, Simplificación paso a paso); «Sistemas numéricos (Unidad 5)» (Recta real, Combinatoria, Expresiones combinatorias, MCM y
-  MCD, Identidad de Bézout, Factorización de polinomios, División de polinomios, Explorar paso a paso, la sección «Inecuaciones», que se despliega ahí mismo (un objeto `{ grupo, icono, items }` entre los `items`; la arma `seccionSub`), con Inecuaciones generales, Inecuaciones de segundo grado, Inecuaciones racionales, Inecuaciones exponenciales y Expresiones con valor absoluto, y después Sucesiones aritméticas y geométricas e Inducción matemática); «Funciones (Unidad 6)» (Gráfico de funciones, Análisis de funciones, Recta horizontal (inyectividad) y Operaciones con funciones) y «Números complejos
-  (Unidad 7)» (Formas y operaciones, Raíces n-ésimas). Al elegir uno se abre el panel
+  MCD, Identidad de Bézout, Factorización de polinomios, División de polinomios, Explorar paso a paso, la sección «Inecuaciones», que se despliega ahí mismo (un objeto `{ grupo, icono, items }` entre los `items`; la arma `seccionSub`), con Inecuaciones generales, Inecuaciones de segundo grado, Inecuaciones racionales, Inecuaciones exponenciales y Expresiones con valor absoluto, y después Sucesiones aritméticas y geométricas e Inducción matemática); «Funciones (Unidad 6)» (Gráfico de funciones, Análisis de funciones, Recta horizontal (inyectividad) y Operaciones con funciones); «Números complejos
+  (Unidad 7)» (Formas y operaciones, Raíces n-ésimas) y «Geometría analítica (Unidad 8)» (Espacio euclidiano y normado, la sección «Vectores», Ecuaciones de una recta, Posición relativa de dos rectas, Ecuación del plano, Cónicas y Cuádricas; los vectores, las rectas y el plano son los mismos generadores de Álgebra lineal). Al elegir uno se abre el panel
   con ese generador. Arriba del menú, un botón muestra la materia («Matemática discreta») y
-  pasa a la siguiente («Álgebra lineal», «Cálculo» y vuelta a empezar); cada materia tiene sus secciones (en
-  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Operar filas paso a paso, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Vectores» → Operaciones con vectores, Módulo, versor y ángulos, Hallar un vector o una componente, y Puntos y vectores (gráfico); «Rectas y planos» → Ecuaciones de una recta, Posición relativa de dos rectas y Ecuación del plano; «Espacios vectoriales» → ¿Es un espacio vectorial?, Propiedades, Subespacios vectoriales, Combinación lineal, Dependencia lineal, Subespacio generado y Base y dimensión; «Aplicaciones lineales» → ¿Es una aplicación lineal?, Núcleo, imagen y clasificación, Hallar f a partir de imágenes, Matriz asociada, Transformaciones (gráfico) y Dibujar y transformar; «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud; en Cálculo, «Límites» → Cálculo de límites paso a paso y Definición de límite (ε–δ), «Derivadas» → Definición de derivada (h → 0) y Teorema del valor medio, «Integrales» → Cálculo de integrales paso a paso, Área entre curvas y Sumas de Riemann, «Series» → Serie de Taylor y «Ecuaciones diferenciales» → EDO de primer orden y EDO de segundo orden) y «Otros» está en
+  pasa a la siguiente («Álgebra lineal», «Cálculo», «Matemática 5» y vuelta a empezar); cada materia tiene sus secciones (en
+  Álgebra lineal, por ahora, «Matrices» → Operaciones con matrices, Menor complementario y cofactor, Determinantes, Propiedades de los determinantes, Rango de una matriz, Operar filas paso a paso, Matrices invertibles con parámetro, Igualdad con incógnitas y Ecuaciones matriciales; «Sistemas de ecuaciones» → Gauss-Jordan y Regla de Cramer; «Vectores» → Operaciones con vectores, Módulo, versor y ángulos, Hallar un vector o una componente, y Puntos y vectores (gráfico); «Rectas y planos» → Ecuaciones de una recta, Posición relativa de dos rectas y Ecuación del plano; «Espacios vectoriales» → ¿Es un espacio vectorial?, Propiedades, Subespacios vectoriales, Combinación lineal, Dependencia lineal, Subespacio generado y Base y dimensión; «Aplicaciones lineales» → ¿Es una aplicación lineal?, Núcleo, imagen y clasificación, Hallar f a partir de imágenes, Matriz asociada, Transformaciones (gráfico) y Dibujar y transformar; «Teoría de grafos» → Representación y grados, Matrices de adyacencia e incidencia, Grafo completo y complemento, Caminos, ciclos y circuitos, Grafo conexo y camino euleriano y Cantidad de caminos de una longitud; en Cálculo, «Límites» → Cálculo de límites paso a paso y Definición de límite (ε–δ), «Derivadas» → Definición de derivada (h → 0) y Teorema del valor medio, «Integrales» → Cálculo de integrales paso a paso, Área entre curvas y Sumas de Riemann, «Series» → Serie de Taylor y «Ecuaciones diferenciales» → EDO de primer orden y EDO de segundo orden; en Matemática 5, en el orden del programa, «Introducción a la optimización» → Funciones de una variable, Funciones de varias variables y Multiplicadores de Lagrange, «Programación no lineal» → Métodos numéricos (una y varias variables), Condiciones de KKT y Métodos con restricciones, «Programación lineal» → Conjuntos convexos, Método gráfico, Soluciones básicas, Método simplex, Simplex dual y revisado, Problema dual, Problema de transporte, Problema de asignación, Análisis de sensibilidad, Método de Karmarkar y Programación cuadrática, «Geométrica, dinámica, entera» → Programación geométrica, Programación dinámica, Programación dinámica continua, Programación lineal entera y Heurísticas (problema del viajero), «Análisis de redes» → Modelos de redes y Ruta crítica (CPM y PERT), y «Teoría de inventarios» → Modelos de inventario) y «Otros» está en
   todas. La materia elegida se recuerda (`localStorage`, `pizarra-materia`).
   **Raíces en los datos** (todos los de álgebra lineal con números: matrices, sistemas, espacios vectoriales y
   aplicaciones lineales): √2, 2√3/3, (1 + √2)/2, √(3/2), ∛2, ∜2. No hay opción: si los datos no tienen raíces, todo
@@ -622,6 +622,49 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   integral; y″ = f(x) se integra dos veces. `op.metodo` puede pedir uno. `controlE2` deriva numéricamente la
   solución, la reemplaza en la ecuación con varios valores de C₁ y C₂ y comprueba las condiciones: si no cumple, no se
   dibuja y la fila lo avisa. No se resuelven las no lineales donde aparece y (y · y″ = (y′)²).
+  **Matemática 5** (investigación operativa; todas las funciones terminan en `Io`, los paneles están en `GEN_IO`, los
+  ejemplos en `ejemplosIo` y `ejemplosIo2`, y los enunciados en `enunciadosIo2`). Los errores de lectura se lanzan con `fallaIo(mensaje, fila)` y `tratarIo` los convierte en
+  `{ error, fila }`. `hojaIo` lleva lo que se escribe de arriba abajo (`H.t` título, `H.p` frase, `H.b` renglones, `H.g` tabla
+  con `grillaIo`).
+  **Programación lineal** (`plGrafico`, `simplex`, `dualPL`, `sensibPL`): `leerPLIo` lee el modelo (fila 0, el objetivo; las
+  demás, restricciones) con fracciones exactas. `estandarIo` arma la forma estándar (sᵢ holgura, eᵢ exceso, aᵢ artificial,
+  con el número de la restricción; una irrestricta es x′ − x″; con bᵢ < 0 se multiplica por −1) y `simplexIo(P, metodo, elige)`
+  devuelve todas las tablas y el estado (`optimo`, `noacotado`, `infactible` o `espera`). La fila Z lleva −cⱼ y entra la más
+  negativa; sus coeficientes son `{ m, c }`, m · M + c. Al minimizar se maximiza −Z (`op.minimo: "directo"` solo cambia los
+  signos que se muestran, `vistaZIo`). Después de varias iteraciones degeneradas se usa la regla de Bland. `elige` es el paso a
+  paso: `op.pivotes` guarda «x1>s2» y «fin», y `porQueNoIo` explica por qué un pivote no sirve (`zonaSimplexIo` en el panel).
+  `sensibleIo` invierte B y da los precios sombra; `analizarIo`, los rangos de cada cⱼ y bᵢ (`rangoIo`: los Δ con u + Δ · v ≥ 0);
+  `dualIo`, el dual según la tabla de conversión. `graficoPLIo` busca los vértices y `dibujarGrafIo` dibuja; `op.nivel` (0 a
+  100) mueve la recta Z = k.
+  **Transporte** (`transporte`): `inicialIo` (noroeste, costo mínimo, Vogel) y `mejorarIo` (uᵢ, vⱼ, Δᵢⱼ y el ciclo de
+  `cicloIo`); el eslabón muestra los mismos Δ como suma de los costos de cada ciclo. Si faltan básicas se agregan ceros sin formar ciclos. Una ruta
+  prohibida cuesta `M_IO` y se escribe «M» (`costoTxIo`); para maximizar se usa máx − p. **Asignación** (`asignacion`):
+  `hungaroIo`, con las líneas de `lineasHunIo` (teorema de König). **Redes** (`cpm`): `leerRedIo` calcula los tiempos,
+  `capasIo` ubica los nodos en capas (los arcos largos pasan por nodos de paso) y `probRedIo` da la probabilidad del plazo.
+  Los modelos de práctica salen de `modeloAzIo`, que elige la solución y los precios sombra y de ahí arma b y c, y comprueba el
+  tipo de solución con `simplexIo`.
+  **Optimización no lineal** (`optUna`, `optVarias`, `lagrange`, `numUna`, `numVarias`, `kkt`, `penaliza`): una función se
+  lee con `leerExIo` y pasa a una suma de términos (`aEx`: coeficiente y factores con su exponente), que se deriva
+  (`derExIo`), se evalúa (`enEx`) y se escribe (`itsExIo`); `leerPNLIo` lee la función y las restricciones. Los puntos se
+  buscan numéricamente desde muchos inicios fijos y `reconIo` reconoce después los enteros, las fracciones y a√b/c: lo que no
+  reconoce se muestra con ≈. Los extremos se clasifican con los menores principales (`definidaIo`) o la hessiana orlada.
+  `leerKktIo` prueba los casos de la holgura complementaria (hasta 6 desigualdades). Los métodos numéricos están en
+  `MET_UNA_IO`, `MET_VAR_IO` y `MET_RES_IO`; `op.iter` (0 a 100) elige hasta qué iteración llega el gráfico.
+  `recordarIo` guarda la última lectura de las que tardan más.
+  **Más de programación lineal** (`convexos`, `basicas`, `simplexDual`, `karmarkar`, `cuadratica`): `leerConvexoIo` asegura que
+  el conjunto es convexo si cada condición es g ≤ 0 con g lineal o cuadrática convexa; si no, busca dos puntos cuyo punto
+  medio quede afuera, y si no los encuentra dice que no se pudo decidir. `cuadraticaIo` resuelve las condiciones de KKT con
+  la fase 1 del simplex y entrada restringida; si la regla se traba, prueba otra entrada (búsqueda con retroceso).
+  `karmarkarIo` hace Karmarkar (exige su forma: A · X = 0, suma 1, centro factible y óptimo 0) y el escalamiento afín.
+  **Unidad 4** (`geometrica`, `dinamica`, `dinContinua`, `entera`, `viajero`): `geometricaIo` resuelve el sistema de
+  ortogonalidad y normalidad y, si el grado de dificultad no es 0, maximiza la función dual. `dinamicaIo` arma las tablas de
+  cada etapa hacia atrás (`MET_DIN_IO`). `leerEnteraIo` hace ramificación y poda o agrega cortes de Gomory con fracciones
+  exactas (hasta 14). `viajeroIo` compara la heurística con el óptimo (todas las rutas, hasta 9 ciudades).
+  **Redes e inventarios** (`redes`, `inventario`): `leerArcosIo` lee «1-2: 7; 1-3: 8», `ubicarIo` ubica los nodos en capas y
+  `grafoIo` dibuja, con los arcos que pasarían sobre un nodo curvados. `redesIo` tiene Prim, Kruskal, Dijkstra, Floyd y Ford y
+  Fulkerson. `inventarioIo` lee los datos como «D = 100; K = 100» (`MET_INV_IO`).
+  En los paneles donde los datos dependen del método, `porMetodoIo` guarda los de cada uno en `op.otras`. Los ejercicios al
+  azar pasan por `azarIo`, que repite hasta que el problema se pueda leer y el resultado sea razonable.
   **Cálculo → Serie de Taylor** (`taylor`, `generarTaylor`; las funciones terminan en `Ty`): f y, en naranja, su
   polinomio de Taylor en x₀. `op.n` (1 a `N_MAX_TY` = 15) cuenta los términos distintos de cero, no el grado, para que
   cada paso del deslizador agregue algo; si f es un polinomio y no quedan más, se dice que Pₙ = f. Los coeficientes no
@@ -1013,6 +1056,20 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   decimales y se escribe con ≈. En el gráfico, los valores exactos largos se
   rotulan aproximados. `evaluar(s, A)` acepta la aritmética y raíces con índice
   (`√[3](2)`).
+  **Geometría analítica → Cónicas** y **Cuádricas** (`conicas`, `cuadricas`; comparten `generarGA`, y las funciones
+  terminan en `GA`): una ecuación de segundo grado por fila, en x, y o en x, y, z, sin términos cruzados (con xy,
+  `leerEcuacionGA` da error: habría que rotar los ejes). `leerExprGA` arma el árbol, `polGA` lo pasa a polinomio con
+  coeficientes `fr` y `canonicaGA` devuelve `C = { tipo, sq, orden, lin, c, R, D }`, de donde salen los pasos
+  (`piezasGA`), el nombre (`nombreGA`), los elementos (`elementosGA`), las secciones (`cortesGA`) y el gráfico. Si los
+  cuadrados están solo en el segundo miembro, los pasos usan la canónica de B − A = 0 (`alReves`), para que los signos
+  sean los de los renglones escritos. Las cónicas también se dan por sus datos (`leerDatosGA`: centro y radio, centro y
+  un punto, foco y directriz, vértice y foco, focos y a). `op.parabola`: `"2p"` (p = distancia del foco a la directriz)
+  o `"4p"` (p = distancia del vértice al foco). Las curvas y la superficie las dibuja `G.fondo` dentro de
+  `dibujarGraficoV`; `G.rectas` acepta `trazos` (directriz, ejes, asíntotas).
+  **Geometría analítica → Espacio euclidiano y normado** (`euclideo`, `generarEuclideo`): los vectores y, después de
+  «→», lo que se pide (`PIDE_EN`: producto, norma, distancia, ángulo, Cauchy-Schwarz, triangular, paralelogramo,
+  Pitágoras, otras normas). También la demostración de los axiomas del producto escalar y de las normas 1, 2 e ∞ en ℝⁿ
+  (`axiomas`), y las bolas unitarias. `op.productoEN`: u · v o ⟨u; v⟩.
   **Simplificación paso a paso** (en Lógica proposicional, Teoría de conjuntos
   y Álgebra de Boole, cada una con su notación) usa un mismo motor de leyes:
   definiciones (→, ↔, ⊕, −, Δ), doble negación, De Morgan, dominación,
@@ -1097,7 +1154,7 @@ publicarla. Para saber qué hace y empezar a usarla, ver el [README](README.md).
   ejercicios de los demás;
   `VERSION_PRACTICA` es la de todos. Un generador puede sumar opciones a la práctica con
   `opcionesPractica` ([[clave, título, valores]]; en Reglas de derivación, la regla y la cantidad de
-  funciones; en Cálculo de integrales, la técnica, el tipo (indefinidas, definidas o impropias) y la cantidad; en Área entre curvas, el tipo de región; en EDO de primer orden, el tipo, si se pide la solución general o con condición inicial, y la cantidad; en EDO de segundo orden, lo mismo, con sus tipos): se eligen debajo de la dificultad, `aleatorio` las recibe en su tercer argumento, son parte
+  funciones; en Cálculo de integrales, la técnica, el tipo (indefinidas, definidas o impropias) y la cantidad; en Área entre curvas, el tipo de región; en EDO de primer orden, el tipo, si se pide la solución general o con condición inicial, y la cantidad; en EDO de segundo orden, lo mismo, con sus tipos; en programación lineal, modelo o problema, el objetivo y el tipo de solución; en los demás temas de Matemática 5, el método o el tipo de problema; un cuarto elemento `true` parte los botones en renglones): se eligen debajo de la dificultad, `aleatorio` las recibe en su tercer argumento, son parte
   de la semilla y se escriben en el enunciado. Cada generador tiene su `aleatorio(azar, dificultad)`
   (`aleatorioRecta`, `aleatorioBoole`...), que devuelve las filas y, si hace
   falta, opciones que fija el ejercicio (el universo en Conjuntos, las variables

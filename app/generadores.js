@@ -22241,6 +22241,5288 @@
     return t.replace(/\s*\*\s*/g, " · ").replace(/-/g, "−").replace(/\s+/g, " ");
   }
 
+  // ============================ MATEMÁTICA 5: INVESTIGACIÓN OPERATIVA
+  // Programación lineal (método gráfico, simplex con M grande y dos fases, dual y
+  // sensibilidad), transporte, asignación y redes de proyectos (CPM y PERT). Los nombres
+  // terminan en «Io». Las cuentas de programación lineal son exactas, con los «fr»; las de
+  // transporte y asignación, con decimales redondeados (r6Io), y una ruta prohibida cuesta
+  // M_IO, que se escribe «M».
+  // La notación es la de los apuntes de la materia: en la tabla, la fila Z lleva −cⱼ y entra
+  // la más negativa; s es holgura, e exceso y a artificial, con el número de su restricción;
+  // para minimizar Z se maximiza −Z (o, con op.minimo = "directo", entra la más positiva).
+  var C_IO = { tit: "#0c8599", entra: "#e8590c", sale: "#1971c2", ok: "#2f9e44", mal: "#e03131", red: "#9c36b5",
+    fEntra: "#fff4e6", fSale: "#e7f5ff", fPiv: "#ffd8a8", fCab: "#f1f3f5", fOk: "#d3f9d8", fBase: "#e7f5ff", fMal: "#ffe3e3", zona: "#a5d8ff" };
+  function fallaIo(m, fila) { throw { msjIo: m, fila: fila }; }
+  function tratarIo(f) { try { return f(); } catch (e) { if (e && e.msjIo) return { error: e.msjIo, fila: e.fila }; throw e; } }
+  function frIo(n, d) {
+    if (Math.abs(n) > 9e15 || Math.abs(d) > 9e15) fallaIo("Los números quedan demasiado grandes para seguir con fracciones exactas");
+    return fr(n, d);
+  }
+  function masIo(a, b) { return frIo(a.n * b.d + b.n * a.d, a.d * b.d); }
+  function menosIo(a, b) { return frIo(a.n * b.d - b.n * a.d, a.d * b.d); }
+  function porIo(a, b) { return frIo(a.n * b.n, a.d * b.d); }
+  function sobreIo(a, b) { return frIo(a.n * b.d, a.d * b.n); }
+  function cmpIo(a, b) { return Math.sign(menosIo(a, b).n); }
+  function negIo(a) { return fr(-a.n, a.d); }
+  function absIo(a) { return fr(Math.abs(a.n), a.d); }
+  var CERO_IO = fr(0), UNO_IO = fr(1);
+  function prodEscIo(u, v) { return u.reduce(function (s, x, i) { return masIo(s, porIo(x, v[i])); }, CERO_IO); }
+  function listaIo(n) { var l = []; for (var i = 0; i < n; i++) l.push(i); return l; }
+
+  // ---- escritura
+  function txIo(v, op) { // un número como texto
+    if (op && op.numeros === "dec" && v.d !== 1) return aproxIo(v.n / v.d);
+    return frTexto(v);
+  }
+  function aproxIo(x) { return String(Math.round(x * 1000) / 1000).replace("-", "−").replace(".", ","); }
+  function nIo(v, op, color) { // como items, con la raya de fracción
+    if (v.d === 1 || op && op.numeros === "dec") return [TF(txIo(v, op), color)];
+    var f = FrF([TF(String(Math.abs(v.n)), color)], [TF(String(v.d), color)]);
+    if (color) { f.color = color; f.barra = color; }
+    return v.n < 0 ? [TF("−", color), f] : [f];
+  }
+  function parIo(v, op, color) { return v.n < 0 ? [TF("(", color)].concat(nIo(v, op, color), [TF(")", color)]) : nIo(v, op, color); }
+  function nomIo(n) { var m = /^([A-Za-z]+)(\d*)(['′]*)$/.exec(n); return m ? m[1] + subindice(m[2]) + m[3].replace(/'/g, "′") : n; }
+  // coeficiente delante de una letra: «», «−», «3», 1/2
+  function coefIo(v, op, color) {
+    if (v.d === 1 && Math.abs(v.n) === 1) return v.n < 0 ? [TF("−", color)] : [];
+    return nIo(v, op, color);
+  }
+  // 3x₁ + 2x₂: l = [[coeficiente, nombre], ...]
+  function sumaItsIo(l, op, color) {
+    var r = [];
+    l.forEach(function (q) {
+      if (!q[0].n) return;
+      var c = typeof q[2] === "string" ? q[2] : color;
+      if (r.length) r = r.concat([TF(q[0].n < 0 ? " − " : " + ", c)], coefIo(absIo(q[0]), op, c)); else r = coefIo(q[0], op, c);
+      r.push(TF(nomIo(q[1]), c));
+    });
+    return r.length ? r : [TF("0", color)];
+  }
+  function sumaTxIo(l) {
+    var r = "";
+    l.forEach(function (q) {
+      if (!q[0].n) return;
+      var a = absIo(q[0]), t = (a.n === 1 && a.d === 1 ? "" : a.d === 1 ? frTexto(a) : "(" + frTexto(a) + ")") + nomIo(q[1]);
+      r += r ? (q[0].n < 0 ? " − " : " + ") + t : (q[0].n < 0 ? "−" : "") + t;
+    });
+    return r || "0";
+  }
+  function paresIo(c, vars) { return c.map(function (v, j) { return [v, vars[j]]; }); }
+  // punto (2; 3/2)
+  function puntoIo(p, op, color) {
+    var r = [TF("(", color)];
+    p.forEach(function (v, i) { if (i) r.push(TF("; ", color)); r = r.concat(nIo(v, op, color)); });
+    return r.concat([TF(")", color)]);
+  }
+  function igualesIo(nombres, valores, op, color) { // x₁ = 2,  x₂ = 6
+    return [].concat.apply([], nombres.map(function (n, i) { return [TF((i ? ",  " : "") + nomIo(n) + " = ", color)].concat(nIo(valores[i], op, color)); }));
+  }
+
+  // ---- lo que se va escribiendo, de arriba abajo
+  function hojaIo(op, ox, oy, agregar) {
+    var fuente = FUENTES[op.fuente] || FUENTES.normal, tam = TAMANOS[op.tamTexto] || 20, lh = tam * fuente.lh;
+    var H = { op: op, x: ox, y: oy, tam: tam, lh: lh, fuente: fuente, agregar: agregar, ancho: op.anchoHoja || tam * 44 };
+    H.sp = function (k) { H.y += lh * k; };
+    // un bloque de renglones, con los = alineados
+    H.b = function (L) { H.y = dibujarBloqueF(L, ox, H.y, op, agregar) + lh * 0.25; };
+    // una frase (texto o items), cortada entre palabras
+    H.p = function (its, color) {
+      its = unirLm(itF(its).map(function (it) { return color && !it.color ? Object.assign({}, it, { color: color }) : it; }));
+      H.b(cortarLibresF([libreF(LnF(null, null, its))], H.ancho, tam, fuente));
+    };
+    H.t = function (s) { if (H.y > oy) H.sp(0.45); H.p([TF(s, C_IO.tit)]); };
+    H.g = function (F, o) { nuevoPaso(); var r = grillaIo(F, Object.assign({ x: ox, y: H.y, tam: tam, fuente: fuente, agregar: agregar }, o || {})); H.y = r.y1 + lh * 0.45; return r; };
+    return H;
+  }
+  // Una tabla. F: filas de celdas: items o { its, fondo, al ("izq") }. o: { x, y, tam, fuente,
+  // agregar, cab (filas de encabezado), gruesas (filas con línea gruesa arriba), cols (columnas con
+  // línea gruesa a la izquierda), sueltas (columnas sin marco), minimo (ancho) }
+  function grillaIo(F, o) {
+    var tam = o.tam, fuente = o.fuente, sep = tam * 0.45, agregar = o.agregar, cab = o.cab === undefined ? 1 : o.cab, sueltas = o.sueltas || [];
+    var C = F.map(function (f) { return f.map(function (c) { return c && !Array.isArray(c) && typeof c === "object" && c.its !== undefined ? Object.assign({}, c, { its: itF(c.its) }) : { its: itF(c === null || c === undefined ? "" : c) }; }); });
+    var M = C.map(function (f) { return f.map(function (c) { return medirItsF(c.its, tam, fuente); }); });
+    var ws = C[0].map(function (_, j) { return Math.max.apply(null, M.map(function (f) { return f[j].w; }).concat([o.minimo || tam * 0.9])) + 2 * sep; });
+    var hs = M.map(function (f) { return Math.max.apply(null, f.map(function (m) { return m.ar; })) + Math.max.apply(null, f.map(function (m) { return m.ab; })) + tam * 0.34; });
+    var xs = [o.x], ys = [o.y];
+    ws.forEach(function (w) { xs.push(xs[xs.length - 1] + w); });
+    hs.forEach(function (h) { ys.push(ys[ys.length - 1] + h); });
+    var con = listaIo(ws.length).filter(function (j) { return sueltas.indexOf(j) < 0; }), a = con[0], b = con[con.length - 1] + 1, n = F.length;
+    C.forEach(function (f, i) { f.forEach(function (c, j) {
+      var fondo = c.fondo || (i < cab && sueltas.indexOf(j) < 0 ? C_IO.fCab : null);
+      if (fondo) agregar(base("rectangle", { x: xs[j], y: ys[i], width: ws[j], height: hs[i], strokeColor: "transparent", backgroundColor: fondo, strokeWidth: 1 }));
+    }); });
+    for (var i = 0; i <= n; i++) {
+      var g = i === cab || (o.gruesas || []).indexOf(i) >= 0;
+      agregar(trazo([[xs[a], ys[i]], [xs[b], ys[i]]], { strokeColor: GUIA, strokeWidth: g ? 2.5 : 1 }));
+    }
+    for (var j = a; j <= b; j++) agregar(trazo([[xs[j], ys[0]], [xs[j], ys[n]]], { strokeColor: GUIA, strokeWidth: (o.cols || [1]).indexOf(j) >= 0 ? 2.5 : 1 }));
+    C.forEach(function (f, i) {
+      var ar = Math.max.apply(null, M[i].map(function (m) { return m.ar; })), mid = ys[i] + tam * 0.17 + ar;
+      f.forEach(function (c, j) { dibujarItsF(c.its, c.al === "izq" ? xs[j] + sep : xs[j] + (ws[j] - M[i][j].w) / 2, mid, c.color || TINTA, tam, fuente, agregar); });
+    });
+    return { xs: xs, ys: ys, x1: xs[xs.length - 1], y1: ys[n] };
+  }
+  function marcarCeldaIo(G, i, j, color, agregar) {
+    agregar(base("rectangle", { x: G.xs[j] + 2, y: G.ys[i] + 2, width: G.xs[j + 1] - G.xs[j] - 4, height: G.ys[i + 1] - G.ys[i] - 4, strokeColor: color, strokeWidth: 2.5, roundness: { type: 3 } }));
+  }
+
+  // ---- lectura de un modelo: la primera fila es la función objetivo y las demás, las
+  // restricciones. Devuelve { sentido, z, vars, c, k, R: [{ a, rel, b, nombre, fila }], libres } o { error, fila }
+  var MAX_VARS_IO = 8, MAX_RES_IO = 8;
+  function normIo(s) {
+    return String(s || "").replace(/[₀-₉]/g, function (c) { return "₀₁₂₃₄₅₆₇₈₉".indexOf(c); }).replace(/[−–]/g, "-").replace(/_/g, "").trim();
+  }
+  function leerLinIo(s, fila) { // { t: { nombre: fr }, orden, k }
+    var r = { t: {}, orden: [], k: CERO_IO }, q = s.replace(/[·*\s]/g, ""), primero = true;
+    if (!q) fallaIo("Falta una expresión", fila);
+    while (q) {
+      var m = /^([+-]?)(?:\((-?\d+(?:[.,]\d+)?(?:\/\d+)?)\)|(\d+(?:[.,]\d+)?(?:\/\d+)?))?([A-Za-z]\d*)?(?:\/(\d+))?/.exec(q);
+      var num = m && (m[2] || m[3]);
+      if (!m || !m[0] || !num && !m[4] || !primero && !m[1]) fallaIo(/[A-Za-z]{2}|[A-Za-z]\d*[A-Za-z(]|\(/.test(q) ? "No se entiende «" + q + "»: cada término es un número por una variable, como 3x1 o 1/2x2" : "No se entiende «" + q + "»", fila);
+      var v = num ? frDeTextoM(num) : UNO_IO;
+      if (!v || m[5] === "0") fallaIo("No se entiende «" + m[0] + "»", fila);
+      if (m[5]) v = sobreIo(v, fr(+m[5]));
+      if (m[1] === "-") v = negIo(v);
+      if (m[4]) {
+        if (!r.t[m[4]]) { r.t[m[4]] = CERO_IO; r.orden.push(m[4]); }
+        r.t[m[4]] = masIo(r.t[m[4]], v);
+      } else r.k = masIo(r.k, v);
+      q = q.slice(m[0].length); primero = false;
+    }
+    return r;
+  }
+  function leerPLIo(op) { return tratarIo(function () { return leerPL0Io(op); }); }
+  function leerPL0Io(op) {
+    var filas = op.filas || [], s0 = normIo((filas[0] || {}).texto);
+    if (!s0) fallaIo("Escribí la función objetivo: max Z = 3x1 + 2x2", 0);
+    var m = /^(m[aá]x|m[ií]n)[a-z]*\.?\s*:?\s*(?:([A-Za-z])\s*=)?(.*)$/i.exec(s0);
+    if (!m) fallaIo("Empezá con max o min: max Z = 3x1 + 2x2", 0);
+    var P = { sentido: /^m[aá]x/i.test(m[1]) ? "max" : "min", z: (m[2] || "Z").toUpperCase(), R: [], libres: {} };
+    var O = leerLinIo(m[3], 0), orden = O.orden.slice(), L = [], usar = function (l) { l.forEach(function (n) { if (orden.indexOf(n) < 0) orden.push(n); }); };
+    filas.slice(1).forEach(function (f, h) {
+      var i = h + 1, s = normIo(f.texto);
+      if (!s) return;
+      var li = /^([A-Za-z]\d*(?:\s*,\s*[A-Za-z]\d*)*)\s*(?:libres?|irrestrict[ao]s?|s\.?\s*r\.?\s*s\.?|∈\s*[ℝR])$/i.exec(s);
+      if (li) { li[1].split(",").forEach(function (n) { P.libres[n.trim()] = i; }); return; }
+      if (/^[A-Za-z]\d*(\s*,\s*[A-Za-z]\d*)*\s*(>=|=>|≥|>)\s*0$/.test(s)) return; // (la no negatividad va siempre)
+      var p = s.split(/(<=|>=|=<|=>|≤|≥|<|>|=)/);
+      if (p.length !== 3) fallaIo(p.length < 3 ? "Falta ≤, ≥ o = en la restricción" : "Una restricción por fila: separá la doble desigualdad en dos", i);
+      var a = leerLinIo(p[0], i), b = leerLinIo(p[2], i), rel = /</.test(p[1]) || p[1] === "≤" ? "≤" : />/.test(p[1]) || p[1] === "≥" ? "≥" : "=";
+      if (!a.orden.length && !b.orden.length) fallaIo("La restricción no tiene variables", i);
+      usar(a.orden); usar(b.orden);
+      L.push({ a: a, b: b, rel: rel, fila: i, nombre: String(f.nombre || "").trim(), mover: !!b.orden.length || !!a.k.n });
+    });
+    Object.keys(P.libres).forEach(function (n) { if (orden.indexOf(n) < 0) fallaIo(nomIo(n) + " no aparece en el modelo", P.libres[n]); });
+    if (!orden.length) fallaIo("La función objetivo no tiene variables", 0);
+    if (!L.length) fallaIo("Agregá al menos una restricción", 0);
+    var mal = orden.filter(function (n) { return /^[sea]\d+$/i.test(n) || /^[zM]$/.test(n) || n === P.z; })[0];
+    if (mal) fallaIo("«" + mal + "» se usa para las holguras, los excesos, las artificiales, M o el objetivo: poné otra letra, como x1", 0);
+    if (orden.every(function (n) { return n[0] === orden[0][0] && n.length > 1; })) orden.sort(function (p, q) { return +p.slice(1) - +q.slice(1); });
+    else if (orden.every(function (n) { return n.length === 1; })) orden.sort();
+    if (orden.length > MAX_VARS_IO) fallaIo("Hasta " + MAX_VARS_IO + " variables", 0);
+    if (L.length > MAX_RES_IO) fallaIo("Hasta " + MAX_RES_IO + " restricciones", L[MAX_RES_IO].fila);
+    P.vars = orden; P.k = O.k;
+    P.c = orden.map(function (n) { return O.t[n] || CERO_IO; });
+    P.R = L.map(function (r) {
+      var a = orden.map(function (n) { return menosIo(r.a.t[n] || CERO_IO, r.b.t[n] || CERO_IO); });
+      if (a.every(frCero)) fallaIo("Las variables se cancelan en esta restricción", r.fila);
+      return { a: a, rel: r.rel, b: menosIo(r.b.k, r.a.k), nombre: r.nombre, fila: r.fila, mover: r.mover ? r : null };
+    });
+    return P;
+  }
+  function erroresPLIo(t, op, i) { var P = leerPLIo(op); return P.error && P.fila === i ? [P.error] : []; }
+
+  // los renglones del modelo
+  function modeloIo(P, op) {
+    var L = [LnF([TF((P.sentido === "max" ? "Máx " : "Mín ") + P.z)], "=", sumaItsIo(paresIo(P.c, P.vars), op).concat(P.k.n ? [TF(P.k.n < 0 ? " − " : " + ")].concat(nIo(absIo(P.k), op)) : []))];
+    P.R.forEach(function (r, i) {
+      var l = LnF(sumaItsIo(paresIo(r.a, P.vars), op), r.rel, nIo(r.b, op).concat([TF("      (" + (r.nombre || "R" + subindice(i + 1)) + ")", GUIA)]));
+      if (!i) l.corte = true;
+      L.push(l);
+    });
+    var nn = P.vars.filter(function (n) { return !P.libres[n]; }), li = P.vars.filter(function (n) { return P.libres[n]; }), fin = [];
+    if (nn.length) fin.push(TF(nn.map(nomIo).join(", ") + " ≥ 0"));
+    if (li.length) fin.push(TF((fin.length ? ";   " : "") + li.map(nomIo).join(", ") + (li.length > 1 ? " irrestrictas" : " irrestricta") + " en signo"));
+    L.push(libreF(LnF(null, null, fin)));
+    return L;
+  }
+  function modeloTxIo(P) { // para el enunciado
+    return [(P.sentido === "max" ? "Maximizar " : "Minimizar ") + P.z + " = " + sumaTxIo(paresIo(P.c, P.vars)) + (P.k.n ? (P.k.n < 0 ? " − " : " + ") + frTexto(absIo(P.k)) : "") + ", sujeto a:"]
+      .concat(P.R.map(function (r, i) { return { letra: "", texto: sumaTxIo(paresIo(r.a, P.vars)) + " " + r.rel + " " + frTexto(r.b) + (i === P.R.length - 1 ? "," : ";") }; }),
+        [{ letra: "", texto: [P.vars.filter(function (n) { return !P.libres[n]; }).map(nomIo).join(", ")].filter(Boolean).map(function (t) { return t + " ≥ 0"; })
+          .concat(P.vars.some(function (n) { return P.libres[n]; }) ? [P.vars.filter(function (n) { return P.libres[n]; }).map(nomIo).join(", ") + " sin restricción de signo"] : []).join("; ") + "." }]);
+  }
+  // el planteo: qué es cada variable y el modelo
+  function escribirModeloIo(H, P) {
+    var V = String(H.op.variables || "").split(/\s*;\s*/).filter(Boolean);
+    if (V.length) {
+      H.t("Variables de decisión");
+      H.b(V.map(function (t) {
+        var m = /^\s*([A-Za-z][0-9₀-₉]*)\s*[:=]\s*(.*)$/.exec(t);
+        return m ? LnF([TF(nomIo(normIo(m[1])))], "=", [TF(m[2])]) : libreF(LnF(null, null, [TF(t)]));
+      }));
+    }
+    H.t("Modelo");
+    H.b(modeloIo(P, H.op));
+  }
+
+  // ---- método simplex
+  // Los coeficientes de la fila Z son { m, c }: m · M + c (con dos fases, m = 0).
+  function zIo(c, m) { return { m: m || CERO_IO, c: c || CERO_IO }; }
+  function zMasIo(a, b) { return { m: masIo(a.m, b.m), c: masIo(a.c, b.c) }; }
+  function zPorIo(a, k) { return { m: porIo(a.m, k), c: porIo(a.c, k) }; }
+  function zSignoIo(a) { return Math.sign(a.m.n) || Math.sign(a.c.n); }
+  function zCmpIo(a, b) { return zSignoIo(zMasIo(a, zPorIo(b, fr(-1)))); }
+  function zItsIo(a, op, color) {
+    if (!a.m.n) return nIo(a.c, op, color);
+    var M = coefIo(a.c.n ? absIo(a.m) : a.m, op, color).concat([TF("M", color)]);
+    return a.c.n ? nIo(a.c, op, color).concat([TF(a.m.n < 0 ? " − " : " + ", color)], M) : M;
+  }
+  // La forma estándar. cols: [{ n, tipo: "x" | "s" | "e" | "a", j, g }] (g = −1: la parte que se resta de
+  // una irrestricta); filas con b ≥ 0; c, los coeficientes para maximizar
+  function estandarIo(P) {
+    var S = { P: P, cols: [], filas: [], sg: P.sentido === "min" ? -1 : 1 };
+    P.vars.forEach(function (n, j) {
+      if (P.libres[n]) S.cols.push({ n: n + "'", tipo: "x", j: j, g: 1 }, { n: n + "''", tipo: "x", j: j, g: -1 });
+      else S.cols.push({ n: n, tipo: "x", j: j, g: 1 });
+    });
+    var nx = S.cols.length, art = [];
+    P.R.forEach(function (r, i) {
+      var inv = r.b.n < 0 || !r.b.n && r.rel === "≥", k = inv ? fr(-1) : UNO_IO;
+      var f = { inv: inv, rel: !inv ? r.rel : r.rel === "≤" ? "≥" : r.rel === "≥" ? "≤" : "=", b: porIo(r.b, k), i: i };
+      f.a = S.cols.slice(0, nx).map(function (q) { return porIo(porIo(r.a[q.j], fr(q.g)), k); });
+      if (f.rel !== "=") { S.cols.push({ n: (f.rel === "≤" ? "s" : "e") + (i + 1), tipo: f.rel === "≤" ? "s" : "e", i: i }); }
+      if (f.rel !== "≤") art.push({ n: "a" + (i + 1), tipo: "a", i: i });
+      S.filas.push(f);
+    });
+    S.cols = S.cols.concat(art); S.nx = nx; S.art = art.length;
+    S.A = S.filas.map(function (f, i) {
+      return S.cols.map(function (q, j) { return j < nx ? f.a[j] : q.i !== i ? CERO_IO : q.tipo === "e" ? fr(-1) : UNO_IO; });
+    });
+    S.b = S.filas.map(function (f) { return f.b; });
+    S.c = S.cols.map(function (q) { return q.tipo === "x" ? porIo(P.c[q.j], fr(q.g * S.sg)) : CERO_IO; });
+    S.base = S.filas.map(function (f, i) { return S.cols.findIndex(function (q) { return q.i === i && q.tipo === (f.rel === "≤" ? "s" : "a"); }); });
+    return S;
+  }
+  function pivotearIo(T, r, k) {
+    var p = T.A[r][k], f = T.A[r].map(function (x) { return sobreIo(x, p); }), br = sobreIo(T.b[r], p);
+    return {
+      A: T.A.map(function (g, i) { return i === r ? f : g.map(function (x, j) { return menosIo(x, porIo(g[k], f[j])); }); }),
+      b: T.b.map(function (x, i) { return i === r ? br : menosIo(x, porIo(T.A[i][k], br)); }),
+      z: T.z.map(function (x, j) { return zMasIo(x, zPorIo(T.z[k], negIo(f[j]))); }),
+      zb: zMasIo(T.zb, zPorIo(T.z[k], negIo(br))),
+      base: T.base.map(function (x, i) { return i === r ? k : x; }), cols: T.cols, filas: T.filas,
+    };
+  }
+  // cocientes de la columna k (null donde el coeficiente no es positivo) y la fila que sale
+  function cocientesIo(T, k) { return T.A.map(function (f, i) { return f[k].n > 0 ? sobreIo(T.b[i], f[k]) : null; }); }
+  function saleIo(T, coc) {
+    var r = -1, empate = false;
+    coc.forEach(function (q, i) {
+      if (!q) return;
+      var d = r < 0 ? -1 : cmpIo(q, coc[r]);
+      if (!d) empate = true;
+      // en un empate sale primero una artificial y, si no, la de menor índice
+      var a = T.cols[T.base[i]].tipo === "a", b = r >= 0 && T.cols[T.base[r]].tipo === "a";
+      if (d < 0) { r = i; empate = false; } else if (!d && (a && !b || a === b && T.base[i] < T.base[r])) r = i;
+    });
+    return { r: r, empate: empate };
+  }
+  // Resuelve. metodo: "M" o "fases" (solo importa si hay artificiales); elige(T, H): en «paso a paso», el
+  // pivote elegido ({ k, r }), "fin" o null si todavía no eligió. Devuelve { S, tablas, estado, x, Z, ... }:
+  // cada tabla es { A, b, z, zb, base, cols, fase, k, r, coc, antes (cómo se llega a ella) }
+  function simplexIo(P, metodo, elige) {
+    var S = estandarIo(P), R = { P: P, S: S, metodo: S.art ? metodo : "simple", tablas: [], estado: "" };
+    var esA = function (j) { return S.cols[j].tipo === "a"; };
+    var T = { A: S.A, b: S.b, base: S.base, cols: S.cols, filas: S.filas.map(function (f) { return f.i; }) };
+    function canonica(t, cz, con) { // fila Z: −c, y ceros en las columnas de la base
+      t.z = cz.map(function (c) { return zPorIo(c, fr(-1)); });
+      t.zb = zIo();
+      t.canon = [];
+      t.base.forEach(function (j, i) {
+        var k = cz[j];
+        if (!zSignoIo(k)) return;
+        t.canon.push({ i: i, k: k });
+        t.z = t.z.map(function (x, h) { return zMasIo(x, zPorIo(k, t.A[i][h])); });
+        t.zb = zMasIo(t.zb, zPorIo(k, t.b[i]));
+      });
+      t.fase = con;
+      return t;
+    }
+    var costos = S.c.map(function (c) { return zIo(c); });
+    function iterar(t) { // hasta el óptimo de la fase; "optimo" | "noacotado" | "infactible" | "espera"
+      var degeneradas = 0;
+      for (var v = 0; v < 60; v++) {
+        R.tablas.push(t);
+        var cand = t.z.map(function (_, j) { return j; }).filter(function (j) { return t.cols[j].tipo !== "a" && t.base.indexOf(j) < 0 && zSignoIo(t.z[j]) < 0; });
+        var hayA = t.fase === "M" && t.base.some(function (j, i) { return t.cols[j].tipo === "a" && t.b[i].n > 0; });
+        var fin = !cand.length ? (hayA ? "infactible" : "optimo") : hayA && !cand.some(function (j) { return t.z[j].m.n < 0; }) ? "infactible" : "";
+        var bland = degeneradas > 6, k = bland ? cand[0] : cand.reduce(function (m, j) { return m < 0 || zCmpIo(t.z[j], t.z[m]) < 0 ? j : m; }, -1), s = null;
+        t.cand = cand; t.fin = fin; t.sugerido = fin ? null : { k: k };
+        if (!fin) { t.sugerido.coc = cocientesIo(t, k); t.sugerido.r = saleIo(t, t.sugerido.coc).r; }
+        if (elige) {
+          var e = elige(t);
+          if (!e) return "espera";
+          if (e === "fin") return fin || "noacotado";
+          k = e.k;
+        } else if (fin) return fin;
+        t.k = k; t.bland = bland;
+        t.coc = cocientesIo(t, k);
+        s = saleIo(t, t.coc);
+        if (s.r < 0) return "noacotado";
+        t.r = e && e !== "fin" ? e.r : s.r; t.empate = s.empate;
+        if (!t.b[t.r].n) degeneradas++; else degeneradas = 0;
+        t = pivotearIo(t, t.r, k);
+        t.fase = R.tablas[R.tablas.length - 1].fase;
+        t.de = R.tablas[R.tablas.length - 1];
+      }
+      fallaIo("No se llegó al óptimo en 60 iteraciones");
+    }
+    if (!S.art) R.estado = iterar(canonica(T, costos, "simple"));
+    else if (metodo === "M") R.estado = iterar(canonica(T, costos.map(function (c, j) { return esA(j) ? zIo(CERO_IO, fr(-1)) : c; }), "M"));
+    else {
+      R.estado = iterar(canonica(T, costos.map(function (_, j) { return zIo(fr(esA(j) ? -1 : 0)); }), "1"));
+      T = R.tablas[R.tablas.length - 1];
+      if (R.estado === "optimo" && T.zb.c.n) R.estado = "infactible";
+      else if (R.estado === "optimo") {
+        // artificiales que quedaron en la base, con valor 0
+        for (;;) {
+          var q = T.base.findIndex(esA);
+          if (q < 0) break;
+          var h = T.A[q].findIndex(function (x, j) { return x.n && !esA(j); });
+          if (h < 0) { // (la restricción era combinación de las otras)
+            (R.redundantes = R.redundantes || []).push(T.filas[q]);
+            var saca = function (l) { return l.filter(function (_, i) { return i !== q; }); };
+            T = { A: saca(T.A), b: saca(T.b), base: saca(T.base), filas: saca(T.filas), cols: T.cols, z: T.z, zb: T.zb, fase: "1", quitada: q + 1 };
+          } else {
+            T.k = h; T.r = q; T.forzado = true; T.coc = null;
+            var de = T;
+            T = pivotearIo(T, q, h); T.fase = "1"; T.de = de;
+            R.tablas.push(T);
+          }
+        }
+        var ult = T, N = listaIo(S.cols.length).filter(function (j) { return !esA(j); });
+        T = { A: T.A.map(function (f) { return N.map(function (j) { return f[j]; }); }), b: T.b, base: T.base.map(function (j) { return N.indexOf(j); }), cols: N.map(function (j) { return S.cols[j]; }), filas: T.filas };
+        T = canonica(T, N.map(function (j) { return costos[j]; }), "2");
+        T.desde = ult;
+        R.estado = iterar(T);
+      }
+    }
+    T = R.fin = R.tablas[R.tablas.length - 1];
+    if (R.estado === "optimo" || R.estado === "noacotado") {
+      R.x = valoresIo(P, T); R.Z = masIo(prodEscIo(P.c, R.x), P.k);
+      R.degenerada = T.b.some(frCero);
+    }
+    if (R.estado === "optimo") otroOptimoIo(R, T);
+    if (R.estado === "noacotado") {
+      // (con artificiales positivas en la base, la dirección no alcanza)
+      var K = T.k !== undefined && T.r === undefined ? T.k : T.sugerido && T.sugerido.r < 0 ? T.sugerido.k : T.cand.filter(function (j) { return cocientesIo(T, j).every(function (x) { return !x; }); })[0];
+      R.rayo = direccionIo(P, T, K); R.kRayo = K;
+    }
+    return R;
+  }
+  // el valor de las variables del problema en una tabla
+  function valoresIo(P, T) {
+    return P.vars.map(function (_, j) {
+      return T.base.reduce(function (s, q, i) { var c = T.cols[q]; return c.tipo === "x" && c.j === j ? masIo(s, porIo(T.b[i], fr(c.g))) : s; }, CERO_IO);
+    });
+  }
+  function direccionIo(P, T, k) { // cuánto cambia cada variable por unidad de la que entra
+    return P.vars.map(function (_, j) {
+      var c = T.cols[k], s = c.tipo === "x" && c.j === j ? fr(c.g) : CERO_IO;
+      return T.base.reduce(function (s, q, i) { var b = T.cols[q]; return b.tipo === "x" && b.j === j ? menosIo(s, porIo(T.A[i][k], fr(b.g))) : s; }, s);
+    });
+  }
+  // otra solución óptima: una no básica con 0 en la fila Z que puede aumentar
+  function otroOptimoIo(R, T) {
+    T.z.some(function (z, k) {
+      if (T.cols[k].tipo === "a" || T.base.indexOf(k) >= 0 || zSignoIo(z)) return false;
+      var d = direccionIo(R.P, T, k);
+      if (d.every(frCero)) return false; // (una irrestricta: cambian las partes y no la variable)
+      var coc = cocientesIo(T, k), s = saleIo(T, coc);
+      if (s.r < 0) { R.multiple = { k: k, rayo: d }; return true; }
+      if (!coc[s.r].n) return false;
+      var t = pivotearIo(T, s.r, k);
+      t.fase = T.fase; t.de = Object.assign({}, T, { k: k, r: s.r, coc: coc });
+      R.multiple = { k: k, tabla: t, x: valoresIo(R.P, t), de: t.de };
+      return true;
+    });
+  }
+
+  // ---- dibujo del simplex
+  function subFIo(t) { return "F" + subindice(t); }
+  // F₂ − 3F₁, con el coeficiente k que se anula ({ m, c } o un fr)
+  function restaFilaIo(k, r, op, color) {
+    if (k.m && k.m.n) {
+      var t = k.c.n ? [TF(" − (", color)].concat(zItsIo(k, op, color), [TF(")", color)]) : [TF(k.m.n < 0 ? " + " : " − ", color)].concat(coefIo(absIo(k.m), op, color), [TF("M", color)]);
+      return t.concat([TF(" " + subFIo(r), color)]);
+    }
+    k = k.m ? k.c : k;
+    return [TF(k.n < 0 ? " + " : " − ", color)].concat(coefIo(absIo(k), op, color), [TF((k.d !== 1 ? " " : "") + subFIo(r), color)]);
+  }
+  // cómo se muestra la fila Z: con «directo», la de Z y no la de −Z
+  function vistaZIo(R, op) {
+    var min = R.S.sg < 0, dir = op.minimo === "directo";
+    return function (t) {
+      var uno = t.fase === "1", inv = (uno || min) && dir, n = uno ? "W" : R.P.z;
+      return { k: fr(inv ? -1 : 1), nom: (uno || min) && !inv ? "−" + n : n, inv: inv, letra: uno ? "W" : R.P.z };
+    };
+  }
+  function filaZIo(V, color) { return [TF("F", color), { sub: [TF(V.letra, color)], color: color }]; } // F_Z
+  function cambiaZIo(V) { return filaZIo(V).concat([TF(" → ")], filaZIo(V)); } // F_Z → F_Z
+  function tablaSimplexIo(H, R, t, o) {
+    o = o || {};
+    var op = H.op, V = vistaZIo(R, op)(t), arriba = op.filaZ === "arriba", ver = !o.sin && t.k !== undefined, conC = !o.sin && !!t.coc;
+    var cab = ["", "Base"].concat(t.cols.map(function (c) { return [TF(nomIo(c.n), c.tipo === "a" ? GUIA : undefined)]; }), ["b"], conC ? ["Cociente"] : []);
+    var filas = t.A.map(function (f, i) {
+      return [[TF(subFIo(i + 1), GUIA)], [TF(nomIo(t.cols[t.base[i]].n), t.cols[t.base[i]].tipo === "a" ? GUIA : undefined)]].concat(f.map(function (x) { return nIo(x, op); }), [nIo(t.b[i], op)],
+        conC ? [t.coc[i] ? (t.A[i][t.k].n === 1 && t.A[i][t.k].d === 1 ? nIo(t.coc[i], op) : nIo(t.b[i], op).concat([TF(" : ")], nIo(t.A[i][t.k], op), [TF(" = ")], nIo(t.coc[i], op))) : [TF("—", GUIA)]] : []);
+    });
+    var z = [filaZIo(V, GUIA), [TF(V.nom)]].concat(t.z.map(function (x) { return zItsIo(zPorIo(x, V.k), op); }), [zItsIo(zPorIo(masKIo(R, t), V.k), op)], conC ? [""] : []);
+    var F = [cab].concat(arriba ? [z] : [], filas, arriba ? [] : [z]), iz = arriba ? 1 : F.length - 1, r0 = arriba ? 2 : 1, nc = t.cols.length;
+    F = F.map(function (f, i) { return f.map(function (c, j) {
+      var fondo = null;
+      if (ver && j >= 1 && j <= nc + 2) {
+        if (j === t.k + 2) fondo = C_IO.fEntra;
+        if (t.r !== undefined && i === t.r + r0) fondo = j === t.k + 2 ? C_IO.fPiv : C_IO.fSale;
+      }
+      return fondo ? { its: c, fondo: fondo } : c;
+    }); });
+    var G = H.g(F, { sueltas: [0].concat(conC ? [nc + 3] : []), cols: [2, nc + 2], gruesas: arriba ? [2] : [iz] });
+    if (ver && t.r !== undefined) marcarCeldaIo(G, t.r + r0, t.k + 2, C_IO.entra, H.agregar);
+    return G;
+  }
+  // (la constante del objetivo se suma en la fila Z)
+  function masKIo(R, t) { return t.fase === "1" || !R.P.k.n ? t.zb : zMasIo(t.zb, zIo(porIo(R.P.k, fr(R.S.sg)))); }
+  // por qué entra y por qué sale
+  function explicarPivoteIo(H, R, t) {
+    var op = H.op, V = vistaZIo(R, op)(t), its;
+    if (!op.notas) return;
+    if (t.forzado) its = [TF("La artificial " + nomIo(t.cols[t.base[t.r]].n) + " quedó en la base con valor 0: sale, y entra "), TF(nomIo(t.cols[t.k].n), C_IO.entra), TF(" (el pivote puede ser cualquier número distinto de 0).")];
+    else {
+      var zk = zItsIo(zPorIo(t.z[t.k], V.k), op, C_IO.entra), mejor = t.sugerido && t.sugerido.k === t.k;
+      its = [TF("Entra "), TF(nomIo(t.cols[t.k].n), C_IO.entra), TF(": ")].concat(zk, [TF(mejor && !t.bland ? " es el coeficiente más " + (V.inv ? "positivo" : "negativo") + " de la fila " + V.nom + ". "
+        : t.bland ? " es " + (V.inv ? "positivo" : "negativo") + " (regla de Bland: la de menor índice, para no repetir bases). " : " es " + (V.inv ? "positivo" : "negativo") + ", así que mejora el objetivo. ")]);
+      if (t.r !== undefined) {
+        its = its.concat([TF("Sale "), TF(nomIo(t.cols[t.base[t.r]].n), C_IO.sale), TF(": ")], nIo(t.coc[t.r], op, C_IO.sale), [TF(" es el menor cociente" + (t.empate ? " (hay un empate: la próxima solución es degenerada)" : "") + ".")]);
+      }
+    }
+    H.p(its);
+  }
+  function operacionesIo(H, R, t) { // las operaciones de filas que llevan a la tabla siguiente
+    if (!H.op.notas) return;
+    var op = H.op, r = t.r + 1, p = t.A[t.r][t.k], its = [], V = vistaZIo(R, op)(t);
+    var mas = function (l) { if (its.length) its.push(TF(";   ")); its = its.concat(l); };
+    if (!(p.n === 1 && p.d === 1)) mas([TF(subFIo(r) + " → ", C_IO.sale)].concat(p.d === 1 && p.n > 0 ? [TF(subFIo(r) + " : ", C_IO.sale)].concat(nIo(p, op, C_IO.sale)) : coefIo(sobreIo(UNO_IO, p), op, C_IO.sale).concat([TF(" " + subFIo(r), C_IO.sale)])));
+    t.A.forEach(function (f, i) { if (i !== t.r && f[t.k].n) mas([TF(subFIo(i + 1) + " → " + subFIo(i + 1))].concat(restaFilaIo(f[t.k], r, op))); });
+    if (zSignoIo(t.z[t.k])) mas(cambiaZIo(V).concat(restaFilaIo(zPorIo(t.z[t.k], V.k), r, op)));
+    if (its.length) H.p(its);
+  }
+  function formaEstandarIo(H, R) {
+    var S = R.S, P = R.P, op = H.op, inv = S.filas.filter(function (f) { return f.inv; }), li = P.vars.filter(function (n) { return P.libres[n]; });
+    H.t("Forma estándar");
+    if (op.notas) {
+      li.forEach(function (n) { H.p(nomIo(n) + " no tiene restricción de signo: se reemplaza por " + nomIo(n) + "′ − " + nomIo(n) + "″, con " + nomIo(n) + "′, " + nomIo(n) + "″ ≥ 0."); });
+      inv.forEach(function (f) { H.p("R" + subindice(f.i + 1) + " se multiplica por −1" + (P.R[f.i].b.n ? " para que el segundo miembro no sea negativo" : " y queda con ≤: así no hace falta una artificial") + (f.rel === "=" ? "." : ", y se invierte la desigualdad.")); });
+      var de = function (tp) { return S.cols.filter(function (c) { return c.tipo === tp; }).map(function (c) { return nomIo(c.n); }); }, s = de("s"), e = de("e"), a = de("a"), fr0 = [];
+      if (s.length) fr0.push("en las restricciones ≤ se suma una variable de holgura (" + s.join(", ") + ")");
+      if (e.length) fr0.push("en las restricciones ≥ se resta una de exceso (" + e.join(", ") + ") y se suma una artificial");
+      if (S.filas.some(function (f) { return f.rel === "="; })) fr0.push("en las igualdades se suma una artificial");
+      H.p(capEn(unirY(fr0)) + (a.length ? ". Las artificiales son " + a.join(", ") + "." : "."));
+    }
+    var min = S.sg < 0, dir = op.minimo === "directo", cz = paresIo(S.c, S.cols.map(function (c) { return c.n; })).filter(function (q) { return q[0].n; });
+    if (min && dir) cz = cz.map(function (q) { return [negIo(q[0]), q[1]]; });
+    var nom = (min && !dir ? "−" : "") + P.z, pen = R.metodo === "M", its = sumaItsIo(cz, op);
+    if (P.k.n) its = its.concat([TF((P.k.n * (min && !dir ? -1 : 1)) < 0 ? " − " : " + ")], nIo(absIo(P.k), op));
+    if (pen) S.cols.forEach(function (c) { if (c.tipo === "a") its.push(TF((min && dir ? " + " : " − ") + "M" + nomIo(c.n), C_IO.entra)); });
+    var L = [LnF([TF((min && dir ? "Mín " : "Máx ") + (min && !dir ? "(" + nom + ")" : nom))], "=", its)];
+    S.filas.forEach(function (f, i) {
+      var l = LnF(sumaItsIo(S.cols.map(function (c, j) { return [S.A[i][j], c.n, c.tipo === "a" ? C_IO.entra : c.tipo === "x" ? undefined : C_IO.sale]; }), op), "=", nIo(f.b, op));
+      if (!i) l.corte = true;
+      L.push(l);
+    });
+    L.push(libreF(LnF(null, null, [TF("Todas las variables ≥ 0")])));
+    H.b(L);
+    if (min && !dir && op.notas) H.p("Minimizar " + P.z + " es lo mismo que maximizar −" + P.z + ": al final se cambia el signo.");
+  }
+  function canonIo(H, R, t) { // F_Z → F_Z − M F₁ …
+    if (!H.op.notas || !t.canon || !t.canon.length) return;
+    var V = vistaZIo(R, H.op)(t), its = [TF("Las básicas tienen que tener 0 en la fila " + V.nom + ":   ")].concat(cambiaZIo(V));
+    t.canon.forEach(function (q) { its = its.concat(restaFilaIo(zPorIo(q.k, negIo(V.k)), q.i + 1, H.op)); });
+    H.p(its);
+  }
+  // las tablas, con sus explicaciones
+  function tablasIo(H, R) {
+    var op = H.op, n = 0, fase = null;
+    R.tablas.forEach(function (t, h) {
+      if (t.fase !== fase) {
+        fase = t.fase; n = 0;
+        if (fase === "1") {
+          var a = R.S.cols.filter(function (c) { return c.tipo === "a"; }).map(function (c) { return nomIo(c.n); });
+          H.t("Fase 1: minimizar W = " + a.join(" + "));
+          if (op.notas && op.minimo !== "directo") H.p("Se maximiza −W = " + a.map(function (x) { return "−" + x; }).join(" ").replace(/ −/g, " − ") + ". Si el mínimo de W es 0, el problema tiene solución factible.");
+        } else if (fase === "2") {
+          H.t("Fase 2: el objetivo original");
+          if (op.notas) {
+            (R.redundantes || []).forEach(function (i) { H.p("R" + subindice(i + 1) + " depende de las otras restricciones (toda su fila es 0): se quita."); });
+            H.p("W = 0: hay solución factible. Se quitan las columnas de las artificiales y se vuelve a la función " + R.P.z + ".");
+          }
+        } else H.t(fase === "M" ? "Método de la M grande" : "Método simplex");
+        canonIo(H, R, t);
+      }
+      if (n || op.titTablas) H.p([TF(n ? "Iteración " + n : "Tabla inicial", GUIA)]);
+      n++;
+      var ult = h === R.tablas.length - 1;
+      tablaSimplexIo(H, R, t, { sin: ult && t.r === undefined && !(R.estado === "noacotado" && t.k !== undefined) });
+      if (t.k !== undefined && (!ult || R.estado === "noacotado")) explicarPivoteIo(H, R, t);
+      if (t.k !== undefined && t.r !== undefined && !ult) operacionesIo(H, R, t);
+    });
+  }
+  function artificialesIo(t) { // las que quedaron positivas
+    return t.base.map(function (j, i) { return t.cols[j].tipo === "a" && t.b[i].n > 0 ? [t.cols[j].n, t.b[i]] : null; }).filter(Boolean);
+  }
+  function cajaFinIo(H, its, color) { var l = LnF(null, null, unirLm(its)); l.caja = color; H.sp(0.15); H.b([l]); H.sp(0.15); }
+  function colorIo(op) { return ((op.filas || [])[0] || {}).color || COLORES[0]; }
+  function resultadoIo(H, R) {
+    var P = R.P, op = H.op, t = R.fin, V = vistaZIo(R, op)(t), col = colorIo(op);
+    if (R.estado === "infactible") {
+      H.t("Conclusión");
+      var q = artificialesIo(t);
+      H.p((t.fase === "1" ? "Terminó la fase 1 y W no llegó a 0" : "Los coeficientes de M ya no pueden mejorar") + ", pero " + (q.length > 1 ? "las artificiales siguen" : "la artificial sigue") + " en la base con valor positivo:");
+      H.b([libreF(LnF(null, null, igualesIo(q.map(function (x) { return x[0]; }), q.map(function (x) { return x[1]; }), op)))]);
+      cajaFinIo(H, [TF("No hay solución factible: las restricciones son incompatibles")], C_IO.mal);
+      return;
+    }
+    if (R.estado === "noacotado") {
+      H.t("Conclusión");
+      if (op.notas) H.p("En la columna de " + nomIo(t.cols[R.kRayo].n) + " no hay coeficientes positivos en las restricciones: ninguna básica limita su aumento.");
+      H.p([TF("Partiendo de ")].concat(puntoIo(R.x, op), [TF(" se puede avanzar sin límite en la dirección ")], puntoIo(R.rayo, op), [TF(".")]));
+      cajaFinIo(H, [TF("Solución no acotada: " + P.z + " → " + (P.sentido === "max" ? "+∞" : "−∞"))], C_IO.mal);
+      return;
+    }
+    H.t("Solución");
+    if (op.notas) H.p("No quedan coeficientes " + (V.inv ? "positivos" : "negativos") + " en la fila " + V.nom + ": la tabla es óptima. Las básicas valen lo que dice b y las no básicas, 0.");
+    cajaFinIo(H, igualesIo(P.vars, R.x, op).concat([TF(",   " + P.z + (P.sentido === "max" ? " máx" : " mín") + " = ")], nIo(R.Z, op)), col);
+    if (op.tipoSol !== false) tipoSolucionIo(H, R);
+    if (op.recursos !== false) recursosIo(H, R);
+  }
+  function tipoSolucionIo(H, R) {
+    var P = R.P, op = H.op, m = R.multiple;
+    if (!m) {
+      // (puede quedar un 0 que no lleve a otro punto: las partes de una irrestricta o una base degenerada)
+      var hay0 = R.fin.z.some(function (z, k) { return R.fin.base.indexOf(k) < 0 && R.fin.cols[k].tipo !== "a" && !zSignoIo(z); });
+      H.p(hay0 ? "Ninguna no básica puede entrar y dar otro punto con el mismo valor de " + P.z + "." : "Todas las no básicas tienen coeficiente distinto de 0 en la fila " + vistaZIo(R, op)(R.fin).nom + ": la solución es única.");
+    }
+    if (m) {
+      H.p([TF(nomIo(R.fin.cols[m.k].n) + " no es básica y tiene coeficiente 0: puede entrar sin que cambie " + P.z + ". "), TF("Hay soluciones múltiples.", C_IO.entra)]);
+      if (m.tabla) {
+        operacionesIo(H, R, m.de);
+        tablaSimplexIo(H, R, m.tabla, { sin: true });
+        H.p([TF("Otra solución óptima: ")].concat(puntoIo(m.x, op), [TF(". Son óptimos todos los puntos del segmento:")]));
+        H.b([LnF([TF("(" + P.vars.map(nomIo).join("; ") + ")")], "=", [TF("λ")].concat(puntoIo(R.x, op), [TF(" + (1 − λ)")], puntoIo(m.x, op), [TF(",   0 ≤ λ ≤ 1")]))]);
+      } else {
+        H.p("Son óptimos todos los puntos de la semirrecta:");
+        H.b([LnF([TF("(" + P.vars.map(nomIo).join("; ") + ")")], "=", puntoIo(R.x, op).concat([TF(" + t")], puntoIo(m.rayo, op), [TF(",   t ≥ 0")]))]);
+      }
+    }
+    if (R.degenerada) H.p("Una variable básica vale 0: la solución es degenerada.");
+  }
+  // cuánto se usa de cada recurso, con los datos originales
+  function recursosIo(H, R) {
+    var P = R.P, op = H.op, F = [["Restricción", "Primer miembro", "", "Segundo miembro", "Diferencia", ""]];
+    P.R.forEach(function (r, i) {
+      var u = prodEscIo(r.a, R.x), d = absIo(menosIo(r.b, u));
+      F.push([{ its: r.nombre || "R" + subindice(i + 1), al: "izq" }, nIo(u, op), r.rel, nIo(r.b, op), nIo(d, op),
+        { its: [TF(!d.n ? "se cumple justo (obligatoria)" : r.rel === "≤" ? "sobra (holgura)" : "exceso", d.n ? GUIA : C_IO.entra)], al: "izq" }]);
+    });
+    H.t("Comprobación en las restricciones");
+    H.g(F, {});
+  }
+
+  // paso a paso: los pivotes que eligió quien practica, ["x1>s2", ..., "fin"]
+  function eligeIo(op, aviso) {
+    var l = (op.pivotes || []).slice();
+    return function (t) {
+      if (!l.length) return null;
+      var q = l.shift();
+      if (q === "fin") { if (t.fin || t.cand.some(function (j) { return cocientesIo(t, j).every(function (x) { return !x; }); })) return "fin"; l = []; return null; }
+      var p = q.split(">"), k = t.cols.findIndex(function (c) { return c.n === p[0]; }), r = t.base.findIndex(function (j) { return t.cols[j].n === p[1]; });
+      if (k < 0 || r < 0 || porQueNoIo(t, k, r)) { if (aviso) aviso(); l = []; return null; }
+      return { k: k, r: r };
+    };
+  }
+  // por qué ese pivote no sirve, o ""
+  function porQueNoIo(t, k, r) {
+    var n = nomIo(t.cols[k].n);
+    if (t.base.indexOf(k) >= 0) return n + " ya está en la base.";
+    if (t.cols[k].tipo === "a") return n + " es artificial: una vez que sale, no vuelve a entrar.";
+    if (!zSignoIo(t.z[k])) return "El coeficiente de " + n + " en la fila del objetivo es 0: si entra, el objetivo no cambia.";
+    if (zSignoIo(t.z[k]) > 0) return "Si entra " + n + ", el objetivo empeora: mirá el signo de su coeficiente en la fila del objetivo.";
+    if (r < 0) return "";
+    var coc = cocientesIo(t, k), s = saleIo(t, coc), b = nomIo(t.cols[t.base[r]].n);
+    if (s.r < 0) return "En la columna de " + n + " no hay coeficientes positivos: no puede salir ninguna. ¿Qué dice eso del problema?";
+    if (!coc[r]) return "El coeficiente de la fila de " + b + " en esa columna no es positivo: ese cociente no se calcula.";
+    if (cmpIo(coc[r], coc[s.r]) > 0) return "El cociente de " + b + " es " + frTexto(coc[r]) + " y hay uno menor: si sale " + b + ", otra básica queda negativa.";
+    return "";
+  }
+  function metodoIo(op) { return op.metodo === "M" ? "M" : "fases"; }
+  function resolverPLIo(op) {
+    return tratarIo(function () {
+      var P = leerPL0Io(op);
+      return simplexIo(P, metodoIo(op), op.guiado ? eligeIo(op) : null);
+    });
+  }
+  function generarSimplexIo(op, ox, oy, agregar) {
+    var R = resolverPLIo(op);
+    if (R.error) return;
+    var H = hojaIo(op, ox, oy, agregar);
+    if (op.modelo) escribirModeloIo(H, R.P);
+    if (op.estandar) formaEstandarIo(H, R);
+    tablasIo(H, R);
+    if (R.estado !== "espera") resultadoIo(H, R);
+  }
+  // la parte del panel para elegir cada pivote
+  function zonaSimplexIo(div, panel) {
+    div.className = "explorar filasM";
+    div.innerHTML = '<div class="estado" aria-live="polite"></div><div class="botones volver"><button class="b deshacer">↶ Quitar el último pivote</button><button class="b vaciar">Empezar de nuevo</button></div>' +
+      '<form class="opf"><span>Entra</span><select class="i" aria-label="Variable que entra"></select><span>Sale</span><select class="j" aria-label="Variable que sale"></select><button class="b">Pivotear</button></form>' +
+      '<div class="botones fin"><button class="b optima">La tabla es óptima</button><button class="b noac">No acotada</button><button class="b infac">No tiene solución</button><button class="b pista">Pista</button></div>' +
+      '<div class="error" role="alert"></div><div class="nota dicha" aria-live="polite"></div>';
+    var q = function (s) { return div.querySelector(s); };
+    function estado() { var R = resolverPLIo(panel.op); return R.error ? null : R; }
+    function usados(R) { return Math.min((panel.op.pivotes || []).length, R.tablas.filter(function (t) { return t.k !== undefined && t.r !== undefined && !t.forzado; }).length + (R.estado !== "espera" ? 1 : 0)); }
+    function poner(l) { panel.op.pivotes = l; panel.cambio(); if (!vinculo) aplicar(panel.tipo, panel.op, true); ver(); }
+    function decir(e, p) { q(".error").textContent = e || ""; q(".dicha").textContent = p || ""; }
+    q(".deshacer").onclick = function () { poner((panel.op.pivotes || []).slice(0, -1)); };
+    q(".vaciar").onclick = function () { poner([]); };
+    q("form").onsubmit = function (e) {
+      e.preventDefault();
+      var R = estado(), t = R && R.fin;
+      if (!t) return;
+      var k = +q(".i").value, r = +q(".j").value, m = porQueNoIo(t, k, r);
+      if (m) { decir(m); return; }
+      poner((panel.op.pivotes || []).concat([t.cols[k].n + ">" + t.cols[t.base[r]].n]));
+    };
+    function terminar(cual) {
+      var R = estado(), t = R && R.fin, e = "";
+      if (!t) return;
+      var f = t.fin, sinTope = t.cand.some(function (j) { return cocientesIo(t, j).every(function (x) { return !x; }); });
+      if (t.fase === "1" && f === "optimo" && t.zb.c.n) f = "infactible";
+      if (cual === "optimo" && f !== "optimo") e = f === "infactible" ? "Ya no se puede mejorar, pero mirá las artificiales: ¿qué valor tienen?" : "Todavía hay una variable que mejora el objetivo.";
+      if (cual === "infactible" && f !== "infactible") e = t.fase === "simple" ? "Con todas las holguras en la base, el origen es factible." : "Todavía no se puede afirmar: " + (f ? "las artificiales valen 0." : "se puede seguir mejorando.");
+      if (cual === "noacotado" && (f || !sinTope)) e = "Para eso tiene que haber una variable que mejore el objetivo y que no tenga coeficientes positivos en su columna.";
+      if (e) { decir(e); return; }
+      poner((panel.op.pivotes || []).concat(["fin"]));
+    }
+    q(".optima").onclick = function () { terminar("optimo"); };
+    q(".noac").onclick = function () { terminar("noacotado"); };
+    q(".infac").onclick = function () { terminar("infactible"); };
+    q(".pista").onclick = function () {
+      var R = estado(), t = R && R.fin;
+      if (!t) return;
+      decir("", t.fin ? "Ninguna variable mejora el objetivo: mirá si quedan artificiales positivas en la base." : "Probá con " + nomIo(t.cols[t.sugerido.k].n) + (t.sugerido.r < 0 ? " y mirá su columna." : ": es la que más mejora el objetivo por unidad. Después, el menor cociente."));
+    };
+    [".i", ".j"].forEach(function (s) { q(s).onchange = function () { decir(); }; });
+    function ver() {
+      decir();
+      var R = estado(), t = R && R.fin, sigue = !!R && R.estado === "espera";
+      div.style.display = R ? "" : "none";
+      if (!R) return;
+      var n = (panel.op.pivotes || []).length;
+      if (n > usados(R)) panel.op.pivotes = panel.op.pivotes.slice(0, usados(R)); // (cambió el problema)
+      q(".estado").textContent = sigue ? (t.fase === "1" ? "Fase 1. " : t.fase === "2" ? "Fase 2. " : "") + "Elegí qué variable entra y cuál sale, o decí cómo termina."
+        : R.estado === "optimo" ? "Correcto: se llegó al óptimo." : R.estado === "noacotado" ? "Correcto: el objetivo no está acotado." : "Correcto: no hay solución factible.";
+      q("form").style.display = q(".fin").style.display = sigue ? "" : "none";
+      q(".volver").style.display = n ? "" : "none";
+      var llenar = function (s, l) { s.innerHTML = ""; l.forEach(function (x) { var o = document.createElement("option"); o.value = x[0]; o.textContent = x[1]; s.appendChild(o); }); };
+      llenar(q(".i"), t.cols.map(function (c, j) { return [j, nomIo(c.n)]; }).filter(function (x) { return t.base.indexOf(x[0]) < 0; }));
+      llenar(q(".j"), t.base.map(function (j, i) { return [i, nomIo(t.cols[j].n)]; }));
+    }
+    ver();
+    return ver;
+  }
+
+  // ---- método gráfico
+  var ANCHO_GRAF_IO = 460, ALTO_GRAF_IO = 420;
+  // recta a₁x + a₂y = b de cada semiplano; los de no negatividad llevan nn
+  function graficoPLIo(P) {
+    if (P.vars.length !== 2) fallaIo("El método gráfico es para dos variables: este modelo tiene " + P.vars.length + (P.vars.length > 2 ? ". Se puede resolver con «Método simplex»" : ""), 0);
+    var G = { P: P, semi: P.R.map(function (r, i) { return { a: r.a, b: r.b, rel: r.rel, i: i, nom: "R" + subindice(i + 1), fila: r.fila }; }) };
+    P.vars.forEach(function (n, j) { if (!P.libres[n]) G.semi.push({ a: [fr(j ? 0 : 1), fr(j ? 1 : 0)], b: CERO_IO, rel: "≥", nn: j + 1, nom: nomIo(n) + " = 0" }); });
+    function cumple(s, p) { var d = cmpIo(prodEscIo(s.a, p), s.b); return s.rel === "=" ? !d : s.rel === "≤" ? d <= 0 : d >= 0; }
+    G.cumple = cumple;
+    G.vert = [];
+    G.semi.forEach(function (s, i) { G.semi.slice(i + 1).forEach(function (t) {
+      var D = menosIo(porIo(s.a[0], t.a[1]), porIo(s.a[1], t.a[0]));
+      if (!D.n) return;
+      var p = [sobreIo(menosIo(porIo(s.b, t.a[1]), porIo(s.a[1], t.b)), D), sobreIo(menosIo(porIo(s.a[0], t.b), porIo(s.b, t.a[0])), D)];
+      if (!G.semi.every(function (u) { return cumple(u, p); })) return;
+      if (G.vert.some(function (v) { return !cmpIo(v.p[0], p[0]) && !cmpIo(v.p[1], p[1]); })) return;
+      G.vert.push({ p: p, s: [s, t] });
+    }); });
+    // en orden alrededor del centro, desde el más cercano al origen
+    var n = G.vert.length, cx = 0, cy = 0;
+    G.vert.forEach(function (v) { v.x = frValor(v.p[0]); v.y = frValor(v.p[1]); cx += v.x / n; cy += v.y / n; v.z = masIo(prodEscIo(P.c, v.p), P.k); });
+    G.vert.sort(function (u, v) { return Math.atan2(u.y - cy, u.x - cx) - Math.atan2(v.y - cy, v.x - cx); });
+    if (n) {
+      var d = G.vert.map(function (v) { return Math.hypot(v.x, v.y); }), k = d.indexOf(Math.min.apply(null, d));
+      G.vert = G.vert.slice(k).concat(G.vert.slice(0, k));
+    }
+    G.vert.forEach(function (v, i) { v.letra = String.fromCharCode(65 + i); });
+    G.R = simplexIo(P, "fases");
+    return G;
+  }
+  // la ventana: los vértices y, mientras no achiquen mucho la región, los cortes con los ejes
+  function ventanaIo(G) {
+    return [0, 1].map(function (j) {
+      var v = G.vert.map(function (q) { return j ? q.y : q.x; }).concat([0]), c = [];
+      G.semi.forEach(function (s) { if (!s.nn && s.a[j].n) c.push(frValor(s.b) / frValor(s.a[j])); });
+      var hi = Math.max.apply(null, v), lo = Math.min.apply(null, v), tope = hi - lo > 0 ? (hi - lo) * 2.2 : Infinity;
+      c.forEach(function (x) { if (x > hi && x <= tope) hi = x; if (x < lo && -x <= tope) lo = x; });
+      if (hi - lo <= 0) hi = Math.max.apply(null, c.map(Math.abs).concat([5]));
+      var r = hi - lo, abierta = G.R.estado === "noacotado" ? 0.5 : 0.14;
+      return [lo < 0 || G.P.libres[G.P.vars[j]] ? lo - r * 0.14 : -r * 0.06, hi + r * abierta];
+    });
+  }
+  // parte de un polígono donde a·p ≤ b
+  function recortarIo(poli, a, b) {
+    var r = [], f = function (p) { return a[0] * p[0] + a[1] * p[1] - b; };
+    poli.forEach(function (p, i) {
+      var q = poli[(i + 1) % poli.length], u = f(p), v = f(q);
+      if (u <= 1e-9) r.push(p);
+      if (u < -1e-9 && v > 1e-9 || u > 1e-9 && v < -1e-9) { var t = u / (u - v); r.push([p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])]); }
+    });
+    return r;
+  }
+  // el segmento de la recta a·p = b dentro de la ventana, o null
+  function enVentanaIo(a, b, V) {
+    var ps = [], pone = function (x, y) { if (x >= V[0][0] - 1e-9 && x <= V[0][1] + 1e-9 && y >= V[1][0] - 1e-9 && y <= V[1][1] + 1e-9 && !ps.some(function (q) { return Math.abs(q[0] - x) < 1e-7 * (V[0][1] - V[0][0]) && Math.abs(q[1] - y) < 1e-7 * (V[1][1] - V[1][0]); })) ps.push([x, y]); };
+    if (Math.abs(a[1]) > 1e-12) V[0].forEach(function (x) { pone(x, (b - a[0] * x) / a[1]); });
+    if (Math.abs(a[0]) > 1e-12) V[1].forEach(function (y) { pone((b - a[1] * y) / a[0], y); });
+    return ps.length >= 2 ? [ps[0], ps[ps.length - 1]] : null;
+  }
+  function dibujarGrafIo(G, op, ox, oy, agregar) {
+    var P = G.P, tam = TAMANOS[op.tamTexto] || 20, t2 = Math.round(tam * 0.75), fuente = FUENTES[op.fuente] || FUENTES.normal, lh = tam * fuente.lh, esc = (op.escala || 100) / 100;
+    var V = ventanaIo(G), W = ANCHO_GRAF_IO * esc, A = ALTO_GRAF_IO * esc, kx = W / (V[0][1] - V[0][0]), ky = A / (V[1][1] - V[1][0]);
+    var px = function (p) { return [ox + (p[0] - V[0][0]) * kx, oy + lh + (V[1][1] - p[1]) * ky]; };
+    var segs = [], cajas = [], O = px([0, 0]);
+    // la etiqueta va donde menos tape: candidatos [x, y] del centro
+    function etiqueta(its, cands, tm, color) {
+      var m = medirItsF(its, tm, fuente), w = m.w, h = m.ar + m.ab, mejor = null;
+      cands.forEach(function (c, i) {
+        var b = { x0: c[0] - w / 2, x1: c[0] + w / 2, y0: c[1] - h / 2, y1: c[1] + h / 2 }, mal = i * 0.02;
+        cajas.forEach(function (q) { if (b.x0 < q.x1 && q.x0 < b.x1 && b.y0 < q.y1 && q.y0 < b.y1) mal += 10; });
+        segs.forEach(function (s) { if (cortaCajaIo(s, b)) mal += s.peso || 2; });
+        if (b.x0 < ox - 30 || b.x1 > ox + W + 90 || b.y0 < oy - 10 || b.y1 > oy + lh + A + 10) mal += 5;
+        if (!mejor || mal < mejor.mal) mejor = { mal: mal, b: b, c: c };
+      });
+      cajas.push(mejor.b);
+      dibujarItsF(its, mejor.b.x0, mejor.b.y0 + m.ar, color, tm, fuente, agregar);
+    }
+    // la región
+    var poli = [[V[0][0], V[1][0]], [V[0][1], V[1][0]], [V[0][1], V[1][1]], [V[0][0], V[1][1]]], ig = G.semi.filter(function (s) { return s.rel === "="; })[0];
+    var num = function (s) { return [s.a.map(frValor), frValor(s.b)]; };
+    G.semi.forEach(function (s) {
+      var q = num(s);
+      if (s.rel !== "≥") poli = recortarIo(poli, q[0], q[1]);
+      if (s.rel === "≤") return;
+      poli = recortarIo(poli, q[0].map(function (x) { return -x; }), -q[1]);
+    });
+    if (G.R.estado !== "infactible" && op.region !== false) {
+      if (!ig && poli.length > 2) agregar(trazo(poli.concat([poli[0]]).map(px), { strokeColor: "transparent", backgroundColor: C_IO.zona, fillStyle: "solid", opacity: 45, strokeWidth: 1, polygon: true }));
+      else if (poli.length > 1) {
+        var ext = poli.slice().sort(function (p, q) { return p[0] - q[0] || p[1] - q[1]; });
+        agregar(trazo([px(ext[0]), px(ext[ext.length - 1])], { strokeColor: C_IO.zona, strokeWidth: 10, opacity: 80 }));
+      }
+    }
+    // los ejes, con marcas
+    nuevoPaso();
+    agregar(trazo([[ox - 6, O[1]], [ox + W + 14, O[1]]], { type: "arrow", endArrowhead: "arrow", strokeColor: TINTA, strokeWidth: 1.5 }));
+    agregar(trazo([[O[0], oy + lh + A + 6], [O[0], oy + lh - 14]], { type: "arrow", endArrowhead: "arrow", strokeColor: TINTA, strokeWidth: 1.5 }));
+    agregar(texto(ox + W + 18, O[1] - lh / 2, nomIo(P.vars[0]), tam, fuente, TINTA, "left"));
+    agregar(texto(O[0], oy - 14 - lh * 0.1, nomIo(P.vars[1]), tam, fuente, TINTA, "center"));
+    segs.push([[ox - 6, O[1]], [ox + W + 14, O[1]]], [[O[0], oy + lh + A + 6], [O[0], oy + lh - 14]]);
+    [0, 1].forEach(function (j) {
+      var d = pasoLindo((V[j][1] - V[j][0]) * 1.5);
+      for (var k = Math.ceil(V[j][0] / d); k * d <= V[j][1]; k++) {
+        if (!k) continue;
+        var p = px(j ? [0, k * d] : [k * d, 0]), s = aproxIo(k * d), w = medir(s, t2, fuente), h = t2 * fuente.lh;
+        agregar(trazo(j ? [[p[0] - 4, p[1]], [p[0] + 4, p[1]]] : [[p[0], p[1] - 4], [p[0], p[1] + 4]], { strokeColor: TINTA, strokeWidth: 1 }));
+        agregar(j ? texto(p[0] - 8, p[1] - h / 2, s, t2, fuente, GUIA, "right") : texto(p[0], p[1] + 6, s, t2, fuente, GUIA, "center"));
+        cajas.push(j ? { x0: p[0] - 8 - w, x1: p[0] - 4, y0: p[1] - h / 2, y1: p[1] + h / 2 } : { x0: p[0] - w / 2, x1: p[0] + w / 2, y0: p[1] + 4, y1: p[1] + 6 + h });
+      }
+    });
+    // las rectas
+    var rectas = [];
+    G.semi.forEach(function (s) {
+      if (s.nn) return;
+      var q = num(s), seg = enVentanaIo(q[0], q[1], V);
+      if (!seg) return;
+      nuevoPaso();
+      var ps = seg.map(px), col = ((op.filas || [])[s.fila] || {}).color || COLORES[(s.i + 1) % COLORES.length];
+      agregar(trazo(ps, { strokeColor: col, strokeWidth: 2 }));
+      segs.push(ps);
+      // unas flechitas hacia el lado que cumple
+      var n = [q[0][0] * kx, -q[0][1] * ky], g = [q[0][0] / kx, -q[0][1] / ky], L = Math.hypot(g[0], g[1]) * (s.rel === "≤" ? -1 : 1);
+      if (op.flechas !== false && s.rel !== "=") [0.3, 0.7].forEach(function (t) {
+        var m = [ps[0][0] + t * (ps[1][0] - ps[0][0]), ps[0][1] + t * (ps[1][1] - ps[0][1])];
+        agregar(trazo([m, [m[0] + g[0] / L * 20, m[1] + g[1] / L * 20]], { type: "arrow", endArrowhead: "arrow", strokeColor: col, strokeWidth: 1.5 }));
+      });
+      rectas.push({ s: s, ps: ps, col: col, n: g, L: Math.abs(L) });
+    });
+    // la recta de nivel de Z
+    var nivel = nivelIo(G, op, V), zs = null;
+    if (nivel && op.recta !== false) {
+      zs = enVentanaIo(P.c.map(frValor), nivel.z - frValor(P.k), V);
+      if (zs) segs.push(zs.map(px));
+    }
+    // los vértices y sus letras
+    var r0 = 5, mejores = G.R.estado === "optimo" ? G.vert.filter(function (v) { return !cmpIo(v.z, G.R.Z); }) : [];
+    if (op.vertices !== false) G.vert.forEach(function (v) { var p = px([v.x, v.y]); cajas.push({ x0: p[0] - r0 - 2, x1: p[0] + r0 + 2, y0: p[1] - r0 - 2, y1: p[1] + r0 + 2 }); });
+    if (mejores.length > 1) agregar(trazo([px([mejores[0].x, mejores[0].y]), px([mejores[1].x, mejores[1].y])], { strokeColor: C_IO.ok, strokeWidth: 5 }));
+    if (op.vertices !== false) { nuevoPaso(); G.vert.forEach(function (v) {
+      var p = px([v.x, v.y]), bien = mejores.indexOf(v) >= 0 && op.recta !== false, c = bien ? C_IO.ok : TINTA;
+      agregar(base("ellipse", { x: p[0] - r0, y: p[1] - r0, width: 2 * r0, height: 2 * r0, strokeColor: c, backgroundColor: c, strokeWidth: 1 }));
+      var its = [TF(v.letra)].concat(op.coord ? [TF(" ")].concat(puntoIo(v.p, Object.assign({}, op, { numeros: "dec" }))) : []), m = medirItsF(its, tam, fuente), dx = m.w / 2 + 9, dy = lh * 0.6;
+      etiqueta(its, [[p[0] + dx, p[1] - dy], [p[0] - dx, p[1] - dy], [p[0] + dx, p[1] + dy], [p[0] - dx, p[1] + dy], [p[0] + dx + 4, p[1]], [p[0], p[1] - dy - 6], [p[0] - dx - 4, p[1]], [p[0], p[1] + dy + 6]], tam, c);
+    }); }
+    rectas.forEach(function (r) {
+      var c = [], w = medir(r.s.nom, tam, fuente);
+      [0.04, 0.96, 0.1, 0.9, 0.18, 0.82, 0.5, 0.35, 0.65].forEach(function (t) { [1, -1].forEach(function (u) {
+        var d = lh * 0.5 + Math.abs(r.n[0]) / r.L * w * 0.4;
+        c.push([r.ps[0][0] + t * (r.ps[1][0] - r.ps[0][0]) + u * r.n[0] / r.L * d, r.ps[0][1] + t * (r.ps[1][1] - r.ps[0][1]) + u * r.n[1] / r.L * d]);
+      }); });
+      etiqueta([TF(r.s.nom)], c, tam, r.col);
+    });
+    if (zs) {
+      nuevoPaso();
+      var q = zs.map(px), g = [frValor(P.c[0]) / kx, -frValor(P.c[1]) / ky], Lg = Math.hypot(g[0], g[1]) * (P.sentido === "max" ? 1 : -1), c2 = [];
+      agregar(trazo(q, { strokeColor: C_IO.red, strokeWidth: 2.5, strokeStyle: "dashed" }));
+      var med = nivel.p ? px(nivel.p) : [(q[0][0] + q[1][0]) / 2, (q[0][1] + q[1][1]) / 2];
+      var en = function (t) { return [q[0][0] + t * (q[1][0] - q[0][0]), q[0][1] + t * (q[1][1] - q[0][1])]; };
+      if (op.flechas !== false) { var a = en(0.5); if (Math.hypot(a[0] - med[0], a[1] - med[1]) < 30) a = en(0.62); agregar(trazo([a, [a[0] + g[0] / Lg * 38, a[1] + g[1] / Lg * 38]], { type: "arrow", endArrowhead: "arrow", strokeColor: C_IO.red, strokeWidth: 2 })); }
+      var its = [TF(P.z + " = " + aproxIo(nivel.z))], wz = medirItsF(its, tam, fuente).w;
+      [0.05, 0.95, 0.15, 0.85, 0.3, 0.7].forEach(function (t) { [1, -1].forEach(function (u) { var e = en(t), d = lh * 0.55 + Math.abs(g[0] / Lg) * wz * 0.5; c2.push([e[0] + u * g[0] / Lg * d, e[1] + u * g[1] / Lg * d]); }); });
+      etiqueta(its, c2, tam, C_IO.red);
+    }
+    return { y: oy + lh + A + lh * 1.3, x1: ox + W + 60 };
+  }
+  function cortaCajaIo(s, b) { // ¿el segmento pasa por la caja?
+    var t0 = 0, t1 = 1, d = [s[1][0] - s[0][0], s[1][1] - s[0][1]], lim = [[b.x0, b.x1], [b.y0, b.y1]];
+    for (var j = 0; j < 2; j++) {
+      if (Math.abs(d[j]) < 1e-9) { if (s[0][j] < lim[j][0] || s[0][j] > lim[j][1]) return false; continue; }
+      var u = (lim[j][0] - s[0][j]) / d[j], v = (lim[j][1] - s[0][j]) / d[j];
+      t0 = Math.max(t0, Math.min(u, v)); t1 = Math.min(t1, Math.max(u, v));
+    }
+    return t0 < t1;
+  }
+  // el valor de Z de la recta que se dibuja: op.nivel va de 0 (el peor vértice) a 100 (el óptimo)
+  function nivelIo(G, op, V) {
+    var P = G.P, c = P.c.map(frValor), k = frValor(P.k), t = (op.nivel === undefined ? 100 : op.nivel) / 100;
+    if (!c[0] && !c[1] || G.R.estado === "infactible") return null;
+    var max = P.sentido === "max", f = function (x, y) { return c[0] * x + c[1] * y + k; }, zs = G.vert.map(function (v) { return frValor(v.z); });
+    if (!zs.length) zs = [frValor(G.R.Z)];
+    var a = max ? Math.min.apply(null, zs) : Math.max.apply(null, zs), b = G.R.estado === "optimo" ? frValor(G.R.Z) : null;
+    if (b === null || Math.abs(a - b) < 1e-12) { // (sin tope, o con un solo valor: hasta lo que entra en la ventana)
+      var e = [].concat.apply([], V[0].map(function (x) { return V[1].map(function (y) { return f(x, y); }); })), z = max ? Math.max.apply(null, e) : Math.min.apply(null, e);
+      if (b === null) { a = frValor(G.R.Z); b = a + (z - a) * 0.6; } else { a = b + ((max ? Math.min : Math.max).apply(null, e) - b) * 0.6; }
+      if (G.R.estado !== "optimo" ) return { z: a + (b - a) * t };
+    }
+    var o = G.R.x.map(frValor);
+    return { z: t === 1 ? b : a + (b - a) * t, p: t === 1 ? o : null };
+  }
+  function generarGraficoIo(op, ox, oy, agregar) {
+    var G = tratarIo(function () { return graficoPLIo(leerPL0Io(op)); });
+    if (G.error) return;
+    var P = G.P, H = hojaIo(op, ox, oy, agregar), col = C_IO.ok;
+    if (op.modelo) escribirModeloIo(H, P);
+    var mirar = P.vars.map(nomIo);
+    if (op.rectas) {
+      H.t("Rectas de las restricciones");
+      var O = [CERO_IO, CERO_IO], F = [["Recta", "", mirar[0] + " = 0", mirar[1] + " = 0", "¿(0; 0) cumple?"]];
+      P.R.forEach(function (r, i) {
+        var s = G.semi[i], corte = function (j) { // el corte donde la otra variable vale 0
+          if (!r.a[j].n) return [TF("—", GUIA)];
+          var v = sobreIo(r.b, r.a[j]);
+          return puntoIo(j ? [CERO_IO, v] : [v, CERO_IO], op);
+        };
+        var ok = G.cumple(s, O);
+        F.push([[TF(s.nom, ((op.filas || [])[r.fila] || {}).color)], { its: sumaItsIo(paresIo(r.a, P.vars), op).concat([TF(" = ")], nIo(r.b, op)), al: "izq" }, corte(1), corte(0),
+          { its: [TF("0 " + r.rel + " ")].concat(nIo(r.b, op), [TF("  "), MarcaF(ok)]), al: "izq" }]);
+      });
+      H.g(F);
+      if (op.notas) H.p("De cada recta se toma el semiplano que cumple la desigualdad" + (P.R.some(function (r) { return r.rel !== "=" && !r.b.n; }) ? " (si pasa por el origen, se prueba con otro punto)" : "") + (P.R.some(function (r) { return r.rel === "="; }) ? "; en una igualdad, solo los puntos de la recta" : "") + ".");
+    }
+    H.sp(0.4);
+    nuevoPaso();
+    comoFigura(agregar, function (ag) { var g = dibujarGrafIo(G, op, ox + H.tam * 2.2, H.y, ag); H.y = g.y; });
+    if (!op.conclusion) return;
+    if (G.R.estado === "infactible") {
+      cajaFinIo(H, [TF("No hay solución factible: ningún punto cumple todas las restricciones")], C_IO.mal);
+      return;
+    }
+    if (G.vert.length) {
+      H.t("Vértices de la región factible");
+      if (op.sistemas) H.b(G.vert.map(function (v) {
+        var ec = v.s.map(function (s) { return s.nn ? [TF(nomIo(P.vars[s.nn - 1]) + " = 0")] : sumaItsIo(paresIo(s.a, P.vars), op).concat([TF(" = ")], nIo(s.b, op)); });
+        return libreF(LnF(null, null, [TF(v.letra + ":  ", GUIA), SistemaF(ec), TF("   ⇒   " + v.letra + " = ")].concat(puntoIo(v.p, op))));
+      }));
+      var opt = G.R.estado === "optimo", T = [["Vértice", "(" + mirar.join("; ") + ")", [TF(P.z + " = ")].concat(sumaItsIo(paresIo(P.c, P.vars), op), P.k.n ? [TF(P.k.n < 0 ? " − " : " + ")].concat(nIo(absIo(P.k), op)) : [])]];
+      G.vert.forEach(function (v) {
+        var b = opt && !cmpIo(v.z, G.R.Z), cu = [];
+        P.c.forEach(function (c, j) { if (c.n) cu = cu.concat([TF(cu.length ? c.n < 0 ? " − " : " + " : c.n < 0 ? "−" : "")], nIo(absIo(c), op), [TF(" · ")], parIo(v.p[j], op)); });
+        if (P.k.n) cu = cu.concat([TF(P.k.n < 0 ? " − " : " + ")], nIo(absIo(P.k), op));
+        T.push([v.letra, puntoIo(v.p, op), { its: (cu.length ? cu.concat([TF(" = ")]) : []).concat(nIo(v.z, op)), al: "izq" }].map(function (c) { return b ? Object.assign(c.its ? c : { its: c }, { fondo: C_IO.fOk }) : c; }));
+      });
+      H.g(T);
+    }
+    if (G.R.estado === "noacotado") {
+      if (op.notas) H.p("La región no está acotada y, al desplazar la recta " + P.z + " = k, " + P.z + (P.sentido === "max" ? " aumenta" : " disminuye") + " sin límite.");
+      cajaFinIo(H, [TF("Solución no acotada: " + P.z + " → " + (P.sentido === "max" ? "+∞" : "−∞"))], C_IO.mal);
+      return;
+    }
+    var mej = G.vert.filter(function (v) { return !cmpIo(v.z, G.R.Z); }), fin = [TF("   ")];
+    if (op.notas && G.vert.length) H.p("El " + (P.sentido === "max" ? "máximo" : "mínimo") + ", si existe, está en un vértice: es el último punto de la región que toca la recta " + P.z + " = k al desplazarla en el sentido en que " + P.z + (P.sentido === "max" ? " crece." : " decrece."));
+    if (P.c.every(frCero)) { cajaFinIo(H, [TF(P.z + " es constante: todos los puntos de la región son óptimos")], col); return; }
+    if (G.R.multiple) {
+      var A = mej[0] ? mej[0].p : G.R.x, B = mej[1] && mej[1].p;
+      H.p([TF("Hay soluciones múltiples: la recta " + P.z + " = k es paralela a un lado de la región, y todo el " + (B ? "segmento" : "borde") + " es óptimo.", C_IO.entra)]);
+      H.b([LnF([TF("(" + mirar.join("; ") + ")")], "=", B ? [TF("λ")].concat(puntoIo(A, op), [TF(" + (1 − λ)")], puntoIo(B, op), [TF(",   0 ≤ λ ≤ 1")]) : puntoIo(A, op).concat([TF(" + t")], puntoIo(G.R.multiple.rayo || direccion2Io(A, G.R), op), [TF(",   t ≥ 0")]))]);
+      cajaFinIo(H, [TF(P.z + (P.sentido === "max" ? " máx" : " mín") + " = ")].concat(nIo(G.R.Z, op)), col);
+    } else cajaFinIo(H, igualesIo(P.vars, G.R.x, op).concat([TF(",   " + P.z + (P.sentido === "max" ? " máx" : " mín") + " = ")], nIo(G.R.Z, op)), col);
+    var sobra = G.semi.filter(function (s) { return !s.nn && !G.vert.some(function (v) { return !cmpIo(prodEscIo(s.a, v.p), s.b); }); });
+    if (op.notas && sobra.length && G.vert.length) H.p(unirY(sobra.map(function (s) { return s.nom; })) + (sobra.length > 1 ? " no tocan la región: son redundantes." : " no toca la región: es redundante."));
+  }
+  function direccion2Io(A, R) { return [menosIo(R.multiple.x[0], A[0]), menosIo(R.multiple.x[1], A[1])]; }
+
+  // ---- dual
+  // Las reglas: en un máximo, ≤ da y ≥ 0, ≥ da y ≤ 0 y = da y irrestricta; x ≥ 0 da ≥ y x irrestricta da =.
+  // En un mínimo, al revés.
+  function dualIo(P) {
+    var max = P.sentido === "max", l = P.vars.some(function (n) { return n[0] === "y"; }) ? "u" : "y";
+    return {
+      sentido: max ? "min" : "max", z: P.z === "W" ? "Z" : "W", k: P.k, libres: {},
+      vars: P.R.map(function (_, i) { return l + (i + 1); }),
+      c: P.R.map(function (r) { return r.b; }),
+      signo: P.R.map(function (r) { return r.rel === "=" ? 0 : (r.rel === "≤") === max ? 1 : -1; }), // de cada y
+      R: P.vars.map(function (n, j) { return { a: P.R.map(function (r) { return r.a[j]; }), rel: P.libres[n] ? "=" : max ? "≥" : "≤", b: P.c[j], nombre: "" }; }),
+    };
+  }
+  // el dual, para resolverlo con simplexIo (y ≤ 0 se reemplaza por su opuesta)
+  function dualResolubleIo(D) {
+    var Q = Object.assign({}, D, { libres: {} }), por = function (v, i) { return D.signo[i] < 0 ? negIo(v) : v; };
+    D.vars.forEach(function (n, i) { if (!D.signo[i]) Q.libres[n] = 1; });
+    Q.c = D.c.map(por);
+    Q.R = D.R.map(function (r) { return Object.assign({}, r, { a: r.a.map(por) }); });
+    return Q;
+  }
+  // las columnas de la base, su inversa y los precios sombra, con los datos del problema
+  function sensibleIo(R) {
+    var T = R.fin, S = R.S, n = T.base.length, col = T.base.map(function (j) { return S.cols.findIndex(function (c) { return c.n === T.cols[j].n; }); });
+    var B = T.filas.map(function (i) { return col.map(function (j) { return S.A[i][j]; }); });
+    var M = B.map(function (f, i) { return f.concat(listaIo(n).map(function (j) { return fr(i === j ? 1 : 0); })); });
+    for (var k = 0; k < n; k++) {
+      var p = k;
+      while (!M[p][k].n) p++;
+      var t = M[p]; M[p] = M[k]; M[k] = t;
+      M[k] = M[k].map(function (x) { return sobreIo(x, t[k]); });
+      M = M.map(function (f, i) { return i === k ? f : f.map(function (x, j) { return menosIo(x, porIo(f[k], M[k][j])); }); });
+    }
+    var inv = M.map(function (f) { return f.slice(n); }), cB = col.map(function (j) { return S.c[j]; });
+    var est = T.filas.map(function (_, h) { return inv.reduce(function (s, f, i) { return masIo(s, porIo(cB[i], f[h])); }, CERO_IO); });
+    var y = R.P.R.map(function (_, i) { var h = T.filas.indexOf(i); return h < 0 ? CERO_IO : porIo(est[h], fr(S.sg * (S.filas[i].inv ? -1 : 1))); });
+    return { B: B, inv: inv, cols: col, cB: cB, y: y, nombres: T.base.map(function (j) { return T.cols[j].n; }) };
+  }
+  // los signos de las variables del dual
+  function signosDualIo(D) {
+    var g = [[1, " ≥ 0"], [-1, " ≤ 0"], [0, " irrestricta"]].map(function (q) {
+      var l = D.vars.filter(function (_, i) { return D.signo[i] === q[0]; }).map(nomIo);
+      return l.length ? l.join(", ") + (q[0] || l.length < 2 ? q[1] : " irrestrictas") : "";
+    }).filter(Boolean);
+    return g.join(";   ");
+  }
+  function generarDualIo(op, ox, oy, agregar) {
+    var R = tratarIo(function () { return simplexIo(leerPL0Io(op), "fases"); });
+    if (R.error) return;
+    var P = R.P, D = dualIo(P), H = hojaIo(op, ox, oy, agregar), max = P.sentido === "max";
+    if (op.modelo) { H.t("Primal"); H.b(modeloIo(P, op)); }
+    if (op.reglas) {
+      H.t("Del primal al dual");
+      if (op.notas) H.p("El dual tiene una variable por cada restricción del primal y una restricción por cada variable. Los segundos miembros pasan al objetivo, los coeficientes del objetivo pasan a los segundos miembros y la matriz se traspone.");
+      var F = [[max ? "Primal (máx)" : "Primal (mín)", max ? "Dual (mín)" : "Dual (máx)"]];
+      P.R.forEach(function (r, i) { F.push(["R" + subindice(i + 1) + ":  " + r.rel, nomIo(D.vars[i]) + (D.signo[i] > 0 ? " ≥ 0" : D.signo[i] < 0 ? " ≤ 0" : " irrestricta")]); });
+      P.vars.forEach(function (n, j) { F.push([nomIo(n) + (P.libres[n] ? " irrestricta" : " ≥ 0"), "Restricción " + (j + 1) + ":  " + D.R[j].rel]); });
+      H.g(F, { gruesas: [P.R.length + 1] });
+    }
+    H.t("Dual");
+    var L = [LnF([TF((max ? "Mín " : "Máx ") + D.z)], "=", sumaItsIo(paresIo(D.c, D.vars), op).concat(D.k.n ? [TF(D.k.n < 0 ? " − " : " + ")].concat(nIo(absIo(D.k), op)) : []))];
+    D.R.forEach(function (r, j) { var l = LnF(sumaItsIo(paresIo(r.a, D.vars), op), r.rel, nIo(r.b, op).concat([TF("      (" + nomIo(P.vars[j]) + ")", GUIA)])); if (!j) l.corte = true; L.push(l); });
+    L.push(libreF(LnF(null, null, [TF(signosDualIo(D))])));
+    H.b(L);
+    if (op.solucion === false) return;
+    H.t("Soluciones");
+    if (R.estado !== "optimo") {
+      var E = tratarIo(function () { return simplexIo(dualResolubleIo(D), "fases"); });
+      H.p(R.estado === "noacotado" ? "El primal no está acotado: entonces el dual no tiene solución factible." : "El primal no tiene solución factible. El dual, en este caso, " + (E.estado === "noacotado" ? "no está acotado." : "tampoco la tiene."));
+      return;
+    }
+    var Q = sensibleIo(R), W = masIo(prodEscIo(D.c, Q.y), D.k), V = vistaZIo(R, op)(R.fin);
+    if (op.tablas) { tablasIo(H, R); } else if (op.notas || op.tablaFinal) { H.p("Tabla óptima del primal:"); tablaSimplexIo(H, R, R.fin, { sin: true }); }
+    H.p([TF("Primal:  ")].concat(igualesIo(P.vars, R.x, op), [TF(",   " + P.z + " = ")], nIo(R.Z, op)));
+    if (op.notas) {
+      H.p([TF("El valor de cada variable dual se lee en la fila " + V.nom + " de la tabla óptima, en la columna de la holgura o del exceso de su restricción, con el signo de la tabla de conversión" + (P.R.some(function (r) { return r.rel === "="; }) ? " (en las igualdades, con y = c" : ".")) ].concat(P.R.some(function (r) { return r.rel === "="; }) ? [{ sub: [TF("B")] }, TF(" · B⁻¹).")] : []));
+    }
+    cajaFinIo(H, igualesIo(D.vars, Q.y, op).concat([TF(",   " + D.z + (max ? " mín" : " máx") + " = ")], nIo(W, op)), colorIo(op));
+    var its = [TF(D.z + " = ")], n0 = its.length;
+    D.c.forEach(function (c, i) { if (its.length > n0) its.push(TF(c.n < 0 ? " − " : " + ")); else if (c.n < 0) its.push(TF("−")); its = its.concat(nIo(absIo(c), op), [TF(" · ")], parIo(Q.y[i], op)); });
+    if (D.k.n) its = its.concat([TF(D.k.n < 0 ? " − " : " + ")], nIo(absIo(D.k), op));
+    H.p(its.concat([TF(" = ")], nIo(W, op), [TF(" = " + P.z + ":  coinciden, como asegura la dualidad fuerte.  "), MarcaF(!cmpIo(W, R.Z))]));
+    if (op.complementaria) {
+      H.t("Holgura complementaria");
+      if (op.notas) H.p("En el óptimo, cada variable por la diferencia entre los miembros de la restricción que le corresponde da 0.");
+      var C = [["Variable", "Valor", "Restricción del otro problema", "Diferencia", "Producto"]];
+      P.R.forEach(function (r, i) { var d = absIo(menosIo(r.b, prodEscIo(r.a, R.x))); C.push([nomIo(D.vars[i]), nIo(Q.y[i], op), "Primal, R" + subindice(i + 1), nIo(d, op), nIo(porIo(d, Q.y[i]), op)]); });
+      P.vars.forEach(function (n, j) { var d = absIo(menosIo(D.R[j].b, prodEscIo(D.R[j].a, Q.y))); C.push([nomIo(n), nIo(R.x[j], op), "Dual, restricción " + (j + 1), nIo(d, op), nIo(porIo(d, R.x[j]), op)]); });
+      H.g(C, { gruesas: [P.R.length + 1] });
+    }
+  }
+
+  // ---- análisis de sensibilidad
+  // los Δ con todos los u + Δ·v ≥ 0: { lo, hi } (null: sin límite)
+  function rangoIo(pares) {
+    var r = { lo: null, hi: null };
+    pares.forEach(function (q) {
+      if (!q[1].n) return;
+      var d = negIo(sobreIo(q[0], q[1]));
+      if (q[1].n > 0) { if (!r.lo || cmpIo(d, r.lo) > 0) r.lo = d; } else if (!r.hi || cmpIo(d, r.hi) < 0) r.hi = d;
+    });
+    return r;
+  }
+  function invertirRangoIo(r, v) { return v ? { lo: r.hi && negIo(r.hi), hi: r.lo && negIo(r.lo) } : r; }
+  function correrIo(r, x) { return { lo: r.lo && masIo(r.lo, x), hi: r.hi && masIo(r.hi, x) }; }
+  function infIo(v, op, mas) { return v ? nIo(v, op) : [TF(mas ? "+∞" : "−∞")]; }
+  function enRangoIo(r, x) { return (!r.lo || cmpIo(x, r.lo) >= 0) && (!r.hi || cmpIo(x, r.hi) <= 0); }
+  function intervaloIo(r, op) { return [TF(r.lo ? "[" : "(")].concat(infIo(r.lo, op), [TF("; ")], infIo(r.hi, op, 1), [TF(r.hi ? "]" : ")")]); }
+  function analizarIo(R) { // los rangos de cada cⱼ y de cada bᵢ
+    var P = R.P, T = R.fin, S = R.S, Q = sensibleIo(R);
+    Q.c = P.vars.map(function (_, j) {
+      var pares = [];
+      T.z.forEach(function (z, k) {
+        var c = T.cols[k];
+        if (c.tipo === "a" || T.base.indexOf(k) >= 0) return;
+        var v = T.base.reduce(function (s, q, i) { var b = T.cols[q]; return b.tipo === "x" && b.j === j ? masIo(s, porIo(T.A[i][k], fr(b.g))) : s; }, CERO_IO);
+        if (c.tipo === "x" && c.j === j) v = menosIo(v, fr(c.g));
+        pares.push([z.c, porIo(v, fr(S.sg)), c.n]);
+      });
+      var d = rangoIo(pares);
+      // (el costo reducido, como en los programas: cuánto falta mejorar cⱼ para que convenga xⱼ)
+      var red = T.z.reduce(function (s, z, k) { return T.cols[k].tipo === "x" && T.cols[k].j === j && T.base.indexOf(k) < 0 && !T.base.some(function (q) { return T.cols[q].tipo === "x" && T.cols[q].j === j; }) ? z.c : s; }, CERO_IO);
+      return { pares: pares, d: d, r: correrIo(d, P.c[j]), basica: T.base.some(function (q) { return T.cols[q].tipo === "x" && T.cols[q].j === j; }), red: red };
+    });
+    Q.b = P.R.map(function (r, i) {
+      var h = T.filas.indexOf(i), sg = S.filas[i].inv ? -1 : 1;
+      // (en una igualdad que depende de otras, o de la que dependen otras, no se puede mover nada)
+      var atada = h < 0 || (R.redundantes || []).some(function (q) { return Q.cols.reduce(function (s, j, k) { return masIo(s, porIo(S.A[q][j], Q.inv[k][h])); }, CERO_IO).n; });
+      if (atada) return { pares: [], d: { lo: CERO_IO, hi: CERO_IO }, r: { lo: r.b, hi: r.b }, atada: true };
+      var pares = T.b.map(function (b, k) { return [b, porIo(Q.inv[k][h], fr(sg)), T.cols[T.base[k]].n]; }), d = rangoIo(pares);
+      return { pares: pares, d: d, r: correrIo(d, r.b) };
+    });
+    return Q;
+  }
+  // «c1 = 40; b3 = 340»: cada escenario, separado por «;»; con «,», cambios a la vez
+  function leerCambiosIo(s, P) {
+    return normIo(s).split(";").map(function (t) { return t.trim(); }).filter(Boolean).map(function (t) {
+      return t.split(/\s*(?:,(?!\d)|\by\b)\s*/).filter(Boolean).map(function (u) {
+        var m = /^([cb])(\d+)\s*=\s*(.+)$/i.exec(u.trim()), v = m && frDeTextoM(m[3].replace(/\s/g, ""));
+        if (!v) fallaIo("No se entiende «" + u + "»: escribí b3 = 340 o c1 = 40, separados con «;»");
+        var de = m[1].toLowerCase(), i = +m[2] - 1, tope = de === "c" ? P.c.length : P.R.length;
+        if (i < 0 || i >= tope) fallaIo("No existe " + de + subindice(m[2]) + ": hay " + tope + (de === "c" ? " variables" : " restricciones"));
+        return { de: de, i: i, v: v };
+      });
+    });
+  }
+  function desigualdadIo(q, op) { // u + Δ·v ≥ 0
+    return nIo(q[0], op).concat(!q[1].n ? [] : [TF(q[1].n < 0 ? " − " : " + ")].concat(coefIo(absIo(q[1]), op), [TF("Δ")]), [TF(" ≥ 0")]);
+  }
+  function despejadaIo(q, op) { return [TF("Δ " + (q[1].n > 0 ? "≥ " : "≤ "))].concat(nIo(negIo(sobreIo(q[0], q[1])), op)); }
+  function generarSensibIo(op, ox, oy, agregar) {
+    var R = tratarIo(function () { return simplexIo(leerPL0Io(op), "fases"); });
+    if (R.error) return;
+    var P = R.P, H = hojaIo(op, ox, oy, agregar), T = R.fin, max = P.sentido === "max";
+    if (op.modelo) escribirModeloIo(H, P);
+    if (R.estado !== "optimo") { resultadoIo(H, R); H.p("Sin una solución óptima no hay análisis de sensibilidad."); return; }
+    var Q = analizarIo(R), fb = { sub: [TF("B")] }, des = op.desarrollo;
+    if (op.tablas) tablasIo(H, R); else { H.t("Tabla óptima"); tablaSimplexIo(H, R, T, { sin: true }); }
+    cajaFinIo(H, igualesIo(P.vars, R.x, op).concat([TF(",   " + P.z + (max ? " máx" : " mín") + " = ")], nIo(R.Z, op)), colorIo(op));
+    if (R.degenerada && op.notas) H.p("La solución es degenerada: puede haber otros precios sombra y otros rangos, según la base.");
+    if (op.sombra !== false) {
+      H.t("Precios sombra");
+      if (des) {
+        H.p([TF("Base: " + Q.nombres.map(nomIo).join(", ") + ". Las columnas de la base en el modelo forman B:")]);
+        H.b([LnF([TF("B")], "=", [MatrizF(Q.B.map(function (f) { return f.map(function (x) { return nIo(x, op); }); })), TF("      B⁻¹ = "), MatrizF(Q.inv.map(function (f) { return f.map(function (x) { return nIo(x, op); }); }))])]);
+        var sg = R.S.sg, ye = Q.y.map(function (v) { return porIo(v, fr(sg)); }), inv = P.R.map(function (_, i) { return R.S.filas[i].inv; });
+        var fila = function (l) { return MatrizF([l.map(function (x) { return nIo(x, op); })]); };
+        var yStd = T.filas.map(function (i) { return inv[i] ? negIo(ye[i]) : ye[i]; });
+        H.b([LnF([TF(sg < 0 ? "y′" : "y")], "=", [TF("c"), fb, TF(" · B⁻¹")]), LnF(null, "=", [fila(Q.cB), TF(" · "), MatrizF(Q.inv.map(function (f) { return f.map(function (x) { return nIo(x, op); }); }))]), LnF(null, "=", [fila(yStd)])]);
+        if (sg < 0 || inv.some(Boolean)) H.p((sg < 0 ? "Son los precios de −" + P.z + ": para " + P.z + " se cambia el signo. " : "") + (inv.some(Boolean) ? "En las restricciones multiplicadas por −1 (" + P.R.map(function (_, i) { return inv[i] ? "R" + subindice(i + 1) : ""; }).filter(Boolean).join(", ") + ") se cambia el signo." : ""));
+      }
+      H.b([libreF(LnF(null, null, igualesIo(P.R.map(function (_, i) { return "y" + (i + 1); }), Q.y, op)))]);
+      if (op.notas) {
+        H.p("El precio sombra dice cuánto cambia " + P.z + " por cada unidad más en el segundo miembro, mientras no cambie la base. Si la restricción tiene holgura o exceso, vale 0.");
+      }
+    }
+    function desarrollo(nom, q) { // las desigualdades en Δ
+      var l = q.pares.filter(function (p) { return p[1].n; });
+      if (q.atada) { H.p([TF(nomIo(nom) + ":  ", C_IO.red), TF("la igualdad depende de las otras: no puede cambiar sola.")]); return; }
+      if (!l.length) { H.p([TF(nomIo(nom) + ":  ", C_IO.red), TF("no aparece Δ: no hay límites.")]); return; }
+      H.b(l.map(function (p, i) { return libreF(LnF(null, null, [TF(i ? "" : nomIo(nom) + ":   ", C_IO.red), i ? { esp: medir(nomIo(nom) + ":   ", H.tam, H.fuente) } : TF("")].concat(desigualdadIo(p, op), [TF("   ⇒   ")], despejadaIo(p, op)))); })
+        .concat([libreF(LnF(null, null, [{ esp: medir(nomIo(nom) + ":   ", H.tam, H.fuente) }, TF("⇒   " + nomIo(nom) + " ∈ ")].concat(intervaloIo(q.r, op))))]));
+    }
+    if (op.rangosC !== false) {
+      H.t("Coeficientes de la función objetivo");
+      if (des) {
+        H.p([TF("Con c"), { sub: [TF("j")] }, TF(" + Δ, la tabla sigue siendo óptima mientras los coeficientes de la fila " + (max ? P.z : "−" + P.z) + " de las no básicas no sean negativos:")]);
+        Q.c.forEach(function (q, j) { desarrollo("c" + (j + 1), q); });
+      }
+      var F = [["Variable", "Valor", "Costo reducido", "Coeficiente", "Mínimo", "Máximo"]];
+      P.vars.forEach(function (n, j) { var q = Q.c[j]; F.push([nomIo(n), nIo(R.x[j], op), nIo(q.red, op), nIo(P.c[j], op), infIo(q.r.lo, op), infIo(q.r.hi, op, 1)]); });
+      H.g(F);
+      if (op.notas) H.p("Si un coeficiente cambia dentro de su rango (y los demás no), la solución es la misma; cambia el valor de " + P.z + "." + (Q.c.some(function (q) { return q.red.n; }) ? " El costo reducido es lo que tiene que mejorar el coeficiente de una variable que vale 0 para que convenga." : ""));
+    }
+    if (op.rangosB !== false) {
+      H.t("Segundos miembros");
+      if (des) {
+        H.p([TF("Con b"), { sub: [TF("i")] }, TF(" + Δ, la base sigue siendo factible mientras las básicas no sean negativas: x"), fb, TF(" + Δ · (columna i de B⁻¹) ≥ 0.")]);
+        Q.b.forEach(function (q, i) { desarrollo("b" + (i + 1), q); });
+      }
+      var K = [["Restricción", "Precio sombra", "Holgura o exceso", "Segundo miembro", "Mínimo", "Máximo"]];
+      P.R.forEach(function (r, i) { var q = Q.b[i]; K.push([{ its: "R" + subindice(i + 1) + (r.nombre ? ": " + r.nombre : ""), al: "izq" }, nIo(Q.y[i], op), nIo(absIo(menosIo(r.b, prodEscIo(r.a, R.x))), op), nIo(r.b, op), infIo(q.r.lo, op), infIo(q.r.hi, op, 1)]); });
+      H.g(K);
+      if (op.notas) H.p("Dentro del rango valen los precios sombra: " + P.z + " cambia en y · Δ. La base es la misma, pero las variables toman otros valores.");
+    }
+    escenariosIo(H, R, Q);
+  }
+  function escenariosIo(H, R, Q) {
+    var op = H.op, P = R.P, L = tratarIo(function () { return leerCambiosIo(op.cambios, P); });
+    if (L.error || !L.length) return;
+    H.t(L.length > 1 ? "Cambios en los datos" : "Cambio en los datos");
+    L.forEach(function (l, h) {
+      var N = Object.assign({}, P, { c: P.c.slice(), R: P.R.map(function (r) { return Object.assign({}, r); }) });
+      l.forEach(function (q) { if (q.de === "c") N.c[q.i] = q.v; else N.R[q.i].b = q.v; });
+      var its = [TF(L.length > 1 ? String.fromCharCode(97 + h) + ")  " : "")];
+      l.forEach(function (q, i) { its = its.concat([TF((i ? ",  " : "") + q.de + subindice(q.i + 1) + " = ", C_IO.red)], nIo(q.v, op, C_IO.red)); });
+      var uno = l.length === 1 ? l[0] : null, rg = uno && (uno.de === "c" ? Q.c : Q.b)[uno.i].r, dentro = uno && enRangoIo(rg, uno.v);
+      if (uno) its = its.concat([TF(dentro ? " está en " : " no está en ")], intervaloIo(rg, op), [TF(dentro ? ": la base no cambia." : ": cambia la base y hay que volver a resolver.")]);
+      else its.push(TF(": cambian varios datos a la vez, y los rangos valen de a uno. Se vuelve a resolver."));
+      H.p(its);
+      var E = tratarIo(function () { return simplexIo(N, "fases"); });
+      if (E.error) { H.p(E.error); return; }
+      if (E.estado !== "optimo") { cajaFinIo(H, [TF(E.estado === "infactible" ? "Ya no hay solución factible" : "El objetivo deja de estar acotado")], C_IO.mal); return; }
+      if (dentro) {
+        var d = menosIo(uno.v, uno.de === "c" ? P.c[uno.i] : P.R[uno.i].b), f = uno.de === "c" ? R.x[uno.i] : Q.y[uno.i];
+        H.b([LnF([TF("Δ" + P.z)], "=", (uno.de === "c" ? [TF("Δ · " + nomIo(P.vars[uno.i]))] : [TF("y" + subindice(uno.i + 1) + " · Δ")])), LnF(null, "=", uno.de === "c" ? parIo(d, op).concat([TF(" · ")], parIo(f, op)) : nIo(f, op).concat([TF(" · ")], parIo(d, op))), LnF(null, "=", nIo(porIo(d, f), op))]);
+        if (!d.n) { H.p("Es el valor actual: no cambia nada."); return; }
+      }
+      cajaFinIo(H, igualesIo(P.vars, dentro && uno.de === "c" ? R.x : E.x, op).concat([TF(",   " + P.z + (P.sentido === "max" ? " máx" : " mín") + " = ")], nIo(E.Z, op)), colorIo(op));
+    });
+  }
+
+  // ---- transporte
+  var M_IO = 1e7; // costo de una ruta prohibida: se escribe «M»
+  function r6Io(x) { return Math.round(x * 1e6) / 1e6; }
+  function costoTxIo(v) { // 8, 2,5, M, 3 + M, 2M − 4
+    if (v === null || v === undefined) return "";
+    var k = Math.round(v / M_IO), r = r6Io(v - k * M_IO), m = (Math.abs(k) === 1 ? "" : Math.abs(k)) + "M";
+    if (!k) return numTxIo(r);
+    if (!r) return (k < 0 ? "−" : "") + m;
+    return k > 0 && r < 0 ? m + " − " + numTxIo(-r) : numTxIo(r) + (k < 0 ? " − " : " + ") + m;
+  }
+  function numTxIo(x) { return String(r6Io(x)).replace("-", "−").replace(".", ","); }
+  function parTxIo(x) { return x < 0 ? "(" + costoTxIo(x) + ")" : costoTxIo(x); }
+  function leerNumIo(s, fila, que, conM) {
+    s = normIo(s);
+    if (conM && /^([Mm]|-|x|X|∞)$/.test(s)) return M_IO;
+    var m = /^(\d+(?:[.,]\d+)?)(?:\/(\d+))?$/.exec(s), v = m ? parseFloat(m[1].replace(",", ".")) / (m[2] ? +m[2] : 1) : NaN;
+    if (!isFinite(v)) fallaIo((que || "Valor") + ": no se entiende «" + s + "»", fila);
+    if (v >= 1e5) fallaIo((que || "Valor") + ": hasta 99999", fila);
+    return r6Io(v);
+  }
+  function listaNumIo(s, fila, que, conM) { return normIo(s).split(/[\s;|]+/).filter(Boolean).map(function (t) { return leerNumIo(t, fila, que, conM); }); }
+  function nombresIo(s, n, pref) {
+    var l = String(s || "").split(/[,;]/).map(function (t) { return t.trim(); });
+    return listaIo(n).map(function (j) { return l[j] || pref + (j + 1); });
+  }
+  function sumaIo(l) { return r6Io(l.reduce(function (s, x) { return s + x; }, 0)); }
+  function leerTranspIo(op) {
+    return tratarIo(function () {
+      var T = { o: [], of: [], C: [], max: op.objetivo === "max" }, n = 0;
+      (op.filas || []).forEach(function (f, i) {
+        if (!normIo(f.texto)) return;
+        var c = listaNumIo(f.texto, i, "Costos", true);
+        if (T.C.length && c.length !== n) fallaIo("Esta fila tiene " + c.length + " costos y la primera, " + n, i);
+        n = c.length;
+        if (n > 8) fallaIo("Hasta 8 destinos", i);
+        if (!String(f.cap || "").trim()) fallaIo("Falta la oferta", i);
+        T.C.push(c); T.o.push(String(f.nombre || "").trim() || "O" + (T.C.length)); T.of.push(leerNumIo(f.cap, i, "Oferta"));
+      });
+      if (!T.C.length) fallaIo("Escribí los costos desde cada origen: 8 6 10", 0);
+      T.de = listaNumIo(op.demanda, undefined, "Demanda");
+      if (T.de.length !== n) fallaIo(T.de.length ? "Hay " + n + " destinos y " + T.de.length + " demandas" : "Falta la demanda de cada destino");
+      T.d = nombresIo(op.destinos, n, "D");
+      if (!sumaIo(T.of) || !sumaIo(T.de)) fallaIo("La oferta y la demanda no pueden ser todas 0");
+      T.P = T.C; T.tope = null; // (T.P: los datos; T.C: los costos con los que se resuelve)
+      if (T.max) {
+        T.tope = Math.max.apply(null, [].concat.apply([], T.P).filter(function (v) { return v < M_IO; }).concat([0]));
+        T.C = T.P.map(function (f) { return f.map(function (v) { return v >= M_IO ? M_IO : r6Io(T.tope - v); }); });
+      }
+      var a = sumaIo(T.of), b = sumaIo(T.de);
+      T.a = a; T.b = b;
+      if (a !== b) {
+        T = Object.assign({}, T, { ficticio: a > b ? "destino" : "origen", falta: r6Io(Math.abs(a - b)) });
+        if (a > b) { T.C = T.C.map(function (f) { return f.concat([0]); }); T.P = T.P.map(function (f) { return f.concat([0]); }); T.d = T.d.concat(["Ficticio"]); T.de = T.de.concat([T.falta]); }
+        else { var z = T.de.map(function () { return 0; }); T.C = T.C.concat([z]); T.P = T.P.concat([z]); T.o = T.o.concat(["Ficticio"]); T.of = T.of.concat([T.falta]); }
+      }
+      return T;
+    });
+  }
+  function totalIo(C, X) { var s = 0; X.forEach(function (f, i) { f.forEach(function (x, j) { if (x) s += x * C[i][j]; }); }); return r6Io(s); }
+  // Solución inicial. X: null en las que no son básicas. pasos: [{ i, j, x, of, de, pf, pc }]
+  function inicialIo(T, metodo) {
+    var m = T.of.length, n = T.de.length, a = T.of.slice(), b = T.de.slice(), fv = listaIo(m), cv = listaIo(n), pasos = [];
+    var X = a.map(function () { return b.map(function () { return null; }); });
+    var barata = function (is, js) { var q = null; is.forEach(function (i) { js.forEach(function (j) { if (!q || T.C[i][j] < T.C[q[0]][q[1]]) q = [i, j]; }); }); return q; };
+    while (fv.length && cv.length) {
+      var q, p = {};
+      if (metodo === "noroeste") q = [fv[0], cv[0]];
+      else if (metodo === "minimo" || fv.length === 1 || cv.length === 1) q = barata(fv, cv);
+      else {
+        // penalidad: la diferencia entre los dos costos menores de cada fila y cada columna
+        var dif = function (l) { l = l.slice().sort(function (x, y) { return x - y; }); return l.length > 1 ? r6Io(l[1] - l[0]) : l[0]; };
+        p.pf = a.map(function (_, i) { return fv.indexOf(i) < 0 ? null : dif(cv.map(function (j) { return T.C[i][j]; })); });
+        p.pc = b.map(function (_, j) { return cv.indexOf(j) < 0 ? null : dif(fv.map(function (i) { return T.C[i][j]; })); });
+        var may = Math.max.apply(null, p.pf.concat(p.pc).filter(function (x) { return x !== null; })), ops = [];
+        p.pf.forEach(function (x, i) { if (x === may) ops.push({ f: i, q: barata([i], cv) }); });
+        p.pc.forEach(function (x, j) { if (x === may) ops.push({ c: j, q: barata(fv, [j]) }); });
+        ops.sort(function (u, v) { return T.C[u.q[0]][u.q[1]] - T.C[v.q[0]][v.q[1]]; });
+        q = ops[0].q; p.may = may; p.f = ops[0].f; p.c = ops[0].c;
+      }
+      var i = q[0], j = q[1], x = Math.min(a[i], b[j]);
+      X[i][j] = x; a[i] = r6Io(a[i] - x); b[j] = r6Io(b[j] - x);
+      pasos.push(Object.assign(p, { i: i, j: j, x: x, of: a[i], de: b[j] }));
+      if (!a[i]) fv.splice(fv.indexOf(i), 1);
+      if (!b[j]) cv.splice(cv.indexOf(j), 1);
+    }
+    // si se agotaron juntas una fila y una columna, faltan básicas: se agregan con 0, sin formar ciclos
+    var ceros = [], grupo = listaIo(m + n), busca = function (k) { return grupo[k]; };
+    var unir = function (u, v) { var x = busca(u), y = busca(v); grupo = grupo.map(function (g) { return g === y ? x : g; }); };
+    X.forEach(function (f, i) { f.forEach(function (v, j) { if (v !== null) unir(i, m + j); }); });
+    for (;;) {
+      var mejor = null;
+      T.C.forEach(function (f, i) { f.forEach(function (c, j) { if (X[i][j] === null && busca(i) !== busca(m + j) && (!mejor || c < T.C[mejor[0]][mejor[1]])) mejor = [i, j]; }); });
+      if (!mejor) break;
+      X[mejor[0]][mejor[1]] = 0; unir(mejor[0], m + mejor[1]); ceros.push(mejor);
+    }
+    return { X: X, pasos: pasos, ceros: ceros, Z: totalIo(T.C, X) };
+  }
+  // el ciclo de la celda (i; j) por las básicas: [[i, j], …], con los signos + − alternados
+  function cicloIo(X, i0, j0) {
+    var m = X.length, n = X[0].length, prev = {}, cola = [i0];
+    prev[i0] = -1;
+    while (cola.length) {
+      var u = cola.shift();
+      if (u === m + j0) break;
+      listaIo(u < m ? n : m).forEach(function (k) {
+        var v = u < m ? m + k : k;
+        if (prev[v] === undefined && (u < m ? X[u][k] : X[k][u - m]) !== null) { prev[v] = u; cola.push(v); }
+      });
+    }
+    var nod = [], v = m + j0;
+    while (v !== -1) { nod.push(v); v = prev[v]; } // columna j0 … fila i0
+    var r = [[i0, j0]];
+    for (var h = 0; h + 1 < nod.length; h++) r.push(nod[h] < m ? [nod[h], nod[h + 1] - m] : [nod[h + 1], nod[h] - m]);
+    return r;
+  }
+  // Mejora hasta el óptimo: [{ X, u, v, D, Z, entra, ciclo, t, sale }]; en el último, D ≥ 0
+  function mejorarIo(T, X) {
+    var m = X.length, n = X[0].length, r = [];
+    for (var k = 0; k < 60; k++) {
+      var u = [], v = [], ord = [], sigue = true;
+      u[0] = 0;
+      while (sigue) {
+        sigue = false;
+        X.forEach(function (f, i) { f.forEach(function (x, j) {
+          if (x === null) return;
+          if (u[i] !== undefined && v[j] === undefined) { v[j] = T.C[i][j] - u[i]; ord.push(["v", i, j]); sigue = true; }
+          else if (u[i] === undefined && v[j] !== undefined) { u[i] = T.C[i][j] - v[j]; ord.push(["u", i, j]); sigue = true; }
+        }); });
+      }
+      var q = null, D = X.map(function (f, i) { return f.map(function (x, j) { return x !== null ? null : r6Io(T.C[i][j] - u[i] - v[j]); }); });
+      D.forEach(function (f, i) { f.forEach(function (d, j) { if (d !== null && d < 0 && (!q || d < D[q[0]][q[1]])) q = [i, j]; }); });
+      var p = { X: X, u: u, v: v, ord: ord, D: D, Z: totalIo(T.C, X) };
+      r.push(p);
+      if (!q) return r;
+      p.entra = q; p.ciclo = cicloIo(X, q[0], q[1]);
+      p.t = Infinity;
+      p.ciclo.forEach(function (c, h) { if (h % 2 && X[c[0]][c[1]] < p.t) { p.t = X[c[0]][c[1]]; p.sale = c; } });
+      X = X.map(function (f) { return f.slice(); });
+      p.ciclo.forEach(function (c, h) { X[c[0]][c[1]] = r6Io((X[c[0]][c[1]] || 0) + (h % 2 ? -p.t : p.t)); });
+      X[p.sale[0]][p.sale[1]] = null;
+    }
+    fallaIo("No se llegó al óptimo en 60 iteraciones");
+  }
+  // La tabla de transporte: cada celda con su costo en la esquina. o: { X, u, v, D, ciclo, entra, costos }
+  function tablaTranspIo(H, T, o) {
+    nuevoPaso();
+    var tam = H.tam, f = H.fuente, lh = H.lh, t2 = Math.round(tam * 0.72), ag = H.agregar, C = o.costos || T.C, X = o.X;
+    var m = T.of.length, n = T.de.length, W = function (s, t) { return medir(s, t || tam, f); }, sep = tam * 0.5;
+    var wn = Math.max.apply(null, T.o.concat(["Demanda"]).map(function (s) { return W(s); })) + 2 * sep;
+    var wc = Math.max.apply(null, T.d.map(function (s) { return W(s) + 2 * sep; }).concat([tam * 3.6], [].concat.apply([], C.map(function (q, i) { return q.map(function (c, j) { return W(costoTxIo(c), t2) + (X && X[i][j] !== null ? W(numTxIo(X[i][j])) : o.D && o.D[i][j] !== null ? W(costoTxIo(o.D[i][j]), t2) : 0) + sep * 2.6 + (o.ciclo ? tam * 1.2 : 0); }); }))));
+    var wo = Math.max.apply(null, T.of.map(function (s) { return W(numTxIo(s)); }).concat([W("Oferta"), W(numTxIo(sumaIo(T.of)))])) + 2 * sep;
+    var h = lh * (o.ciclo ? 2.3 : 1.9), hc = lh * 1.35, x0 = H.x, y0 = H.y, xj = function (j) { return x0 + wn + j * wc; }, yi = function (i) { return y0 + hc + i * h; }, x1 = xj(n) + wo, y1 = yi(m) + hc;
+    var cen = function (s, xc, yc, col, t) { t = t || tam; ag(texto(xc, yc - t * f.lh / 2, s, t, f, col || TINTA, "center")); };
+    ag(base("rectangle", { x: x0, y: y0, width: x1 - x0, height: hc, strokeColor: "transparent", backgroundColor: C_IO.fCab, strokeWidth: 1 }));
+    X && X.forEach(function (q, i) { q.forEach(function (v, j) { if (v !== null) ag(base("rectangle", { x: xj(j), y: yi(i), width: wc, height: h, strokeColor: "transparent", backgroundColor: C_IO.fBase, strokeWidth: 1 })); }); });
+    if (o.entra) ag(base("rectangle", { x: xj(o.entra[1]), y: yi(o.entra[0]), width: wc, height: h, strokeColor: "transparent", backgroundColor: C_IO.fEntra, strokeWidth: 1 }));
+    for (var i = 0; i <= m + 1; i++) ag(trazo([[x0, i ? yi(i - 1) : y0], [x1, i ? yi(i - 1) : y0]], { strokeColor: GUIA, strokeWidth: i === 1 || i === m + 1 ? 2.5 : 1 }));
+    ag(trazo([[x0, y1], [x1, y1]], { strokeColor: GUIA, strokeWidth: 1 }));
+    [x0, x1].forEach(function (x) { ag(trazo([[x, y0], [x, y1]], { strokeColor: GUIA, strokeWidth: 1 })); });
+    for (var j = 0; j <= n; j++) ag(trazo([[xj(j), y0], [xj(j), y1]], { strokeColor: GUIA, strokeWidth: !j || j === n ? 2.5 : 1 }));
+    T.d.forEach(function (s, j) { cen(s, xj(j) + wc / 2, y0 + hc / 2); cen(numTxIo(T.de[j]), xj(j) + wc / 2, yi(m) + hc / 2); });
+    cen("Oferta", xj(n) + wo / 2, y0 + hc / 2); cen("Demanda", x0 + wn / 2, yi(m) + hc / 2); cen(numTxIo(sumaIo(T.of)), xj(n) + wo / 2, yi(m) + hc / 2, GUIA);
+    T.o.forEach(function (s, i) { cen(s, x0 + wn / 2, yi(i) + h / 2); cen(numTxIo(T.of[i]), xj(n) + wo / 2, yi(i) + h / 2); });
+    C.forEach(function (q, i) { q.forEach(function (c, j) {
+      var s = costoTxIo(c), w = W(s, t2) + t2 * 0.5, hh = t2 * f.lh + 2, d = o.D && o.D[i][j];
+      ag(trazo([[xj(j + 1) - w, yi(i)], [xj(j + 1) - w, yi(i) + hh], [xj(j + 1), yi(i) + hh]], { strokeColor: GRIS, strokeWidth: 1 }));
+      ag(texto(xj(j + 1) - w / 2, yi(i) + 1, s, t2, f, GUIA, "center"));
+      if (X && X[i][j] !== null) ag(texto(xj(j) + (wc - w) / 2 + 2, yi(i) + h * (o.ciclo ? 0.4 : 0.58) - lh / 2, numTxIo(X[i][j]), tam, f, C_IO.sale, "center"));
+      else if (d !== null && d !== undefined && d !== false) ag(texto(xj(j) + sep * 0.6, yi(i) + 2, costoTxIo(d), t2, f, d < 0 ? C_IO.mal : C_IO.ok, "left"));
+    }); });
+    if (o.u) {
+      T.o.forEach(function (_, i) { dibujarItsF([TF("u" + subindice(i + 1) + " = " + costoTxIo(o.u[i]), C_IO.red)], x1 + sep, yi(i) + h / 2, C_IO.red, tam, f, ag); });
+      T.d.forEach(function (_, j) { cen("v" + subindice(j + 1) + " = " + costoTxIo(o.v[j]), xj(j) + wc / 2, y1 + lh * 0.6, C_IO.red, W("v₁ = " + costoTxIo(o.v[j])) > wc ? t2 : tam); });
+    }
+    if (o.ciclo) {
+      // (entre la cantidad y el recuadro del costo, para no taparlos)
+      var wm = Math.max.apply(null, [].concat.apply([], C).map(function (c) { return W(costoTxIo(c), t2); })) + t2 * 0.5;
+      var pt = o.ciclo.map(function (c) { return [xj(c[1]) + wc - wm - tam * 0.5, yi(c[0]) + h * 0.79]; });
+      ag(trazo(pt.concat([pt[0]]), { strokeColor: C_IO.entra, strokeWidth: 2, strokeStyle: "dashed" }));
+      pt.forEach(function (p, k) {
+        var r = tam * 0.42, c = k % 2 ? C_IO.mal : C_IO.ok;
+        ag(base("ellipse", { x: p[0] - r, y: p[1] - r, width: 2 * r, height: 2 * r, strokeColor: c, backgroundColor: "#ffffff", fillStyle: "solid", strokeWidth: 1.5 }));
+        ag(trazo([[p[0] - r * 0.5, p[1]], [p[0] + r * 0.5, p[1]]], { strokeColor: c, strokeWidth: 2 }));
+        if (!(k % 2)) ag(trazo([[p[0], p[1] - r * 0.5], [p[0], p[1] + r * 0.5]], { strokeColor: c, strokeWidth: 2 }));
+      });
+    }
+    H.y = y1 + lh * (o.u ? 1.5 : 0.45);
+  }
+  function costoTotalItsIo(C, X, Z) { // 8 · 10 + 6 · 10 + … = 905
+    var l = [];
+    X.forEach(function (f, i) { f.forEach(function (x, j) { if (x && C[i][j]) l.push(costoTxIo(C[i][j]) + " · " + numTxIo(x)); }); });
+    return [TF((l.length ? l.join(" + ") + " = " : "") + costoTxIo(Z))];
+  }
+  var METODOS_TR_IO = { noroeste: "Esquina noroeste", minimo: "Costo mínimo", vogel: "Aproximación de Vogel" };
+  function escribirInicialIo(H, T, met, I) {
+    var op = H.op, N = function (q) { return T.o[q.i] + " → " + T.d[q.j]; };
+    H.t("Solución inicial: " + METODOS_TR_IO[met].charAt(0).toLowerCase() + METODOS_TR_IO[met].slice(1));
+    if (op.notas) H.p({ noroeste: "Se empieza por la celda de arriba a la izquierda y se asigna todo lo posible; se sigue hacia la derecha o hacia abajo, según se agote la demanda o la oferta.",
+      minimo: "En cada paso se asigna todo lo posible a la celda de menor costo entre las que quedan.",
+      vogel: "La penalidad de una fila o de una columna es la diferencia entre sus dos costos menores. Se elige la mayor y se asigna todo lo posible a su celda más barata." }[met]);
+    if (op.pasos !== false) {
+      var vog = met === "vogel", pen = function (l, may) { var r = []; l.forEach(function (x, i) { r.push(TF((i ? "   " : "") + (x === null ? "–" : costoTxIo(x)), x === may ? C_IO.entra : x === null ? GUIA : undefined)); }); return r; };
+      var F = [["Paso"].concat(vog ? ["Penalidad filas", "Penalidad columnas", "Celda"] : ["Celda", "Costo"], ["Cantidad", "Queda oferta", "Queda demanda"])];
+      I.pasos.forEach(function (p, k) { F.push([String(k + 1)].concat(vog ? p.pf ? [pen(p.pf, p.may), pen(p.pc, p.may)] : [[TF("—", GUIA)], [TF("—", GUIA)]] : [], vog ? [N(p)] : [N(p), costoTxIo(T.C[p.i][p.j])], [[TF(numTxIo(p.x), C_IO.sale)], numTxIo(p.of), numTxIo(p.de)])); });
+      H.g(F);
+    }
+    tablaTranspIo(H, T, { X: I.X });
+    if (I.ceros.length && op.notas) H.p("Las básicas tienen que ser " + T.of.length + " + " + T.de.length + " − 1 = " + (T.of.length + T.de.length - 1) + ". La solución es degenerada: se agrega" + (I.ceros.length > 1 ? "n ceros" : " un 0") + " en " + unirY(I.ceros.map(function (c) { return T.o[c[0]] + " → " + T.d[c[1]]; })) + ", sin formar un ciclo.");
+    H.b([LnF([TF("Z")], "=", costoTotalItsIo(T.C, I.X, I.Z))]);
+  }
+  function generarTranspIo(op, ox, oy, agregar) {
+    var T = leerTranspIo(op);
+    if (T.error) return;
+    var H = hojaIo(op, ox, oy, agregar), m = T.of.length, n = T.de.length;
+    H.t(T.max ? "Tabla de ganancias" : "Tabla de costos");
+    if (T.ficticio && op.notas) H.p("La oferta es " + numTxIo(T.a) + " y la demanda, " + numTxIo(T.b) + ": no está balanceado. Se agrega un " + T.ficticio + " ficticio con " + (T.ficticio === "destino" ? "demanda " : "oferta ") + numTxIo(T.falta) + " y " + (T.max ? "ganancia" : "costo") + " 0.");
+    else if (op.notas) H.p("Oferta total = demanda total = " + numTxIo(T.a) + ": está balanceado.");
+    tablaTranspIo(H, T, { costos: T.P });
+    if (T.max) {
+      if (op.notas) H.p("Para maximizar, se resta cada ganancia de la mayor (" + numTxIo(T.tope) + ") y se minimiza.");
+      tablaTranspIo(H, T, {});
+    }
+    if (op.modelo) {
+      H.t("Modelo de programación lineal");
+      var x = function (i, j) { return { its: [TF("x"), { sub: [TF(String(i + 1) + (m > 9 || n > 9 ? "," : "") + (j + 1))] }] }; }, sum = function (l) { return [].concat.apply([], l.map(function (q, k) { return [TF(k ? " + " : "")].concat(q); })); };
+      if (op.notas) H.p([TF("x"), { sub: [TF("ij")] }, TF(" es la cantidad que se envía del origen i al destino j.")]);
+      var L = [];
+      T.P.forEach(function (f, i) { L.push(LnF(i ? null : [TF((T.max ? "Máx" : "Mín") + " Z")], i ? "" : "=", sum(f.map(function (c, j) { return [TF(costoTxIo(c))].concat(x(i, j).its); })).concat(i < m - 1 ? [TF(" +")] : []))); });
+      T.of.forEach(function (a, i) { var l = LnF(sum(T.de.map(function (_, j) { return x(i, j).its; })), "=", [TF(numTxIo(a) + "      (" + T.o[i] + ")")]); if (!i) l.corte = true; L.push(l); });
+      T.de.forEach(function (b, j) { L.push(LnF(sum(T.of.map(function (_, i) { return x(i, j).its; })), "=", [TF(numTxIo(b) + "      (" + T.d[j] + ")")])); });
+      L.push(libreF(LnF(null, null, [TF("x"), { sub: [TF("ij")] }, TF(" ≥ 0")])));
+      H.b(L);
+    }
+    var mets = op.metodo === "todos" ? ["noroeste", "minimo", "vogel"] : [METODOS_TR_IO[op.metodo] ? op.metodo : "vogel"], Is = mets.map(function (q) { return inicialIo(T, q); });
+    mets.forEach(function (q, k) { escribirInicialIo(H, T, q, Is[k]); });
+    var k = Is.reduce(function (b, I, i) { return I.Z < Is[b].Z ? i : b; }, 0);
+    if (mets.length > 1) {
+      H.t("Comparación");
+      H.g([["Método", "Z inicial"]].concat(mets.map(function (q, i) { return [METODOS_TR_IO[q], costoTxIo(Is[i].Z)].map(function (c) { return i === k ? { its: c, fondo: C_IO.fOk } : c; }); })));
+    }
+    if (op.optimo === false) return;
+    var R = tratarIo(function () { return mejorarIo(T, Is[k].X); });
+    if (R.error) { H.p(R.error); return; }
+    H.t(op.mejora === "eslabon" ? "Método del eslabón" : "Método de los multiplicadores (MODI)");
+    if (mets.length > 1) H.p("Se parte de la solución de menor costo: " + METODOS_TR_IO[mets[k]].toLowerCase().replace("vogel", "Vogel") + ".");
+    if (op.notas) {
+      if (op.mejora === "eslabon") H.p("Para cada celda vacía se arma un ciclo con las básicas y se alternan los signos + y −: la suma de sus costos con esos signos es lo que cambia Z por cada unidad que se envía por ahí.");
+      else H.p([TF("En las básicas, u"), { sub: [TF("i")] }, TF(" + v"), { sub: [TF("j")] }, TF(" = c"), { sub: [TF("ij")] }, TF(", con u₁ = 0. En las otras, Δ"), { sub: [TF("ij")] }, TF(" = c"), { sub: [TF("ij")] }, TF(" − u"), { sub: [TF("i")] }, TF(" − v"), { sub: [TF("j")] }, TF(" es lo que cambia Z por cada unidad que se envía por ahí (va arriba, a la izquierda de la celda).")]);
+    }
+    R.forEach(function (p, h) { iteracionTrIo(H, T, p, h, R); });
+    resultadoTrIo(H, T, R[R.length - 1]);
+  }
+  function iteracionTrIo(H, T, p, h, R) {
+    var op = H.op, es = op.mejora === "eslabon", celda = function (c) { return T.o[c[0]] + " → " + T.d[c[1]]; }, sub = function (i, j) { return { sub: [TF(i + 1 + "" + (j + 1))] }; };
+    H.p([TF("Iteración " + (h + 1), GUIA)]);
+    if (es) {
+      var L = [];
+      p.D.forEach(function (f, i) { f.forEach(function (d, j) {
+        if (d === null) return;
+        var c = cicloIo(p.X, i, j), t = c.map(function (q, k) { return (k ? k % 2 ? " − " : " + " : "") + costoTxIo(T.C[q[0]][q[1]]); }).join("");
+        L.push(LnF([TF("Δ"), sub(i, j)], "=", [TF(t + " = "), TF(costoTxIo(d), d < 0 ? C_IO.mal : C_IO.ok)]));
+      }); });
+      if (op.desarrollo) H.b(L);
+    } else if (op.desarrollo) {
+      var it = [TF("u₁ = 0")];
+      p.ord.forEach(function (q) {
+        var v = q[0] === "v", i = q[1], j = q[2];
+        it.push(TF(";   " + (v ? "v" + subindice(j + 1) : "u" + subindice(i + 1)) + " = " + costoTxIo(T.C[i][j]) + " − " + parTxIo(v ? p.u[i] : p.v[j]) + " = " + costoTxIo(v ? p.v[j] : p.u[i])));
+      });
+      H.p(it);
+    }
+    tablaTranspIo(H, T, { X: p.X, u: es ? null : p.u, v: p.v, D: p.D, ciclo: p.ciclo, entra: p.entra });
+    if (!p.entra) { if (op.notas) H.p("No hay ningún Δ negativo: la solución es óptima."); return; }
+    if (op.notas) {
+      H.p([TF("Entra "), TF(celda(p.entra), C_IO.entra), TF(", con Δ = "), TF(costoTxIo(p.D[p.entra[0]][p.entra[1]]), C_IO.mal), TF(" (el más negativo). En las celdas con − del ciclo, la menor cantidad es " + numTxIo(p.t) + ": sale "), TF(celda(p.sale), C_IO.sale), TF(".")]);
+      if (!p.t) H.p("Como es 0, cambia la base pero no Z.");
+    }
+    H.b([LnF([TF("Z")], "=", [TF(costoTxIo(p.Z) + (p.D[p.entra[0]][p.entra[1]] < 0 ? " − " : " + ") + costoTxIo(-p.D[p.entra[0]][p.entra[1]]).replace(/^(.* [+−] .*)$/, "($1)") + " · " + numTxIo(p.t) + " = " + costoTxIo(R[h + 1].Z))])]);
+  }
+  function resultadoTrIo(H, T, p) {
+    var op = H.op, col = colorIo(op), fo = T.ficticio === "origen" ? T.of.length - 1 : -1, fd = T.ficticio === "destino" ? T.de.length - 1 : -1, F = [["Desde", "Hasta", "Cantidad", T.max ? "Ganancia" : "Costo", "Total"]], no = false, fic = [];
+    H.t("Solución óptima");
+    p.X.forEach(function (f, i) { f.forEach(function (x, j) {
+      if (!x) return;
+      if (i === fo || j === fd) { fic.push(i === fo ? T.d[j] + " recibe " + numTxIo(x) + " menos de lo que pide" : T.o[i] + " se queda con " + numTxIo(x) + " sin enviar"); return; }
+      if (T.P[i][j] >= M_IO) no = true;
+      F.push([{ its: T.o[i], al: "izq" }, { its: T.d[j], al: "izq" }, numTxIo(x), costoTxIo(T.P[i][j]), costoTxIo(r6Io(x * T.P[i][j]))]);
+    }); });
+    if (F.length > 1) H.g(F, { cols: [2] });
+    if (no) { cajaFinIo(H, [TF("No se puede cumplir sin usar una ruta prohibida: no hay solución factible")], C_IO.mal); return; }
+    if (fic.length) H.p(capEn(unirY(fic)) + ".");
+    cajaFinIo(H, [TF((T.max ? "Ganancia máxima" : "Costo mínimo") + ":  Z = " + numTxIo(totalIo(T.P, p.X)))], col);
+    if (op.notas) {
+      var alt = [];
+      p.D.forEach(function (f, i) { f.forEach(function (d, j) { if (d === 0) { var c = cicloIo(p.X, i, j), t = Math.min.apply(null, c.filter(function (_, k) { return k % 2; }).map(function (q) { return p.X[q[0]][q[1]]; })); if (t > 0) alt.push(T.o[i] + " → " + T.d[j]); } }); });
+      H.p(alt.length ? "Hay otras soluciones óptimas: en " + unirY(alt) + " es Δ = 0, y se puede enviar por ahí sin cambiar Z." : "La solución óptima es única.");
+    }
+  }
+
+  // ---- asignación: método húngaro
+  function leerAsigIo(op) {
+    return tratarIo(function () {
+      var A = { o: [], P: [], max: op.objetivo === "max" }, n = 0;
+      (op.filas || []).forEach(function (f, i) {
+        if (!normIo(f.texto)) return;
+        var c = listaNumIo(f.texto, i, "Costos", true);
+        if (A.P.length && c.length !== n) fallaIo("Esta fila tiene " + c.length + " valores y la primera, " + n, i);
+        n = c.length;
+        if (n > 8) fallaIo("Hasta 8 columnas", i);
+        A.P.push(c); A.o.push(String(f.nombre || "").trim() || "P" + A.P.length);
+      });
+      if (!A.P.length) fallaIo("Escribí los costos de la primera fila: 11 1 10", 0);
+      A.d = nombresIo(op.tareas, n, "T"); A.m = A.P.length; A.n = n;
+      var N = Math.max(A.m, n), t = Math.max.apply(null, [].concat.apply([], A.P).filter(function (v) { return v < M_IO; }).concat([0]));
+      A.tope = t;
+      A.C = A.P.map(function (f) { return f.map(function (v) { return v >= M_IO || !A.max ? v : r6Io(t - v); }); });
+      while (A.o.length < N) { A.o.push("Ficticia" + (N - A.m > 1 ? " " + (A.o.length - A.m + 1) : "")); A.C.push(A.d.map(function () { return 0; })); }
+      var falta = N - n;
+      for (var k = 0; k < falta; k++) { A.d.push("Ficticia" + (falta > 1 ? " " + (k + 1) : "")); A.C = A.C.map(function (f) { return f.concat([0]); }); }
+      A.N = N;
+      return A;
+    });
+  }
+  function cerosIo(C) { return C.map(function (f) { return f.map(function (x) { return x === 0; }); }); }
+  // la mayor asignación sobre los ceros: de cada fila, su columna (o −1)
+  function emparejarIo(Z, prohibida) {
+    var n = Z.length, deC = [], f = [];
+    Z.forEach(function (_, i) { deC[i] = -1; });
+    function prueba(i, vistos) {
+      for (var j = 0; j < n; j++) {
+        if (!Z[i][j] || vistos[j] || prohibida && prohibida[0] === i && prohibida[1] === j) continue;
+        vistos[j] = true;
+        if (deC[j] < 0 || prueba(deC[j], vistos)) { deC[j] = i; return true; }
+      }
+      return false;
+    }
+    listaIo(n).sort(function (a, b) { var k = function (i) { return Z[i].filter(Boolean).length; }; return k(a) - k(b) || a - b; }).forEach(function (i) { prueba(i, {}); });
+    Z.forEach(function (_, i) { f[i] = deC.indexOf(i); });
+    return f;
+  }
+  // la menor cantidad de líneas que cubre los ceros (König): { filas, cols }
+  function lineasHunIo(Z, asig) {
+    var n = Z.length, mf = {}, mc = {}, cola = [];
+    asig.forEach(function (j, i) { if (j < 0) { mf[i] = 1; cola.push(i); } });
+    while (cola.length) {
+      var i = cola.pop();
+      for (var j = 0; j < n; j++) if (Z[i][j] && !mc[j]) { mc[j] = 1; var k = asig.indexOf(j); if (k >= 0 && !mf[k]) { mf[k] = 1; cola.push(k); } }
+    }
+    return { filas: listaIo(n).filter(function (i) { return !mf[i]; }), cols: listaIo(n).filter(function (j) { return mc[j]; }) };
+  }
+  function hungaroIo(A) {
+    var R = { mf: A.C.map(function (f) { return Math.min.apply(null, f); }), vueltas: [] };
+    var C = R.C1 = A.C.map(function (f, i) { return f.map(function (x) { return r6Io(x - R.mf[i]); }); });
+    R.mc = C[0].map(function (_, j) { return Math.min.apply(null, C.map(function (f) { return f[j]; })); });
+    C = C.map(function (f) { return f.map(function (x, j) { return r6Io(x - R.mc[j]); }); });
+    for (var k = 0; k < 60; k++) {
+      var Z = cerosIo(C), a = emparejarIo(Z), L = lineasHunIo(Z, a), v = { C: C, asig: a, lineas: L, cuantas: L.filas.length + L.cols.length };
+      R.vueltas.push(v);
+      if (v.cuantas >= A.N) break;
+      var e = Infinity;
+      C.forEach(function (f, i) { f.forEach(function (x, j) { if (L.filas.indexOf(i) < 0 && L.cols.indexOf(j) < 0) e = Math.min(e, x); }); });
+      v.e = e;
+      C = C.map(function (f, i) { return f.map(function (x, j) { var q = (L.filas.indexOf(i) >= 0 ? 1 : 0) + (L.cols.indexOf(j) >= 0 ? 1 : 0); return r6Io(q === 2 ? x + e : q ? x : x - e); }); });
+    }
+    R.asig = v.asig;
+    var Zf = cerosIo(C);
+    R.otra = R.asig.map(function (j, i) { return emparejarIo(Zf, [i, j]); }).filter(function (l) {
+      return l.indexOf(-1) < 0 && l.some(function (j, i) { return j !== R.asig[i] && (i < A.m && j < A.n || R.asig[i] < A.n && i < A.m); });
+    })[0];
+    R.total = totalAsigIo(A, R.asig);
+    return R;
+  }
+  function totalAsigIo(A, l) { return r6Io(l.reduce(function (s, j, i) { return s + (i < A.m && j < A.n ? A.P[i][j] : 0); }, 0)); }
+  function tablaAsigIo(H, A, C, o) {
+    o = o || {};
+    var F = [[""].concat(A.d, o.min ? [[TF("Mínimo", C_IO.red)]] : [])];
+    C.forEach(function (f, i) { F.push([{ its: A.o[i], al: "izq", fondo: C_IO.fCab }].concat(f.map(function (x, j) {
+      var s = o.asig && o.asig[i] === j; return { its: [TF(costoTxIo(x), x === 0 && o.ceros ? C_IO.entra : undefined)], fondo: s ? C_IO.fOk : null };
+    }), o.min ? [[TF(costoTxIo(o.min[i]), C_IO.red)]] : [])); });
+    if (o.minC) F.push([{ its: [TF("Mínimo", C_IO.red)], al: "izq" }].concat(o.minC.map(function (x) { return [TF(costoTxIo(x), C_IO.red)]; })));
+    var G = H.g(F, { minimo: H.tam * 1.8 }), n = C.length, L = o.lineas;
+    if (L) {
+      L.filas.forEach(function (i) { var y = (G.ys[i + 1] + G.ys[i + 2]) / 2; H.agregar(trazo([[G.xs[1] - 8, y], [G.xs[n + 1] + 14, y]], { strokeColor: C_IO.sale, strokeWidth: 3, opacity: 55 })); });
+      L.cols.forEach(function (j) { var x = (G.xs[j + 1] + G.xs[j + 2]) / 2; H.agregar(trazo([[x, G.ys[1] - 8], [x, G.ys[n + 1] + 14]], { strokeColor: C_IO.sale, strokeWidth: 3, opacity: 55 })); });
+      H.sp(0.35);
+    }
+    if (o.asig) o.asig.forEach(function (j, i) { if (j >= 0) marcarCeldaIo(G, i + 1, j + 1, C_IO.ok, H.agregar); });
+  }
+  function generarAsigIo(op, ox, oy, agregar) {
+    var A = leerAsigIo(op);
+    if (A.error) return;
+    var R = hungaroIo(A), H = hojaIo(op, ox, oy, agregar), N = A.N;
+    H.t(A.max ? "Tabla de ganancias" : "Tabla de costos");
+    tablaAsigIo(H, { o: A.o.slice(0, A.m), d: A.d.slice(0, A.n) }, A.P);
+    if (A.max) { if (op.notas) H.p("Para maximizar, se resta cada valor del mayor (" + numTxIo(A.tope) + ") y se minimiza."); }
+    if (A.m !== A.n && op.notas) H.p("Hay " + A.m + " filas y " + A.n + " columnas: se agrega" + (N - Math.min(A.m, A.n) > 1 ? "n " + (N - Math.min(A.m, A.n)) + (A.m < A.n ? " filas ficticias" : " columnas ficticias") : A.m < A.n ? " una fila ficticia" : " una columna ficticia") + " con costo 0.");
+    if (op.desarrollo !== false) {
+      H.t("Restar el mínimo de cada fila");
+      tablaAsigIo(H, A, A.C, { min: R.mf });
+      H.t("Restar el mínimo de cada columna");
+      tablaAsigIo(H, A, R.C1, { minC: R.mc });
+    }
+    R.vueltas.forEach(function (v, k) {
+      var ult = k === R.vueltas.length - 1;
+      if (!k) H.t("Cubrir los ceros con la menor cantidad de líneas");
+      tablaAsigIo(H, A, v.C, { ceros: true, lineas: v.lineas });
+      if (!op.notas) return;
+      if (ult) H.p(v.cuantas + " líneas = " + N + " filas: ya se puede asignar con costo 0.");
+      else H.p([TF(v.cuantas + (v.cuantas > 1 ? " líneas" : " línea") + " < " + N + " filas: falta. El menor número sin cubrir es "), TF(costoTxIo(v.e), C_IO.red), TF(": se resta a los que no están cubiertos y se suma donde se cruzan dos líneas.")]);
+    });
+    H.t("Asignación");
+    if (op.notas) H.p("Un cero por fila y por columna, empezando por las filas o columnas que tienen uno solo.");
+    tablaAsigIo(H, A, R.vueltas[R.vueltas.length - 1].C, { ceros: true, asig: R.asig });
+    if (R.total >= M_IO) { cajaFinIo(H, [TF("No hay una asignación completa sin usar una pareja prohibida")], C_IO.mal); return; }
+    var escribir = function (l) {
+      var L = [], s = [];
+      l.forEach(function (j, i) {
+        if (i < A.m && j < A.n) { L.push(LnF([TF(A.o[i] + " → " + A.d[j])], ":", [TF(numTxIo(A.P[i][j]))])); s.push(numTxIo(A.P[i][j])); } else if (i < A.m) L.push(LnF([TF(A.o[i])], ":", [TF("queda sin asignar", GUIA)])); else if (j < A.n) L.push(LnF([TF(A.d[j])], ":", [TF("queda sin asignar", GUIA)]));
+      });
+      H.b(L);
+      return s;
+    };
+    var s = escribir(R.asig);
+    cajaFinIo(H, [TF((A.max ? "Ganancia máxima" : "Costo mínimo") + " = " + s.join(" + ") + " = " + numTxIo(R.total))], colorIo(op));
+    if (R.otra) { H.p("No es la única: hay otra asignación con el mismo total."); escribir(R.otra); } else if (op.notas) H.p("La asignación óptima es única.");
+  }
+
+  // ---- redes de proyectos: CPM y PERT
+  // Cada actividad es un nodo. Tiempos: «4» o, con PERT, «a m b» (optimista, más probable, pesimista)
+  var MAX_ACT_IO = 26;
+  function leerRedIo(op) {
+    return tratarIo(function () {
+      var A = [], ids = {};
+      (op.filas || []).forEach(function (f, i) {
+        if (!normIo(f.texto) && !String(f.nombre || "").trim()) return;
+        var n = String(f.nombre || "").trim() || letraActIo(i), q = listaNumIo(f.texto, i, "Duración");
+        if (!q.length) fallaIo("Falta la duración", i);
+        if (q.length !== 1 && q.length !== 3) fallaIo("Un número (4), o tres para PERT: optimista, más probable y pesimista (3 4 11)", i);
+        if (q.length === 3 && !(q[0] <= q[1] && q[1] <= q[2])) fallaIo("Los tiempos van de menor a mayor: optimista, más probable, pesimista", i);
+        if (ids[n.toUpperCase()] !== undefined) fallaIo("Ya hay otra actividad " + n, i);
+        ids[n.toUpperCase()] = A.length;
+        A.push({ n: n, q: q, fila: i, desc: String(f.desc || "").trim(), txt: f.pred || "", color: f.color });
+      });
+      if (!A.length) fallaIo("Escribí la duración de la primera actividad", 0);
+      if (A.length > MAX_ACT_IO) fallaIo("Hasta " + MAX_ACT_IO + " actividades", A[MAX_ACT_IO].fila);
+      var pert = A.some(function (a) { return a.q.length === 3; });
+      A.forEach(function (a, i) {
+        a.p = normIo(a.txt).split(/[\s,;]+/).filter(function (s) { return s && s !== "-"; }).map(function (s) {
+          var k = ids[s.toUpperCase()];
+          if (k === undefined) fallaIo("La predecesora «" + s + "» no está entre las actividades", a.fila);
+          if (k === i) fallaIo(a.n + " no puede ser predecesora de sí misma", a.fila);
+          return k;
+        }).filter(function (k, h, l) { return l.indexOf(k) === h; });
+        var q = a.q.length === 3 ? a.q : [a.q[0], a.q[0], a.q[0]];
+        a.a = q[0]; a.m = q[1]; a.b = q[2];
+        a.t = a.q.length === 3 ? r6Io((a.a + 4 * a.m + a.b) / 6) : a.q[0];
+        a.v = (a.b - a.a) * (a.b - a.a) / 36;
+        a.s = [];
+      });
+      A.forEach(function (a, i) { a.p.forEach(function (k) { A[k].s.push(i); }); });
+      // orden: cada una después de sus predecesoras
+      var ord = [], lis = {};
+      while (ord.length < A.length) {
+        var k = A.findIndex(function (a, i) { return !lis[i] && a.p.every(function (j) { return lis[j]; }); });
+        if (k < 0) { var c = A.filter(function (_, i) { return !lis[i]; }); fallaIo("Hay un círculo entre las predecesoras de " + unirY(c.map(function (x) { return x.n; })), c[0].fila); }
+        lis[k] = true; ord.push(k);
+      }
+      ord.forEach(function (i) { var a = A[i]; a.ic = Math.max.apply(null, [0].concat(a.p.map(function (k) { return A[k].tc; }))); a.tc = r6Io(a.ic + a.t); });
+      var T = Math.max.apply(null, A.map(function (a) { return a.tc; }));
+      ord.slice().reverse().forEach(function (i) { var a = A[i]; a.tl = Math.min.apply(null, [T].concat(a.s.map(function (k) { return A[k].il; }))); a.il = r6Io(a.tl - a.t); a.h = r6Io(a.il - a.ic); a.critica = Math.abs(a.h) < 1e-5; });
+      // las rutas críticas
+      var rutas = [], sigue = function (i, r) {
+        if (rutas.length >= 6) return;
+        r = r.concat([i]);
+        if (Math.abs(A[i].tc - T) < 1e-5 && !A[i].s.length) { rutas.push(r); return; }
+        A[i].s.forEach(function (k) { if (A[k].critica && Math.abs(A[k].ic - A[i].tc) < 1e-5) sigue(k, r); });
+      };
+      A.forEach(function (a, i) { if (a.critica && !a.p.length) sigue(i, []); });
+      return { A: A, ord: ord, T: T, pert: pert, rutas: rutas, u: String(op.unidad || "").trim() };
+    });
+  }
+  function letraActIo(i) { return String.fromCharCode(65 + i % 26) + (i >= 26 ? Math.floor(i / 26) : ""); }
+  // capas y orden de los nodos; los arcos largos pasan por nodos de paso
+  function capasIo(R, io) {
+    var A = R.A, N = A.map(function (_, i) { return { a: i }; }), E = [], capa = [];
+    R.ord.forEach(function (i) { N[i].c = Math.max.apply(null, [0].concat(A[i].p.map(function (k) { return N[k].c + 1; }))); });
+    A.forEach(function (a, i) { a.p.forEach(function (k) { E.push([k, i]); }); });
+    if (io) { // inicio y fin
+      var ini = N.length, fin = ini + 1, mx = Math.max.apply(null, N.map(function (n) { return n.c; }));
+      N.forEach(function (n) { n.c++; });
+      N.push({ c: 0, ini: true }, { c: mx + 2, fin: true });
+      A.forEach(function (a, i) { if (!a.p.length) E.push([ini, i]); if (!a.s.length) E.push([i, fin]); });
+    }
+    var cam = E.map(function (e) {
+      var l = [e[0]];
+      for (var c = N[e[0]].c + 1; c < N[e[1]].c; c++) { N.push({ c: c, paso: true }); l.push(N.length - 1); }
+      return l.concat([e[1]]);
+    });
+    N.forEach(function (n, i) { n.i = i; n.v = [[], []]; (capa[n.c] = capa[n.c] || []).push(n); });
+    cam.forEach(function (l) { for (var k = 0; k + 1 < l.length; k++) { N[l[k]].v[1].push(N[l[k + 1]]); N[l[k + 1]].v[0].push(N[l[k]]); } });
+    var poner = function () { capa.forEach(function (l) { l.forEach(function (n, k) { n.o = k; }); }); };
+    var cruces = function () {
+      var s = 0;
+      capa.forEach(function (l) { l.forEach(function (a, i) { l.slice(i + 1).forEach(function (b) { a.v[1].forEach(function (x) { b.v[1].forEach(function (y) { if (x.o > y.o) s++; }); }); }); }); });
+      return s;
+    };
+    poner();
+    var mejor = null, guarda = function () { var c = cruces(); if (!mejor || c < mejor.c) mejor = { c: c, l: capa.map(function (l) { return l.slice(); }) }; };
+    guarda();
+    for (var v = 0; v < 16; v++) {
+      var d = v % 2, L = d ? capa.slice().reverse() : capa;
+      L.forEach(function (l) {
+        l.forEach(function (n) { var q = n.v[d]; n.b = q.length ? q.reduce(function (s, x) { return s + x.o; }, 0) / q.length : n.o; });
+        l.sort(function (x, y) { return x.b - y.b || x.o - y.o; }).forEach(function (n, k) { n.o = k; });
+      });
+      guarda();
+    }
+    capa = mejor.l; poner();
+    // alturas: cerca de sus vecinos, sin encimarse (un nodo de paso ocupa menos)
+    var alto = function (n) { return n.paso ? 0.45 : 1; };
+    capa.forEach(function (l) { var y = 0; l.forEach(function (n) { n.y = y + alto(n) / 2; y += alto(n); }); l.forEach(function (n) { n.y -= y / 2; }); });
+    for (v = 0; v < 30; v++) capa.forEach(function (l) {
+      l.forEach(function (n) { var q = n.v[0].concat(n.v[1]); n.q = q.length ? q.reduce(function (s, x) { return s + x.y; }, 0) / q.length : n.y; });
+      var y = -Infinity;
+      l.forEach(function (n) { n.y = Math.max(n.q, y + alto(n) / 2); y = n.y + alto(n) / 2; });
+      // (lo que se empujó hacia abajo se reparte)
+      var dif = l.reduce(function (s, n) { return s + n.y - n.q; }, 0) / l.length;
+      l.forEach(function (n) { n.y -= dif; });
+    });
+    return { N: N, cam: cam, n: capa.length };
+  }
+  function dibujarRedIo(H, R, op) {
+    var A = R.A, tam = H.tam, f = H.fuente, t2 = Math.round(tam * 0.8), h2 = t2 * f.lh * 1.15, ag = H.agregar, ver = op.tiempos !== false;
+    var W = function (s, t) { return medir(s, t, f); }, num = function (x) { return aproxIo(x); };
+    var wc = Math.max.apply(null, [].concat.apply([], A.map(function (a) { return (ver ? [a.ic, a.tc, a.il, a.tl, a.h, a.t] : [a.t]).map(function (x) { return W(num(x), t2); }); }))) + t2 * 0.8;
+    var wn = Math.max.apply(null, A.map(function (a) { return W(a.n, tam); })) + tam, w = Math.max(3 * wc, wn), hm = tam * f.lh * 1.15, h = ver ? 2 * h2 + hm : hm + h2, dx = w + tam * 3.2, dy = h + tam * 1.4;
+    var io = A.filter(function (a) { return !a.p.length; }).length > 1 || A.filter(function (a) { return !a.s.length; }).length > 1, Q = capasIo(R, io), y0 = Math.min.apply(null, Q.N.map(function (n) { return n.y; }));
+    var px = function (n) { return [H.x + w / 2 + n.c * dx, H.y + h / 2 + (n.y - y0) * dy]; };
+    var esC = function (n) { return n.ini || n.fin || n.a !== undefined && A[n.a].critica; };
+    nuevoPaso();
+    Q.cam.forEach(function (l) {
+      var u = Q.N[l[0]], v = Q.N[l[l.length - 1]], p = px(u), q = px(v), c = esC(u) && esC(v) && op.critica !== false && (u.ini ? true : v.fin ? Math.abs(A[u.a].tc - R.T) < 1e-5 : Math.abs(A[u.a].tc - A[v.a].ic) < 1e-5);
+      var m = function (n) { return n.ini || n.fin ? tam * 1.6 : w / 2; }, pts = [[p[0] + m(u), p[1]]];
+      l.slice(1, -1).forEach(function (k) { var z = px(Q.N[k]); pts.push([z[0] - w / 2, z[1]], [z[0] + w / 2, z[1]]); });
+      pts.push([q[0] - m(v) - 2, q[1]]);
+      ag(trazo(pts, { type: "arrow", endArrowhead: "arrow", strokeColor: c ? C_IO.mal : GUIA, strokeWidth: c ? 3 : 1.5 }));
+    });
+    Q.N.forEach(function (n) {
+      if (n.paso) return;
+      var p = px(n);
+      if (n.ini || n.fin) {
+        ag(base("ellipse", { x: p[0] - tam * 1.6, y: p[1] - tam, width: tam * 3.2, height: tam * 2, strokeColor: TINTA, backgroundColor: C_IO.fCab, fillStyle: "solid", strokeWidth: 1.5 }));
+        ag(texto(p[0], p[1] - t2 * f.lh / 2, n.ini ? "Inicio" : "Fin", t2, f, TINTA, "center"));
+        return;
+      }
+      var a = A[n.a], cr = a.critica && op.critica !== false, c = cr ? C_IO.mal : C_IO.sale, x = p[0] - w / 2, y = p[1] - h / 2;
+      ag(base("rectangle", { x: x, y: y, width: w, height: h, strokeColor: c, backgroundColor: cr ? "#fff5f5" : "#ffffff", fillStyle: "solid", strokeWidth: cr ? 2.5 : 1.5 }));
+      var fila = function (l, yy, cols) {
+        l.forEach(function (s, k) {
+          ag(texto(x + w / 6 * (2 * k + 1), yy + (h2 - t2 * f.lh) / 2, s, t2, f, cols[k], "center"));
+          if (k) ag(trazo([[x + w / 3 * k, yy], [x + w / 3 * k, yy + h2]], { strokeColor: c, strokeWidth: 1 }));
+        });
+      };
+      if (ver) {
+        fila([num(a.ic), num(a.t), num(a.tc)], y, [TINTA, C_IO.red, TINTA]);
+        ag(trazo([[x, y + h2], [x + w, y + h2]], { strokeColor: c, strokeWidth: 1 }));
+        ag(trazo([[x, y + h2 + hm], [x + w, y + h2 + hm]], { strokeColor: c, strokeWidth: 1 }));
+        fila([num(a.il), num(a.h), num(a.tl)], y + h2 + hm, [TINTA, cr ? C_IO.mal : C_IO.ok, TINTA]);
+        ag(texto(p[0], y + h2 + (hm - tam * f.lh) / 2, a.n, tam, f, c, "center"));
+      } else {
+        ag(texto(p[0], y + (hm - tam * f.lh) / 2, a.n, tam, f, c, "center"));
+        ag(texto(p[0], y + hm + (h2 - t2 * f.lh) / 2 - 2, num(a.t), t2, f, C_IO.red, "center"));
+      }
+    });
+    H.y = Math.max.apply(null, Q.N.map(function (n) { return px(n)[1]; })) + h / 2 + H.lh * 0.6;
+  }
+  function dibujarGanttIo(H, R, op) {
+    nuevoPaso();
+    var A = R.A, tam = H.tam, f = H.fuente, t2 = Math.round(tam * 0.75), ag = H.agregar, hf = H.lh * 1.15, W = Math.min(H.ancho * 0.75, Math.max(tam * 18, R.T * tam * 1.1));
+    var tx = function (a) { return a.n + (a.desc && op.descripciones !== false ? "  " + a.desc : ""); }, wn = Math.max.apply(null, A.map(function (a) { return medir(tx(a), tam, f); })) + tam * 0.6, x0 = H.x + wn, k = W / (R.T || 1), y0 = H.y, y1 = y0 + hf * A.length;
+    var d = pasoLindo(R.T * 0.9 || 1), x = function (t) { return x0 + t * k; };
+    for (var s = 0; s * d <= R.T + 1e-9; s++) {
+      ag(trazo([[x(s * d), y0], [x(s * d), y1 + 5]], { strokeColor: GRIS, strokeWidth: 1 }));
+      ag(texto(x(s * d), y1 + 7, aproxIo(s * d), t2, f, GUIA, "center"));
+    }
+    A.forEach(function (a, i) {
+      var y = y0 + hf * i, c = a.critica ? C_IO.mal : C_IO.sale;
+      ag(texto(H.x, y + (hf - H.lh) / 2, tx(a), tam, f, TINTA, "left"));
+      if (a.h > 0) ag(trazo([[x(a.tc), y + hf / 2], [x(a.tl), y + hf / 2], [x(a.tl), y + hf * 0.3], [x(a.tl), y + hf * 0.7]], { strokeColor: C_IO.ok, strokeWidth: 1.5, strokeStyle: "dashed" }));
+      if (a.t > 0) ag(base("rectangle", { x: x(a.ic), y: y + hf * 0.16, width: a.t * k, height: hf * 0.68, strokeColor: c, backgroundColor: a.critica ? "#ffc9c9" : "#a5d8ff", fillStyle: "solid", strokeWidth: 1.5 }));
+    });
+    ag(trazo([[x0, y1], [x0 + W + 8, y1]], { strokeColor: GUIA, strokeWidth: 1.5 }));
+    if (R.u) ag(texto(x0 + W / 2, y1 + 7 + t2 * f.lh, capEn(R.u), t2, f, GUIA, "center"));
+    H.y = y1 + t2 * f.lh * (R.u ? 2.2 : 1.4) + H.lh * 0.4;
+  }
+  // P(Z ≤ z), y el z de una probabilidad
+  function normalAcIo(z) {
+    if (z < 0) return 1 - normalAcIo(-z);
+    if (z > 8) return 1;
+    var s = z, t = z;
+    for (var k = 1; k < 200 && t > 1e-16; k++) { t *= z * z / (2 * k + 1); s += t; }
+    return 0.5 + s * Math.exp(-z * z / 2) / Math.sqrt(2 * Math.PI);
+  }
+  function normalInvIo(p) { var a = -8, b = 8; for (var k = 0; k < 80; k++) { var m = (a + b) / 2; if (normalAcIo(m) < p) a = m; else b = m; } return (a + b) / 2; }
+  function decIo(x, n) { return x.toFixed(n).replace("-", "−").replace(".", ","); }
+  function numOpIo(s) { var v = parseFloat(String(s === undefined ? "" : s).replace(",", ".")); return isFinite(v) && v >= 0 ? v : null; }
+  function generarRedIo(op, ox, oy, agregar) {
+    var R = leerRedIo(op);
+    if (R.error) return;
+    var A = R.A, H = hojaIo(op, ox, oy, agregar), n = aproxIo, u = R.u ? " " + R.u : "", pred = function (a) { return a.p.length ? a.p.map(function (k) { return A[k].n; }).join(", ") : "—"; };
+    if (op.tabla) {
+      H.t("Actividades");
+      var con = A.some(function (a) { return a.desc; }) && op.descripciones !== false;
+      H.g([["Actividad"].concat(con ? ["Descripción"] : [], ["Predecesoras"], R.pert ? ["a", "m", "b"] : ["Duración"])].concat(A.map(function (a) {
+        return [a.n].concat(con ? [{ its: a.desc, al: "izq" }] : [], [pred(a)], R.pert ? [n(a.a), n(a.m), n(a.b)] : [n(a.t)]);
+      })));
+    }
+    if (R.pert) {
+      H.t("Tiempos esperados y varianzas");
+      if (op.notas) H.b([LnF([TF("t"), { sub: [TF("e")] }], "=", [FrF([TF("a + 4m + b")], [TF("6")]), TF(",      σ² = "), TF("("), FrF([TF("b − a")], [TF("6")]), TF(")²")])]);
+      H.g([["Actividad", "a", "m", "b", "Tiempo esperado", "Varianza"]].concat(A.map(function (a) { return [a.n, n(a.a), n(a.m), n(a.b), nIo(frAproxIo(a.a + 4 * a.m + a.b, 6), op), nIo(frAproxIo((a.b - a.a) * (a.b - a.a), 36), op)]; })));
+    }
+    if (op.red !== false) {
+      H.t("Red del proyecto");
+      if (op.tiempos !== false && op.notas) H.p("En cada actividad: arriba, el inicio más cercano (IC), la duración y la terminación más cercana (TC); abajo, el inicio más lejano (IL), la holgura (H) y la terminación más lejana (TL).");
+      comoFigura(agregar, function (ag) { var a0 = H.agregar; H.agregar = ag; dibujarRedIo(H, R, op); H.agregar = a0; });
+    }
+    if (op.tiempos === false) return;
+    if (op.desarrollo) {
+      H.t("Hacia adelante: IC y TC");
+      if (op.notas) H.p("IC es la mayor TC de las predecesoras (0 si no tiene) y TC = IC + duración.");
+      H.b(R.ord.map(function (i) { var a = A[i], l = a.p.map(function (k) { return n(A[k].tc); }); return LnF([TF(a.n)], ":", [TF("IC = " + (l.length > 1 ? "máx(" + l.join("; ") + ") = " : "") + n(a.ic) + ",   TC = " + n(a.ic) + " + " + n(a.t) + " = " + n(a.tc))]); }));
+      H.t("Hacia atrás: TL e IL");
+      if (op.notas) H.p("TL es el menor IL de las que siguen (" + n(R.T) + " si no sigue ninguna) e IL = TL − duración.");
+      H.b(R.ord.slice().reverse().map(function (i) { var a = A[i], l = a.s.map(function (k) { return n(A[k].il); }); return LnF([TF(a.n)], ":", [TF("TL = " + (l.length > 1 ? "mín(" + l.join("; ") + ") = " : "") + n(a.tl) + ",   IL = " + n(a.tl) + " − " + n(a.t) + " = " + n(a.il))]); }));
+    }
+    H.t("Holguras y ruta crítica");
+    if (op.notas) H.p("La holgura es H = IL − IC. Las actividades con H = 0 son críticas: si una se atrasa, se atrasa todo el proyecto.");
+    H.g([["Actividad", "Duración", "IC", "TC", "IL", "TL", "H", "¿Crítica?"]].concat(A.map(function (a) {
+      return [a.n, n(a.t), n(a.ic), n(a.tc), n(a.il), n(a.tl), [TF(n(a.h), a.critica ? C_IO.mal : C_IO.ok)], a.critica ? "Sí" : "No"].map(function (c) { return a.critica ? { its: c, fondo: "#fff5f5" } : c; });
+    })));
+    var ru = R.rutas.map(function (r) { return r.map(function (i) { return A[i].n; }).join(" – "); });
+    cajaFinIo(H, [TF((ru.length > 1 ? "Rutas críticas: " : "Ruta crítica: ") + ru.join(";   ") + "      Duración: " + n(R.T) + u)], colorIo(op));
+    if (op.gantt) { H.t("Diagrama de Gantt"); comoFigura(agregar, function (ag) { var a0 = H.agregar; H.agregar = ag; dibujarGanttIo(H, R, op); H.agregar = a0; }); }
+    var pl = numOpIo(op.plazo), pr = numOpIo(op.prob);
+    if (pl !== null && !R.pert) H.p([TF("Plazo de " + n(pl) + u + ": " + (R.T <= pl ? "se cumple" + (pl > R.T ? ", con un margen de " + n(pl - R.T) + u : "") : "no alcanza, faltan " + n(R.T - pl) + u) + ".  "), MarcaF(R.T <= pl)]);
+    if (R.pert && (pl !== null || pr !== null)) probRedIo(H, R, pl, pr, u);
+  }
+  function frAproxIo(num, den) { var k = 1; while (k < 1e6 && Math.abs(num * k - Math.round(num * k)) > 1e-7) k *= 10; return fr(Math.round(num * k), den * k); }
+  function probRedIo(H, R, pl, pr, u) {
+    var A = R.A, op = H.op, n = aproxIo, va = function (r) { return r.reduce(function (s, i) { return s + A[i].v; }, 0); };
+    var r = R.rutas.slice().sort(function (x, y) { return va(y) - va(x); })[0], v = va(r), sd = Math.sqrt(v), mu = R.T;
+    H.t("Probabilidad de cumplir el plazo");
+    if (op.notas) H.p("La duración del proyecto se aproxima con una distribución normal: la media es la duración de la ruta crítica y la varianza, la suma de las varianzas de sus actividades" + (R.rutas.length > 1 ? " (entre las rutas críticas, la de mayor varianza)" : "") + ".");
+    var suma = [];
+    r.forEach(function (i, k) { suma = suma.concat(k ? [TF(" + ")] : [], nIo(frAproxIo((A[i].b - A[i].a) * (A[i].b - A[i].a), 36), op)); });
+    H.b([LnF([TF("μ")], "=", [TF(n(mu) + u)]), LnF([TF("σ²")], "=", suma.concat([TF(" " + (Math.abs(v - +n(v).replace(",", ".")) < 1e-9 ? "=" : "≈") + " " + n(v))])), LnF([TF("σ")], "=", [RzF([TF(n(v))]), TF(" ≈ " + n(sd))])]);
+    if (!v) { H.p("La varianza es 0: la duración es siempre " + n(mu) + u + "."); return; }
+    if (pl !== null) {
+      var z = Math.round((pl - mu) / sd * 100) / 100, p = normalAcIo(z);
+      H.b([LnF([TF("z")], "=", [FrF([TF("x − μ")], [TF("σ")])]), LnF(null, "=", [FrF([TF(n(pl) + " − " + n(mu))], [TF(n(sd))])]), LnF(null, "≈", [TF(decIo(z, 2))])]);
+      cajaFinIo(H, [TF("P(T ≤ " + n(pl) + ") = P(Z ≤ " + decIo(z, 2) + ") ≈ " + decIo(p, 4) + " = " + decIo(p * 100, 2) + " %")], colorIo(op));
+    }
+    if (pr !== null && pr > 0 && pr < 100) {
+      var zp = Math.round(normalInvIo(pr / 100) * 100) / 100;
+      H.p("Plazo que se cumple con una probabilidad del " + n(pr) + " %: z ≈ " + decIo(zp, 2));
+      H.b([LnF([TF("x")], "=", [TF("μ + z · σ")]), LnF(null, "=", [TF(n(mu) + " + " + (zp < 0 ? "(" + decIo(zp, 2) + ")" : decIo(zp, 2)) + " · " + n(sd))]), LnF(null, "≈", [TF(decIo(mu + zp * sd, 2) + u)])]);
+    }
+  }
+
+  // ---- enunciados
+  function situacionIo(op, P) { // la situación, si se escribió; si no, el modelo
+    var h = String(op.historia || "").trim();
+    return h ? [h] : P ? modeloTxIo(P) : [];
+  }
+  function enunciadoPLIo(tareas) {
+    return function (op) {
+      var P = leerPLIo(op);
+      if (P.error) return [];
+      var con = !!String(op.historia || "").trim(), t = tareas(op, P, con);
+      return situacionIo(op, P).concat(t.length > 1 ? letrasEn(t, true) : [capEn(t[0]) + "."]);
+    };
+  }
+  var PLANTEAR_IO = "definir las variables de decisión y plantear el modelo de programación lineal";
+  var enunciadoGrafIo = enunciadoPLIo(function (op, P, con) { return (con ? [PLANTEAR_IO] : []).concat(["representar la región factible e indicar sus vértices", "resolver el problema con el método gráfico e indicar el tipo de solución"]); });
+  var enunciadoSimIo = enunciadoPLIo(function (op, P, con) {
+    var art = P.R.some(function (r) { return r.rel === "=" || (r.b.n < 0 ? r.rel === "≤" : r.rel === "≥" && r.b.n > 0); });
+    return (con ? [PLANTEAR_IO] : []).concat(["resolver con el método simplex" + (art ? op.metodo === "M" ? " (M grande)" : " (dos fases)" : ""), "indicar el tipo de solución"]);
+  });
+  var enunciadoDualIo = enunciadoPLIo(function (op, P, con) { return (con ? [PLANTEAR_IO] : []).concat(["escribir el problema dual"], op.solucion === false ? [] : ["hallar la solución de los dos problemas y comprobar que los valores óptimos coinciden"], op.solucion !== false && op.complementaria ? ["verificar la holgura complementaria"] : []); });
+  var enunciadoSensIo = enunciadoPLIo(function (op, P, con) {
+    var C = tratarIo(function () { return leerCambiosIo(op.cambios, P); });
+    return (con ? [PLANTEAR_IO] : []).concat(["hallar la solución óptima"], op.sombra !== false ? ["calcular e interpretar los precios sombra"] : [], op.rangosC !== false ? ["hallar entre qué valores puede variar cada coeficiente de la función objetivo sin que cambie la solución"] : [], op.rangosB !== false ? ["hallar entre qué valores puede variar cada segundo miembro sin que cambie la base"] : [],
+      C.error ? [] : C.map(function (l) { return "indicar qué pasa si " + unirY(l.map(function (q) { return q.de + subindice(q.i + 1) + " pasa a valer " + frTexto(q.v); })); }));
+  });
+  // un cuadro de datos en el enunciado: el texto y, dibujada, la tabla
+  function cuadroIo(filas, izq) {
+    return { letra: "", texto: filas.map(function (f) { return f.join(" | "); }).join(" // "), its: [{ tabla: filas.map(function (f) { return f.map(function (c) { return [TF(c)]; }); }), lineas: true, alinear: filas[0].map(function (_, j) { return (izq || [0]).indexOf(j) >= 0 ? "izq" : "centro"; }) }] };
+  }
+  function enunciadoTranspIo(op) {
+    var T = leerTranspIo(op);
+    if (T.error) return [];
+    var m = T.ficticio === "origen" ? T.of.length - 1 : T.of.length, n = T.ficticio === "destino" ? T.de.length - 1 : T.de.length, l = listaIo(n);
+    var q = op.metodo === "todos" ? ["hallar una solución inicial con los métodos de la esquina noroeste, del costo mínimo y de Vogel, y comparar sus costos"] : ["hallar una solución inicial con el método " + { noroeste: "de la esquina noroeste", minimo: "del costo mínimo", vogel: "de aproximación de Vogel" }[op.metodo]];
+    return [(String(op.historia || "").trim() || "Se quiere distribuir un producto desde " + m + (m > 1 ? " orígenes" : " origen") + " hasta " + n + (n > 1 ? " destinos" : " destino") + ".") + " El cuadro da " + (T.max ? "la ganancia" : "el costo") + " por unidad en cada ruta, la oferta y la demanda" + (T.P.some(function (f) { return f.indexOf(M_IO) >= 0; }) ? " (M: ruta prohibida)" : "") + "."]
+      .concat([cuadroIo([[""].concat(l.map(function (j) { return T.d[j]; }), ["Oferta"])].concat(listaIo(m).map(function (i) { return [T.o[i]].concat(l.map(function (j) { return costoTxIo(T.P[i][j]); }), [numTxIo(T.of[i])]); }), [["Demanda"].concat(l.map(function (j) { return numTxIo(T.de[j]); }), [""])]))],
+        letrasEn((op.modelo ? ["plantear el modelo de programación lineal"] : []).concat(q, op.optimo === false ? [] : ["hallar la solución óptima con el método " + (op.mejora === "eslabon" ? "del eslabón" : "de los multiplicadores")]), true));
+  }
+  function enunciadoAsigIo(op) {
+    var A = leerAsigIo(op);
+    if (A.error) return [];
+    var l = listaIo(A.n);
+    return [(String(op.historia || "").trim() || "Se quiere asignar cada fila a una columna distinta. El cuadro da " + (A.max ? "la ganancia" : "el costo") + " de cada asignación.") + (A.P.some(function (f) { return f.indexOf(M_IO) >= 0; }) ? " (M: asignación prohibida)" : ""),
+      cuadroIo([[""].concat(l.map(function (j) { return A.d[j]; }))].concat(A.P.map(function (f, i) { return [A.o[i]].concat(f.map(costoTxIo)); }))),
+      "Hallar la asignación de " + (A.max ? "ganancia máxima" : "costo mínimo") + " con el método húngaro."];
+  }
+  function enunciadoRedIo(op) {
+    var R = leerRedIo(op);
+    if (R.error) return [];
+    var n = aproxIo, con = R.A.some(function (a) { return a.desc; }) && op.descripciones !== false, pl = numOpIo(op.plazo), pr = numOpIo(op.prob), u = R.u ? " (" + R.u + ")" : "";
+    return [String(op.historia || "").trim() || "Las actividades de un proyecto, con sus predecesoras inmediatas y su duración" + u + ", son:",
+      cuadroIo([["Actividad"].concat(con ? ["Descripción"] : [], ["Predecesoras"], R.pert ? ["Optimista", "Más probable", "Pesimista"] : ["Duración" + u])].concat(R.A.map(function (a) { return [a.n].concat(con ? [a.desc] : [], [a.p.map(function (k) { return R.A[k].n; }).join(", ") || "—"], R.pert ? [n(a.a), n(a.m), n(a.b)] : [n(a.t)]); })), con ? [0, 1] : [0])]
+      .concat(letrasEn((R.pert ? ["calcular el tiempo esperado y la varianza de cada actividad"] : []).concat(op.red === false ? [] : ["dibujar la red del proyecto"], op.tiempos === false ? [] : ["hallar las holguras, la ruta crítica y la duración del proyecto"], op.gantt && op.tiempos !== false ? ["hacer el diagrama de Gantt"] : [],
+        pl === null || op.tiempos === false ? [] : [R.pert ? "calcular la probabilidad de terminar en " + n(pl) + (R.u ? " " + R.u : "") + " o menos" : "indicar si se cumple un plazo de " + n(pl) + (R.u ? " " + R.u : "")],
+        pr === null || !R.pert || op.tiempos === false ? [] : ["hallar el plazo que se cumple con una probabilidad del " + n(pr) + " %"]), true));
+  }
+
+  // ---- ejercicios al azar
+  function numAzIo(n) { return String(n).replace("-", "−"); }
+  function linAzIo(c, l) { // «3x1 + 2x2», con los nombres de l
+    return c.map(function (v, j) { return v ? (v < 0 ? " − " : " + ") + (Math.abs(v) === 1 ? "" : Math.abs(v)) + l[j] : ""; }).join("").replace(/^ \+ /, "").replace(/^ − /, "−");
+  }
+  // situaciones: productos (en singular) y recursos ({ de: "kg de harina", nombre })
+  var SIT_MAX_IO = [
+    ["Una carpintería fabrica", ["mesa", "silla", "biblioteca"], ["mesas", "sillas", "bibliotecas"], "f", [["h de corte", "Corte"], ["h de armado", "Armado"], ["m² de madera", "Madera"], ["h de pintura", "Pintura"]], "Por semana"],
+    ["Una panadería prepara", ["torta", "tarta", "pasta frola"], ["tortas", "tartas", "pastas frolas"], "f", [["kg de harina", "Harina"], ["h de horno", "Horno"], ["h de trabajo", "Trabajo"], ["docenas de huevos", "Huevos"]], "Por semana"],
+    ["Un taller de costura hace", ["camisa", "pollera", "campera"], ["camisas", "polleras", "camperas"], "f", [["m de tela", "Tela"], ["h de corte", "Corte"], ["h de costura", "Costura"], ["h de terminación", "Terminación"]], "Por mes"],
+    ["Una fábrica produce", ["bicicleta", "monopatín", "triciclo"], ["bicicletas", "monopatines", "triciclos"], "m", [["h de soldadura", "Soldadura"], ["h de armado", "Armado"], ["h de pintura", "Pintura"], ["kg de aluminio", "Aluminio"]], "Por semana"],
+    ["Un vivero arma", ["cantero", "maceta", "jardín vertical"], ["canteros", "macetas", "jardines verticales"], "m", [["kg de tierra", "Tierra"], ["plantines", "Plantines"], ["h de trabajo", "Trabajo"], ["kg de abono", "Abono"]], "Por semana"],
+  ];
+  var SIT_MIN_IO = [
+    ["Se quiere armar una dieta con", ["porción de lentejas", "porción de arroz", "porción de pescado"], ["lentejas", "arroz", "pescado"], [["g de proteínas", "Proteínas"], ["mg de hierro", "Hierro"], ["g de fibra", "Fibra"], ["mg de calcio", "Calcio"]], "aporta", "porciones de "],
+    ["Una empresa hace publicidad en", ["aviso en radio", "aviso en televisión", "aviso en redes"], ["radio", "televisión", "redes"], [["mil jóvenes", "Jóvenes"], ["mil adultos", "Adultos"], ["mil familias", "Familias"], ["mil jubilados", "Jubilados"]], "llega a", "avisos en "],
+    ["Un campo se abona con mezclas de", ["bolsa de la marca A", "bolsa de la marca B", "bolsa de la marca C"], ["marca A", "marca B", "marca C"], [["kg de nitrógeno", "Nitrógeno"], ["kg de fósforo", "Fósforo"], ["kg de potasio", "Potasio"], ["kg de calcio", "Calcio"]], "tiene", "bolsas de la "],
+  ];
+  // Un modelo con el óptimo en números enteros: se eligen x y los precios sombra, y de ahí salen b y c.
+  // o: { n, m, tipo: "max" | "min" | "mixto", caso: "unica" | "multiple" | "noacotada" | "infactible", texto }
+  function modeloAzIo(azar, o) {
+    var E = azar.elegir, k = function (a, b) { return azar.entero(a, b); }, n = o.n, l = listaIo(n).map(function (j) { return "x" + (j + 1); });
+    for (var v = 0; v < 400; v++) {
+      var x = l.map(function () { return k(1, 9); }), A = listaIo(o.m).map(function () { return l.map(function () { return k(o.cero || 0, 5); }); }), max = o.tipo === "max" || o.tipo === "mixto" && k(0, 1) === 1, rel, b, c, y;
+      if (A.some(function (f) { return f.filter(Boolean).length < (n > 2 ? 2 : 1); })) continue;
+      b = A.map(function (f) { return f.reduce(function (s, a, j) { return s + a * x[j]; }, 0); });
+      rel = A.map(function () { return max ? "≤" : "≥"; });
+      if (o.tipo === "mixto") { var w = k(0, n - 1); rel[w] = E([max ? "≥" : "≤", "="]); }
+      y = A.map(function (_, i) { return i >= n ? 0 : rel[i] === (max ? "≤" : "≥") ? k(1, 4) : -k(0, 2); });
+      for (var i = n; i < o.m; i++) b[i] += (rel[i] === "≤" ? 1 : -1) * k(1, 8);
+      if (o.caso === "multiple") y = y.map(function (_, i) { return i ? 0 : k(1, 4); });
+      c = l.map(function (_, j) { return A.reduce(function (s, f, i) { return s + y[i] * f[j]; }, 0); });
+      if (o.caso === "noacotada") { max = true; A = [[1, -k(1, 3)], [-k(1, 2), 1]].slice(0, o.m).concat(A.slice(2)); rel = ["≤", "≤", "≥"]; b = [k(2, 8), k(3, 12), k(4, 12)]; A[0][1] = -1; c = [k(1, 5), k(1, 5)]; }
+      if (o.caso === "infactible") { rel[0] = "≤"; rel[1] = "≥"; A[1] = A[0].map(function (a) { return a + k(0, 1); }); b[1] = A[1].reduce(function (s, a) { return Math.max(s, a); }, 0) * b[0] + k(2, 9); if (b[1] > 90) continue; c = l.map(function () { return k(2, 9); }); }
+      if (c.some(function (q) { return q < 1 || q > 40; }) || b.some(function (q) { return q < 1 || q > 120; })) continue;
+      if (A.some(function (f, i) { return A.slice(0, i).some(function (g) { return g.every(function (q, j) { return q * f[0] === g[0] * f[j]; }); }); }) && o.caso !== "infactible") continue;
+      var P = { sentido: max ? "max" : "min", z: "Z", vars: l, k: CERO_IO, libres: {}, c: c.map(function (q) { return fr(q); }), R: A.map(function (f, i) { return { a: f.map(function (q) { return fr(q); }), rel: rel[i], b: fr(b[i]) }; }) };
+      var R = tratarIo(function () { return simplexIo(P, "fases"); }), caso = R.error ? "" : R.estado === "noacotado" ? "noacotada" : R.estado === "infactible" ? "infactible" : R.multiple ? "multiple" : "unica";
+      if (caso !== (o.caso || "unica") || R.degenerada && !o.caso) continue;
+      if (caso === "unica" && R.x.some(function (q) { return q.d !== 1; }) || R.tablas.length > (o.tablas || 9) || R.tablas.length < (o.minimo || 0)) continue;
+      if (caso === "multiple" && (!R.multiple.x || n === 2 && R.multiple.x.concat(R.x).some(function (q) { return q.d > 2; }))) continue;
+      return { P: P, A: A, b: b, c: c, rel: rel, x: x, max: max };
+    }
+    return null;
+  }
+  // la situación, las variables y las filas
+  function situacionAzIo(azar, M) {
+    var n = M.c.length, E = azar.elegir, e10 = M.max ? E([1, 10, 100]) : E([1, 10]), S = E(M.max ? SIT_MAX_IO : SIT_MIN_IO), R = M.max ? S[4] : S[3], c = M.c.map(function (q) { return q * e10; }), t, vars;
+    var cant = function (q, i) { return q === 1 && R[i][0].indexOf("mil ") === 0 ? R[i][0] : q + " " + (R[i][0] === "plantines" && q === 1 ? "plantín" : R[i][0] === "docenas de huevos" && q === 1 ? "docena de huevos" : R[i][0]); };
+    var cada = function (j) { return (j ? "cada " : "Cada ") + S[1][j]; };
+    var lleva = listaIo(n).map(function (j) { return cada(j) + (M.max ? " lleva " : " " + S[4] + " ") + unirY(M.A.map(function (f, i) { return f[j] ? cant(f[j], i) : ""; })) + (M.max ? " y deja una ganancia de $" : " y cuesta $") + c[j]; }).join("; ") + ". ";
+    if (M.max) {
+      t = S[0] + " " + unirY(S[2].slice(0, n)) + ". " + lleva + S[5] + " hay " + unirY(M.b.map(function (b, i) { return b + " " + R[i][0]; })) + ". ¿Cuánto conviene producir de cada uno para que la ganancia sea máxima?";
+      vars = S[2].slice(0, n).map(function (p, j) { return "x" + (j + 1) + ": cantidad de " + p + " por " + S[5].slice(4).toLowerCase(); });
+    } else {
+      t = S[0] + " " + unirY(S[2].slice(0, n)) + ". " + lleva + "Se necesitan al menos " + unirY(M.b.map(function (b, i) { return b + " " + R[i][0]; })) + ". ¿Qué combinación tiene el menor costo?";
+      vars = S[2].slice(0, n).map(function (p, j) { return "x" + (j + 1) + ": cantidad de " + S[5] + p; });
+    }
+    return { historia: t, variables: vars.join("; "), filas: filasAzIo(M, c, R.map(function (r) { return r[1]; })) };
+  }
+  function filasAzIo(M, c, nombres) {
+    var l = M.P.vars;
+    return [{ nombre: "", texto: (M.max ? "max" : "min") + " Z = " + linAzIo(c || M.c, l) }].concat(M.A.map(function (f, i) { return { nombre: nombres ? nombres[i] : "", texto: linAzIo(f, l) + " " + M.rel[i] + " " + numAzIo(M.b[i]) }; }));
+  }
+  function aleatorioPLIo(cual) {
+    return function (azar, dificultad, op) {
+      var d = { facil: 0, media: 1, dificil: 2 }[dificultad], sit = op && op.datosPL === "problema", caso = op && op.casoPL || "unica", tipo = op && op.tipoPL || "max", E = azar.elegir;
+      if (caso === "mezcla") caso = E(["unica", "multiple", "noacotada", "infactible"]);
+      if (tipo === "todos") tipo = E(["max", "min", "mixto"]);
+      if (caso === "noacotada" || caso === "infactible") sit = false; // (van como modelo)
+      if (tipo === "mixto" && (sit || caso === "multiple")) tipo = E(["max", "min"]);
+      var n = cual === "grafico" ? 2 : cual === "simplex" && caso === "unica" ? (d === 2 || d === 1 && tipo === "max" && azar.entero(0, 1) ? 3 : 2) : caso !== "unica" ? 2 : d === 2 && cual !== "grafico" ? 3 : 2;
+      var m = cual === "grafico" ? 2 + d : n + (d && n === 2 ? azar.entero(0, 1) : 0), M = null;
+      if (caso === "noacotada") m = 2; else if (caso === "infactible") m = 2 + (d > 1 ? 1 : 0); else m = Math.max(2, Math.min(4, m));
+      M = modeloAzIo(azar, { n: n, m: m, tipo: caso === "unica" || caso === "multiple" ? tipo : "max", caso: caso === "unica" ? null : caso, cero: d < 1 ? 1 : 0, minimo: cual === "simplex" && caso === "unica" ? 3 : 0 }) || modeloAzIo(azar, { n: 2, m: 2, tipo: "max", cero: 1 });
+      if (!M) return { filas: [{ nombre: "", texto: "max Z = 3x1 + 5x2" }, { nombre: "", texto: "x1 + x2 ≤ 6" }, { nombre: "", texto: "x1 + 2x2 ≤ 10" }], opciones: { historia: "", variables: "", cambios: "" } };
+      var S = sit ? situacionAzIo(azar, M) : { filas: filasAzIo(M), historia: "", variables: "" }, o = { historia: S.historia, variables: S.variables };
+      if (cual === "sensib") { var i = azar.entero(0, M.b.length - 1), f = azar.entero(1, 3); o.cambios = "b" + (i + 1) + " = " + (M.b[i] + f) + (d ? "; c" + (1 + azar.entero(0, n - 1)) + " = " + (parseInt(S.filas[0].texto.replace(/^.*= /, ""), 10) + azar.entero(1, 9) || 5) : ""); }
+      return { filas: S.filas, opciones: o };
+    };
+  }
+  var CIUDADES_IO = ["Rosario", "Córdoba", "Mendoza", "Salta", "Posadas", "Neuquén", "Tandil", "Paraná", "Santa Fe", "La Plata"];
+  function mezclarIo(azar, l) { l = l.slice(); for (var i = l.length - 1; i > 0; i--) { var j = azar.entero(0, i), t = l[i]; l[i] = l[j]; l[j] = t; } return l; }
+  function aleatorioTranspIo(azar, dificultad, op) {
+    var d = { facil: 0, media: 1, dificil: 2 }[dificultad], m = d ? 3 : 2, n = d < 2 ? 3 : 4, C = CIUDADES_IO, l = mezclarIo(azar, C).slice(0, n), t = op && op.tipoTr || "bal", k = d ? 5 : 10;
+    if (t === "todas") t = azar.elegir(["bal", "no", "proh"]);
+    for (var v = 0; v < 100; v++) {
+      var of = listaIo(m).map(function () { return k * azar.entero(2, 8); }), s = sumaIo(of), de = [], q = s;
+      for (var j = 0; j < n - 1; j++) { var x = k * azar.entero(1, Math.max(1, Math.floor(q / k / (n - j) * 1.5))); de.push(x); q -= x; }
+      if (q < k) continue;
+      de.push(q);
+      if (t === "no") { if (azar.entero(0, 1)) of[azar.entero(0, m - 1)] += k * azar.entero(1, 3); else de[azar.entero(0, n - 1)] += k * azar.entero(1, 3); }
+      var co = of.map(function () { return de.map(function () { return azar.entero(2, 20); }); });
+      if (t === "proh") co[azar.entero(0, m - 1)][azar.entero(0, n - 1)] = "M";
+      var o = { filas: co.map(function (f, i) { return { nombre: "Planta " + (i + 1), texto: f.join(" "), cap: String(of[i]) }; }), demanda: de.join(" "), destinos: l.join(", "), objetivo: op && op.objetivo || "min" }, T = leerTranspIo(o), R = T.error ? T : tratarIo(function () { return mejorarIo(T, inicialIo(T, "noroeste").X); });
+      if (R.error || R.length > 3 + d * 2 || totalIo(T.C, R[R.length - 1].X) >= M_IO || d && R.length < 2) continue;
+      return { filas: o.filas, opciones: { demanda: o.demanda, destinos: o.destinos, historia: azar.elegir(["Una empresa de bebidas", "Una fábrica de muebles", "Una fábrica de calzado", "Una cooperativa yerbatera", "Una distribuidora de repuestos"]) + " tiene " + m + " plantas que abastecen a " + n + " ciudades." } };
+    }
+    return { filas: [{ nombre: "Planta 1", texto: "8 6 10", cap: "20" }, { nombre: "Planta 2", texto: "9 12 13", cap: "30" }], opciones: { demanda: "10 25 15", destinos: l.slice(0, 3).join(", "), historia: "" } };
+  }
+  function aleatorioAsigIo(azar, dificultad, op) {
+    var n = { facil: 3, media: 4, dificil: 5 }[dificultad], t = op && op.tipoAs || "cuad", max = op && op.objetivo === "max", m = n;
+    if (t === "rect") m = n + (azar.entero(0, 1) ? 1 : -1);
+    for (var v = 0; v < 100; v++) {
+      var F = listaIo(m).map(function () { return listaIo(n).map(function () { return max ? 5 * azar.entero(10, 19) : azar.entero(2, 20); }); });
+      var S = azar.elegir([["Un taller tiene que repartir trabajos entre sus operarios.", ["Ana", "Bruno", "Carla", "Diego", "Elena", "Fabio"], "Trabajo ", max ? "el puntaje de cada operario en cada trabajo" : "las horas que tarda cada operario en cada trabajo"],
+        ["Una empresa envía un camión a cada obra.", ["Camión 1", "Camión 2", "Camión 3", "Camión 4", "Camión 5", "Camión 6"], "Obra ", max ? "la ganancia de cada viaje" : "la distancia, en km, de cada camión a cada obra"]]);
+      var o = { filas: F.map(function (f, i) { return { nombre: S[1][i], texto: f.join(" ") }; }), tareas: listaIo(n).map(function (j) { return S[2] + "ABCDE"[j]; }).join(", "), objetivo: max ? "max" : "min" }, R = hungaroIo(leerAsigIo(o));
+      if (dificultad !== "facil" && R.vueltas.length < 2 || R.vueltas.length > 4) continue;
+      break;
+    }
+    return { filas: o.filas, opciones: { tareas: o.tareas, historia: S[0] + " El cuadro da " + S[3] + "." } };
+  }
+  function aleatorioRedIo(azar, dificultad, op) {
+    var n = { facil: 6, media: 8, dificil: 11 }[dificultad], pert = op && op.tipoRed === "pert", F, R;
+    for (var v = 0; v < 1500; v++) {
+      var ini = azar.entero(1, dificultad === "facil" ? 2 : 3);
+      F = listaIo(n).map(function (i) {
+        var p = [], t = azar.entero(2, 9);
+        if (i >= ini) { var de = listaIo(i).slice(-4), c = azar.entero(0, 9) < 6 ? 1 : azar.entero(0, 9) < 8 ? 2 : 3; p = mezclarIo(azar, de).slice(0, c).sort(function (a, b) { return a - b; }); }
+        var d = azar.entero(1, t - 1), s = pert && t - d > 1 && azar.entero(0, 1) ? 1 : 0; // (el tiempo esperado da entero)
+        return { nombre: letraActIo(i), texto: pert ? (t - d) + " " + (t - s) + " " + (t + d + 4 * s) : String(t), pred: p.map(letraActIo).join(", "), desc: "" };
+      });
+      R = leerRedIo({ filas: F });
+      // sin predecesoras que sobren (A de C, si B ya es de C y A de B), pocas finales y una ruta crítica
+      var ante = function (i, k) { return R.A[k].p.indexOf(i) >= 0 || R.A[k].p.some(function (q) { return ante(i, q); }); };
+      if (R.error || R.A.some(function (a) { return a.p.some(function (i) { return a.p.some(function (k) { return k !== i && ante(i, k); }); }); })) continue;
+      if (R.A.filter(function (a) { return !a.s.length; }).length > 2 || R.rutas.length > 1 || R.rutas[0].length < 3) continue;
+      break;
+    }
+    return { filas: F, opciones: { unidad: azar.elegir(["semanas", "días"]), plazo: String(Math.round(R.T) + azar.entero(pert ? 1 : -2, 3)), prob: "", historia: "" } };
+  }
+
+  // ---- paneles
+  function estiloIo(ui, titulo) {
+    ui.seg("Números", "numeros", [["frac", "Fracciones"], ["dec", "Decimales", "Redondeados a tres decimales; las cuentas siguen siendo exactas"]]);
+    ui.seg("Texto", "tamTexto", Object.keys(TAMANOS).map(function (k) { return [k, k]; }));
+    ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
+    ui.chk("Título («" + titulo + "»)", "titulos");
+  }
+  function genIo(tipo, g, generar) {
+    return Object.assign({
+      dibujo: "desarrollo", femenino: false, clave: "pizarra-generador-" + tipo,
+      posicion: function (op, cx, cy) { return { x: cx - 320, y: cy - 240 }; },
+      generar: function (op, ox, oy, agregar) {
+        conTitulo(op.titulos && g.titulo, TAMANOS[op.tamTexto] || 20, FUENTES[op.fuente] || FUENTES.normal, agregar, function (ag) { generar(op, ox, oy, ag); });
+      },
+    }, g);
+  }
+  var DEF_IO = { notas: true, titulos: false, numeros: "frac", tamTexto: "M", fuente: "normal", historia: "", semilla: "", dificultad: "media", practica: false, soloEnunciado: false };
+  function defIo(o) { return Object.assign({}, DEF_IO, o); }
+  function filasDefIo(l) { return l.map(function (t, i) { return { nombre: "", texto: t, color: COLORES[i % COLORES.length] }; }); }
+  var PRAC_DATOS_IO = ["datosPL", "Datos", [["modelo", "Modelo", "El modelo ya planteado"], ["problema", "Problema", "Una situación para plantear: el modelo queda en la resolución"]]];
+  var PRAC_TIPO_IO = ["tipoPL", "Objetivo", [["max", "Máximo", "Maximizar, con restricciones ≤"], ["min", "Mínimo", "Minimizar, con restricciones ≥"], ["mixto", "Mixto", "Con ≤, ≥ e igualdades"], ["todos", "Todos"]]];
+  var PRAC_CASO_IO = ["casoPL", "Solución", [["unica", "Única"], ["multiple", "Múltiple"], ["noacotada", "No acotada"], ["infactible", "No factible"], ["mezcla", "Cualquiera", "Hay que reconocer el caso"]], true]; // (true: en más de un renglón)
+  function panelPLIo(tipo, g, generar) {
+    return genIo(tipo, Object.assign({
+      agregarFila: "+ Restricción", placeholder: "max Z = 3x1 + 2x2  ·  2x1 + x2 ≤ 18",
+      nombreFila: { porDefecto: function (i) { return i ? "R" + subindice(i) : "Obj."; }, titulo: "Nombre de la restricción (opcional): Madera, Horas..." },
+      simbolos: [["max", "max Z = ", "Maximizar"], ["min", "min Z = ", "Minimizar"], ["≤", " ≤ ", "Menor o igual (también <=)"], ["≥", " ≥ ", "Mayor o igual (también >=)"], ["=", " = ", "Igual"], ["x₁", "x1", "Variable"], ["x₂", "x2", "Variable"], ["x₃", "x3", "Variable"], ["libre", " libre", "Sin restricción de signo: x3 libre"]],
+      minFilas: function () { return 2; },
+      sinLigaduras: true, // (la fuente de código dibuja «3x1» como 3×1)
+      erroresFila: erroresPLIo,
+    }, g), generar);
+  }
+  var AYUDA_PL_IO = "La primera fila es la función objetivo (max Z = 3x1 + 2x2, o min) y cada una de las otras, una restricción: 2x1 + x2 ≤ 18 (también <=, >= o =), con números enteros, decimales o fracciones. Las variables son no negativas; «x3 libre» quita esa condición. ";
+  function camposPLIo(ui, op) {
+    ui.campos("Situación", [{ clave: "historia", prefijo: "", texto: true, ancho: 250, titulo: "El problema con palabras (opcional): va en el enunciado, en lugar del modelo" }]);
+    ui.campos("Variables", [{ clave: "variables", prefijo: "", texto: true, ancho: 250, titulo: "Qué es cada variable (opcional), separadas con «;»: x1: cantidad de mesas; x2: cantidad de sillas" }]);
+  }
+  var CONT_PL_IO = ["filas", "historia", "variables", "semilla", "dificultad", "practica", "soloEnunciado", "datosPL", "tipoPL", "casoPL"];
+  var GEN_IO = {
+    plGrafico: panelPLIo("plGrafico", {
+      titulo: "Programación lineal: método gráfico",
+      defecto: defIo({ filas: filasDefIo(["max Z = 3x1 + 5x2", "x1 ≤ 4", "2x2 ≤ 12", "3x1 + 2x2 ≤ 18"]), variables: "", modelo: true, rectas: true, vertices: true, coord: false, sistemas: true, conclusion: true, recta: true, region: true, flechas: true, nivel: 100, escala: 100, datosPL: "modelo", tipoPL: "max", casoPL: "unica" }),
+      contenido: CONT_PL_IO, reutilizar: true, // la recta Z = k se arrastra y se anima: se redibuja solo lo que cambia
+      aleatorio: aleatorioPLIo("grafico"), opcionesPractica: [PRAC_DATOS_IO, PRAC_TIPO_IO, PRAC_CASO_IO],
+      ayuda: AYUDA_PL_IO + "El método gráfico es para dos variables. Dibuja cada recta con el lado que cumple la desigualdad, la región factible, los vértices y la recta Z = k, que se puede mover o animar hasta el óptimo. Dice si la solución es única, múltiple, no acotada o si no hay. En «Practicar» se elige un modelo o un problema para plantear, el objetivo y el tipo de solución (los no acotados y los que no tienen solución van siempre como modelo).",
+      erroresFila: function (t, op, i) { var r = erroresPLIo(t, op, i), P = i || r.length ? null : tratarIo(function () { return graficoPLIo(leerPL0Io(op)); }); return P && P.error && !P.fila ? [P.error] : r; },
+      opciones: function (ui, op) {
+        ui.arriba(function () {
+          camposPLIo(ui, op);
+          ui.parametro("Recta Z = k (%)", "nivel", 1, 100, 1, C_IO.red);
+          ui.animar("▶ Mover la recta hasta el óptimo", "La recta Z = k se desplaza desde el peor vértice hasta el óptimo", "nivel", 1, 100, 5000, true, true);
+          ui.chk("Recta Z = k", "recta"); ui.chk("Región factible", "region"); ui.chk("Vértices", "vertices", true);
+          if (op.vertices) ui.chk("Coordenadas en los vértices", "coord");
+          ui.chk("Flechas del lado que cumple", "flechas");
+        });
+        ui.chk("Escribir el modelo", "modelo"); ui.chk("Tabla con las rectas", "rectas"); ui.chk("Vértices y conclusión", "conclusion", true);
+        if (op.conclusion) ui.chk("El sistema de cada vértice", "sistemas");
+        ui.chk("Explicaciones", "notas");
+        ui.parametro("Tamaño (%)", "escala", 60, 200, 5);
+        estiloIo(ui, this.titulo);
+      },
+    }, generarGraficoIo),
+
+    simplex: panelPLIo("simplex", {
+      titulo: "Método simplex",
+      defecto: defIo({ filas: filasDefIo(["max Z = 3x1 + 2x2", "2x1 + x2 ≤ 18", "2x1 + 3x2 ≤ 42", "3x1 + x2 ≤ 24"]), variables: "", metodo: "fases", minimo: "opuesto", modelo: true, estandar: true, recursos: true, tipoSol: true, filaZ: "abajo", guiado: false, pivotes: [], datosPL: "modelo", tipoPL: "max", casoPL: "unica" }),
+      contenido: CONT_PL_IO.concat(["metodo", "pivotes"]),
+      aleatorio: function (azar, dificultad, op) { var r = aleatorioPLIo("simplex")(azar, dificultad, op); r.opciones.pivotes = []; return r; }, opcionesPractica: [PRAC_DATOS_IO, PRAC_TIPO_IO, PRAC_CASO_IO],
+
+      ayuda: AYUDA_PL_IO + "Escribe la forma estándar (s: holgura, e: exceso, a: artificial, con el número de su restricción) y cada tabla: la columna que entra, los cocientes, la fila que sale y las operaciones de filas. Si hacen falta artificiales, se usa el método de las dos fases o el de la M grande. «Elegir cada pivote» sirve para practicar: vos decís qué variable entra, cuál sale y cómo termina, y la pizarra controla y hace las cuentas. Reconoce soluciones múltiples, no acotadas, degeneradas y problemas sin solución.",
+      opciones: function (ui, op) {
+        ui.arriba(function () {
+          camposPLIo(ui, op);
+          ui.seg("Artificiales", "metodo", [["fases", "Dos fases", "Primero se minimiza la suma de las artificiales"], ["M", "M grande", "Cada artificial se penaliza con M en el objetivo"]], true);
+          ui.seg("Al minimizar", "minimo", [["opuesto", "Maximizar −Z", "Entra siempre el coeficiente más negativo"], ["directo", "Con Z", "La fila es la de Z y entra el coeficiente más positivo"]]);
+          ui.chk("Elegir cada pivote (paso a paso)", "guiado", true);
+          if (op.guiado) ui.zona(zonaSimplexIo);
+        });
+        ui.chk("Escribir el modelo", "modelo"); ui.chk("Forma estándar", "estandar"); ui.chk("Explicaciones y operaciones de filas", "notas");
+        ui.chk("Tipo de solución", "tipoSol"); ui.chk("Comprobación en las restricciones", "recursos");
+        ui.seg("Fila Z", "filaZ", [["abajo", "Abajo"], ["arriba", "Arriba"]]);
+        estiloIo(ui, this.titulo);
+      },
+    }, generarSimplexIo),
+
+    dualPL: panelPLIo("dualPL", {
+      titulo: "Problema dual",
+      defecto: defIo({ filas: filasDefIo(["max Z = 3x1 + 5x2", "x1 ≤ 4", "2x2 ≤ 12", "3x1 + 2x2 ≤ 18"]), variables: "", modelo: true, reglas: true, solucion: true, tablas: false, complementaria: true, datosPL: "modelo", tipoPL: "max" }),
+      contenido: CONT_PL_IO.slice(0, -1).concat(["solucion", "complementaria"]),
+      aleatorio: function (azar, dificultad, op) { return aleatorioPLIo("dual")(azar, dificultad, Object.assign({}, op, { casoPL: "unica" })); }, opcionesPractica: [PRAC_DATOS_IO, PRAC_TIPO_IO],
+      ayuda: AYUDA_PL_IO + "Escribe el dual con la tabla de conversión (el signo de cada variable y el sentido de cada restricción), lee su solución en la tabla óptima del primal y comprueba la dualidad fuerte y la holgura complementaria.",
+      opciones: function (ui, op) {
+        ui.arriba(function () { camposPLIo(ui, op); ui.chk("Resolver los dos problemas", "solucion", true); if (op.solucion) { ui.chk("Todas las tablas del simplex", "tablas"); ui.chk("Holgura complementaria", "complementaria"); } });
+        ui.chk("Escribir el primal", "modelo"); ui.chk("Tabla de conversión", "reglas"); ui.chk("Explicaciones", "notas");
+        estiloIo(ui, this.titulo);
+      },
+    }, generarDualIo),
+
+    sensibPL: panelPLIo("sensibPL", {
+      titulo: "Análisis de sensibilidad",
+      defecto: defIo({ filas: filasDefIo(["max Z = 50x1 + 40x2", "3x1 + 5x2 ≤ 150", "x2 ≤ 20", "8x1 + 5x2 ≤ 300"]), variables: "", modelo: true, tablas: false, sombra: true, rangosC: true, rangosB: true, desarrollo: true, cambios: "", datosPL: "modelo", tipoPL: "max" }),
+      contenido: CONT_PL_IO.slice(0, -1).concat(["cambios", "sombra", "rangosC", "rangosB"]),
+      aleatorio: function (azar, dificultad, op) { return aleatorioPLIo("sensib")(azar, dificultad, Object.assign({}, op, { casoPL: "unica" })); }, opcionesPractica: [PRAC_DATOS_IO, PRAC_TIPO_IO],
+      ayuda: AYUDA_PL_IO + "Calcula los precios sombra con B⁻¹ y los rangos en que puede variar cada coeficiente del objetivo (c₁, c₂...) y cada segundo miembro (b₁, b₂...) sin que cambie la base. En «Cambios» se escriben datos nuevos: b3 = 340; c1 = 40. Con «;» son preguntas distintas y con «,», cambios a la vez.",
+      opciones: function (ui, op) {
+        ui.arriba(function () {
+          camposPLIo(ui, op);
+          ui.campos("Cambios", [{ clave: "cambios", prefijo: "", texto: true, ancho: 250, titulo: "¿Qué pasa si...? Ej: b3 = 340; c1 = 40" }], function () { var P = leerPLIo(op); return P.error ? "" : tratarIo(function () { return leerCambiosIo(op.cambios, P); }).error || ""; });
+          ui.chk("Precios sombra", "sombra"); ui.chk("Rangos de la función objetivo", "rangosC"); ui.chk("Rangos de los segundos miembros", "rangosB"); ui.chk("Desarrollo de las cuentas", "desarrollo");
+        });
+        ui.chk("Escribir el modelo", "modelo"); ui.chk("Todas las tablas del simplex", "tablas"); ui.chk("Explicaciones", "notas");
+        estiloIo(ui, this.titulo);
+      },
+    }, generarSensibIo),
+
+    transporte: genIo("transporte", {
+      titulo: "Problema de transporte",
+      defecto: defIo({ filas: [["Planta 1", "8 6 10", "20"], ["Planta 2", "9 12 13", "30"], ["Planta 3", "14 9 16", "25"]].map(function (q, i) { return { nombre: q[0], texto: q[1], cap: q[2], color: COLORES[i] }; }), demanda: "10 35 30", destinos: "", objetivo: "min", metodo: "minimo", mejora: "modi", optimo: true, modelo: false, pasos: true, desarrollo: true, tipoTr: "bal" }),
+      contenido: ["filas", "demanda", "destinos", "objetivo", "metodo", "mejora", "optimo", "historia", "semilla", "dificultad", "practica", "soloEnunciado", "tipoTr"],
+      aleatorio: aleatorioTranspIo, opcionesPractica: [["tipoTr", "Tipo", [["bal", "Balanceado"], ["no", "No balanceado", "Hay que agregar un origen o un destino ficticio"], ["proh", "Con prohibida", "Una ruta no se puede usar: cuesta M"], ["todas", "Todos"]]]],
+      agregarFila: "+ Origen", placeholder: "Costos hasta cada destino: 8 6 10",
+      nombreFila: { porDefecto: function (i) { return "O" + (i + 1); }, titulo: "Nombre del origen" },
+      extrasFila: [{ clave: "cap", etiqueta: "Oferta", placeholder: "Ej: 20", titulo: "Cuánto hay en este origen", errores: function () { return []; } }],
+      simbolos: [["M", " M ", "Ruta prohibida"]],
+      ayuda: "Cada fila es un origen: los costos por unidad hasta cada destino, separados con espacios, y su oferta. La demanda de cada destino se escribe en «Demanda», en el mismo orden. Una ruta prohibida se escribe M. Si la oferta y la demanda no coinciden, se agrega un origen o un destino ficticio. La solución inicial sale por la esquina noroeste, el costo mínimo o Vogel (o los tres, para comparar), y el óptimo, por los multiplicadores (MODI) o por el método del eslabón, con el ciclo dibujado en cada tabla.",
+      erroresFila: function (t, op, i) { var T = leerTranspIo(op); return T.error && T.fila === i ? [T.error] : []; },
+      maxFilas: function () { return 8; },
+      opciones: function (ui, op) {
+        ui.arriba(function () {
+          ui.campos("Demanda", [{ clave: "demanda", prefijo: "", texto: true, ancho: 250, titulo: "La demanda de cada destino: 10 35 30" }], function () { var T = leerTranspIo(op); return T.error && T.fila === undefined ? T.error : ""; });
+          ui.campos("Destinos", [{ clave: "destinos", prefijo: "", texto: true, ancho: 250, titulo: "Sus nombres, separados con comas (opcional): Rosario, Salta, Mendoza" }]);
+          ui.campos("Situación", [{ clave: "historia", prefijo: "", texto: true, ancho: 250, titulo: "El problema con palabras (opcional), para el enunciado" }]);
+          ui.seg("Objetivo", "objetivo", [["min", "Minimizar costos"], ["max", "Maximizar ganancias"]]);
+          ui.seg("Inicial", "metodo", [["noroeste", "Noroeste", "Esquina noroeste"], ["minimo", "Costo mín.", "Costo mínimo"], ["vogel", "Vogel", "Aproximación de Vogel"], ["todos", "Los tres", "Para compararlos"]]);
+          ui.chk("Hallar el óptimo", "optimo", true);
+          if (op.optimo) ui.seg("Óptimo", "mejora", [["modi", "Multiplicadores", "MODI: con uᵢ y vⱼ"], ["eslabon", "Eslabón", "Un ciclo para cada celda vacía"]]);
+        });
+        ui.chk("Modelo de programación lineal", "modelo"); ui.chk("Tabla con los pasos de la solución inicial", "pasos"); ui.chk("Cuentas de u, v y Δ", "desarrollo"); ui.chk("Explicaciones", "notas");
+        estiloIo2(ui, this.titulo);
+      },
+    }, generarTranspIo),
+
+    asignacion: genIo("asignacion", {
+      titulo: "Problema de asignación",
+      defecto: defIo({ filas: [["Ana", "11 1 10"], ["Bruno", "15 3 16"], ["Carla", "5 12 9"]].map(function (q, i) { return { nombre: q[0], texto: q[1], color: COLORES[i] }; }), tareas: "", objetivo: "min", desarrollo: true, tipoAs: "cuad" }),
+      contenido: ["filas", "tareas", "objetivo", "historia", "semilla", "dificultad", "practica", "soloEnunciado", "tipoAs"],
+      aleatorio: aleatorioAsigIo, opcionesPractica: [["tipoAs", "Tabla", [["cuad", "Cuadrada"], ["rect", "No cuadrada", "Hay que agregar una fila o una columna ficticia"]]]],
+      agregarFila: "+ Fila", placeholder: "Costos: 11 1 10",
+      nombreFila: { porDefecto: function (i) { return "P" + (i + 1); }, titulo: "Nombre de la persona, la máquina..." },
+      simbolos: [["M", " M ", "Asignación prohibida"]],
+      ayuda: "Cada fila es una persona (o máquina, camión...) y sus números, el costo de cada tarea, separados con espacios. Una asignación prohibida se escribe M. Se resuelve con el método húngaro: restar los mínimos de filas y columnas, cubrir los ceros con la menor cantidad de líneas y asignar. Si no hay tantas filas como columnas, se agregan ficticias; para maximizar, se resta cada valor del mayor.",
+      erroresFila: function (t, op, i) { var A = leerAsigIo(op); return A.error && A.fila === i ? [A.error] : []; },
+      maxFilas: function () { return 8; },
+      opciones: function (ui, op) {
+        ui.arriba(function () {
+          ui.campos("Tareas", [{ clave: "tareas", prefijo: "", texto: true, ancho: 250, titulo: "Los nombres de las columnas, separados con comas (opcional)" }]);
+          ui.campos("Situación", [{ clave: "historia", prefijo: "", texto: true, ancho: 250, titulo: "El problema con palabras (opcional), para el enunciado" }]);
+          ui.seg("Objetivo", "objetivo", [["min", "Minimizar"], ["max", "Maximizar"]]);
+        });
+        ui.chk("Restas de filas y columnas", "desarrollo"); ui.chk("Explicaciones", "notas");
+        estiloIo2(ui, this.titulo);
+      },
+    }, generarAsigIo),
+
+    cpm: genIo("cpm", {
+      titulo: "Redes de proyectos: CPM y PERT",
+      defecto: defIo({ filas: [["A", "3", ""], ["B", "5", ""], ["C", "4", "A"], ["D", "2", "A, B"], ["E", "6", "C, D"], ["F", "3", "D"]].map(function (q, i) { return { nombre: q[0], texto: q[1], pred: q[2], desc: "", color: COLORES[i % COLORES.length] }; }), unidad: "semanas", plazo: "", prob: "", tabla: false, red: true, tiempos: true, critica: true, desarrollo: true, gantt: true, descripciones: true, tipoRed: "cpm" }),
+      contenido: ["filas", "unidad", "plazo", "prob", "historia", "red", "tiempos", "semilla", "dificultad", "practica", "soloEnunciado", "tipoRed"],
+      aleatorio: aleatorioRedIo, opcionesPractica: [["tipoRed", "Tiempos", [["cpm", "CPM", "Una duración por actividad"], ["pert", "PERT", "Tres tiempos por actividad y la probabilidad de cumplir un plazo"]]]],
+      agregarFila: "+ Actividad", placeholder: "Duración: 4  ·  PERT: 3 4 11",
+      nombreFila: { porDefecto: letraActIo, titulo: "Nombre corto de la actividad: A, B, C..." },
+      extrasFila: [{ clave: "pred", etiqueta: "Predecesoras", placeholder: "Ej: A, B (vacío: ninguna)", titulo: "Las actividades que tienen que terminar antes, separadas con comas", errores: function () { return []; } },
+        { clave: "desc", etiqueta: "Descripción", placeholder: "Opcional", titulo: "Qué se hace en esta actividad", visible: function (op) { return op.descripciones !== false; }, errores: function () { return []; } }],
+      ayuda: "Cada fila es una actividad: su nombre, su duración y sus predecesoras inmediatas. Para PERT se escriben tres tiempos: optimista, más probable y pesimista (3 4 11). Dibuja la red con las actividades en los nodos, calcula los inicios y las terminaciones más cercanas y más lejanas, las holguras y la ruta crítica, y hace el diagrama de Gantt. Con un plazo, dice si se cumple o, con PERT, la probabilidad de cumplirlo.",
+      erroresFila: function (t, op, i) { var R = leerRedIo(op); return R.error && R.fila === i ? [R.error] : []; },
+      maxFilas: function () { return MAX_ACT_IO; },
+      opciones: function (ui, op) {
+        ui.arriba(function () {
+          ui.campos("Plazo", [{ clave: "plazo", prefijo: "", texto: true, ancho: 60, titulo: "Plazo del proyecto (opcional)" }, { clave: "unidad", prefijo: "en", texto: true, ancho: 90, titulo: "Unidad de tiempo: días, semanas..." }]);
+          ui.campos("Probabilidad", [{ clave: "prob", prefijo: "", texto: true, ancho: 60, sufijo: "%", titulo: "Con PERT: hallar el plazo que se cumple con esta probabilidad (opcional)" }]);
+          ui.campos("Situación", [{ clave: "historia", prefijo: "", texto: true, ancho: 250, titulo: "El problema con palabras (opcional), para el enunciado" }]);
+          ui.chk("Red del proyecto", "red"); ui.chk("Tiempos y holguras", "tiempos", true);
+          if (op.tiempos) { ui.chk("Marcar la ruta crítica", "critica"); ui.chk("Cuentas hacia adelante y hacia atrás", "desarrollo"); ui.chk("Diagrama de Gantt", "gantt"); }
+        });
+        ui.chk("Tabla de actividades", "tabla"); ui.chk("Descripciones", "descripciones", "filas"); ui.chk("Explicaciones", "notas");
+        estiloIo2(ui, this.titulo);
+      },
+    }, generarRedIo),
+  };
+  function estiloIo2(ui, titulo) { // (sin «Números»: las cuentas son con decimales)
+    estiloIo(Object.assign({}, ui, { seg: function (t) { if (t !== "Números") ui.seg.apply(ui, arguments); } }), titulo);
+  }
+
+  // ---- ejemplos
+  function ejemplosIo(ej, filasEj) {
+    var pl = function (l, nombres) { return filasEj(l.map(function (t, i) { return { nombre: nombres && nombres[i - 1] || "", texto: t }; })); };
+    var P = function (n, d, l, o) { o = o || {}; return ej(n, d, Object.assign({ filas: pl(l, o.nombres), historia: "", variables: "", pivotes: [], guiado: false, cambios: "" }, o.op)); };
+    var sit = function (h, v, o) { return Object.assign({ historia: h, variables: v }, o); };
+    var juguetes = [["max Z = 3x1 + 2x2", "2x1 + x2 ≤ 100", "x1 + x2 ≤ 80", "x1 ≤ 40"], ["Terminación", "Carpintería", "Demanda"], "Un taller hace muñecos y trenes de madera. Cada muñeco deja una ganancia de $3, lleva 2 h de terminación y 1 h de carpintería; cada tren deja $2 y lleva 1 h de cada una. Por semana hay 100 h de terminación y 80 h de carpintería, y se venden como mucho 40 muñecos. ¿Cuántos conviene hacer de cada uno?", "x1: cantidad de muñecos por semana; x2: cantidad de trenes por semana"];
+    var dieta = [["min Z = 2x1 + 3x2", "x1 + 2x2 ≥ 10", "2x1 + x2 ≥ 8"], ["Proteínas", "Vitaminas"], "Una ración se prepara con dos alimentos. Cada kg del primero cuesta $2 y aporta 1 unidad de proteínas y 2 de vitaminas; cada kg del segundo cuesta $3 y aporta 2 de proteínas y 1 de vitaminas. La ración necesita al menos 10 unidades de proteínas y 8 de vitaminas. ¿Qué mezcla es la más barata?", "x1: kg del primer alimento; x2: kg del segundo alimento"];
+    var ventanas = [["max Z = 3x1 + 5x2", "x1 ≤ 4", "2x2 ≤ 12", "3x1 + 2x2 ≤ 18"], ["Planta 1", "Planta 2", "Planta 3"], "Una fábrica de vidrios hace puertas y ventanas en tres plantas. Cada lote de puertas ocupa 1 h de la planta 1 y 3 h de la planta 3; cada lote de ventanas, 2 h de la planta 2 y 2 h de la planta 3. Las plantas tienen 4, 12 y 18 h disponibles. Cada lote de puertas deja una ganancia de 3 mil dólares y cada lote de ventanas, de 5 mil. ¿Cuántos lotes conviene producir?", "x1: lotes de puertas; x2: lotes de ventanas"];
+    var muebles = [["max Z = 60x1 + 30x2 + 20x3", "8x1 + 6x2 + x3 ≤ 48", "4x1 + 2x2 + 1,5x3 ≤ 20", "2x1 + 1,5x2 + 0,5x3 ≤ 8", "x2 ≤ 5"], ["Madera", "Terminación", "Carpintería", "Demanda"], "Una mueblería hace escritorios, mesas y sillas, con ganancias de $60, $30 y $20. Un escritorio lleva 8 m² de madera, 4 h de terminación y 2 h de carpintería; una mesa, 6 m², 2 h y 1,5 h; una silla, 1 m², 1,5 h y 0,5 h. Hay 48 m² de madera, 20 h de terminación y 8 h de carpintería, y no se venden más de 5 mesas. ¿Qué conviene producir?", "x1: cantidad de escritorios; x2: cantidad de mesas; x3: cantidad de sillas"];
+    var prob = function (n, d, q, o) { return P(n, d, q[0], { nombres: q[1], op: sit(q[2], q[3], o) }); };
+    var tr = function (n, d, filas, dem, des, o) { return ej(n, d, Object.assign({ filas: filasEj(filas.map(function (f) { return { nombre: f[0], texto: f[1], cap: f[2] }; })), demanda: dem, destinos: des, historia: "", objetivo: "min", metodo: "vogel", mejora: "modi", optimo: true }, o)); };
+    var as = function (n, d, filas, t, o) { return ej(n, d, Object.assign({ filas: filasEj(filas.map(function (f) { return { nombre: f[0], texto: f[1] }; })), tareas: t, historia: "", objetivo: "min" }, o)); };
+    var re = function (n, d, filas, o) { return ej(n, d, Object.assign({ filas: filasEj(filas.map(function (f) { return { nombre: f[0], texto: f[1], pred: f[2] || "", desc: f[3] || "" }; })), historia: "", plazo: "", prob: "", unidad: "semanas", tiempos: true, red: true }, o)); };
+    var filtro = [["A", "2", "", "Construir componentes internos"], ["B", "3", "", "Modificar techo y piso"], ["C", "2", "A", "Construir la chimenea"], ["D", "4", "B", "Colar el concreto"], ["E", "4", "C", "Construir el quemador"], ["F", "2", "C", "Instalar el control"], ["G", "4", "D, E", "Instalar el filtro"], ["H", "2", "F, G", "Inspeccionar y probar"]];
+    var pollos = [["Granja A", "10 15 18", "120"], ["Granja B", "1 5 3", "130"], ["Granja C", "7 11 9", "250"]];
+    return {
+      plGrafico: [
+        prob("Puertas y ventanas", "Máximo con tres restricciones: solución única", ventanas),
+        prob("Muñecos y trenes", "Un problema para plantear, con dos recursos y un tope de venta", juguetes),
+        prob("Mezcla de alimentos", "Mínimo con una región no acotada", dieta),
+        P("Soluciones múltiples", "La recta Z = k es paralela a un lado", ["max Z = 2x1 + 4x2", "x1 + 2x2 ≤ 10", "x1 + x2 ≤ 8", "x1 ≤ 7"]),
+        P("Solución no acotada", "Z crece sin límite en la región", ["max Z = x1 + 2x2", "x1 − x2 ≤ 2", "x1 + x2 ≥ 4"]),
+        P("Sin solución factible", "Las restricciones son incompatibles", ["max Z = 3x1 + 2x2", "x1 + x2 ≤ 4", "2x1 + x2 ≥ 12"]),
+        P("Con una igualdad", "La región es un segmento", ["max Z = 2x1 + 3x2", "x1 + x2 = 8", "x1 ≥ 2", "x2 ≤ 5"]),
+        P("Restricción redundante", "Una recta que no toca la región", ["max Z = 4x1 + 3x2", "x1 + x2 ≤ 6", "2x1 + x2 ≤ 10", "x1 + 2x2 ≤ 16"]),
+      ],
+      simplex: [
+        P("Tres restricciones ≤", "Solo holguras: se parte del origen", ["max Z = 3x1 + 2x2", "2x1 + x2 ≤ 18", "2x1 + 3x2 ≤ 42", "3x1 + x2 ≤ 24"]),
+        prob("Escritorios, mesas y sillas", "Tres variables, con decimales", muebles),
+        P("M grande", "Con ≥ e igualdad: lleva artificiales", ["min Z = 4x1 + x2", "3x1 + x2 = 3", "4x1 + 3x2 ≥ 6", "x1 + 2x2 ≤ 4"], { op: { metodo: "M" } }),
+        P("Dos fases", "El mismo problema, en dos fases", ["min Z = 4x1 + x2", "3x1 + x2 = 3", "4x1 + 3x2 ≥ 6", "x1 + 2x2 ≤ 4"], { op: { metodo: "fases" } }),
+        prob("Mezcla de alimentos", "Un mínimo con dos restricciones ≥", dieta),
+        P("Soluciones múltiples", "Una no básica tiene 0 en la fila Z", ["max Z = 2x1 + 4x2", "x1 + 2x2 ≤ 5", "x1 + x2 ≤ 4"]),
+        P("Solución no acotada", "La columna que entra no tiene coeficientes positivos", ["max Z = 2x1 + x2", "x1 − x2 ≤ 10", "2x1 ≤ 40"]),
+        P("Sin solución factible", "Una artificial queda positiva", ["max Z = 3x1 + 2x2", "2x1 + x2 ≤ 2", "3x1 + 4x2 ≥ 12"]),
+        P("Solución degenerada", "Un empate en el cociente mínimo", ["max Z = 3x1 + 9x2", "x1 + 4x2 ≤ 8", "x1 + 2x2 ≤ 4"]),
+        P("Variable sin restricción de signo", "Se reemplaza por una diferencia", ["max Z = x1 + 2x2", "x1 + x2 ≤ 6", "−x1 + 2x2 ≤ 9", "x1 ≥ −4", "x1 libre"]),
+        P("Elegir cada pivote", "Paso a paso: vos decidís qué entra y qué sale", ["max Z = 5x1 + 4x2", "6x1 + 4x2 ≤ 24", "x1 + 2x2 ≤ 6", "x2 ≤ 2"], { op: { guiado: true } }),
+      ],
+      dualPL: [
+        prob("Puertas y ventanas", "Un máximo con restricciones ≤", ventanas),
+        prob("Mezcla de alimentos", "Un mínimo con restricciones ≥", dieta),
+        P("Con igualdad", "La igualdad da una variable irrestricta", ["max Z = 5x1 + 12x2 + 4x3", "x1 + 2x2 + x3 ≤ 10", "2x1 − x2 + 3x3 = 8"]),
+        P("Con una irrestricta", "La variable irrestricta da una igualdad", ["max Z = 5x1 + 6x2", "x1 + 2x2 = 5", "−x1 + 5x2 ≥ 3", "4x1 + 7x2 ≤ 8", "x1 libre"]),
+        P("Primal no acotado", "El dual no tiene solución factible", ["max Z = x1 + x2", "x1 − x2 ≤ 4", "−x1 + x2 ≤ 2"]),
+      ],
+      sensibPL: [
+        P("Un recurso cambia", "Dos cambios: uno en b₃ y otro en c₁", ["max Z = 50x1 + 40x2", "3x1 + 5x2 ≤ 150", "x2 ≤ 20", "8x1 + 5x2 ≤ 300"], { nombres: ["Mano de obra", "Demanda", "Depósito"], op: { cambios: "b3 = 340; c1 = 40" } }),
+        prob("Escritorios, mesas y sillas", "Con una variable que vale 0: costo reducido", muebles, { cambios: "c2 = 40" }),
+        prob("Mezcla de alimentos", "Un mínimo", dieta, { cambios: "b1 = 12" }),
+        P("Un cambio que mueve la base", "b₁ queda fuera de su rango", ["max Z = 3x1 + 5x2", "x1 ≤ 4", "2x2 ≤ 12", "3x1 + 2x2 ≤ 18"], { op: { cambios: "b2 = 24" } }),
+      ],
+      transporte: [
+        tr("Tres plantas y tres destinos", "Balanceado: del costo mínimo al óptimo", [["Planta 1", "8 6 10", "20"], ["Planta 2", "9 12 13", "30"], ["Planta 3", "14 9 16", "25"]], "10 35 30", "", { metodo: "minimo" }),
+        tr("Comparar los métodos", "Noroeste, costo mínimo y Vogel sobre los mismos datos", [["Planta 1", "8 6 10", "19"], ["Planta 2", "9 12 13", "28"], ["Planta 3", "14 9 16", "28"]], "20 30 25", "", { metodo: "todos" }),
+        tr("Granjas y rosticerías", "Costo mínimo y método del eslabón", pollos, "150 130 220", "Rosticería 1, Rosticería 2, Rosticería 3", { metodo: "minimo", mejora: "eslabon", historia: "Tres granjas de pollos abastecen a tres rosticerías." }),
+        tr("Oferta mayor que la demanda", "Se agrega un destino ficticio", [["Norte", "4 7 6", "50"], ["Sur", "5 3 8", "60"]], "30 40 20", "Taller A, Taller B, Taller C"),
+        tr("Demanda mayor que la oferta", "Se agrega un origen ficticio", [["Norte", "4 7 6", "30"], ["Sur", "5 3 8", "40"]], "30 40 20", "Taller A, Taller B, Taller C"),
+        tr("Con una ruta prohibida", "La ruta cuesta M", [["Depósito 1", "5 M 7", "40"], ["Depósito 2", "6 4 9", "30"], ["Depósito 3", "8 5 3", "30"]], "35 45 20", ""),
+        tr("Maximizar la ganancia", "Las ganancias se convierten en costos", [["Planta 1", "12 9 14", "30"], ["Planta 2", "10 15 8", "40"]], "20 25 25", "", { objetivo: "max" }),
+        tr("Compras de un artículo perecedero", "Los meses son orígenes y destinos: M si no se puede entregar", [["Mes 1", "100 103 106 M", "500"], ["Mes 2", "M 140 143 146", "600"], ["Mes 3", "M M 120 123", "200"], ["Mes 4", "M M M 150", "300"]], "400 300 420 380", "Mes 1, Mes 2, Mes 3, Mes 4", { historia: "La demanda de un artículo perecedero en los próximos cuatro meses es de 400, 300, 420 y 380 toneladas, y se pueden comprar hasta 500, 600, 200 y 300, a $100, $140, $120 y $150 por tonelada. Guardarlo cuesta $3 por tonelada y por mes, hay que consumirlo dentro de los 3 meses (el de la compra incluido) y no se entrega con atraso." }),
+      ],
+      asignacion: [
+        as("Tres personas y tres tareas", "Costo mínimo", [["Ana", "11 1 10"], ["Bruno", "15 3 16"], ["Carla", "5 12 9"]], "Tarea A, Tarea B, Tarea C"),
+        as("Equipo de relevos", "Cinco nadadores para cuatro estilos: uno queda afuera", [["Augusto", "37,7 43,4 33,3 29,2"], ["Federico", "32,9 33,1 28,5 26,4"], ["Alejandro", "33,8 42,2 38,9 29,6"], ["Guillermo", "37 34,7 30,4 28,5"], ["David", "35,4 41,8 33,6 31,1"]], "Dorso, Pecho, Mariposa, Libre", { historia: "Para una posta de estilos hay que elegir un nadador por estilo. El cuadro da los mejores tiempos, en segundos." }),
+        as("Maximizar el rendimiento", "Se resta cada valor del mayor", [["Ana", "80 70 75"], ["Bruno", "90 85 80"], ["Carla", "75 80 85"]], "Ventas, Compras, Depósito", { objetivo: "max" }),
+        as("Con una asignación prohibida", "Lleva una M", [["Máquina 1", "9 2 7 8"], ["Máquina 2", "6 4 M 7"], ["Máquina 3", "5 8 1 8"], ["Máquina 4", "7 6 9 4"]], "Pieza A, Pieza B, Pieza C, Pieza D"),
+        as("Hay que ajustar los ceros", "Cuatro por cuatro", [["Equipo 1", "1 4 6 3"], ["Equipo 2", "9 7 10 9"], ["Equipo 3", "4 5 11 7"], ["Equipo 4", "8 7 8 5"]], "Obra A, Obra B, Obra C, Obra D"),
+      ],
+      cpm: [
+        re("Sistema de filtración", "Ocho actividades y un plazo de 16 semanas", filtro, { plazo: "16" }),
+        re("Filtración con PERT", "Tres tiempos: la probabilidad de cumplir el plazo", filtro.map(function (f, i) { return [f[0], ["1 2 3", "2 3 4", "1 2 3", "2 4 6", "1 4 7", "1 2 9", "3 4 11", "1 2 3"][i], f[2], f[3]]; }), { plazo: "16", prob: "99" }),
+        re("Lanzamiento de un producto", "Presupuesto de un producto nuevo, en días", [["A", "10", "", "Pronosticar ventas"], ["B", "7", "", "Estudiar el mercado"], ["C", "5", "A", "Diseñar el artículo"], ["D", "3", "C", "Programar la producción"], ["E", "2", "D", "Estimar el costo"], ["F", "1", "B, E", "Fijar el precio"], ["G", "14", "E, F", "Preparar el presupuesto"]], { unidad: "días" }),
+        re("Publicar un libro", "Cuatro actividades pueden empezar a la vez", [["A", "3", "", "Corregir el manuscrito"], ["B", "2", "", "Páginas de muestra"], ["C", "4", "", "Diseñar la portada"], ["D", "3", "", "Preparar ilustraciones"], ["E", "2", "A, B", "Aprobar el manuscrito"], ["F", "4", "E", "Formar el libro"], ["G", "2", "F", "Revisar las páginas"], ["H", "1", "D", "Revisar ilustraciones"], ["I", "2", "G, H", "Hacer las placas"], ["J", "4", "C, I", "Imprimir y encuadernar"]]),
+        re("Dos rutas críticas", "Dos caminos con la misma duración", [["A", "4"], ["B", "3", "A"], ["C", "5", "A"], ["D", "6", "B"], ["E", "4", "C"], ["F", "2", "D, E"]], { unidad: "días" }),
+      ],
+    };
+  }
+  // ---- expresiones con varias variables (optimización no lineal)
+  // Árbol: { k: "n", v: fr } | { k: "v", n } | { k: "pi" } | { k: "+", l } | { k: "·", l } | { k: "/", a, b }
+  // | { k: "^", a, b } | { k: "f", f, a } | { k: "neg", a }. Para operar se pasa a una suma de términos
+  // [{ c: fr, f: [{ k: clave, n: variable | g: función, a: suma, e: fr }] }], ordenada y sin semejantes:
+  // ahí se deriva. Los puntos se calculan con decimales y se reconocen las fracciones y las raíces.
+  var FUN_IO = { sen: "sen", sin: "sen", cos: "cos", ln: "ln", log: "ln", exp: "exp", raiz: "raiz", sqrt: "raiz" };
+  function leerExIo(s, fila) {
+    var q = normIo(s).replace(/\*\*/g, "^").replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, function (m) { return "^" + m.split("").map(function (c) { return "⁰¹²³⁴⁵⁶⁷⁸⁹".indexOf(c); }).join(""); }).replace(/⁻\^/g, "^-").replace(/√/g, "raiz").replace(/[·×]/g, "*").replace(/[\[{]/g, "(").replace(/[\]}]/g, ")");
+    var T = [], re = /\s*(?:(\d+(?:[.,]\d+)?)|(sen|sin|cos|ln|log|exp|raiz|sqrt|pi|π)|([A-Za-z]\d*)|([-+*\/^()]))/y, p = 0, m;
+    if (!q) fallaIo("Falta la función", fila);
+    while (p < q.length) {
+      re.lastIndex = p; m = re.exec(q);
+      if (!m) { if (!q.slice(p).trim()) break; fallaIo("No se entiende «" + q.slice(p).trim() + "»", fila); }
+      p = re.lastIndex;
+      T.push(m[1] ? { k: "n", v: frDeTextoM(m[1]) } : m[2] ? (m[2] === "pi" || m[2] === "π" ? { k: "pi" } : { k: "f", f: FUN_IO[m[2]] }) : m[3] ? { k: "v", n: m[3] } : { k: m[4] });
+    }
+    var i = 0, ve = function () { return T[i] || { k: "fin" }; };
+    function suma() {
+      var l = [], sg = ve().k === "-" ? (i++, -1) : ve().k === "+" ? (i++, 1) : 1;
+      for (;;) {
+        var t = prod(); l.push(sg < 0 ? { k: "neg", a: t } : t);
+        if (ve().k === "+" || ve().k === "-") { sg = ve().k === "-" ? -1 : 1; i++; } else break;
+      }
+      return l.length > 1 ? { k: "+", l: l } : l[0];
+    }
+    function prod() {
+      var a = pot(), l = [a];
+      for (;;) {
+        var k = ve().k;
+        if (k === "*") { i++; l.push(pot()); }
+        else if (k === "/") { i++; var d = pot(); l = [{ k: "/", a: l.length > 1 ? { k: "·", l: l } : l[0], b: d }]; }
+        else if (k === "n" || k === "v" || k === "f" || k === "(" || k === "pi") l.push(pot());
+        else break;
+      }
+      return l.length > 1 ? { k: "·", l: l } : l[0];
+    }
+    function pot() {
+      var a = atomo();
+      if (ve().k === "^") { i++; var s = ve().k === "-" ? (i++, -1) : 1, b = pot(); if (s < 0) b = { k: "neg", a: b }; return a.k === "v" && a.n === "e" ? { k: "f", f: "exp", a: b } : { k: "^", a: a, b: b }; }
+      return a.k === "v" && a.n === "e" ? { k: "f", f: "exp", a: { k: "n", v: UNO_IO } } : a;
+    }
+    function atomo() {
+      var t = ve();
+      if (t.k === "n" || t.k === "v" || t.k === "pi") { i++; return t; }
+      if (t.k === "-") { i++; return { k: "neg", a: pot() }; }
+      if (t.k === "(") { i++; var r = suma(); if (ve().k !== ")") fallaIo("Falta cerrar un paréntesis", fila); i++; return r; }
+      if (t.k === "f") {
+        i++;
+        if (ve().k === "^") fallaIo("Escribí la potencia después: (sen(x))^2", fila);
+        var a = ve().k === "(" ? atomo() : pot(); // sen x, ln x
+        return { k: "f", f: t.f, a: a };
+      }
+      fallaIo(t.k === "fin" ? "La expresión está incompleta" : "No se entiende la expresión cerca de «" + t.k + "»", fila);
+    }
+    var r = suma();
+    if (i < T.length) fallaIo("Sobra un paréntesis", fila);
+    return r;
+  }
+  // --- sumas de términos
+  function nExIo(v) { v = typeof v === "number" ? fr(v) : v; return v.n ? [{ c: v, f: [] }] : []; }
+  function vEx(n) { return [{ c: UNO_IO, f: [{ k: n, n: n, e: UNO_IO }] }]; }
+  function claveTEx(t) { return t.f.map(function (q) { return q.k + "^" + q.e.n + "/" + q.e.d; }).join("·"); }
+  function claveEx(E) { return E.map(function (t) { return t.c.n + "/" + t.c.d + "·" + claveTEx(t); }).join("+") || "0"; }
+  function gradoTEx(t) { return t.f.reduce(function (s, q) { return s + (q.n ? q.e.n / q.e.d : 0.01); }, 0); }
+  function juntaEx(l) {
+    var m = {}, o = [];
+    l.forEach(function (t) { var k = claveTEx(t); if (!m[k]) { m[k] = { c: CERO_IO, f: t.f }; o.push(k); } m[k].c = masIo(m[k].c, t.c); });
+    return o.map(function (k) { return m[k]; }).filter(function (t) { return t.c.n; }).sort(function (a, b) {
+      var d = gradoTEx(b) - gradoTEx(a);
+      return Math.abs(d) > 1e-9 ? d : claveTEx(a) < claveTEx(b) ? -1 : 1;
+    });
+  }
+  function masEx(a, b) { return juntaEx(a.concat(b)); }
+  function escEx(a, k) { k = typeof k === "number" ? fr(k) : k; return k.n ? a.map(function (t) { return { c: porIo(t.c, k), f: t.f }; }) : []; }
+  function menosEx(a, b) { return masEx(a, escEx(b, -1)); }
+  function porTEx(s, t) {
+    var f = s.f.map(function (q) { return Object.assign({}, q); });
+    t.f.forEach(function (q) { var h = f.filter(function (x) { return x.k === q.k; })[0]; if (h) h.e = masIo(h.e, q.e); else f.push(Object.assign({}, q)); });
+    return { c: porIo(s.c, t.c), f: f.filter(function (q) { return q.e.n; }).sort(function (x, y) { return x.k < y.k ? -1 : 1; }) };
+  }
+  function porEx(a, b) {
+    if (a.length * b.length > 400) fallaIo("La expresión queda demasiado larga");
+    var l = []; a.forEach(function (s) { b.forEach(function (t) { l.push(porTEx(s, t)); }); }); return juntaEx(l);
+  }
+  function atomEx(g, a, e) { return [{ c: UNO_IO, f: [{ k: g + "(" + claveEx(a) + ")", g: g, a: a, e: e || UNO_IO }] }]; }
+  function raizFrIo(v, n) { // la raíz exacta, o null
+    if (v.n < 0) return null;
+    var a = Math.round(Math.pow(v.n, 1 / n)), b = Math.round(Math.pow(v.d, 1 / n));
+    return Math.pow(a, n) === v.n && Math.pow(b, n) === v.d ? fr(a, b) : null;
+  }
+  function potFrIo(v, e) { // v^e exacto (e fr), o null
+    var b = e.d === 1 ? v : raizFrIo(v, e.d), r = UNO_IO;
+    if (!b || !b.n && e.n < 0) return null;
+    for (var i = 0; i < Math.abs(e.n); i++) r = porIo(r, b);
+    return e.n < 0 ? fr(r.d, r.n) : r;
+  }
+  function potEx(a, e) {
+    if (!e.n) return nExIo(1);
+    if (!a.length) { if (e.n < 0) fallaIo("Hay una división por cero"); return []; }
+    if (a.length === 1) {
+      var t = a[0], c = potFrIo(t.c, e);
+      if (e.d === 1 || c) return [{ c: c, f: t.f.map(function (q) { return Object.assign({}, q, { e: porIo(q.e, e) }); }) }];
+      if (!t.f.length) return atomEx("pot", a, e);
+      return porEx(potEx([{ c: t.c, f: [] }], e), [{ c: UNO_IO, f: t.f.map(function (q) { return Object.assign({}, q, { e: porIo(q.e, e) }); }) }]);
+    }
+    if (e.n === e.d) return a;
+    if (e.n === 2 && e.d === 1) return porEx(a, a);
+    return atomEx("pot", a, e);
+  }
+  function funEx(f, a) {
+    var c = !a.length ? CERO_IO : a.length === 1 && !a[0].f.length ? a[0].c : null;
+    if (f === "raiz") return potEx(a, fr(1, 2));
+    if (c && (f === "exp" || f === "cos") && !c.n) return nExIo(1);
+    if (c && f === "sen" && !c.n || c && f === "ln" && c.n === c.d) return [];
+    if (f === "ln" && c && c.n <= 0) fallaIo("El logaritmo es de números positivos");
+    return atomEx(f, a);
+  }
+  function aEx(n, fila) {
+    if (n.k === "n") return nExIo(n.v);
+    if (n.k === "v") return vEx(n.n);
+    if (n.k === "pi") return [{ c: UNO_IO, f: [{ k: "π", g: "pi", a: [], e: UNO_IO }] }];
+    if (n.k === "neg") return escEx(aEx(n.a, fila), -1);
+    if (n.k === "+") return n.l.reduce(function (s, x) { return masEx(s, aEx(x, fila)); }, []);
+    if (n.k === "·") return n.l.reduce(function (s, x) { return porEx(s, aEx(x, fila)); }, nExIo(1));
+    if (n.k === "/") { var d = aEx(n.b, fila); if (!d.length) fallaIo("Hay una división por cero", fila); return porEx(aEx(n.a, fila), potEx(d, fr(-1))); }
+    if (n.k === "f") return funEx(n.f, aEx(n.a, fila));
+    var e = aEx(n.b, fila);
+    if (!e.length) return nExIo(1);
+    if (e.length > 1 || e[0].f.length) { var b = aEx(n.a, fila); return funEx("exp", porEx(e, funEx("ln", b))); }
+    return potEx(aEx(n.a, fila), e[0].c);
+  }
+  function varsEx(E, r) { r = r || []; E.forEach(function (t) { t.f.forEach(function (q) { if (q.n) { if (r.indexOf(q.n) < 0) r.push(q.n); } else varsEx(q.a, r); }); }); return r; }
+  function derExIo(E, v) {
+    var r = [];
+    E.forEach(function (t) { t.f.forEach(function (q, i) {
+      var resto = { c: porIo(t.c, q.e), f: t.f.filter(function (_, j) { return j !== i; }) }, e1 = menosIo(q.e, UNO_IO);
+      if (q.n) { if (q.n === v) r = r.concat([porTEx(resto, { c: UNO_IO, f: e1.n ? [{ k: q.k, n: q.n, e: e1 }] : [] })]); return; }
+      var da = q.g === "pi" ? [] : derExIo(q.a, v);
+      if (!da.length) return;
+      var p = [{ c: UNO_IO, f: e1.n ? [Object.assign({}, q, { e: e1 })] : [] }], d = porEx([resto], p);
+      if (q.g === "exp") d = porEx(d, atomEx("exp", q.a));
+      else if (q.g === "sen") d = porEx(d, funEx("cos", q.a));
+      else if (q.g === "cos") d = escEx(porEx(d, funEx("sen", q.a)), -1);
+      else if (q.g === "ln") d = porEx(d, potEx(q.a, fr(-1)));
+      r = r.concat(porEx(d, da));
+    }); });
+    return juntaEx(r);
+  }
+  function valEx(E, X) {
+    var s = 0;
+    for (var i = 0; i < E.length; i++) {
+      var t = E[i], p = t.c.n / t.c.d;
+      for (var j = 0; j < t.f.length; j++) {
+        var q = t.f[j], b = q.n ? X[q.n] : q.g === "pi" ? Math.PI : valEx(q.a, X);
+        if (q.g === "exp") b = Math.exp(b); else if (q.g === "sen") b = Math.sin(b); else if (q.g === "cos") b = Math.cos(b); else if (q.g === "ln") b = Math.log(b);
+        p *= q.e.n === q.e.d ? b : q.e.d === 1 ? Math.pow(b, q.e.n) : b < 0 && q.e.d % 2 ? (q.e.n % 2 ? -1 : 1) * Math.pow(-b, q.e.n / q.e.d) : Math.pow(b, q.e.n / q.e.d);
+      }
+      s += p;
+    }
+    return s;
+  }
+  function enEx(E, vars, x) { var X = {}; vars.forEach(function (v, i) { X[v] = x[i]; }); return valEx(E, X); }
+  function gradoEx(E) { // grado del polinomio, o Infinity
+    return E.reduce(function (m, t) { return Math.max(m, t.f.reduce(function (s, q) { return s + (q.n && q.e.d === 1 && q.e.n > 0 ? q.e.n : Infinity); }, 0)); }, 0);
+  }
+  function coefEx(E, clave) { var t = E.filter(function (q) { return claveTEx(q) === clave; })[0]; return t ? t.c : CERO_IO; }
+  function linealEx(E, v) { return coefEx(E, v + "^1/1"); }
+  function indepEx(E) { return coefEx(E, ""); }
+  // --- escritura
+  function expIts(e, col) { return { sup: [TF(e.d === 1 ? frTexto(e) : frTexto(e), col)] }; }
+  function facIts(q, e, op, col) { // un factor con exponente e > 0
+    var uno = e.n === e.d;
+    if (q.n) return e.n === 1 && e.d === 2 ? [RzF([TF(nomIo(q.n), col)])] : [TF(nomIo(q.n), col)].concat(uno ? [] : [expIts(e, col)]);
+    if (q.g === "pi") return [TF("π", col)].concat(uno ? [] : [expIts(e, col)]);
+    if (q.g === "pot") return e.n === 1 && e.d === 2 ? [RzF(itsEx2(q.a, op, col))] : [TF("(", col)].concat(itsEx2(q.a, op, col), [TF(")", col)], uno ? [] : [expIts(e, col)]);
+    if (q.g === "exp") return [TF("e", col), { sup: itsEx2(uno ? q.a : escEx(q.a, e), op, col) }];
+    return (uno ? [] : [TF("(", col)]).concat([TF(q.g + "(", col)], itsEx2(q.a, op, col), [TF(")", col)], uno ? [] : [TF(")", col), expIts(e, col)]);
+  }
+  function terIts(t, op, col) { // sin el signo
+    var c = absIo(t.c), ar = [], ab = [], dec = op && op.numeros === "dec";
+    t.f.slice().sort(function (a, b) { return (a.g === "pot" ? 1 : a.n ? 0 : a.g === "pi" ? -1 : 2) - (b.g === "pot" ? 1 : b.n ? 0 : b.g === "pi" ? -1 : 2); }).forEach(function (q) { if (q.e.n > 0 || q.g === "exp") ar = ar.concat(facIts(q, q.e, op, col)); else ab = ab.concat(facIts(q, negIo(q.e), op, col)); });
+    if (!ab.length) return c.n === c.d && ar.length ? ar : (ar.length && c.d !== 1 && !dec ? [FrF([TF(String(c.n), col)], [TF(String(c.d), col)])] : nIo(c, op, col)).concat(ar);
+    var n = dec && c.d !== 1 ? [TF(txIo(c, op), col)] : [TF(String(c.n), col)], d = dec || c.d === 1 ? [] : [TF(String(c.d), col)];
+    return [FrF(ar.length ? (c.n === 1 && (c.d === 1 || !dec) ? ar : n.concat(ar)) : n, d.concat(ab))];
+  }
+  function itsEx2(E, op, col) {
+    if (!E.length) return [TF("0", col)];
+    if (E[0].c.n < 0 && !isFinite(gradoEx(E))) { var po = E.filter(function (t) { return t.c.n > 0; })[0]; if (po) E = [po].concat(E.filter(function (t) { return t !== po; })); } // (empieza por uno positivo)
+    return [].concat.apply([], E.map(function (t, i) { return (i ? [TF(t.c.n < 0 ? " − " : " + ", col)] : t.c.n < 0 ? [TF("−", col)] : []).concat(terIts(t, op, col)); }));
+  }
+  function itsExIo(E, op, col) { return unirLm(itsEx2(E, op, col)); }
+  // como se escribió
+  function itsAr(n, op) { return unirLm(arIo(n, op)); }
+  function arIo(n, op) {
+    var par = function (x) { return [TF("(")].concat(arIo(x, op), [TF(")")]); };
+    if (n.k === "n") return nIo(n.v, op);
+    if (n.k === "v") return [TF(nomIo(n.n))];
+    if (n.k === "pi") return [TF("π")];
+    if (n.k === "neg") return [TF("−")].concat(n.a.k === "+" || n.a.k === "neg" ? par(n.a) : arIo(n.a, op));
+    if (n.k === "+") return [].concat.apply([], n.l.map(function (x, i) { var g = x.k === "neg"; return (i ? [TF(g ? " − " : " + ")] : g ? [TF("−")] : []).concat(g ? (x.a.k === "+" ? par(x.a) : arIo(x.a, op)) : arIo(x, op)); }));
+    if (n.k === "/") return [FrF(arIo(n.a, op), arIo(n.b, op))];
+    if (n.k === "f") return n.f === "exp" ? (n.a.k === "n" && n.a.v.n === n.a.v.d ? [TF("e")] : [TF("e"), { sup: arIo(n.a, op) }]) : n.f === "raiz" ? [RzF(arIo(n.a, op))] : [TF(n.f)].concat(par(n.a));
+    if (n.k === "^") { var s = n.a.k === "v" || n.a.k === "pi" || n.a.k === "n" && n.a.v.d === 1 && n.a.v.n >= 0; return (s ? arIo(n.a, op) : par(n.a)).concat([{ sup: arIo(n.b, op) }]); }
+    var r = [];
+    n.l.forEach(function (x, i) {
+      var ant = n.l[i - 1], t = x.k === "+" || x.k === "neg" ? par(x) : arIo(x, op), num = x.k === "n" || x.k === "^" && x.a.k === "n" || x.k === "·" && x.l[0].k === "n";
+      r = r.concat(i && (num || x.k === "/" && ant.k !== "n") ? [TF(" · ")] : i && x.k === "f" && ant.k !== "n" ? [TF(" ")] : [], t);
+    });
+    return r;
+  }
+  function planoArIo(n) { return planoIts2(itsAr(n)); }
+  function planoIts2(its) { // como texto: x₁² + 3x₂, (1/2)x
+    its = itF(its);
+    return its.map(function (q, i) {
+      if (q.t !== undefined) return q.t;
+      if (q.sup) { var s = planoIts2(q.sup); return /^[−-]?\d+$/.test(s) ? superindice(s.replace("-", "−")) : "^(" + s + ")"; }
+      if (q.raiz) return "√(" + planoIts2(q.raiz) + ")";
+      if (q.frac) { var p = q.frac.map(planoIts2).map(function (x) { return /^[\w₀-₉⁰¹²³⁴-⁹]+$|^√\([^()]*\)$/.test(x) ? x : "(" + x + ")"; }), a = its[i - 1], d = its[i + 1]; return (!a || /( |^−| −|\(|;)$/.test(a.t || "")) && (!d || /^[ ;,.]/.test(d.t || "")) ? p[0] + "/" + p[1] : "(" + p[0] + "/" + p[1] + ")"; }
+      return "";
+    }).join("");
+  }
+  // --- un número calculado: se reconocen los enteros, las fracciones y a√b/c
+  function reconIo(x) { // { v: fr } | { s, a, b, c }: s·a√b/c | null
+    if (Math.abs(x) < 1e-9) return { v: CERO_IO };
+    for (var d = 1; d <= 360; d++) { var n = Math.round(x * d); if (n && Math.abs(x - n / d) < 2e-10 * Math.max(1, Math.abs(x))) return { v: fr(n, d) }; }
+    var y = x * x;
+    for (d = 1; d <= 60; d++) {
+      n = Math.round(y * d);
+      if (n && n < 20000 && Math.abs(y - n / d) < 2e-10 * Math.max(1, y)) {
+        var m = n * d, a = 1;
+        for (var k = 2; k * k <= m; k++) while (m % (k * k) === 0) { m /= k * k; a *= k; }
+        var g = fr(a, d); return { s: x < 0 ? -1 : 1, a: g.n, b: m, c: g.d };
+      }
+    }
+    return null;
+  }
+  function d4Io(x, n) { // decimal con coma, sin ceros de más
+    if (!isFinite(x)) return x > 0 ? "+∞" : x < 0 ? "−∞" : "—";
+    var p = Math.pow(10, n === undefined ? 4 : n), r = Math.round(x * p) / p;
+    if (!r && Math.abs(x) > 1e-9 || Math.abs(r) >= 1e9) { var e = x.toExponential(2).split("e"); return e[0].replace("-", "−").replace(".", ",") + " · 10" + superindice(String(+e[1]).replace("-", "−")); }
+    return String(r || 0).replace("-", "−").replace(".", ",");
+  }
+  function xIts(x, op, col) {
+    var r = op && op.numeros === "dec" ? null : reconIo(x);
+    if (r && r.v) return nIo(r.v, op, col);
+    if (r) { var n = (r.a > 1 ? [TF(String(r.a), col)] : []).concat([RzF([TF(String(r.b), col)])]); return (r.s < 0 ? [TF("−", col)] : []).concat(r.c > 1 ? [FrF(n, [TF(String(r.c), col)])] : n); }
+    return [TF(d4Io(x), col)];
+  }
+  function esExactoIo(x, op) { return op && op.numeros === "dec" ? Math.abs(x * 1e4 - Math.round(x * 1e4)) < 1e-6 : !!reconIo(x); }
+  function igualIo(x, op) { return [TF(esExactoIo(x, op) ? " = " : " ≈ ")].concat(xIts(x, op)); }
+  function relIo(xs, op) { return [].concat(xs).every(function (x) { return esExactoIo(x, op); }) ? "=" : "≈"; }
+  function ptoIts(x, op, col) { var r = [TF("(", col)]; x.forEach(function (v, i) { if (i) r.push(TF("; ", col)); r = r.concat(xIts(v, op, col)); }); return r.concat([TF(")", col)]); }
+  function matIts(M, op, delim) { return { matriz: M.map(function (f) { return f.map(function (c) { return typeof c === "number" ? xIts(c, op) : itF(c); }); }), delim: delim }; }
+  // --- álgebra lineal con decimales
+  function resolverIo(A, b) { // null si es singular
+    var n = b.length, M = A.map(function (f, i) { return f.concat([b[i]]); });
+    for (var k = 0; k < n; k++) {
+      var p = k; for (var i = k + 1; i < n; i++) if (Math.abs(M[i][k]) > Math.abs(M[p][k])) p = i;
+      if (!(Math.abs(M[p][k]) > 1e-11)) return null;
+      var t = M[k]; M[k] = M[p]; M[p] = t;
+      for (i = 0; i < n; i++) if (i !== k) { var c = M[i][k] / M[k][k]; if (c) for (var j = k; j <= n; j++) M[i][j] -= c * M[k][j]; }
+    }
+    return M.map(function (f, i) { return f[n] / f[i]; });
+  }
+  function detIo(A) {
+    var M = A.map(function (f) { return f.slice(); }), n = M.length, d = 1;
+    for (var k = 0; k < n; k++) {
+      var p = k; for (var i = k + 1; i < n; i++) if (Math.abs(M[i][k]) > Math.abs(M[p][k])) p = i;
+      if (Math.abs(M[p][k]) < 1e-12) return 0;
+      if (p !== k) { var t = M[k]; M[k] = M[p]; M[p] = t; d = -d; }
+      d *= M[k][k];
+      for (i = k + 1; i < n; i++) { var c = M[i][k] / M[k][k]; for (var j = k; j < n; j++) M[i][j] -= c * M[k][j]; }
+    }
+    return Math.abs(d) < 1e-9 ? 0 : d;
+  }
+  function autovaloresIo(A) { // simétrica, Jacobi
+    var n = A.length, M = A.map(function (f) { return f.slice(); });
+    for (var v = 0; v < 60; v++) for (var p = 0; p < n; p++) for (var q = p + 1; q < n; q++) {
+      if (Math.abs(M[p][q]) < 1e-14) continue;
+      var th = (M[q][q] - M[p][p]) / (2 * M[p][q]), t = (th < 0 ? -1 : 1) / (Math.abs(th) + Math.sqrt(th * th + 1)), c = 1 / Math.sqrt(t * t + 1), s = t * c;
+      for (var k = 0; k < n; k++) { var a = M[k][p], b = M[k][q]; M[k][p] = c * a - s * b; M[k][q] = s * a + c * b; }
+      for (k = 0; k < n; k++) { a = M[p][k]; b = M[q][k]; M[p][k] = c * a - s * b; M[q][k] = s * a + c * b; }
+    }
+    return M.map(function (f, i) { return f[i]; });
+  }
+  function puntoPIo(u, v) { return u.reduce(function (s, x, i) { return s + x * v[i]; }, 0); }
+  function normaIo(u) { return Math.sqrt(puntoPIo(u, u)); }
+  function azarFijoIo(s) { return function () { s = (s * 16807) % 2147483647; return s / 2147483647; }; }
+  // todas las soluciones de F(x) = 0 que se encuentran con Newton desde muchos puntos
+  function raicesSisIo(F, vars, caja, filtro) {
+    var n = vars.length, J = F.map(function (f) { return vars.map(function (v) { return derExIo(f, v); }); }), az = azarFijoIo(4711), S = [], lin = F.every(function (f) { return gradoEx(f) <= 1; }), pol = F.every(function (f) { return isFinite(gradoEx(f)); });
+    var val = function (x) { return F.map(function (f) { return enEx(f, vars, x); }); };
+    for (var k = 0; k < (lin ? 1 : 90 + 130 * n); k++) {
+      var R = caja || (k % 3 ? 4 : 25), x = vars.map(function () { return lin ? 0 : k < 9 ? [0.1, 1, -1, 2, -2, 0.5, 3, 5, 10][k] + 0.013 * k : (az() * 2 - 1) * R; }), ok = false;
+      for (var it = 0; it < 70; it++) {
+        var f = val(x), nf = normaIo(f);
+        if (!isFinite(nf)) break;
+        var d = resolverIo(J.map(function (g) { return g.map(function (e) { return enEx(e, vars, x); }); }), f.map(function (u) { return -u; }));
+        if (!d) { if (nf < 1e-11) ok = true; break; }
+        var t = 1, y = x;
+        for (var h = 0; h < 12; h++) { y = x.map(function (u, i) { return u + t * d[i]; }); var ny = normaIo(val(y)); if (isFinite(ny) && (ny < nf || nf < 1e-9)) break; t /= 2; }
+        x = y;
+        if (normaIo(d) * t < 1e-13 * (1 + normaIo(x))) { ok = true; break; }
+      }
+      if (!ok && !(normaIo(val(x)) < 1e-10) || !(normaIo(val(x)) < 1e-7 * (1 + normaIo(x)))) continue;
+      x = x.map(function (u) { var q = reconIo(Math.abs(u) < 1e-7 ? 0 : Math.round(u * 1e7) / 1e7 === Math.round(u * 1e3) / 1e3 ? Math.round(u * 1e3) / 1e3 : u); var w = q && q.v ? q.v.n / q.v.d : u; return Math.abs(w - u) < 1e-6 ? w : u; });
+      var cerca = x.map(function (u) { var w = Math.round(u * 1000) / 1000; return Math.abs(u - w) < 1e-3 ? w : u; }); // (las raíces múltiples convergen despacio)
+      if (normaIo(val(cerca)) <= normaIo(val(x)) + 1e-15) x = cerca;
+      if (!(normaIo(val(x)) < 1e-6 * (1 + normaIo(x)))) continue;
+      if (!pol) { var lejos = 0; for (h = 0; h < 6; h++) { var w = normaIo(val(x.map(function (u) { return u + (az() - 0.5) * 0.04 * (1 + Math.abs(u)); }))); if (w > lejos) lejos = w; } if (lejos < 1e-9) continue; }
+      if (filtro && !filtro(x) || S.some(function (s) { return normaIo(s.map(function (u, i) { return u - x[i]; })) < 1e-3 * (1 + normaIo(x)); })) continue;
+      S.push(x);
+      if (S.length > 12) break;
+    }
+    return S.sort(function (a, b) { for (var i = 0; i < n; i++) if (Math.abs(a[i] - b[i]) > 1e-6) return a[i] - b[i]; return 0; });
+  }
+
+  // ---- lectura: la función objetivo y las restricciones, no lineales
+  function ordenVarsIo(l) { return l.sort(function (a, b) { return a[0] === b[0] ? +a.slice(1) - +b.slice(1) : a < b ? -1 : 1; }); }
+  function leerFunIo(s, fila, o) { // «min f(x) = ...» { sentido, z, ar, E }
+    var m = /^\s*(?:(m[aá]x|m[ií]n)[a-z]*\.?\s*:?\s*)?(?:([A-Za-z])\s*(?:\([^)=]*\))?\s*=)?(.*)$/i.exec(normIo(s));
+    if (!m[3].trim()) fallaIo(o && o.falta || "Escribí la función: min f = x1² + x2²", fila);
+    var ar = leerExIo(m[3], fila);
+    return { sentido: m[1] ? (/^m[aá]x/i.test(m[1]) ? "max" : "min") : null, z: m[2] || "f", ar: ar, E: aEx(ar, fila) };
+  }
+  function leerPNLIo(op, o) { // { sentido, z, ar, E, vars, R: [{ ar, arb, g (suma: izq − der), rel, fila }] }
+    o = o || {};
+    var P = leerFunIo((op.filas[0] || {}).texto, 0, o); P.R = [];
+    op.filas.slice(1).forEach(function (f, h) {
+      var s = normIo(f.texto), i = h + 1;
+      if (!s) return;
+      var p = s.split(/(<=|>=|=<|=>|≤|≥|<|>|=)/);
+      if (p.length !== 3) fallaIo(p.length < 3 ? "Falta ≤, ≥ o = en la restricción" : "Una restricción por fila", i);
+      var rel = /</.test(p[1]) || p[1] === "≤" ? "≤" : />/.test(p[1]) || p[1] === "≥" ? "≥" : "=", vs = p[0].split(",");
+      (vs.length > 1 && vs.every(function (v) { return /^\s*[A-Za-z]\d*\s*$/.test(v); }) ? vs : [p[0]]).forEach(function (iz) { // x1, x2 ≥ 0
+        var a = leerExIo(iz, i), b = leerExIo(p[2], i), g = menosEx(aEx(a, i), aEx(b, i));
+        if (!varsEx(g).length) fallaIo("La restricción no tiene variables", i);
+        P.R.push({ ar: a, arb: b, g: g, rel: rel, fila: i, nombre: String(f.nombre || "").trim() });
+      });
+    });
+    P.vars = ordenVarsIo(P.R.reduce(function (r, q) { return varsEx(q.g, r); }, varsEx(P.E)));
+    if (!P.vars.length) fallaIo("La función no tiene variables", 0);
+    if (P.vars.length > (o.max || 4)) fallaIo("Hasta " + (o.max || 4) + " variables", 0);
+    if (o.min && P.vars.length < o.min) fallaIo("Hacen falta al menos " + o.min + " variables", 0);
+    return P;
+  }
+  function restrIts(r, op) { return itsAr(r.ar, op).concat([TF(" " + r.rel + " ")], itsAr(r.arb, op)); }
+  function modeloNLIo(P, op, sin) {
+    var L = [LnF([TF((P.sentido ? (P.sentido === "max" ? "Máx " : "Mín ") : "") + P.z + (sin ? "" : "(" + P.vars.map(nomIo).join("; ") + ")"))], "=", itsAr(P.ar, op))];
+    P.R.forEach(function (r, i) { var l = LnF(itsAr(r.ar, op), r.rel, itsAr(r.arb, op).concat(r.nombre ? [TF("      (" + r.nombre + ")", GUIA)] : [])); if (!i) l.corte = true; L.push(l); });
+    return L;
+  }
+  function modeloNLTx(P) {
+    var f = P.z + "(" + P.vars.map(nomIo).join("; ") + ") = " + planoArIo(P.ar), t = (P.sentido === "max" ? "Maximizar " : P.sentido === "min" ? "Minimizar " : "") + f;
+    if (!P.R.length) return [t + "."];
+    return [t + ", sujeta a:"].concat(P.R.map(function (r, i) { return { letra: "", texto: planoArIo(r.ar) + " " + r.rel + " " + planoArIo(r.arb) + (i === P.R.length - 1 ? "." : ";") }; }));
+  }
+  function erroresConIo(leer) { return function (t, op, i) { var r = tratarIo(function () { return leer(op); }); return r && r.error && (r.fila === undefined ? 0 : r.fila) === i ? [r.error] : []; }; }
+
+  // ---- gráficos: una función, y curvas de nivel
+  // D: { x: [a, b], y: [c, d], W, A, ejes: [nombre, nombre] }; devuelve { px, poner(its, x, y), curva(f, color), ... }
+  function ejesIo(H, D, dibujar) {
+    nuevoPaso();
+    var tam = H.tam, t2 = Math.round(tam * 0.75), f = H.fuente, esc = (H.op.escala || 100) / 100, W = (D.W || 430) * esc, A = (D.A || 300) * esc, ox = H.x + tam * 2.6, oy = H.y + tam * 1.5;
+    var kx = W / (D.x[1] - D.x[0]), ky = A / (D.y[1] - D.y[0]), cajas = [], curvas = []; // (lo que los rótulos tratan de no tapar)
+    comoFigura(H.agregar, function (ag) {
+      var G = { W: W, A: A, ox: ox, oy: oy, tam: tam, t2: t2, ag: ag, D: D };
+      G.px = function (p) { return [ox + (p[0] - D.x[0]) * kx, oy + (D.y[1] - p[1]) * ky]; };
+      G.dentro = function (p) { return p[0] >= D.x[0] - 1e-9 && p[0] <= D.x[1] + 1e-9 && p[1] >= D.y[0] - 1e-9 && p[1] <= D.y[1] + 1e-9; };
+      var x0 = D.x[0] <= 0 && D.x[1] >= 0 ? 0 : D.x[0], y0 = D.y[0] <= 0 && D.y[1] >= 0 ? 0 : D.y[0], O = G.px([x0, y0]);
+      G.linea = function (pts, o) { ag(trazo(pts.map(G.px), o)); };
+      if (D.fondo) D.fondo(G);
+      ag(trazo([[ox - 6, O[1]], [ox + W + 14, O[1]]], { type: "arrow", endArrowhead: "arrow", strokeColor: TINTA, strokeWidth: 1.5 }));
+      ag(trazo([[O[0], oy + A + 6], [O[0], oy - 14]], { type: "arrow", endArrowhead: "arrow", strokeColor: TINTA, strokeWidth: 1.5 }));
+      ag(texto(ox + W + 18, O[1] - H.lh / 2, D.ejes[0], tam, f, TINTA, "left"));
+      ag(texto(O[0] + 10, oy - 16 - H.lh * 0.5, D.ejes[1], tam, f, TINTA, "left"));
+      if (D.marcas !== false) [0, 1].forEach(function (j) {
+        var I = j ? D.y : D.x, d = pasoLindo((I[1] - I[0]) * 1.5);
+        for (var k = Math.ceil(I[0] / d - 1e-9); k * d <= I[1] + 1e-9; k++) {
+          if (Math.abs(k * d - (j ? y0 : x0)) < d * 1e-6 && !(j ? D.y[0] > 0 : D.x[0] > 0)) continue;
+          var p = G.px(j ? [x0, k * d] : [k * d, y0]), s = d4Io(k * d), w = medir(s, t2, f), h = t2 * f.lh;
+          ag(trazo(j ? [[p[0] - 4, p[1]], [p[0] + 4, p[1]]] : [[p[0], p[1] - 4], [p[0], p[1] + 4]], { strokeColor: TINTA, strokeWidth: 1 }));
+          ag(j ? texto(p[0] - 8, p[1] - h / 2, s, t2, f, GUIA, "right") : texto(p[0], p[1] + 6, s, t2, f, GUIA, "center"));
+          cajas.push(j ? [p[0] - 8 - w, p[1] - h / 2, p[0], p[1] + h / 2] : [p[0] - w / 2, p[1], p[0] + w / 2, p[1] + h + 6]);
+        }
+      });
+      // la gráfica de f(x), cortada donde se va del cuadro
+      G.curva = function (fn, color, o, a, b) {
+        var N = 160, tr = [], act = []; a = a === undefined ? D.x[0] : a; b = b === undefined ? D.x[1] : b;
+        for (var i = 0; i <= N; i++) {
+          var x = a + (b - a) * i / N, y = fn(x);
+          if (isFinite(y) && y >= D.y[0] - 1e-9 && y <= D.y[1] + 1e-9) act.push([x, y]); else { if (act.length > 1) tr.push(act); act = []; }
+        }
+        if (act.length > 1) tr.push(act);
+        tr.forEach(function (l) { l.forEach(function (p) { curvas.push(G.px(p)); }); });
+        tr.forEach(function (l) { G.linea(l, Object.assign({ strokeColor: color, strokeWidth: 2 }, o)); });
+      };
+      G.punto = function (p, color, r) { if (!G.dentro(p)) return; var q = G.px(p); r = r || tam * 0.22; ag(base("ellipse", { x: q[0] - r, y: q[1] - r, width: 2 * r, height: 2 * r, strokeColor: color, backgroundColor: color, fillStyle: "solid", strokeWidth: 1 })); cajas.push([q[0] - r, q[1] - r, q[0] + r, q[1] + r]); };
+      // una etiqueta al lado de un punto, donde no pise otra
+      G.rotulo = function (p, s, color, tm) {
+        tm = tm || tam; var its = itF(s), m = medirItsF(its, tm, f), q = G.px(p), h = m.ar + m.ab, mejor = null;
+        [[1, -1], [-1, -1], [1, 1], [-1, 1], [0, -1.5], [0, 1.5], [1.6, 0], [-1.6, 0], [0, -3], [0, 3]].forEach(function (d, i) {
+          var x = q[0] + d[0] * (m.w / 2 + 8), y = q[1] + d[1] * (h / 2 + 3), b = [x - m.w / 2, y - h / 2, x + m.w / 2, y + h / 2], mal = i * 0.1;
+          cajas.forEach(function (c) { if (b[0] < c[2] && c[0] < b[2] && b[1] < c[3] && c[1] < b[3]) mal += 3; });
+          if (b[2] > ox + W + 60 || b[0] < ox - 20 || b[1] < oy - 20 || b[3] > oy + A + 20) mal += 2;
+          if (curvas.some(function (c) { return c[0] > b[0] - 2 && c[0] < b[2] + 2 && c[1] > b[1] && c[1] < b[3]; })) mal += 1;
+          if (!mejor || mal < mejor.mal) mejor = { mal: mal, b: b };
+        });
+        cajas.push(mejor.b); dibujarItsF(its, mejor.b[0], mejor.b[1] + m.ar, color || TINTA, tm, f, ag);
+      };
+      dibujar(G);
+    });
+    H.y = oy + A + H.lh * 1.5 + tam;
+  }
+  function rangoYIo(fs, a, b, extra) { // alturas para mostrar, sin los picos
+    var v = extra ? extra.slice() : [], N = 200;
+    fs.forEach(function (fn) { for (var i = 0; i <= N; i++) { var y = fn(a + (b - a) * i / N); if (isFinite(y)) v.push(y); } });
+    v.sort(function (p, q) { return p - q; });
+    var q1 = v[Math.floor(v.length * 0.02)], q2 = v[Math.ceil(v.length * 0.98) - 1], med = q2 - q1;
+    var lo = v[0] < q1 - med ? q1 : v[0], hi = v[v.length - 1] > q2 + med ? q2 : v[v.length - 1];
+    (extra || []).forEach(function (y) { lo = Math.min(lo, y); hi = Math.max(hi, y); });
+    var m = (hi - lo) * 0.08 || Math.abs(hi) * 0.2 || 1;
+    return [lo - m, hi + m];
+  }
+  // las curvas F(x, y) = c, con cuadrados que se recorren y se unen
+  function nivelesIo(F, D, c, N) {
+    N = N || 56;
+    var hx = (D.x[1] - D.x[0]) / N, hy = (D.y[1] - D.y[0]) / N, v = [], i, j;
+    for (i = 0; i <= N; i++) { v.push([]); for (j = 0; j <= N; j++) v[i].push(F(D.x[0] + i * hx, D.y[0] + j * hy) - c); }
+    var S = {}, n = 0, pt = {};
+    var corte = function (i, j, k) { // k: 0 lado de abajo, 1 lado izquierdo
+      var a = v[i][j], b = k ? v[i][j + 1] : v[i + 1][j];
+      if (!isFinite(a) || !isFinite(b) || a < 0 === b < 0) return null;
+      var t = a / (a - b), id = i + "," + j + "," + k; pt[id] = k ? [D.x[0] + i * hx, D.y[0] + (j + t) * hy] : [D.x[0] + (i + t) * hx, D.y[0] + j * hy]; return id;
+    };
+    var une = function (a, b) { (S[a] = S[a] || []).push(b); (S[b] = S[b] || []).push(a); n++; };
+    for (i = 0; i < N; i++) for (j = 0; j < N; j++) {
+      var l = [corte(i, j, 0), corte(i + 1, j, 1), corte(i, j + 1, 0), corte(i, j, 1)].filter(Boolean);
+      if (l.length === 2) une(l[0], l[1]);
+      else if (l.length === 4) { var cen = F(D.x[0] + (i + 0.5) * hx, D.y[0] + (j + 0.5) * hy) - c < 0 === v[i][j] < 0; if (cen) { une(l[0], l[1]); une(l[2], l[3]); } else { une(l[0], l[3]); une(l[1], l[2]); } }
+    }
+    var C = [], ids = Object.keys(S).sort(function (a, b) { return S[a].length - S[b].length; });
+    ids.forEach(function (a) {
+      while (S[a] && S[a].length) {
+        var r = [a], u = a;
+        while (S[u] && S[u].length) { var w = S[u].pop(); S[w].splice(S[w].indexOf(u), 1); r.push(w); u = w; }
+        C.push(r.map(function (k) { return pt[k]; }));
+      }
+    });
+    return C.map(function (l) { // (sin los puntos que casi están en línea)
+      var tol = Math.max(D.x[1] - D.x[0], D.y[1] - D.y[0]) / 900, r = [l[0]];
+      for (var k = 1; k < l.length - 1; k++) {
+        var p = r[r.length - 1], q = l[k + 1], m = l[k], L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+        if (!L || Math.abs((q[0] - p[0]) * (m[1] - p[1]) - (q[1] - p[1]) * (m[0] - p[0])) / L > tol || Math.hypot(m[0] - p[0], m[1] - p[1]) > 40 * tol) r.push(m);
+      }
+      return r.concat(l.length > 1 ? [l[l.length - 1]] : []);
+    }).filter(function (l) { return l.length > 1; });
+  }
+  // cuadro con la misma escala en los dos ejes, que contiene los puntos
+  function cuadroIo2(pts, min) {
+    var xs = pts.map(function (p) { return p[0]; }), ys = pts.map(function (p) { return p[1]; }), a = Math.min.apply(null, xs), b = Math.max.apply(null, xs), c = Math.min.apply(null, ys), d = Math.max.apply(null, ys);
+    var L = Math.max(b - a, d - c, min || 0) || 2, m = L * 0.35, cx = (a + b) / 2, cy = (c + d) / 2, r = L / 2 + m;
+    return { x: [cx - r, cx + r], y: [cy - r, cy + r], W: 380, A: 380 };
+  }
+  function curvasNivelIo(G, F, pts, n) { // niveles que pasan por los puntos, y otros
+    var D = G.D, v = [];
+    for (var i = 0; i <= 20; i++) for (var j = 0; j <= 20; j++) { var z = F(D.x[0] + (D.x[1] - D.x[0]) * i / 20, D.y[0] + (D.y[1] - D.y[0]) * j / 20); if (isFinite(z)) v.push(z); }
+    v.sort(function (a, b) { return a - b; });
+    var C = (pts || []).map(function (p) { return F(p[0], p[1]); });
+    for (i = 1; i <= (n || 6); i++) C.push(v[Math.floor((v.length - 1) * Math.pow(i / ((n || 6) + 0.6), 1.3))]);
+    var us = [], ampl = v[v.length - 1] - v[0];
+    C.forEach(function (c) { if (us.some(function (u) { return Math.abs(u - c) < ampl * 0.004; })) return; us.push(c); nivelesIo(F, D, c).forEach(function (l) { G.linea(l, { strokeColor: "#74c0fc", strokeWidth: 1 }); }); });
+  }
+  // la región g ≤ 0 (para todas), pintada: un polígono visto desde un punto interior, o franjas
+  function pintarRegionIo(G, gs, color) {
+    var D = G.D, F = function (x, y) { var m = -Infinity; gs.forEach(function (g) { var v = g(x, y); if (!(v <= m)) m = isFinite(v) ? v : 1e9; }); return m; }, N = 40, mejor = null, hay = [];
+    for (var i = 0; i <= N; i++) for (var j = 0; j <= N; j++) { var x = D.x[0] + (D.x[1] - D.x[0]) * i / N, y = D.y[0] + (D.y[1] - D.y[0]) * j / N; if (F(x, y) <= 0) hay.push([x, y]); }
+    if (!hay.length) return false;
+    var cx = hay.reduce(function (s, p) { return s + p[0]; }, 0) / hay.length, cy = hay.reduce(function (s, p) { return s + p[1]; }, 0) / hay.length;
+    mejor = F(cx, cy) <= 0 ? [cx, cy] : null;
+    var ve = mejor && hay.every(function (p) { for (var k = 1; k < 12; k++) if (F(mejor[0] + (p[0] - mejor[0]) * k / 12, mejor[1] + (p[1] - mejor[1]) * k / 12) > 1e-9) return false; return true; });
+    var st = { strokeColor: "transparent", backgroundColor: color || C_IO.zona, fillStyle: "solid", opacity: 45, strokeWidth: 1, polygon: true };
+    if (ve) {
+      var P = [], M = 180, L = Math.hypot(D.x[1] - D.x[0], D.y[1] - D.y[0]);
+      for (i = 0; i < M; i++) {
+        var a = 2 * Math.PI * i / M, d = [Math.cos(a), Math.sin(a)], lo = 0, hi = L, t;
+        [[d[0], D.x, mejor[0]], [d[1], D.y, mejor[1]]].forEach(function (q) { if (q[0] > 1e-12) hi = Math.min(hi, (q[1][1] - q[2]) / q[0]); if (q[0] < -1e-12) hi = Math.min(hi, (q[1][0] - q[2]) / q[0]); });
+        if (F(mejor[0] + hi * d[0], mejor[1] + hi * d[1]) <= 0) lo = hi; else for (var k = 0; k < 40; k++) { t = (lo + hi) / 2; if (F(mejor[0] + t * d[0], mejor[1] + t * d[1]) <= 0) lo = t; else hi = t; }
+        P.push([mejor[0] + lo * d[0], mejor[1] + lo * d[1]]);
+      }
+      G.linea(P.concat([P[0]]), st);
+      return true;
+    }
+    for (j = 0; j < 60; j++) { // franjas
+      y = D.y[0] + (D.y[1] - D.y[0]) * (j + 0.5) / 60; var ini = null, dy = (D.y[1] - D.y[0]) / 120;
+      for (i = 0; i <= 200; i++) {
+        x = D.x[0] + (D.x[1] - D.x[0]) * i / 200; var si = i < 200 && F(x, y) <= 0;
+        if (si && ini === null) ini = x;
+        if (!si && ini !== null) { G.linea([[ini, y - dy], [x, y - dy], [x, y + dy], [ini, y + dy], [ini, y - dy]], st); ini = null; }
+      }
+    }
+    return true;
+  }
+  // los problemas que llevan más cuentas se leen varias veces por dibujo: se guarda el último
+  function recordarIo(leer) {
+    var clave = null, valor = null;
+    return function (op) {
+      var k = JSON.stringify([op.metodo, op.x0, op.r0, op.maxit, op.barrera, op.suficiente, op.numeros, op.eps, (op.filas || []).map(function (f) { return f.texto; })]);
+      if (k !== clave) { valor = leer(op); clave = k; }
+      return valor;
+    };
+  }
+  // piezas separadas con «;», cortando el renglón solo entre una y otra
+  function renglonesIo(H, L) {
+    var R = [[]], w = 0;
+    L.forEach(function (p, i) {
+      p = itF(p).concat(i < L.length - 1 ? [TF(";   ")] : []); var m = medirItsF(p, H.tam, H.fuente).w;
+      if (w && w + m > H.ancho) { R.push([]); w = 0; }
+      R[R.length - 1] = R[R.length - 1].concat(p); w += m;
+    });
+    H.b(R.map(function (r) { return libreF(LnF(null, null, unirLm(r))); }));
+  }
+  // ---- optimización de una variable
+  function raices1Io(E, v, a, b) { // los ceros de E en [a; b], con su multiplicidad aparente
+    var g = gradoEx(E), fn = function (x) { return enEx(E, [v], [x]); }, r = [];
+    if (!E.length || !varsEx(E).length) return r;
+    if (isFinite(g)) { var l = frValor(E[0].c), M = 1 + E.reduce(function (m, t) { return Math.max(m, Math.abs(frValor(t.c) / l)); }, 0); a = Math.max(a, -M); b = Math.min(b, M); }
+    a = Math.max(a, -200); b = Math.min(b, 200);
+    var ab = function (x) { return g === Infinity && b - a > 60 ? Math.sign(x) * Math.pow(Math.abs(x), 3) : x; }, A = g === Infinity && b - a > 60 ? Math.cbrt(a) : a, B = g === Infinity && b - a > 60 ? Math.cbrt(b) : b;
+    var d = derExIo(E, v), N = 6000, x0 = ab(A), y0 = fn(x0), pone = function (x) {
+      if (Math.abs(x) < 1e-7) x = 0;
+      var q = reconIo(Math.round(x * 1e8) / 1e8); if (!q) q = reconIo(x);
+      if (q) { var w = q.v ? frValor(q.v) : q.s * q.a * Math.sqrt(q.b) / q.c; if (Math.abs(w - x) < 1e-6 && Math.abs(fn(w)) <= Math.abs(fn(x)) + 1e-9) x = w; }
+      if (x >= a - 1e-9 && x <= b + 1e-9 && !r.some(function (y) { return Math.abs(x - y) < 1e-5 * (1 + Math.abs(x)); })) r.push(x);
+    };
+    var fina = function (x) { for (var k = 0; k < 40; k++) { var h = fn(x) / enEx(d, [v], [x]); if (!isFinite(h)) break; x -= h; if (Math.abs(h) < 1e-15 * (1 + Math.abs(x))) break; } return x; };
+    if (Math.abs(y0) < 1e-12) pone(x0);
+    for (var i = 1; i <= N; i++) {
+      var x1 = ab(A + (B - A) * i / N), y1 = fn(x1);
+      if (Math.abs(y1) < 1e-12) pone(x1);
+      else if (isFinite(y0) && isFinite(y1) && y0 && y0 < 0 !== y1 < 0) {
+        var p = x0, q = x1, yp = y0;
+        for (var k = 0; k < 70; k++) { var m = (p + q) / 2, ym = fn(m); if (ym < 0 === yp < 0) { p = m; yp = ym; } else q = m; }
+        if (Math.abs(fn(p)) < 1e-4 * (1 + Math.abs(y0) + Math.abs(y1))) { var z = fina(p); pone(Math.abs(z - p) < 1e-6 * (1 + Math.abs(p)) ? z : p); }
+      }
+      x0 = x1; y0 = y1;
+    }
+    // las raíces dobles no cambian el signo
+    if (varsEx(d).length) raices1SinDobles(d, v, a, b).forEach(function (x) { if (Math.abs(fn(x)) < 1e-9) pone(x); });
+    if (g === Infinity) r = r.filter(function (x) { var h = 0.01 * (1 + Math.abs(x)); return Math.max(Math.abs(fn(x + h)) || 0, Math.abs(fn(x - h)) || 0) > 1e-9; }); // (e^(−x) se hace casi 0 lejos)
+    return r.sort(function (x, y) { return x - y; });
+  }
+  function raices1SinDobles(E, v, a, b) { raices1Io.prof = (raices1Io.prof || 0) + 1; try { return raices1Io.prof > 6 ? [] : raices1Io(E, v, a, b); } finally { raices1Io.prof--; } }
+  function leerIntIo(s, fila) { // «[0; 3]», «(0; +∞)», «x > 0»; null si está vacío
+    s = normIo(s).replace(/\s/g, "");
+    if (!s) return null;
+    var m = /^[A-Za-z]?\d*>(=?)(-?[\d.,/]+)$/.exec(s), val = function (t) {
+      if (/^\+?(∞|inf)/i.test(t)) return Infinity; if (/^-(∞|inf)/i.test(t)) return -Infinity;
+      var w = tratarIo(function () { return enEx(aEx(leerExIo(t, fila), fila), [], []); }); if (typeof w !== "number" || !isFinite(w)) fallaIo("No se entiende el intervalo: escribí [0; 3]", fila); return w;
+    };
+    if (m) return { a: val(m[2]), b: Infinity, ca: !!m[1], cb: false };
+    m = /^([\[(])(.+)([\])])$/.exec(s); if (!m) fallaIo("El intervalo se escribe [0; 3]", fila);
+    var p = m[2].split(m[2].indexOf(";") >= 0 ? ";" : ","); if (p.length !== 2) fallaIo("El intervalo se escribe [0; 3]", fila);
+    var I = { a: val(p[0]), b: val(p[1]), ca: m[1] === "[", cb: m[3] === "]" };
+    if (!(I.a < I.b)) fallaIo("El primer extremo tiene que ser menor que el segundo", fila);
+    if (!isFinite(I.a)) I.ca = false; if (!isFinite(I.b)) I.cb = false;
+    return I;
+  }
+  function intIts(I, op) { return [TF(I.ca ? "[" : "(")].concat(isFinite(I.a) ? xIts(I.a, op) : [TF("−∞")], [TF("; ")], isFinite(I.b) ? xIts(I.b, op) : [TF("+∞")], [TF(I.cb ? "]" : ")")]); }
+  function leerUnaIo(op) {
+    return tratarIo(function () {
+      var P = leerFunIo((op.filas[0] || {}).texto, 0, { falta: "Escribí la función: f(x) = x³ − 3x" });
+      var vs = varsEx(P.E); if (vs.length !== 1) fallaIo(vs.length ? "La función tiene que ser de una sola variable" : "La función no tiene variables", 0);
+      P.v = vs[0]; P.I = leerIntIo(op.intervalo, 0);
+      if (/(sen|cos)\(/.test(claveEx(P.E)) && !(P.I && isFinite(P.I.a) && isFinite(P.I.b))) fallaIo("Con seno o coseno, escribí un intervalo: [0; 2π]", 0);
+      P.d1 = derExIo(P.E, P.v); P.d2 = derExIo(P.d1, P.v);
+      var fn = function (x) { return enEx(P.E, [P.v], [x]); };
+      P.fn = fn;
+      P.C = (varsEx(P.d1).length ? raices1Io(P.d1, P.v, P.I ? P.I.a : -Infinity, P.I ? P.I.b : Infinity) : []).filter(function (x) { return isFinite(fn(x)) && (!P.I || x > P.I.a + 1e-9 && x < P.I.b - 1e-9); }).slice(0, 12).map(function (x) {
+        var c = { x: x, f: fn(x), D: [] }, d = P.d2, n = 2;
+        for (; n < 9; n++) { var y = enEx(d, [P.v], [x]); if (Math.abs(y) < 1e-7) y = 0; c.D.push(y); if (y || !varsEx(d).length) break; d = derExIo(d, P.v); }
+        c.n = n; c.u = c.D[c.D.length - 1];
+        c.tipo = !c.u ? "sin decidir" : n % 2 ? "inflexión" : c.u > 0 ? "mínimo" : "máximo";
+        return c;
+      });
+      return P;
+    });
+  }
+  var PRIMAS_IO = ["", "′", "″", "‴", "⁗"];
+  function derNomIo(z, n) { return n < 5 ? z + PRIMAS_IO[n] : z + "⁽" + superindice(n) + "⁾"; }
+  function factorizadaIo(E, v, R) { // k(x − r)(x − s)…, si todas las raíces son racionales
+    var g = gradoEx(E); if (!isFinite(g) || g < 2 || !R.length) return null;
+    var tot = 0, L = [];
+    for (var i = 0; i < R.length; i++) {
+      var q = reconIo(R[i]); if (!q || !q.v) return null;
+      var m = 1, d = derExIo(E, v); while (m < g && Math.abs(enEx(d, [v], [R[i]])) < 1e-7) { m++; d = derExIo(d, v); }
+      tot += m; L.push([q.v, m]);
+    }
+    if (tot !== g) return null;
+    return L;
+  }
+  function factorIts(k, L, v, op) {
+    var r = coefIo(k, op); if (k.d !== 1 && r.length) r.push(TF(" "));
+    L.slice().sort(function (a, b) { return (b[0].n === 0) - (a[0].n === 0); }).forEach(function (q) {
+      r = r.concat(q[0].n ? [TF("(" + nomIo(v) + (q[0].n > 0 ? " − " : " + "))].concat(nIo(absIo(q[0]), op), [TF(")")]) : [TF(nomIo(v))], q[1] > 1 ? [{ sup: [TF(String(q[1]))] }] : []);
+    });
+    return r;
+  }
+  function generarUnaIo(op, ox, oy, agregar) {
+    var P = leerUnaIo(op); if (P.error) return;
+    var H = hojaIo(op, ox, oy, agregar), v = nomIo(P.v), z = P.z, C = P.C, I = P.I, col = colorIo(op);
+    H.t("Función"); H.b([LnF([TF(z + "(" + v + ")")], "=", itsAr(P.ar, op).concat(I ? [TF(",   " + v + " ∈ ")].concat(intIts(I, op)) : []))]);
+    if (op.desarrollo) {
+      H.t("Puntos estacionarios");
+      if (op.notas) H.p("En un máximo o un mínimo interior la derivada es 0: se resuelve " + z + "′(" + v + ") = 0.");
+      var L = [LnF([TF(z + "′(" + v + ")")], "=", itsExIo(P.d1, op))], F = factorizadaIo(P.d1, P.v, I ? raices1Io(P.d1, P.v, -Infinity, Infinity) : C.map(function (c) { return c.x; }));
+      L.push(LnF(itsExIo(P.d1, op), "=", "0")); L[1].corte = true;
+      if (F) L.push(LnF(factorIts(P.d1[0].c, F, P.v, op), "=", "0"));
+      H.b(L);
+      H.p(C.length ? [].concat.apply([], C.map(function (c, i) { return [TF((i ? ",   " : "") + v + subindice(C.length > 1 ? i + 1 : "") + (esExactoIo(c.x, op) ? " = " : " ≈ "))].concat(xIts(c.x, op)); })) : "No hay puntos donde la derivada sea 0" + (I ? " dentro del intervalo" : "") + ".");
+      if (C.length) {
+        H.t("Clasificación");
+        if (op.notas) H.p(z + "″ > 0: mínimo; " + z + "″ < 0: máximo." + (C.some(function (c) { return c.n > 2; }) ? " Si " + z + "″ = 0, se sigue derivando hasta la primera derivada que no se anula: si su orden es par, hay un mínimo (si es positiva) o un máximo (si es negativa); si es impar, un punto de inflexión." : ""));
+        var mx = Math.max.apply(null, C.map(function (c) { return c.n; })), d = P.d1, D = [];
+        for (var n = 2; n <= mx; n++) { d = derExIo(d, P.v); D.push(LnF([TF(derNomIo(z, n) + "(" + v + ")")], "=", itsExIo(d, op))); }
+        H.b(D);
+        H.g([[v, z + "(" + v + ")"].concat(D.map(function (_, i) { return derNomIo(z, i + 2) + "(" + v + ")"; }), ["Punto"])].concat(C.map(function (c) {
+          return [xIts(c.x, op), xIts(c.f, op)].concat(D.map(function (_, i) { return i < c.D.length ? xIts(c.D[i], op, i === c.D.length - 1 ? (c.tipo === "mínimo" ? C_IO.ok : c.tipo === "máximo" ? C_IO.mal : undefined) : undefined) : [TF("—", GUIA)]; }), [c.tipo === "inflexión" ? "Inflexión" : c.tipo === "sin decidir" ? "Sin decidir" : capEn(c.tipo) + " relativo"]);
+        })));
+      }
+    }
+    // los absolutos
+    var K = C.slice(), g = gradoEx(P.E), fin = [], ex = [];
+    if (I) { if (I.ca) ex.push({ x: I.a, f: P.fn(I.a), borde: true }); if (I.cb) ex.push({ x: I.b, f: P.fn(I.b), borde: true }); }
+    ex = ex.filter(function (e) { return isFinite(e.f); });
+    var cer = I && I.ca && I.cb && ex.length === 2, mm = { max: null, min: null };
+    if (cer) {
+      K = K.concat(ex).sort(function (a, b) { return a.x - b.x; });
+      mm.max = K.reduce(function (m, c) { return c.f > m.f ? c : m; }); mm.min = K.reduce(function (m, c) { return c.f < m.f ? c : m; });
+      H.t("Máximo y mínimo absolutos");
+      if (op.notas) H.p("En un intervalo cerrado se comparan los valores en los puntos estacionarios y en los extremos.");
+      H.g([[v].concat(K.map(function (c) { return xIts(c.x, op); })), [z + "(" + v + ")"].concat(K.map(function (c) { var q = c.f === mm.max.f ? C_IO.fMal : c.f === mm.min.f ? C_IO.fOk : null; return q ? { its: xIts(c.f, op), fondo: q } : xIts(c.f, op); }))]);
+    } else if (!ex.length && C.length === 1 && C[0].tipo.indexOf("m") === 0 && (isFinite(g) || I)) {
+      mm[C[0].tipo === "mínimo" ? "min" : "max"] = C[0];
+      if (op.notas) H.p("Es el único punto estacionario" + (I ? " del intervalo" : "") + ": el " + C[0].tipo + " es absoluto.");
+    } else if (!I && isFinite(g) && g % 2 === 0 && g) {
+      var s = P.E[0].c.n > 0, q = C.filter(function (c) { return c.tipo === (s ? "mínimo" : "máximo"); });
+      if (q.length) { mm[s ? "min" : "max"] = q.reduce(function (m, c) { return (s ? c.f < m.f : c.f > m.f) ? c : m; }); if (op.notas) H.p(z + "(" + v + ") tiende a " + (s ? "+∞" : "−∞") + " en los dos extremos: el " + (s ? "menor de los mínimos" : "mayor de los máximos") + " es absoluto."); }
+    }
+    ["max", "min"].forEach(function (k) {
+      var c = mm[k]; if (!c || P.sentido && P.sentido !== k) return;
+      var ig = (cer ? K : C).filter(function (q) { return Math.abs(q.f - c.f) < 1e-9 * (1 + Math.abs(c.f)); });
+      fin = fin.concat(fin.length ? [TF("      ")] : [], [TF((k === "max" ? "Máximo" : "Mínimo") + " absoluto: " + z + " = ")], xIts(c.f, op), [TF("  en " + v + " = ")], [].concat.apply([], ig.map(function (q, i) { return (i ? [TF(" y ")] : []).concat(xIts(q.x, op)); })));
+    });
+    if (!fin.length) {
+      C.filter(function (c) { return /^m/.test(c.tipo); }).forEach(function (c, i) { fin = fin.concat([TF((i ? ";   " : "") + capEn(c.tipo) + " relativo en " + v + (esExactoIo(c.x, op) ? " = " : " ≈ "))], xIts(c.x, op)); });
+      if (!fin.length) fin = [TF("No tiene máximos ni mínimos relativos")];
+    }
+    cajaFinIo(H, fin, col);
+    if (op.grafico) {
+      var xs = C.map(function (c) { return c.x; }).concat(ex.map(function (e) { return e.x; }), I ? [I.a, I.b].filter(isFinite) : []); if (!xs.length) xs = [0];
+      var a = Math.min.apply(null, xs), b = Math.max.apply(null, xs), w = b - a || Math.max(2, Math.abs(a));
+      if (cer) { a -= w * 0.05; b += w * 0.05; } else { a = I && isFinite(I.a) ? I.a : a - w * 0.6; b = I && isFinite(I.b) ? I.b : b + w * (b === a ? 1 : 0.6); }
+      H.t("Gráfico");
+      ejesIo(H, { x: [a, b], y: rangoYIo([P.fn], cer ? I.a : a + w * 0.04, cer ? I.b : b, K.map(function (c) { return c.f; })), ejes: [v, z + "(" + v + ")"] }, function (G) {
+        G.curva(P.fn, col, null, cer ? I.a : a, cer ? I.b : b);
+        K.forEach(function (c) {
+          var q = c.tipo === "mínimo" || c === mm.min ? C_IO.ok : c.tipo === "máximo" || c === mm.max ? C_IO.mal : GUIA;
+          if (!c.borde && !/^sin/.test(c.tipo)) G.linea([[Math.max(a, c.x - w * 0.12), c.f], [Math.min(b, c.x + w * 0.12), c.f]], { strokeColor: q, strokeWidth: 1.5, strokeStyle: "dashed" });
+          G.punto([c.x, c.f], q); G.rotulo([c.x, c.f], ptoIts([c.x, c.f], { numeros: "dec" }, q), q, G.t2);
+        });
+      });
+    }
+  }
+
+  // ---- optimización de varias variables, sin restricciones
+  function menoresIo(M) { return M.map(function (_, k) { return detIo(M.slice(0, k + 1).map(function (f) { return f.slice(0, k + 1); })); }); }
+  function definidaIo(M) { // "pos" | "neg" | "ind" | "semipos" | "semineg" | "nula"
+    var e = autovaloresIo(M), t = 1e-8 * (1 + Math.max.apply(null, e.map(Math.abs))), p = e.filter(function (x) { return x > t; }).length, n = e.filter(function (x) { return x < -t; }).length;
+    return p && n ? "ind" : p === e.length ? "pos" : n === e.length ? "neg" : p ? "semipos" : n ? "semineg" : "nula";
+  }
+  function leerVariasIo(op) {
+    return tratarIo(function () {
+      var P = leerPNLIo({ filas: [op.filas[0]] }, { falta: "Escribí la función: f = x1² + x2² − 4x1", min: 2 });
+      P.g = P.vars.map(function (v) { return derExIo(P.E, v); });
+      P.Hs = P.g.map(function (g) { return P.vars.map(function (v) { return derExIo(g, v); }); });
+      P.C = raicesSisIo(P.g, P.vars, null, function (x) { return isFinite(enEx(P.E, P.vars, x)); });
+      P.inf = P.C.length > 12;
+      P.cte = P.Hs.every(function (f) { return f.every(function (e) { return !varsEx(e).length; }); });
+      if (P.cte && P.C.length && !detIo(hessIo(P, P.C[0]))) P.inf = true;
+      P.K = P.inf ? [] : P.C.map(function (x) {
+        var M = hessIo(P, x), m = menoresIo(M), d = definidaIo(M);
+        return { x: x, f: enEx(P.E, P.vars, x), M: M, m: m, d: d, tipo: d === "pos" ? "mínimo" : d === "neg" ? "máximo" : d === "ind" ? "silla" : "sin decidir" };
+      });
+      return P;
+    });
+  }
+  function hessIo(P, x) { return P.Hs.map(function (f) { return f.map(function (e) { var y = enEx(e, P.vars, x); return Math.abs(y) < 1e-10 ? 0 : y; }); }); }
+  function parcialIo(z, v) { return FrF([TF("∂" + z)], [TF("∂" + nomIo(v))]); }
+  var DEF_TX_IO = { pos: "definida positiva", neg: "definida negativa", ind: "indefinida", semipos: "semidefinida positiva", semineg: "semidefinida negativa", nula: "nula" };
+  function sistIts(E, op) { return { sistema: E.map(function (e) { return itsExIo(e, op).concat([TF(" = 0")]); }) }; }
+  function generarVariasIo(op, ox, oy, agregar) {
+    var P = leerVariasIo(op); if (P.error) return;
+    var H = hojaIo(op, ox, oy, agregar), z = P.z, V = P.vars, n = V.length, col = colorIo(op);
+    H.t("Función"); H.b(modeloNLIo(P, op));
+    H.t("Condición necesaria: ∇" + z + " = 0");
+    if (op.notas) H.p("En un máximo o un mínimo todas las derivadas parciales son 0.");
+    H.b(V.map(function (v, i) { return LnF([parcialIo(z, v)], "=", itsExIo(P.g[i], op)); }));
+    var K = P.K, nom = function (i) { return K.length > 1 ? "P" + subindice(i + 1) : "P"; };
+    H.b([LnF(null, null, [sistIts(P.g, op)].concat(K.length ? [TF("   ⇒   ")] : []).concat([].concat.apply([], K.map(function (k, i) { return [TF((i ? ",   " : "") + nom(i) + " " + relIo(k.x, op) + " ")].concat(ptoIts(k.x, op)); }))))]);
+    if (P.inf) { H.p("El sistema tiene infinitas soluciones: hay una recta o una curva de puntos estacionarios, y el criterio de la hessiana no decide."); return; }
+    if (!K.length) { cajaFinIo(H, [TF(z + " no tiene puntos estacionarios: no hay máximos ni mínimos")], col); return; }
+    H.t("Condición suficiente: la matriz hessiana");
+    if (op.notas) H.p("Se miran los determinantes menores principales Δ₁, Δ₂…: si todos son positivos, la hessiana es definida positiva y hay un mínimo; si alternan de signo empezando por negativo, es definida negativa y hay un máximo; si es indefinida, hay un punto de silla.");
+    H.b([LnF([TF("H")], "=", [matIts(P.Hs.map(function (f) { return f.map(function (e) { return itsExIo(e, op); }); }), op)])]);
+    if (!P.cte && op.desarrollo) H.b(K.map(function (k, i) { return LnF([TF("H(" + nom(i) + ")")], "=", [matIts(k.M, op)]); }));
+    H.g([["Punto"].concat(K[0].m.map(function (_, i) { return "Δ" + subindice(i + 1); }), ["Hessiana", z, "Tipo"])].concat(K.map(function (k, i) {
+      return [[TF(nom(i) + " ")].concat(ptoIts(k.x, op))].concat(k.m.map(function (d) { return xIts(d, op); }), [capEn(DEF_TX_IO[k.d]), xIts(k.f, op), { its: k.tipo === "silla" ? "Punto de silla" : k.tipo === "sin decidir" ? "El criterio no decide" : capEn(k.tipo) + " relativo", fondo: k.tipo === "mínimo" ? C_IO.fOk : k.tipo === "máximo" ? C_IO.fMal : null }]);
+    })));
+    var m = K.filter(function (k) { return /^m/.test(k.tipo); }), abs = P.cte && m.length === 1;
+    if (abs && op.notas) H.p("La hessiana es constante y " + DEF_TX_IO[m[0].d] + ": " + z + " es " + (m[0].tipo === "mínimo" ? "convexa" : "cóncava") + " y el " + m[0].tipo + " es absoluto.");
+    cajaFinIo(H, m.length ? [].concat.apply([], m.map(function (k, i) { return [TF((i ? ";      " : "") + capEn(k.tipo) + (abs ? " absoluto" : " relativo") + ": " + z + " " + relIo(k.f, op) + " ")].concat(xIts(k.f, op), [TF("  en ")], ptoIts(k.x, op)); })) : [TF(K.some(function (k) { return k.tipo === "sin decidir"; }) ? "El criterio de la hessiana no decide" : z + " no tiene máximos ni mínimos: " + (K.length > 1 ? "son puntos de silla" : "es un punto de silla"))], col);
+    if (op.grafico && n === 2) {
+      H.t("Curvas de nivel");
+      var F = function (x, y) { return enEx(P.E, V, [x, y]); };
+      ejesIo(H, Object.assign(cuadroIo2(K.map(function (k) { return k.x; }), 2), { ejes: V.map(nomIo) }), function (G) {
+        curvasNivelIo(G, F, K.filter(function (k) { return k.tipo === "silla"; }).map(function (k) { return k.x; }), 8);
+        K.forEach(function (k, i) { var c = k.tipo === "mínimo" ? C_IO.ok : k.tipo === "máximo" ? C_IO.mal : C_IO.red; G.punto(k.x, c); G.rotulo(k.x, nom(i), c); });
+      });
+    }
+  }
+
+  // ---- multiplicadores de Lagrange (restricciones de igualdad)
+  var leerLagrangeIo = recordarIo(function (op) {
+    return tratarIo(function () {
+      var P = leerPNLIo(op, { falta: "Escribí la función: min f = x1² + x2²", min: 2 }), m = P.R.length, n = P.vars.length;
+      if (!m) fallaIo("Agregá la restricción: x1 + x2 = 4", 1);
+      P.R.forEach(function (r) { if (r.rel !== "=") fallaIo("Los multiplicadores de Lagrange son para igualdades (con ≤ o ≥, usá las condiciones KKT)", r.fila); });
+      if (m >= n) fallaIo("Hacen falta menos restricciones que variables", P.R[n - 1].fila);
+      P.lam = P.R.map(function (_, i) { return m > 1 ? "λ" + subindice(i + 1) : "λ"; });
+      P.lv = P.R.map(function (_, i) { return "L" + (i + 1); });
+      P.L = P.R.reduce(function (s, r, i) { return menosEx(s, porEx(vEx(P.lv[i]), r.g)); }, P.E);
+      P.dx = P.vars.map(function (v) { return derExIo(P.L, v); });
+      var W = P.vars.concat(P.lv);
+      P.S = raicesSisIo(P.dx.concat(P.R.map(function (r) { return r.g; })), W, null, function (x) { return isFinite(enEx(P.E, P.vars, x)); });
+      if (P.S.length > 12) { P.inf = true; P.S = P.S.slice(0, 3); }
+      P.K = P.S.map(function (s) {
+        var x = s.slice(0, n), G = P.R.map(function (r) { return P.vars.map(function (v) { return enEx(derExIo(r.g, v), P.vars, x); }); });
+        var Q = P.vars.map(function (a, i) { return P.vars.map(function (b) { return enEx(derExIo(P.dx[i], b), W, s); }); });
+        var B = G.map(function (g) { return G.map(function () { return 0; }).concat(g); }).concat(Q.map(function (f, i) { return G.map(function (g) { return g[i]; }).concat(f); })).map(function (f) { return f.map(function (c) { return Math.abs(c) < 1e-10 ? 0 : c; }); });
+        var D = []; for (var k = 2 * m + 1; k <= m + n; k++) D.push(detIo(B.slice(0, k).map(function (f) { return f.slice(0, k); })));
+        // el signo de la hessiana del lagrangiano en las direcciones que respetan las restricciones
+        var T = nucleoIo(G, n), R = T.map(function (u) { return T.map(function (w) { return puntoPIo(u, Q.map(function (f) { return puntoPIo(f, w); })); }); }), d = definidaIo(R);
+        return { x: x, l: s.slice(n), f: enEx(P.E, P.vars, x), B: B, D: D, tipo: d === "pos" ? "mínimo" : d === "neg" ? "máximo" : d === "ind" ? "silla" : "sin decidir" };
+      });
+      return P;
+    });
+  });
+  function nucleoIo(G, n) { // una base ortonormal de las direcciones con G·d = 0
+    var B = [], R = [], gs = function (v, l) { l.forEach(function (b) { var p = puntoPIo(v, b); v = v.map(function (x, i) { return x - p * b[i]; }); }); return v; };
+    G.forEach(function (g) { var v = gs(gs(g.slice(), B), B), l = normaIo(v); if (l > 1e-9) B.push(v.map(function (x) { return x / l; })); });
+    for (var i = 0; i < n; i++) { var e = listaIo(n).map(function (j) { return j === i ? 1 : 0; }), v = gs(gs(e, B.concat(R)), B.concat(R)), l = normaIo(v); if (l > 1e-6) R.push(v.map(function (x) { return x / l; })); }
+    return R;
+  }
+  function conLamIo(its) { return itF(its).map(function (q) { // L1 → λ₁
+    if (q.t !== undefined) return Object.assign({}, q, { t: q.t.replace(/L([₁₂₃₄₅₆₇₈])/g, "λ$1") });
+    var r = Object.assign({}, q); ["sup", "raiz"].forEach(function (k) { if (q[k]) r[k] = conLamIo(q[k]); }); if (q.frac) r.frac = q.frac.map(conLamIo); if (q.sistema) r.sistema = q.sistema.map(conLamIo); return r;
+  }); }
+  function lamIo(its, m) { its = conLamIo(its); return m > 1 ? its : JSON.parse(JSON.stringify(its).replace(/λ₁/g, "λ")); }
+  function generarLagrangeIo(op, ox, oy, agregar) {
+    var P = leerLagrangeIo(op); if (P.error) return;
+    var H = hojaIo(op, ox, oy, agregar), z = P.z, V = P.vars, n = V.length, m = P.R.length, K = P.K, col = colorIo(op), L = function (its) { return lamIo(its, m); };
+    H.t("Problema"); H.b(modeloNLIo(P, op));
+    H.t("Función de Lagrange");
+    if (op.notas) H.p("Se pasa todo al primer miembro, g = 0, y se resta cada restricción multiplicada por su multiplicador.");
+    var dL = itsAr(P.ar, op);
+    P.R.forEach(function (r, i) { dL = dL.concat([TF(" − " + P.lam[i] + "(")], itsExIo(r.g, op), [TF(")")]); });
+    H.b([LnF([TF("L")], "=", dL)]);
+    H.t("Condiciones necesarias: ∇L = 0");
+    H.b(V.map(function (v, i) { return LnF([parcialIo("L", v)], "=", L(itsExIo(P.dx[i], op)).concat([TF(" = 0")])); }).concat(P.R.map(function (r, i) { return LnF([FrF([TF("∂L")], [TF("∂" + P.lam[i])])], "=", [TF("−(")].concat(itsExIo(r.g, op), [TF(") = 0")])); })));
+    if (!K.length) { cajaFinIo(H, [TF("El sistema no tiene solución: no hay puntos estacionarios")], col); return; }
+    if (P.inf) H.p("El sistema tiene infinitas soluciones; algunas son:");
+    var nom = function (i) { return K.length > 1 ? "P" + subindice(i + 1) : "P"; };
+    H.g([["Punto"].concat(V.map(nomIo), P.lam, [z])].concat(K.map(function (k, i) { return [nom(i)].concat(k.x.map(function (x) { return xIts(x, op); }), k.l.map(function (x) { return xIts(x, op, C_IO.red); }), [xIts(k.f, op)]); })));
+    if (op.suficiente) {
+      H.t("Condición suficiente: la hessiana orlada");
+      var s = m % 2 ? "negativo" : "positivo", ot = (m + 1) % 2 ? "negativo" : "positivo", q = n - m;
+      if (op.notas) H.p("Con " + m + (m > 1 ? " restricciones" : " restricción") + " y " + n + " variables se " + (q > 1 ? "miran los últimos " + q + " menores principales" : "mira el determinante") + ". Hay un mínimo si " + (q > 1 ? "todos son " + s + "s" : "es " + s) + "; hay un máximo si " + (q > 1 ? "alternan de signo, empezando por " + ot : "es " + ot) + ".");
+      H.b(K.slice(0, 4).map(function (k, i) { return LnF([TF("Hᴮ(" + nom(i) + ")")], "=", [matIts(k.B, op)]); }));
+      H.g([["Punto"].concat(K[0].D.map(function (_, i) { return "Δ" + subindice(2 * m + 1 + i); }), ["Tipo"])].concat(K.map(function (k, i) { return [nom(i)].concat(k.D.map(function (d) { return xIts(d, op); }), [{ its: k.tipo === "silla" ? "Ni máximo ni mínimo" : k.tipo === "sin decidir" ? "El criterio no decide" : capEn(k.tipo), fondo: k.tipo === "mínimo" ? C_IO.fOk : k.tipo === "máximo" ? C_IO.fMal : null }]); })));
+    }
+    var bus = P.sentido === "max" ? "máximo" : P.sentido === "min" ? "mínimo" : null, B = K.filter(function (k) { return bus ? k.tipo === bus : /^m/.test(k.tipo); });
+    if (bus && B.length) { var best = B.reduce(function (a, k) { return (bus === "mínimo" ? k.f < a.f - 1e-9 : k.f > a.f + 1e-9) ? k : a; }); B = B.filter(function (k) { return Math.abs(k.f - best.f) < 1e-7 * (1 + Math.abs(best.f)); }); }
+    cajaFinIo(H, B.length ? [].concat.apply([], B.map(function (k, i) { return [TF((i ? ";      " : "") + capEn(k.tipo) + ": " + z + " " + relIo(k.f, op) + " ")].concat(xIts(k.f, op), [TF("  en (" + V.map(nomIo).join("; ") + ") " + relIo(k.x, op) + " ")], ptoIts(k.x, op)); })) : [TF(bus ? "Ningún punto estacionario es un " + bus : "Ningún punto estacionario es máximo ni mínimo")], col);
+    if (op.notas && B.length && B.every(function (k) { return k.l.every(function (x, i) { return Math.abs(x - B[0].l[i]) < 1e-6 * (1 + Math.abs(x)); }); })) H.p([TF("Qué dice el multiplicador: si el segundo miembro de la restricción aumenta en 1, el valor óptimo cambia aproximadamente en " + P.lam.join(", ") + " " + relIo(B[0].l, op) + " ")].concat([].concat.apply([], B[0].l.map(function (x, i) { return (i ? [TF(";  ")] : []).concat(xIts(x, op)); })), [TF(".")]));
+    if (op.grafico && n === 2) {
+      H.t("Interpretación gráfica");
+      if (op.notas) H.p("En los puntos estacionarios, la curva de nivel de " + z + " es tangente a la restricción.");
+      ejesIo(H, Object.assign(cuadroIo2(K.map(function (k) { return k.x; }).concat([[0, 0]]), 2), { ejes: V.map(nomIo) }), function (G) {
+        curvasNivelIo(G, function (x, y) { return enEx(P.E, V, [x, y]); }, K.map(function (k) { return k.x; }), 4);
+        nivelesIo(function (x, y) { return enEx(P.R[0].g, V, [x, y]); }, G.D, 0).forEach(function (l) { G.linea(l, { strokeColor: C_IO.entra, strokeWidth: 2.5 }); });
+        K.forEach(function (k, i) { var c = k.tipo === "mínimo" ? C_IO.ok : k.tipo === "máximo" ? C_IO.mal : C_IO.red; G.punto(k.x, c); G.rotulo(k.x, nom(i), c); });
+      });
+    }
+  }
+  // ---- condiciones de Karush-Kuhn-Tucker
+  // Todo se lleva a minimizar f con g ≤ 0 (y h = 0): ∇f + Σ μᵢ∇gᵢ + Σ λⱼ∇hⱼ = 0, μᵢ ≥ 0, μᵢgᵢ = 0. Se prueban los
+  // casos: qué restricciones están activas
+  var MAX_DES_IO = 6;
+  function leerKktIo(op) {
+    return tratarIo(function () {
+      var P = leerPNLIo(op, { falta: "Escribí la función: min f = x1² + x2²", min: 1 }), V = P.vars, n = V.length;
+      if (!P.R.length) fallaIo("Agregá al menos una restricción", 1);
+      P.sentido = P.sentido || "min"; P.sg = P.sentido === "max" ? -1 : 1;
+      P.F = escEx(P.E, P.sg);
+      P.D = P.R.filter(function (r) { return r.rel !== "="; }); P.Ig = P.R.filter(function (r) { return r.rel === "="; });
+      if (P.D.length > MAX_DES_IO) fallaIo("Hasta " + MAX_DES_IO + " desigualdades", P.D[MAX_DES_IO].fila);
+      if (P.Ig.length >= n && n > 1) fallaIo("Hay demasiadas igualdades", P.Ig[0].fila);
+      P.D.forEach(function (r, i) { r.G = r.rel === "≤" ? r.g : escEx(r.g, -1); r.mu = "μ" + subindice(i + 1); });
+      P.Ig.forEach(function (r, i) { r.G = r.g; r.mu = P.Ig.length > 1 ? "λ" + subindice(i + 1) : "λ"; });
+      P.dF = V.map(function (v) { return derExIo(P.F, v); });
+      P.casos = [];
+      var N = P.D.length, viol = function (x) { return P.D.filter(function (r) { return !(enEx(r.G, V, x) <= 1e-7 * (1 + normaIo(x))); }); };
+      listaIo(1 << N).map(function (b) { return listaIo(N).filter(function (i) { return b >> i & 1; }); }).filter(function (a) { return a.length + P.Ig.length <= n; })
+        .sort(function (a, b) { return a.length - b.length || a.join() < b.join() && -1 || 1; }).forEach(function (act) {
+          var R = P.Ig.concat(act.map(function (i) { return P.D[i]; })), W = V.concat(R.map(function (_, k) { return "L" + (k + 1); }));
+          var S = raicesSisIo(P.dF.map(function (d, j) { return R.reduce(function (s, r, k) { return masEx(s, porEx(vEx("L" + (k + 1)), derExIo(r.G, V[j]))); }, d); }).concat(R.map(function (r) { return r.G; })), W, null, function (x) { return isFinite(enEx(P.E, V, x.slice(0, n))); });
+          var inf = S.length > 12; if (inf) S = S.slice(0, 4);
+          if (!S.length) { P.casos.push({ act: act, nada: true }); return; }
+          S.forEach(function (s) {
+            var x = s.slice(0, n), mu = s.slice(n + P.Ig.length), v = viol(x), neg = mu.some(function (m) { return m < -1e-7; });
+            P.casos.push({ act: act, x: x, l: s.slice(n, n + P.Ig.length), mu: mu, f: enEx(P.E, V, x), viol: v, neg: neg, ok: !v.length && !neg, inf: inf });
+          });
+        });
+      var K = P.casos.filter(function (c) { return c.ok; }); P.K = [];
+      K.forEach(function (c) { if (!P.K.some(function (k) { return normaIo(k.x.map(function (u, i) { return u - c.x[i]; })) < 1e-6 * (1 + normaIo(c.x)); })) P.K.push(c); });
+      P.K.sort(function (a, b) { return P.sg * (a.f - b.f); });
+      // ¿convexo? (exacto si son cuadráticas: la hessiana es constante)
+      var conv = function (E) { if (gradoEx(E) > 2) return false; var M = V.map(function (a) { return V.map(function (b) { return enEx(derExIo(derExIo(E, a), b), V, V.map(function () { return 0; })); }); }); return /pos$|nula/.test(definidaIo(M)); };
+      P.convexo = conv(P.F) && P.D.every(function (r) { return conv(r.G); }) && P.Ig.every(function (r) { return gradoEx(r.G) <= 1; });
+      return P;
+    });
+  }
+  function muIo(its, R) { return itF(its).map(function (q) { // L1 → el nombre del multiplicador
+    if (q.t !== undefined) return Object.assign({}, q, { t: q.t.replace(/L([₁₂₃₄₅₆₇₈])/g, function (_, c) { return R["₁₂₃₄₅₆₇₈".indexOf(c)].mu; }) });
+    var r = Object.assign({}, q); if (q.sup) r.sup = muIo(q.sup, R); if (q.raiz) r.raiz = muIo(q.raiz, R); if (q.frac) r.frac = q.frac.map(function (x) { return muIo(x, R); }); return r;
+  }); }
+  function generarKktIo(op, ox, oy, agregar) {
+    var P = leerKktIo(op); if (P.error) return;
+    var H = hojaIo(op, ox, oy, agregar), V = P.vars, n = V.length, z = P.z, T = P.Ig.concat(P.D), col = colorIo(op), mu = T.map(function (r) { return r.mu; });
+    H.t("Problema"); H.b(modeloNLIo(P, op));
+    var cambia = P.sg < 0 || P.D.some(function (r) { return r.rel === "≥" || itsExIo(r.G).length && indepEx(r.G).n; });
+    if (cambia) {
+      H.t("Forma estándar");
+      if (op.notas) H.p((P.sg < 0 ? "Maximizar " + z + " es minimizar −" + z + ". " : "") + "Cada desigualdad se escribe con ≤ 0" + (P.D.some(function (r) { return r.rel === "≥"; }) ? " (las ≥ cambian de signo)" : "") + ".");
+      var L = [LnF([TF("Mín " + (P.sg < 0 ? "−" : "") + z)], "=", itsExIo(P.F, op))];
+      P.D.forEach(function (r, i) { L.push(LnF([TF("g" + subindice(i + 1))], "=", itsExIo(r.G, op).concat([TF(" ≤ 0")]))); });
+      P.Ig.forEach(function (r, i) { L.push(LnF([TF("h" + (P.Ig.length > 1 ? subindice(i + 1) : ""))], "=", itsExIo(r.G, op).concat([TF(" = 0")]))); });
+      if (L[1]) L[1].corte = true;
+      H.b(L);
+    }
+    H.t("Condiciones de KKT");
+    if (op.notas) H.p("Un multiplicador μ por cada desigualdad" + (P.Ig.length ? " y un λ por cada igualdad" : "") + ".");
+    var W = T.map(function (_, k) { return "L" + (k + 1); });
+    H.p("1) Estacionariedad: ∇" + (P.sg < 0 ? "(−" + z + ")" : z) + " + Σ μ · ∇g" + (P.Ig.length ? " + Σ λ · ∇h" : "") + " = 0");
+    H.b(V.map(function (v, j) { return LnF(muIo(itsExIo(T.reduce(function (s, r, k) { return masEx(s, porEx(vEx(W[k]), derExIo(r.G, v))); }, P.dF[j]), op), T), "=", "0"); }));
+    H.p("2) Factibilidad: se cumplen todas las restricciones.");
+    H.p("3) Holgura complementaria: " + P.D.map(function (r, i) { return r.mu + " · g" + subindice(i + 1) + " = 0"; }).join(";   "));
+    H.p("4) Signo: " + P.D.map(function (r) { return r.mu; }).join(", ") + " ≥ 0");
+    if (op.casos !== false) {
+      H.t("Casos");
+      if (op.notas) H.p("Por la holgura complementaria, en cada desigualdad μ = 0 o g = 0 (está activa). Se resuelve el sistema de cada caso y se controlan las condiciones 2 y 4.");
+      var ver = P.casos.filter(function (c) { return !c.nada; }), nada = P.casos.length - ver.length;
+      if (ver.length > 24) { nada = null; ver = P.casos.filter(function (c) { return c.ok || c.viol && c.viol.length < 2; }).slice(0, 24); }
+      H.g([["Activas", "(" + V.map(nomIo).join("; ") + ")"].concat(mu, [z, "¿Cumple?"])].concat(ver.map(function (c) {
+        return [c.act.length ? c.act.map(function (i) { return "g" + subindice(i + 1); }).join(", ") : "ninguna", ptoIts(c.x, op)].concat(c.l.map(function (x) { return xIts(x, op); }), P.D.map(function (_, i) { var k = c.act.indexOf(i); return k < 0 ? [TF("0", GUIA)] : xIts(c.mu[k], op, c.mu[k] < -1e-7 ? C_IO.mal : C_IO.red); }),
+          [xIts(c.f, op), c.ok ? { its: "Sí", fondo: C_IO.fOk } : { its: c.viol.length ? "No: no cumple " + c.viol.map(function (r) { return "g" + subindice(P.D.indexOf(r) + 1); }).join(", ") : "No: un μ es negativo", al: "izq" }]);
+      })));
+      if (nada) H.p((nada > 1 ? "Los otros " + nada + " casos no tienen" : "El otro caso no tiene") + " solución" + (P.casos.some(function (c) { return c.inf; }) ? "; en algún caso hay infinitas y se muestran algunas" : "") + ".", GUIA);
+    }
+    var K = P.K, o = P.sentido === "max" ? "Máximo" : "Mínimo";
+    if (!K.length) { cajaFinIo(H, [TF("Ningún punto cumple las condiciones de KKT")], col); return; }
+    var op1 = K.filter(function (k) { return Math.abs(k.f - K[0].f) < 1e-7 * (1 + Math.abs(K[0].f)); });
+    if (op.notas) H.p(P.convexo ? "El problema es convexo (" + (P.sg < 0 ? z + " es cóncava" : z + " es convexa") + " y la región, convexa): las condiciones también son suficientes y el óptimo es global." : K.length > 1 ? "El problema no es convexo: las condiciones son solo necesarias. Entre los puntos que las cumplen, el de " + (P.sg < 0 ? "mayor" : "menor") + " " + z + " es el candidato a óptimo." : "El problema no es convexo: las condiciones son necesarias, pero no aseguran que el punto sea óptimo.");
+    cajaFinIo(H, [TF((P.convexo ? o : "Candidato a " + o.toLowerCase()) + ": " + z + " " + relIo(K[0].f, op) + " ")].concat(xIts(K[0].f, op), [TF("  en (" + V.map(nomIo).join("; ") + ") " + relIo(K[0].x, op) + " ")], [].concat.apply([], op1.slice(0, 4).map(function (k, i) { return (i ? [TF(" y ")] : []).concat(ptoIts(k.x, op)); }))), col);
+    if (op.grafico && n === 2) {
+      H.t("Región y curvas de nivel");
+      var fz = function (x, y) { return enEx(P.E, V, [x, y]); }, pts = K.map(function (k) { return k.x; }).concat(P.casos.filter(function (c) { return !c.nada && !c.viol.length || c.act && !c.act.length && !c.nada; }).map(function (c) { return c.x; })).filter(function (p) { return normaIo(p) < 1e4; });
+      ejesIo(H, Object.assign(cuadroIo2(pts.concat([[0, 0]]), 2), { ejes: V.map(nomIo), fondo: function (G) { if (P.D.length) pintarRegionIo(G, P.D.map(function (r) { return function (x, y) { return enEx(r.G, V, [x, y]); }; })); } }), function (G) {
+        curvasNivelIo(G, fz, op1.map(function (k) { return k.x; }), 5);
+        T.forEach(function (r) { nivelesIo(function (x, y) { return enEx(r.G, V, [x, y]); }, G.D, 0).forEach(function (l) { G.linea(l, { strokeColor: r.rel === "=" ? C_IO.entra : C_IO.sale, strokeWidth: 2 }); }); });
+        op1.forEach(function (k) { G.punto(k.x, C_IO.mal); G.rotulo(k.x, ptoIts(k.x, op), C_IO.mal, G.t2); });
+      });
+    }
+  }
+
+  // ---- métodos numéricos de una variable
+  var MET_UNA_IO = [["dicotomica", "Dicotómica", "Dos puntos alrededor del centro"], ["aurea", "Sección áurea", "Un solo punto nuevo por iteración"], ["fibonacci", "Fibonacci", "La cantidad de evaluaciones se fija de antemano"], ["biseccion", "Bisección", "Con el signo de la derivada"], ["newton", "Newton-Raphson", "Con las dos primeras derivadas"], ["cuadratica", "Interpolación cuadrática", "El vértice de la parábola por tres puntos"]];
+  function decOpIo(s, d, quien) { var v = parseFloat(String(s === undefined ? "" : s).replace("−", "-").replace(",", ".")); if (!isFinite(v)) { if (String(s || "").trim()) fallaIo("No se entiende " + quien, 0); return d; } return v; }
+  function minUnaIo(op) {
+    return tratarIo(function () {
+      var P = leerFunIo((op.filas[0] || {}).texto, 0, { falta: "Escribí la función: min f(x) = x² − 4x" }), vs = varsEx(P.E), mt = op.metodo || "aurea";
+      if (vs.length !== 1) fallaIo("La función tiene que ser de una sola variable", 0);
+      P.v = vs[0]; P.sentido = P.sentido || "min"; var sg = P.sentido === "max" ? -1 : 1;
+      P.fn = function (x) { return enEx(P.E, [P.v], [x]); }; P.d1 = derExIo(P.E, P.v); P.d2 = derExIo(P.d1, P.v);
+      var f = function (x) { var y = P.fn(x); if (!isFinite(y)) fallaIo("La función no está definida en " + P.v + " = " + d4Io(x), 0); return y; }, g = function (x) { return sg * f(x); };
+      var I = leerIntIo(op.intervalo, 0), eps = decOpIo(op.eps, 0.1, "la tolerancia"), del = decOpIo(op.delta, eps / 10, "δ"), x0 = decOpIo(op.x0, I ? (I.a + I.b) / 2 : 1, "x₀");
+      if (!(eps > 0)) fallaIo("La tolerancia tiene que ser positiva", 0);
+      if (mt !== "newton" && (!I || !isFinite(I.a) || !isFinite(I.b))) fallaIo("Escribí el intervalo donde se busca: [0; 3]", 0);
+      P.T = []; P.eps = eps; P.mt = mt; P.I = I; P.del = del; P.x0 = x0;
+      var a = I && I.a, b = I && I.b, k = 0, x1, x2, f1, f2, MX = 40;
+      if (mt === "dicotomica") {
+        if (!(2 * del < eps) || !(del > 0)) fallaIo("δ tiene que ser positivo y menor que la mitad de la tolerancia", 0);
+        while (b - a > eps && k++ < MX) { x1 = (a + b) / 2 - del; x2 = (a + b) / 2 + del; f1 = f(x1); f2 = f(x2); var iz = sg * f1 <= sg * f2; P.T.push({ a: a, b: b, x1: x1, x2: x2, f1: f1, f2: f2, iz: iz }); if (iz) b = x2; else a = x1; }
+      } else if (mt === "aurea") {
+        var r = (Math.sqrt(5) - 1) / 2; x1 = b - r * (b - a); x2 = a + r * (b - a); f1 = f(x1); f2 = f(x2);
+        while (b - a > eps && k++ < MX) { iz = sg * f1 <= sg * f2; P.T.push({ a: a, b: b, x1: x1, x2: x2, f1: f1, f2: f2, iz: iz }); if (iz) { b = x2; x2 = x1; f2 = f1; x1 = b - r * (b - a); f1 = f(x1); } else { a = x1; x1 = x2; f1 = f2; x2 = a + r * (b - a); f2 = f(x2); } }
+      } else if (mt === "fibonacci") {
+        var Fb = [1, 1]; while (Fb[Fb.length - 1] < (b - a) / eps) Fb.push(Fb[Fb.length - 1] + Fb[Fb.length - 2]);
+        var n = Fb.length - 1; if (n > 38) fallaIo("La tolerancia es demasiado chica para ese intervalo", 0);
+        P.F = Fb; P.n = n;
+        if (n >= 2) { x1 = a + Fb[n - 2] / Fb[n] * (b - a); x2 = a + Fb[n - 1] / Fb[n] * (b - a); f1 = f(x1); f2 = f(x2); }
+        for (k = 0; k < n - 1; k++) {
+          var ig = k === n - 2; // (al final los dos puntos coinciden: se corre uno)
+          if (ig) { x2 = x1 + Math.min(del, eps / 10); f2 = f(x2); }
+          iz = sg * f1 <= sg * f2; P.T.push({ a: a, b: b, x1: x1, x2: x2, f1: f1, f2: f2, iz: iz, q: [Fb[n - k - 2], Fb[n - k - 1], Fb[n - k]], ult: ig });
+          if (iz) { b = x2; x2 = x1; f2 = f1; if (!ig) { x1 = a + (b - x2); f1 = f(x1); } } else { a = x1; x1 = x2; f1 = f2; if (!ig) { x2 = b - (x1 - a); f2 = f(x2); } }
+        }
+      } else if (mt === "biseccion") {
+        var d = function (x) { return enEx(P.d1, [P.v], [x]); };
+        if (sg * d(a) >= 0 || sg * d(b) <= 0) fallaIo("En los extremos la derivada tiene que ser " + (sg > 0 ? "negativa y positiva" : "positiva y negativa") + " (f′(a) = " + d4Io(d(a)) + ", f′(b) = " + d4Io(d(b)) + ")", 0);
+        while (b - a > eps && k++ < MX) { x1 = (a + b) / 2; f1 = d(x1); P.T.push({ a: a, b: b, x1: x1, f1: f1, iz: sg * f1 > 0, fin: Math.abs(f1) < 1e-12 }); if (Math.abs(f1) < 1e-12) { a = b = x1; } else if (sg * f1 > 0) b = x1; else a = x1; }
+      } else if (mt === "newton") {
+        var x = x0;
+        for (;;) {
+          f1 = enEx(P.d1, [P.v], [x]); f2 = enEx(P.d2, [P.v], [x]);
+          if (!isFinite(f1) || !isFinite(f2)) fallaIo("El método diverge o sale del dominio: probá con otro x₀", 0);
+          if (!f2) fallaIo("f″(" + d4Io(x) + ") = 0: probá con otro x₀", 0);
+          x1 = x - f1 / f2; P.T.push({ x: x, f: f(x), d1: f1, d2: f2, x1: x1 });
+          if (Math.abs(x1 - x) < eps) { x = x1; break; }
+          x = x1; if (P.T.length >= 30) fallaIo("El método no converge desde ese x₀: probá con otro", 0);
+        }
+        P.x = x; P.otro = sg * enEx(P.d2, [P.v], [x]) < 0;
+      } else {
+        var c = (a + b) / 2, fa = f(a), fb = f(b), fc = f(c);
+        if (g(c) >= g(a) || g(c) >= g(b)) fallaIo("En el centro del intervalo la función tiene que ser " + (sg > 0 ? "menor" : "mayor") + " que en los extremos: cambiá el intervalo", 0);
+        var ant = null;
+        while (k++ < MX) {
+          var nu = fa * (b * b - c * c) + fc * (a * a - b * b) + fb * (c * c - a * a), de = 2 * (fa * (b - c) + fc * (a - b) + fb * (c - a));
+          if (Math.abs(de) < 1e-14) break;
+          x = nu / de; f1 = f(x); P.T.push({ a: a, c: c, b: b, fa: fa, fc: fc, fb: fb, x: x, f: f1 });
+          var mej = sg * f1 < sg * fc;
+          if (Math.abs(x - c) < eps * 0.999 && k > 1 || Math.abs(x - c) < 1e-12 || ant !== null && Math.abs(x - ant) < eps * 0.1) { if (!mej) x = c; break; }
+          ant = x;
+          if (x < c) { if (mej) { b = c; fb = fc; c = x; fc = f1; } else { a = x; fa = f1; } } else if (mej) { a = c; fa = fc; c = x; fc = f1; } else { b = x; fb = f1; }
+        }
+        P.x = x;
+      }
+      if (P.x === undefined) { P.a = a; P.b = b; P.x = (a + b) / 2; }
+      P.f = f(P.x);
+      if (!P.T.length) fallaIo("El intervalo ya es más chico que la tolerancia", 0);
+      return P;
+    });
+  }
+  function generarNumUnaIo(op, ox, oy, agregar) {
+    var P = minUnaIo(op); if (P.error) return;
+    var H = hojaIo(op, ox, oy, agregar), v = nomIo(P.v), z = P.z, mt = P.mt, n = function (x) { return d4Io(x, op.cifras || 4); }, mx = P.sentido === "max", col = colorIo(op), T = P.T;
+    var q = function (x, k) { return v + (k ? subindice(k) : ""); }, fv = function (s) { return z + "(" + s + ")"; }, cmp = mx ? "≥" : "≤";
+    H.t("Problema"); H.b([LnF([TF((mx ? "Máx " : "Mín ") + fv(v))], "=", itsAr(P.ar, op).concat(mt === "newton" ? [TF(",   " + v + "₀ = " + n(P.x0))] : [TF(",   " + v + " ∈ ")].concat(intIts(P.I, { numeros: "dec" }), [TF(",   tolerancia ε = " + n(P.eps))])))]);
+    H.t(MET_UNA_IO.filter(function (m) { return m[0] === mt; })[0][1]);
+    if (op.notas) ({
+      dicotomica: function () { H.p("En cada paso se evalúan dos puntos a distancia δ = " + n(P.del) + " del centro y se descarta el lado " + (mx ? "más bajo" : "más alto") + "."); H.b([LnF([TF(v + "₁")], "=", [FrF("a + b", "2"), TF(" − δ,      " + v + "₂ = "), FrF("a + b", "2"), TF(" + δ")])]); },
+      aurea: function () { H.p("El intervalo se achica siempre por r ≈ 0,618, y uno de los dos puntos se aprovecha en la iteración siguiente."); H.b([LnF([TF("r")], "=", [FrF([RzF("5"), TF(" − 1")], "2"), TF(" ≈ 0,618,      " + v + "₁ = b − r(b − a),      " + v + "₂ = a + r(b − a)")])]); },
+      fibonacci: function () { H.p("Con F₀ = F₁ = 1, 2, 3, 5, 8…, se busca el primer n con Fₙ ≥ (b − a)/ε = " + n((P.I.b - P.I.a) / P.eps) + ": n = " + P.n + " (F" + subindice(P.n) + " = " + P.F[P.n] + ")."); H.b([LnF([TF(v + "₁")], "=", [TF("a + "), FrF([TF("F"), { sub: [TF("n−k−2")] }], [TF("F"), { sub: [TF("n−k")] }]), TF(" (b − a),      " + v + "₂ = a + "), FrF([TF("F"), { sub: [TF("n−k−1")] }], [TF("F"), { sub: [TF("n−k")] }]), TF(" (b − a)")])]); },
+      biseccion: function () { H.p("Se mira el signo de la derivada en el centro: si es " + (mx ? "negativa" : "positiva") + ", el " + (mx ? "máximo" : "mínimo") + " está a la izquierda."); H.b([LnF([TF(z + "′(" + v + ")")], "=", itsExIo(P.d1, op))]); },
+      newton: function () { H.p("Se busca un cero de " + z + "′ con la recta tangente, hasta que dos valores seguidos difieran en menos de ε = " + n(P.eps) + "."); H.b([LnF([TF(z + "′(" + v + ")")], "=", itsExIo(P.d1, op)), LnF([TF(z + "″(" + v + ")")], "=", itsExIo(P.d2, op)), LnF([TF(v), { sub: [TF("k+1")] }], "=", [TF(v), { sub: [TF("k")] }, TF(" − "), FrF([TF(z + "′(" + v), { sub: [TF("k")] }, TF(")")], [TF(z + "″(" + v), { sub: [TF("k")] }, TF(")")])])]); },
+      cuadratica: function () { H.p("Por los puntos a < c < b pasa una parábola; su vértice " + v + "* es el punto nuevo. De los cuatro puntos quedan tres, con el mejor en el medio."); H.b([LnF([TF(v + "*")], "=", [FrF([TF(z + "(a)(b² − c²) + " + z + "(c)(a² − b²) + " + z + "(b)(c² − a²)")], [TF("2[" + z + "(a)(b − c) + " + z + "(c)(a − b) + " + z + "(b)(c − a)]")])])]); },
+    })[mt]();
+    var ver = Math.min(T.length, op.pasos || 30), F;
+    if (mt === "newton") F = [["k", [TF(v), { sub: [TF("k")] }], fv(v), z + "′(" + v + ")", z + "″(" + v + ")", [TF(v), { sub: [TF("k+1")] }]]].concat(T.map(function (t, k) { return [String(k), n(t.x), n(t.f), n(t.d1), n(t.d2), n(t.x1)]; }));
+    else if (mt === "biseccion") F = [["k", "a", "b", v + " = (a + b)/2", z + "′(" + v + ")", "Queda"]].concat(T.map(function (t, k) { return [String(k + 1), n(t.a), n(t.b), n(t.x1), n(t.f1), t.fin ? z + "′ = 0: listo" : t.iz ? "[a; " + v + "]" : "[" + v + "; b]"]; }));
+    else if (mt === "cuadratica") F = [["k", "a", "c", "b", fv("a"), fv("c"), fv("b"), v + "*", fv(v + "*")]].concat(T.map(function (t, k) { return [String(k + 1)].concat([t.a, t.c, t.b, t.fa, t.fc, t.fb, t.x, t.f].map(n)); }));
+    else F = [["k", "a", "b", v + "₁", v + "₂", fv(v + "₁"), fv(v + "₂"), "Queda", "b − a"]].concat(T.map(function (t, k) { return [String(k + 1), n(t.a), n(t.b), n(t.x1), n(t.x2), { its: n(t.f1), fondo: t.iz ? C_IO.fOk : null }, { its: n(t.f2), fondo: t.iz ? null : C_IO.fOk }, t.iz ? "[a; " + v + "₂]" : "[" + v + "₁; b]", n(t.b - t.a)]; }));
+    H.g(F.slice(0, ver + 1));
+    if (mt === "fibonacci" && op.notas) H.p("En la última iteración los dos puntos coinciden: " + v + "₂ se corre un poco a la derecha para decidir qué mitad queda.");
+    if (P.a !== undefined && P.a !== P.b) H.p("El " + (mx ? "máximo" : "mínimo") + " está en [" + n(P.a) + "; " + n(P.b) + "]; se toma el centro.");
+    if (P.otro) H.p("Atención: en este punto " + z + "″ tiene el signo contrario: el método llegó a un " + (mx ? "mínimo" : "máximo") + ". Conviene probar con otro " + v + "₀.", C_IO.mal);
+    cajaFinIo(H, [TF((P.otro ? "Punto estacionario: " : mx ? "Máximo: " : "Mínimo: ") + v + "* ≈ " + n(P.x) + ",   " + fv(v + "*") + " ≈ " + n(P.f) + "      (" + T.length + (T.length > 1 ? " iteraciones)" : " iteración)"))], col);
+    if (op.grafico) {
+      var I = P.I && mt !== "newton" ? P.I : { a: Math.min.apply(null, T.map(function (t) { return t.x; }).concat([P.x])), b: Math.max.apply(null, T.map(function (t) { return t.x; }).concat([P.x])) }, w = I.b - I.a || 2, a = mt === "newton" ? I.a - w * 0.25 : I.a, b = mt === "newton" ? I.b + w * 0.25 : I.b;
+      var K = Math.max(1, Math.min(T.length, Math.round(1 + (op.iter === undefined ? 100 : op.iter) / 100 * (T.length - 1)))), t = T[K - 1];
+      H.t("Iteración " + (mt === "newton" ? K - 1 : K));
+      ejesIo(H, { x: [a - w * 0.04, b + w * 0.04], y: rangoYIo([P.fn], a, b), ejes: [v, fv(v)], fondo: function (G) {
+        if (t.a === undefined) return;
+        var p = G.px([t.a, G.D.y[1]]), r = G.px([t.b, G.D.y[0]]);
+        G.ag(base("rectangle", { x: p[0], y: p[1], width: Math.max(1, r[0] - p[0]), height: r[1] - p[1], strokeColor: "transparent", backgroundColor: C_IO.fBase, strokeWidth: 1 }));
+      } }, function (G) {
+        G.curva(P.fn, col, null, a, b);
+        var s = function (x, its, c) { var y = P.fn(x); G.linea([[x, G.D.y[0]], [x, y]], { strokeColor: c, strokeWidth: 1, strokeStyle: "dashed" }); G.punto([x, y], c); G.rotulo([x, y], its, c, G.t2); };
+        if (mt === "newton") { T.slice(0, K).forEach(function (u, k) { s(u.x, v + subindice(k), k === K - 1 ? C_IO.entra : GUIA); }); }
+        else if (mt === "biseccion") s(t.x1, v, C_IO.entra);
+        else if (mt === "cuadratica") {
+          var A = resolverIo([[t.a * t.a, t.a, 1], [t.c * t.c, t.c, 1], [t.b * t.b, t.b, 1]], [t.fa, t.fc, t.fb]);
+          if (A) G.curva(function (x) { return A[0] * x * x + A[1] * x + A[2]; }, C_IO.red, { strokeStyle: "dashed", strokeWidth: 1.5 }, t.a, t.b);
+          s(t.a, "a", GUIA); s(t.b, "b", GUIA); s(t.c, "c", GUIA); s(t.x, v + "*", C_IO.entra);
+        } else { s(t.x1, v + "₁", t.iz ? C_IO.ok : C_IO.entra); s(t.x2, v + "₂", t.iz ? C_IO.entra : C_IO.ok); }
+      });
+    }
+  }
+
+  // ---- métodos numéricos de varias variables, sin restricciones
+  var MET_VAR_IO = [["gradiente", "Gradiente", "Descenso (o ascenso) más rápido, con paso óptimo"], ["conjugado", "Gradiente conjugado", "Fletcher y Reeves"], ["newton", "Newton", "Con la inversa de la hessiana"], ["bfgs", "Cuasi-Newton", "BFGS: aproxima la inversa de la hessiana"], ["univariada", "Univariada", "Una variable por vez"], ["hooke", "Hooke y Jeeves", "Búsqueda por patrones, sin derivadas"], ["nelder", "Nelder y Mead", "Un triángulo que se mueve, sin derivadas"]];
+  function pasoOptIo(f, a, b) { // el α ≥ 0 que minimiza f (o de los dos lados, con b)
+    var h = 1e-3, f0 = f(0), lo = 0, hi, k;
+    if (b && !(f(h) < f0)) { if (f(-h) < f0) return -pasoOptIo(function (t) { return f(-t); }); return 0; }
+    for (hi = h, k = 0; k < 60 && f(hi * 2) < f(hi); k++) hi *= 2;
+    if (k >= 60) return NaN;
+    lo = k ? hi / 2 : 0; hi *= 2;
+    var r = (Math.sqrt(5) - 1) / 2, c = hi - r * (hi - lo), d = lo + r * (hi - lo), fc = f(c), fd = f(d);
+    for (k = 0; k < 90; k++) { if (fc < fd) { hi = d; d = c; fd = fc; c = hi - r * (hi - lo); fc = f(c); } else { lo = c; c = d; fc = fd; d = lo + r * (hi - lo); fd = f(d); } }
+    return (lo + hi) / 2;
+  }
+  function minVariasIo(op) {
+    return tratarIo(function () {
+      var P = leerPNLIo({ filas: [op.filas[0]] }, { falta: "Escribí la función: min f = x1² + 2x2²", min: 2, max: 3 }), V = P.vars, n = V.length, mt = op.metodo || "gradiente";
+      P.sentido = P.sentido || "min"; var sg = P.sentido === "max" ? -1 : 1;
+      P.g = V.map(function (v) { return derExIo(P.E, v); }); P.Hs = P.g.map(function (g) { return V.map(function (v) { return derExIo(g, v); }); });
+      var x = leerPtoIo(op.x0, n, 0) || V.map(function () { return 0; }), eps = decOpIo(op.eps, 0.05, "la tolerancia"), MX = Math.max(1, Math.min(40, Math.round(decOpIo(op.maxit, 10, "la cantidad de iteraciones"))));
+      var F = function (y) { return sg * enEx(P.E, V, y); }, gr = function (y) { return P.g.map(function (e) { var u = enEx(e, V, y); return Math.abs(u) < 1e-12 ? 0 : u; }); }, cua = gradoEx(P.E) === 2;
+      if (!isFinite(F(x))) fallaIo("La función no está definida en el punto inicial", 0);
+      if (!(eps > 0)) fallaIo("La tolerancia tiene que ser positiva", 0);
+      P.mt = mt; P.T = []; P.x0 = x; P.eps = eps; P.cam = [x]; P.cua = cua;
+      var mas = function (u, t, d) { return u.map(function (a, i) { var w = a + t * d[i], r = Math.round(w * 1e10) / 1e10; return Math.abs(w - r) < 1e-12 ? r : w; }); };
+      var alfa = function (x, d, dos) { // exacto si es cuadrática
+        if (cua) { var M = hessIo(P, x), q = sg * puntoPIo(d, M.map(function (f) { return puntoPIo(f, d); })), p = sg * puntoPIo(gr(x), d); if (q > 1e-12) return -p / q; if (Math.abs(p) < 1e-12) return 0; return NaN; }
+        return pasoOptIo(function (t) { var y = F(mas(x, t, d)); return isFinite(y) ? y : 1e300; }, 0, dos);
+      };
+      var mover = function (o) { if (!isFinite(o.al) || Math.abs(F(o.x1)) > 1e12) fallaIo("La función no está acotada en la dirección de búsqueda", 0); P.T.push(o); P.cam.push(o.x1); };
+      if (mt === "gradiente" || mt === "conjugado" || mt === "bfgs" || mt === "newton") {
+        var g = gr(x), d = null, B = V.map(function (_, i) { return V.map(function (_, j) { return i === j ? 1 : 0; }); }), g0 = null, d0;
+        for (var k = 0; k < MX && normaIo(g) > eps; k++) {
+          var o = { x: x, g: g, f: sg * F(x) };
+          if (mt === "gradiente") d = g.map(function (u) { return -sg * u; });
+          else if (mt === "conjugado") { o.be = k % n === 0 && !cua || !d0 ? 0 : puntoPIo(g, g) / puntoPIo(g0, g0); d = g.map(function (u, i) { return -sg * u + o.be * (d0 ? d0[i] : 0); }); }
+          else if (mt === "bfgs") { o.B = B; d = B.map(function (f) { return -sg * puntoPIo(f, g); }); }
+          else { o.H = hessIo(P, x); var s = resolverIo(o.H, g); if (!s) fallaIo("La hessiana no tiene inversa en " + planoIts2(ptoIts(x, { numeros: "dec" })) + ": probá con otro punto inicial", 0); d = s.map(function (u) { return -u; }); }
+          o.d = d; o.al = mt === "newton" ? 1 : alfa(x, d); o.x1 = mas(x, o.al, d); mover(o);
+          g0 = g; d0 = d; x = o.x1; g = gr(x);
+          if (mt === "bfgs") {
+            var p = d.map(function (u) { return u * o.al; }), q = g.map(function (u, i) { return sg * (u - g0[i]); }), pq = puntoPIo(p, q); o.p = p; o.q = q;
+            if (pq > 1e-14) { var A = V.map(function (_, i) { return V.map(function (_, j) { return (i === j ? 1 : 0) - p[i] * q[j] / pq; }); }), C = A.map(function (f) { return V.map(function (_, j) { return f.reduce(function (s, u, k) { return s + u * B[k][j]; }, 0); }); }); B = C.map(function (f, i) { return V.map(function (_, j) { return f.reduce(function (s, u, k) { return s + u * A[j][k]; }, 0) + p[i] * p[j] / pq; }); }); }
+          }
+        }
+        P.fin = normaIo(g) <= eps; P.ng = normaIo(g);
+        P.otro = P.fin && !(definidaIo(hessIo(P, x).map(function (f) { return f.map(function (u) { return sg * u; }); })).indexOf("pos") >= 0);
+      } else if (mt === "univariada") {
+        for (k = 0; k < MX; k++) {
+          var ini = x;
+          for (var i = 0; i < n; i++) { d = V.map(function (_, j) { return i === j ? 1 : 0; }); var al = alfa(x, d, true); o = { x: x, i: i, f: sg * F(x), al: al, x1: mas(x, al, d), ci: k + 1 }; mover(o); x = o.x1; }
+          if (normaIo(x.map(function (u, i) { return u - ini[i]; })) < eps) { P.fin = true; break; }
+        }
+      } else if (mt === "hooke") {
+        var h = decOpIo(op.paso, 1, "el paso"), base0 = x, guard = 0; if (!(h > 0)) fallaIo("El paso tiene que ser positivo", 0);
+        var explora = function (y, o) { y = y.slice(); var fy = F(y); for (var i = 0; i < n; i++) [1, -1].some(function (s) { var w = y.slice(); w[i] += s * h; var fw = F(w); if (fw < fy - 1e-12) { y = w; fy = fw; return true; } return false; }); return y; };
+        while (h >= eps && guard++ < MX * 2) {
+          var y = explora(x), me = F(y) < F(x) - 1e-12; o = { x: x, f: sg * F(x), h: h, tipo: "Exploración", x1: y, f1: sg * F(y), ok: me }; P.T.push(o);
+          if (!me) { h /= 2; continue; }
+          P.cam.push(y);
+          for (;;) { // patrón: se sigue en la misma dirección
+            var pa = y.map(function (u, i) { return 2 * u - x[i]; }), w = explora(pa); x = y; me = F(w) < F(y) - 1e-12;
+            P.T.push({ x: x, f: sg * F(x), h: h, tipo: "Patrón", p: pa, x1: w, f1: sg * F(w), ok: me });
+            if (!me || guard++ >= MX * 2) break; y = w; P.cam.push(y);
+          }
+        }
+        P.fin = h < eps; P.h = h;
+      } else {
+        var lado = decOpIo(op.paso, 1, "el lado del triángulo"); if (!(lado > 0)) fallaIo("El paso tiene que ser positivo", 0);
+        var S = [x].concat(V.map(function (_, i) { var w = x.slice(); w[i] += lado; return w; })); P.S = [];
+        for (k = 0; k < MX * 2; k++) {
+          S.sort(function (a, b) { return F(a) - F(b); });
+          var me2 = F(S[0]), pe = S[n], ce = V.map(function (_, j) { var s = 0; for (var i = 0; i < n; i++) s += S[i][j]; return s / n; });
+          P.S.push(S.slice());
+          if (Math.sqrt(S.reduce(function (s, y) { var d = F(y) - F(ce); return s + d * d; }, 0) / (n + 1)) < eps) { P.fin = true; break; }
+          var r = ce.map(function (c, j) { return 2 * c - pe[j]; }), fr0 = F(r), nu = r, q2 = "Reflexión";
+          if (fr0 < me2) { var e = ce.map(function (c, j) { return 3 * c - 2 * pe[j]; }); if (F(e) < fr0) { nu = e; q2 = "Expansión"; } }
+          else if (fr0 >= F(S[n - 1])) { var u = fr0 < F(pe) ? r : pe, c2 = ce.map(function (c, j) { return (c + u[j]) / 2; }); if (F(c2) < F(u)) { nu = c2; q2 = "Contracción"; } else { nu = null; q2 = "Reducción"; } }
+          P.T.push({ S: S.slice(), F: S.map(function (y) { return sg * F(y); }), c: ce, r: r, fr: sg * fr0, nu: nu, fn: nu ? sg * F(nu) : null, q: q2 });
+          if (nu) S[n] = nu; else { var s0 = S[0]; S = S.map(function (y, i) { return i ? y.map(function (v, j) { return (v + s0[j]) / 2; }) : y; }); }
+        }
+        S.sort(function (a, b) { return F(a) - F(b); }); x = S[0];
+      }
+      P.x = x; P.f = sg * F(x);
+      return P;
+    });
+  }
+  function leerPtoIo(s, n, fila) { // «(1; 2)», «1; 2» o «1 2»
+    s = normIo(s).replace(/[()\[\]]/g, " ").trim(); if (!s) return null;
+    var p = s.split(s.indexOf(";") >= 0 ? /\s*;\s*/ : /\s+|,\s+/).filter(Boolean).map(function (t) { var m = /^(-?[\d.,]+)(?:\/(\d+))?$/.exec(t); return m ? parseFloat(m[1].replace(",", ".")) / (m[2] ? +m[2] : 1) : NaN; });
+    if (p.length !== n || !p.every(isFinite)) fallaIo("El punto inicial tiene que tener " + n + " coordenadas: " + listaIo(n).map(function (i) { return i + 1; }).join("; "), fila);
+    return p;
+  }
+  function generarNumVariasIo(op, ox, oy, agregar) {
+    var P = minVariasIo(op); if (P.error) return;
+    var H = hojaIo(op, ox, oy, agregar), V = P.vars, n = V.length, z = P.z, mt = P.mt, T = P.T, mx = P.sentido === "max", col = colorIo(op), D = { numeros: "dec" }, c = function (x) { return d4Io(x); }, pt = function (x) { return ptoIts(x, D); };
+    var Xk = function (k) { return [TF("X"), { sub: [TF(String(k))] }]; }, nom = MET_VAR_IO.filter(function (m) { return m[0] === mt; })[0][1];
+    H.t("Problema"); H.b(modeloNLIo(P, op)); H.p([TF("Punto inicial: ")].concat(Xk(0), [TF(" = ")], pt(P.x0), [TF(mt === "hooke" || mt === "nelder" ? "" : ";   tolerancia: ε = " + c(P.eps))]));
+    H.t(nom);
+    if (op.notas) ({
+      gradiente: function () { H.p("Desde cada punto se avanza en la dirección " + (mx ? "del gradiente, donde la función crece más rápido" : "contraria al gradiente, donde la función baja más rápido") + ", hasta el mejor punto de esa recta (el que da el paso α). Se termina cuando |∇" + z + "| ≤ ε."); },
+      conjugado: function () { H.p("La dirección combina el gradiente con la dirección anterior, d" + subindice(1) + " = " + (mx ? "∇" : "−∇") + z + " + β · d₀, con β = |∇" + z + "₁|² / |∇" + z + "₀|². En una función cuadrática de " + n + " variables termina en " + n + " pasos."); },
+      newton: function () { H.p("Se aproxima la función por una cuadrática y se salta a su punto estacionario: d = −H⁻¹ · ∇" + z + ". En una función cuadrática alcanza un solo paso."); },
+      bfgs: function () { H.p("Como Newton, pero la inversa de la hessiana se aproxima con una matriz B que empieza en la identidad y se corrige en cada paso con p = X₁ − X₀ y q = ∇" + z + "₁ − ∇" + z + "₀" + (mx ? " (con −" + z + ")" : "") + "."); },
+      univariada: function () { H.p("Se optimiza de a una variable por vez, dejando fijas las demás. Un ciclo recorre todas las variables."); },
+      hooke: function () { H.p("Exploración: en cada variable se prueba sumar y restar el paso h, y queda si mejora. Patrón: si mejoró, se repite el mismo avance, P = 2X₁ − X₀, y se explora desde ahí. Si no mejora, h se divide por 2, hasta que h < ε = " + c(P.eps) + "."); },
+      nelder: function () { H.p("El peor vértice se refleja respecto del centro C de los otros: R = 2C − Peor. Si R es el mejor de todos se prueba una expansión; si no mejora, una contracción. Se termina cuando los valores en los vértices casi no difieren (ε = " + c(P.eps) + ")."); },
+    })[mt]();
+    if (["gradiente", "conjugado", "newton", "bfgs"].indexOf(mt) >= 0) {
+      H.b([LnF([TF("∇" + z)], "=", [].concat.apply([TF("(")], P.g.map(function (g, i) { return (i ? [TF(";  ")] : []).concat(itsExIo(g, op)); })).concat([TF(")")]))].concat(mt === "newton" ? [LnF([TF("H")], "=", [matIts(P.Hs.map(function (f) { return f.map(function (e) { return itsExIo(e, op); }); }), op)])] : []));
+      if (!T.length) H.p("El gradiente ya es (casi) 0 en el punto inicial.");
+      if (op.desarrollo) T.slice(0, 3).forEach(function (o, k) {
+        var L = [LnF([TF("∇" + z + "(")].concat(Xk(k), [TF(")")]), relIo(o.g, D), pt(o.g))];
+        if (mt === "conjugado" && o.be) L.push(LnF([TF("β")], "=", [FrF([TF("|∇" + z + "(")].concat(Xk(k), [TF(")|²")]), [TF("|∇" + z + "(")].concat(Xk(k - 1), [TF(")|²")])), TF(" = " + c(o.be))]));
+        if (mt === "newton") L.push(LnF([TF("H(")].concat(Xk(k), [TF(")")]), "=", [matIts(o.H, D)]));
+        if (mt === "bfgs" && k) L.push(LnF([TF("B")], "=", [matIts(o.B, D)]));
+        L.push(LnF([TF("d")], "=", [TF({ gradiente: mx ? "∇" + z : "−∇" + z, conjugado: (mx ? "∇" : "−∇") + z + (o.be ? " + β · d anterior" : ""), newton: "−H⁻¹ · ∇" + z, bfgs: (mx ? "" : "−") + "B · ∇" + z }[mt] + " " + relIo(o.d, D) + " ")].concat(pt(o.d))));
+        if (mt !== "newton") {
+          var A = op.numeros === "dec" ? null : P.cua, fi = A ? fiIo(P, o) : null;
+          if (fi) L.push(LnF([TF(z + "(")].concat(Xk(k), [TF(" + αd)")]), relIo(fi, D), [TF((Math.abs(fi[2]) < 1e-12 ? "" : c(fi[2]).replace(/^(−?)1$/, "$1") + "α² ") + (fi[1] < 0 ? "− " : "+ ") + c(Math.abs(fi[1])).replace(/^1$/, "") + "α" + (Math.abs(fi[0]) < 1e-12 ? "" : (fi[0] < 0 ? " − " : " + ") + c(Math.abs(fi[0]))))]));
+          L.push(LnF([TF("α")], relIo(o.al, D), [TF(c(o.al) + (fi ? "      (donde se anula la derivada)" : "      (mínimo en la recta, calculado numéricamente)".replace("mínimo", mx ? "máximo" : "mínimo")))]));
+        }
+        L.push(LnF(Xk(k + 1), "=", Xk(k).concat([TF((mt === "newton" ? " + d " : " + α · d ") + relIo(o.x1, D) + " ")], pt(o.x1))));
+        H.p([TF("Iteración " + (k + 1), C_IO.red)]); H.b(L);
+      });
+      if (T.length) H.g([["k", Xk("k"), z, "∇" + z, "|∇" + z + "|"].concat(mt === "conjugado" ? ["β"] : [], ["d"], mt === "newton" ? [] : ["α"])].concat(T.map(function (o, k) { return [String(k), pt(o.x), c(o.f), pt(o.g), c(normaIo(o.g))].concat(mt === "conjugado" ? [k ? c(o.be) : "—"] : [], [pt(o.d)], mt === "newton" ? [] : [c(o.al)]); }), [[String(T.length), pt(P.x), c(P.f), pt(V.map(function (_, i) { var u = enEx(P.g[i], V, P.x); return Math.abs(u) < 1e-9 ? 0 : u; })), c(P.ng < 1e-9 ? 0 : P.ng)].concat(mt === "conjugado" ? [""] : [], [""], mt === "newton" ? [] : [""])]));
+    } else if (mt === "univariada") H.g([["Ciclo", "Variable", "Punto", z, "α", "Punto nuevo"]].concat(T.map(function (o) { return [String(o.ci), nomIo(V[o.i]), pt(o.x), c(o.f), c(o.al), pt(o.x1)]; })));
+    else if (mt === "hooke") H.g([["Movimiento", "h", "X", z, "P", "Después de explorar", z, "¿Mejora?"]].concat(T.map(function (o) { return [o.tipo, c(o.h), pt(o.x), c(o.f), o.p ? pt(o.p) : [TF("—", GUIA)], pt(o.x1), c(o.f1), o.ok ? "Sí" : o.tipo === "Patrón" ? "No: se explora desde X" : "No: h se divide por 2"]; })));
+    else H.g([["k"].concat(V.map(function (_, i) { return i ? "Siguiente" : "Mejor"; }), ["Peor", "C", "R", z + "(R)", "Operación", "Punto nuevo"])].concat(T.map(function (o, k) { return [String(k + 1)].concat(o.S.map(function (y, i) { return pt(y).concat([TF(": " + c(o.F[i]), C_IO.red)]); }), [pt(o.c), pt(o.r), c(o.fr), o.q, o.nu ? pt(o.nu) : "se acercan al mejor"]); })));
+    if (!P.fin) H.p("Se hicieron las iteraciones pedidas sin llegar a la tolerancia.");
+    if (P.otro) H.p("Atención: el punto al que se llegó no es un " + (mx ? "máximo" : "mínimo") + " (la hessiana no es definida " + (mx ? "negativa" : "positiva") + "). Conviene probar con otro punto inicial.", C_IO.mal);
+    cajaFinIo(H, [TF((P.otro ? "Punto estacionario: " : mx ? "Máximo: " : "Mínimo: ") + "X* " + relIo(P.x, D) + " ")].concat(pt(P.x), [TF(",   " + z + " " + relIo(P.f, D) + " " + c(P.f))]), col);
+    if (op.grafico && n === 2) {
+      H.t("Camino sobre las curvas de nivel");
+      var pts = mt === "nelder" ? [].concat.apply([], P.S) : P.cam, N = mt === "nelder" ? P.S.length : P.cam.length, K = Math.max(1, Math.round(1 + (op.iter === undefined ? 100 : op.iter) / 100 * (N - 1)));
+      ejesIo(H, Object.assign(cuadroIo2(pts, 0.5), { ejes: V.map(nomIo) }), function (G) {
+        curvasNivelIo(G, function (x, y) { return enEx(P.E, V, [x, y]); }, P.cam.slice(0, 4), 6);
+        if (mt === "nelder") { P.S.slice(0, K).forEach(function (S, i) { G.linea(S.concat([S[0]]), { strokeColor: i === K - 1 ? C_IO.entra : C_IO.red, strokeWidth: i === K - 1 ? 2.5 : 1 }); }); G.punto(P.S[K - 1][0], C_IO.entra); }
+        else { for (var i = 0; i + 1 < K; i++) if (normaIo(P.cam[i + 1].map(function (u, j) { return u - P.cam[i][j]; })) * G.W / (G.D.x[1] - G.D.x[0]) > 3) G.linea([P.cam[i], P.cam[i + 1]], { type: "arrow", endArrowhead: "arrow", strokeColor: C_IO.entra, strokeWidth: 2 }); P.cam.slice(0, K).forEach(function (p, i) { G.punto(p, i === N - 1 ? C_IO.ok : C_IO.entra); if (i < 4) G.rotulo(p, Xk(i), C_IO.entra, G.t2); }); }
+      });
+    }
+  }
+  function fiIo(P, o) { // f(x + αd) de una cuadrática: [c, b, a]
+    var M = hessIo(P, o.x); return [o.f, puntoPIo(o.g, o.d), puntoPIo(o.d, M.map(function (f) { return puntoPIo(f, o.d); })) / 2];
+  }
+
+  // ---- restricciones: penalización (indirectos) y combinaciones lineales (directo)
+  var MET_RES_IO = [["exterior", "Penalización exterior", "Indirecto: se llega desde afuera de la región"], ["interior", "Barrera", "Indirecto: se llega desde adentro de la región"], ["lineales", "Combinaciones lineales", "Directo: un programa lineal por iteración (Frank y Wolfe)"]];
+  // mínimo sin restricciones de F + r · (penalización), con Newton (se corrige la hessiana si no es
+  // definida positiva). T(x): { f, g, H }
+  function minLibreIo(T, x) {
+    var n = x.length, o = T(x);
+    for (var k = 0; k < 400; k++) {
+      var tau = 0, d = null;
+      for (var v = 0; v < 60; v++) {
+        var M = o.H.map(function (f, i) { return f.map(function (u, j) { return u + (i === j ? tau : 0); }); });
+        d = definidaIo(M) === "pos" ? resolverIo(M, o.g.map(function (u) { return -u; })) : null;
+        if (d && puntoPIo(d, o.g) < 0 || !normaIo(o.g)) break;
+        tau = tau ? tau * 3 : 1e-4 * (1 + Math.max.apply(null, [].concat.apply([], o.H).map(Math.abs)));
+      }
+      if (!d || !normaIo(d)) break;
+      var t = 1, p = puntoPIo(d, o.g), y = null, q = null;
+      for (v = 0; v < 60; v++) { y = x.map(function (u, i) { return u + t * d[i]; }); q = T(y); if (q.f <= o.f + 1e-4 * t * p) break; t /= 2; }
+      if (!(q.f < o.f)) break;
+      x = y; o = q;
+      if (normaIo(x) > 1e7) return null;
+      if (normaIo(d) * t < 1e-12 * (1 + normaIo(x))) break;
+    }
+    return x;
+  }
+  var penalIo = recordarIo(function (op) {
+    return tratarIo(function () {
+      var P = leerPNLIo(op, { falta: "Escribí la función: min f = x1² + x2²", max: 3 }), V = P.vars, n = V.length, mt = op.metodo || "exterior";
+      if (!P.R.length) fallaIo("Agregá al menos una restricción", 1);
+      P.sentido = P.sentido || "min"; var sg = P.sg = P.sentido === "max" ? -1 : 1; P.mt = mt;
+      P.R.forEach(function (r) { r.G = r.rel === "≥" ? escEx(r.g, -1) : r.g; });
+      var G = function (x) { return P.R.map(function (r) { return enEx(r.G, V, x); }); }, F = function (x) { return sg * enEx(P.E, V, x); };
+      var x = leerPtoIo(op.x0, n, 0), N = Math.max(2, Math.min(9, Math.round(decOpIo(op.maxit, 5, "la cantidad de iteraciones")))); P.T = [];
+      if (mt === "lineales") {
+        if (P.R.some(function (r) { return gradoEx(r.g) > 1; })) fallaIo("En este método las restricciones tienen que ser lineales", P.R.filter(function (r) { return gradoEx(r.g) > 1; })[0].fila);
+        P.Vt = verticesIo(P.R, V); if (!P.Vt.length) fallaIo("La región no tiene vértices", P.R[0].fila);
+        if (noAcotadaIo(P.R, V)) fallaIo("En este método la región tiene que ser acotada: agregá una cota, como x1 ≤ 10", P.R[0].fila);
+        var gr = V.map(function (v) { return derExIo(P.E, v); }); P.g = gr;
+        x = x || P.Vt[0]; if (G(x).some(function (u, i) { return P.R[i].rel === "=" ? Math.abs(u) > 1e-6 : u > 1e-6; })) fallaIo("El punto inicial tiene que cumplir las restricciones", 0);
+        P.cam = [x];
+        for (var k = 0; k < N; k++) {
+          var g = gr.map(function (e) { return enEx(e, V, x); }), w = P.Vt.reduce(function (m, y) { return sg * puntoPIo(g, y) < sg * puntoPIo(g, m) - 1e-10 ? y : m; }), d = w.map(function (u, i) { return u - x[i]; }), dif = sg * puntoPIo(g, d);
+          var o = { x: x, f: sg * F(x), g: g, w: w, dif: dif }; P.T.push(o);
+          if (dif > -1e-7) { P.fin = true; break; }
+          var t = pasoOptIo(function (t) { return F(x.map(function (u, i) { return u + Math.min(1, t) * d[i]; })) + Math.max(0, t - 1); }); t = Math.abs(t - 1) < 1e-6 ? 1 : Math.min(1, t); o.t = t; x = x.map(function (u, i) { return u + t * d[i]; }); o.x1 = x; P.cam.push(x);
+        }
+      } else {
+        x = x || V.map(function () { return mt === "interior" ? 1 : 0; });
+        if (mt === "interior") {
+          if (P.R.some(function (r) { return r.rel === "="; })) fallaIo("La barrera es para desigualdades: con una igualdad usá la penalización exterior", P.R.filter(function (r) { return r.rel === "="; })[0].fila);
+          var dentro = function (y) { return G(y).every(function (u) { return u < -1e-9; }); };
+          if (!dentro(x)) { var az = azarFijoIo(91), b = null, mejor = Infinity; for (k = 0; k < 30000; k++) { var e = [0.5, 2, 6, 20, 80][k % 5], y = V.map(function () { return (az() * 2 - 1) * e; }); if (dentro(y) && normaIo(y) < mejor) { b = y; mejor = normaIo(y); } if (b && k > 3000) break; } if (!b) fallaIo("No se encontró un punto interior para empezar: las restricciones pueden ser incompatibles", P.R[0].fila); if (String(op.x0 || "").trim()) fallaIo("El punto inicial tiene que estar dentro de la región, sin tocar el borde", 0); x = b.map(function (u) { var w = Math.round(u * 10) / 10; return w; }); if (!dentro(x)) x = b; }
+        }
+        var inv = op.barrera === "inversa", r = decOpIo(op.r0, 1, "el parámetro inicial"), c = mt === "exterior" ? 10 : 0.1; if (!(r > 0)) fallaIo("El parámetro inicial tiene que ser positivo", 0);
+        P.x0 = x; P.cam = [x]; P.inv = inv;
+        var der = { f: V.map(function (v) { return derExIo(P.E, v); }), r: P.R.map(function (q) { var g = V.map(function (v) { return derExIo(q.G, v); }); return { g: g, gg: g.map(function (e) { return V.map(function (v) { return derExIo(e, v); }); }) }; }) };
+        der.ff = der.f.map(function (e) { return V.map(function (v) { return derExIo(e, v); }); });
+        for (k = 0; k < N; k++) {
+          var Pe = function (y) { return G(y).reduce(function (s, u, i) { return s + (mt === "exterior" ? (P.R[i].rel === "=" ? u * u : Math.pow(Math.max(0, u), 2)) : u >= 0 ? Infinity : inv ? -1 / u : -Math.log(-u)); }, 0); };
+          var s = minLibreIo(function (y) {
+            var X = {}; V.forEach(function (v, i) { X[v] = y[i]; });
+            var g = der.f.map(function (e) { return sg * valEx(e, X); }), M = der.ff.map(function (f) { return f.map(function (e) { return sg * valEx(e, X); }); });
+            der.r.forEach(function (q, i) {
+              var u = valEx(P.R[i].G, X), a, b; // P = p(u): a = p′, b = p″
+              if (mt === "exterior") { a = P.R[i].rel === "=" || u > 0 ? 2 * u : 0; b = a || P.R[i].rel === "=" ? 2 : 0; } else if (inv) { a = 1 / (u * u); b = -2 / (u * u * u); } else { a = -1 / u; b = 1 / (u * u); }
+              if (!a && !b) return;
+              var gu = q.g.map(function (e) { return valEx(e, X); });
+              for (var h = 0; h < n; h++) { g[h] += r * a * gu[h]; for (var l = 0; l < n; l++) M[h][l] += r * (b * gu[h] * gu[l] + a * valEx(q.gg[h][l], X)); }
+            });
+            return { f: F(y) + r * Pe(y), g: g, H: M };
+          }, x);
+          if (!s || normaIo(s) > 1e7) fallaIo("La función penalizada no está acotada: probá con un parámetro inicial " + (mt === "exterior" ? "más grande" : "distinto"), 0);
+          x = s.map(function (u) { return Math.abs(u) < 1e-9 ? 0 : u; }); P.T.push({ r: r, x: x, f: sg * F(x), pe: Pe(x), phi: F(x) + r * Pe(x), g: G(x) }); P.cam.push(x); r *= c;
+        }
+      }
+      P.x = x; P.f = sg * F(x);
+      var K = leerKktIo(Object.assign({}, op)); if (!K.error && K.K.length && normaIo(K.K[0].x.map(function (u, i) { return u - x[i]; })) < 0.3 * (1 + normaIo(x))) P.ex = K.K[0];
+      return P;
+    });
+  });
+  function verticesIo(R, V) { // los vértices de un poliedro (hasta 3 variables)
+    var n = V.length, A = R.map(function (r) { return V.map(function (v) { return frValor(linealEx(r.G, v)); }); }), b = R.map(function (r) { return -frValor(indepEx(r.G)); }), S = [];
+    combinarIo(R.length, n).forEach(function (c) {
+      var x = resolverIo(c.map(function (i) { return A[i]; }), c.map(function (i) { return b[i]; })); if (!x) return;
+      x = x.map(function (u) { var w = Math.round(u * 1e9) / 1e9; return Math.abs(w) < 1e-9 ? 0 : w; });
+      if (R.every(function (r, i) { var e = puntoPIo(A[i], x) - b[i]; return r.rel === "=" ? Math.abs(e) < 1e-7 : e < 1e-7; }) && !S.some(function (y) { return normaIo(y.map(function (u, i) { return u - x[i]; })) < 1e-7; })) S.push(x);
+    });
+    return S;
+  }
+  function noAcotadaIo(R, V) { // ¿algún vértice queda sobre una caja muy grande?
+    var caja = []; V.forEach(function (v) { caja.push({ rel: "≤", G: menosEx(vEx(v), nExIo(100000)) }, { rel: "≤", G: masEx(escEx(vEx(v), -1), nExIo(-100000)) }); });
+    return verticesIo(R.concat(caja), V).some(function (x) { return x.some(function (u) { return Math.abs(u) > 99999; }); });
+  }
+  function combinarIo(n, k) { var r = []; (function f(i, c) { if (c.length === k) { r.push(c); return; } for (; i <= n - (k - c.length); i++) f(i + 1, c.concat([i])); })(0, []); return r; }
+  function generarPenalIo(op, ox, oy, agregar) {
+    var P = penalIo(op); if (P.error) return;
+    var H = hojaIo(op, ox, oy, agregar), V = P.vars, n = V.length, z = P.z, mt = P.mt, T = P.T, mx = P.sentido === "max", col = colorIo(op), D = { numeros: "dec" }, c = function (x) { return d4Io(x); }, pt = function (x) { return ptoIts(x, D); };
+    H.t("Problema"); H.b(modeloNLIo(P, op));
+    H.t(MET_RES_IO.filter(function (m) { return m[0] === mt; })[0][1]);
+    var X = "(" + V.map(nomIo).join("; ") + ")", mg = function (r) { return itsExIo(r.G, op); };
+    if (mt === "lineales") {
+      if (op.notas) H.p("Es un método directo: todos los puntos cumplen las restricciones. En cada punto se reemplaza la función por su aproximación lineal, w = ∇" + z + "(Xₖ) · X; su " + (mx ? "máximo" : "mínimo") + " está en un vértice Vₖ de la región, y se avanza hacia él lo que más convenga: Xₖ₊₁ = Xₖ + r(Vₖ − Xₖ), con 0 ≤ r ≤ 1.");
+      H.b([LnF([TF("∇" + z)], "=", [].concat.apply([TF("(")], P.g.map(function (g, i) { return (i ? [TF(";  ")] : []).concat(itsExIo(g, op)); })).concat([TF(")")]))]);
+      H.p([TF("Vértices de la región: ")].concat([].concat.apply([], P.Vt.map(function (v, i) { return (i ? [TF(",  ")] : []).concat(pt(v)); }))));
+      H.g([["k", "X" + "ₖ", z, "∇" + z, "Vₖ", "∇" + z + " · (Vₖ − Xₖ)", "r", "Xₖ₊₁"]].concat(T.map(function (o, k) { return [String(k), pt(o.x), c(o.f), pt(o.g), pt(o.w), c(Math.abs(o.dif) < 1e-6 ? 0 : (mx ? -1 : 1) * o.dif)].concat(o.x1 ? [c(o.t), pt(o.x1)] : ["—", "óptimo"]); })));
+      if (P.fin && op.notas) H.p("En el último punto ningún vértice mejora la aproximación lineal: es óptimo" + ".");
+    } else {
+      if (op.notas) H.p(mt === "exterior" ? "Se resuelve un problema sin restricciones, sumando una penalización cuando una restricción no se cumple. Con r cada vez más grande, el mínimo se acerca a la región desde afuera." : "Se resuelve un problema sin restricciones, sumando una barrera que crece sin límite cerca del borde. Se parte de un punto interior, y con r cada vez más chico la solución se acerca al óptimo desde adentro.");
+      var its = mx ? [TF("−(")].concat(itsAr(P.ar, op), [TF(")")]) : itsAr(P.ar, op);
+      if (mt === "exterior") { its.push(TF(" + r · { ")); P.R.forEach(function (r, i) { its = its.concat(i ? [TF(" + ")] : [], r.rel === "=" ? [TF("(")].concat(mg(r), [TF(")²")]) : [TF("[máx(0; ")].concat(mg(r), [TF(")]²")])); }); its.push(TF(" }")); }
+      else if (P.inv) { its.push(TF(" − r · { ")); P.R.forEach(function (r, i) { its = its.concat(i ? [TF(" + ")] : [], [FrF("1", mg(r))]); }); its.push(TF(" }")); }
+      else { its.push(TF(" − r · { ")); P.R.forEach(function (r, i) { its = its.concat(i ? [TF(" + ")] : [], [TF("ln(")], itsExIo(escEx(r.G, -1), op), [TF(")")]); }); its.push(TF(" }")); }
+      H.b([LnF([TF("φ(" + V.map(nomIo).join("; ") + "; r)")], "=", its)]);
+      if (mt === "interior") H.p([TF("Punto interior inicial: ")].concat(pt(P.x0)));
+      H.g([["k", "r", X, z, mt === "exterior" ? "Penalización" : "Barrera", "φ", mt === "exterior" ? "¿Cumple las restricciones?" : "Restricción más cercana"]].concat(T.map(function (o, k) {
+        var pe = Math.max.apply(null, o.g.map(function (u, i) { return P.R[i].rel === "=" ? Math.abs(u) : u; }));
+        return [String(k + 1), c(o.r), pt(o.x), c(o.f), c(o.pe), c(o.phi), mt === "exterior" ? (pe > 1e-6 ? "No: se pasa en " + c(pe) : "Sí") : "margen " + c(-pe)];
+      })));
+      if (op.notas) H.p("(Cada mínimo de φ se calcula numéricamente, empezando desde el anterior.)", GUIA);
+    }
+    var hay = P.ex && mt !== "lineales";
+    if (hay) H.p([TF("Los puntos se acercan a la solución exacta, que se puede hallar con las condiciones de KKT: " + X + " " + relIo(P.ex.x, op) + " ")].concat(ptoIts(P.ex.x, op), [TF(", " + z)], igualIo(P.ex.f, op), [TF(".")]));
+    cajaFinIo(H, [TF((mx ? "Máximo" : "Mínimo") + ": " + X + " ≈ ")].concat(pt(P.x), [TF(",   " + z + " ≈ " + c(P.f))]), col);
+    if (op.grafico && n === 2) {
+      H.t("Camino hacia el óptimo");
+      var C = P.cam.slice(mt === "exterior" ? 1 : 0);
+      ejesIo(H, Object.assign(cuadroIo2(C.concat([[0, 0]], mt === "lineales" ? P.Vt : []), 1), { ejes: V.map(nomIo), fondo: function (G) { var d = P.R.filter(function (r) { return r.rel !== "="; }); if (d.length) pintarRegionIo(G, d.map(function (r) { return function (x, y) { return enEx(r.G, V, [x, y]); }; })); } }), function (G) {
+        curvasNivelIo(G, function (x, y) { return enEx(P.E, V, [x, y]); }, [P.x], 5);
+        P.R.forEach(function (r) { nivelesIo(function (x, y) { return enEx(r.G, V, [x, y]); }, G.D, 0).forEach(function (l) { G.linea(l, { strokeColor: C_IO.sale, strokeWidth: 2 }); }); });
+        if (C.length > 1) G.linea(C, { strokeColor: C_IO.entra, strokeWidth: 2 });
+        C.forEach(function (p, i) { G.punto(p, i === C.length - 1 ? C_IO.mal : C_IO.entra); });
+        G.rotulo(C[0], mt === "lineales" || mt === "interior" ? "inicio" : "r = " + c(T[0].r), C_IO.entra, G.t2);
+      });
+    }
+  }
+  // ---- conjuntos convexos
+  function leerSoloResIo(filas, o) { // filas de restricciones, sin función objetivo
+    try { return leerPNLIo({ filas: [{ texto: "f = 0" }].concat(filas || []) }, o); } catch (e) { if (e && e.msjIo && e.fila) e.fila--; throw e; }
+  }
+  function leerConvexoIo(op) {
+    return tratarIo(function () {
+      if (!(op.filas || []).some(function (f) { return normIo(f.texto); })) fallaIo("Escribí una condición: x1 + x2 ≤ 6", 0);
+      var P; try { P = leerSoloResIo(op.filas, { max: 2 }); } catch (e) { if (e && /variables/.test(e.msjIo || "") && /Hasta/.test(e.msjIo)) fallaIo("El conjunto tiene que ser del plano: dos variables", 0); throw e; }
+      if (P.vars.length === 1) P.vars = P.vars[0] === "y" ? ["x", "y"] : /\d$/.test(P.vars[0]) ? (P.vars[0].slice(-1) === "2" ? [P.vars[0].slice(0, -1) + "1", P.vars[0]] : [P.vars[0], P.vars[0].slice(0, -1) + "2"]) : P.vars[0] === "x" ? ["x", "y"] : [P.vars[0], P.vars[0] + "2"];
+      var V = P.vars; P.lineal = true;
+      P.R.forEach(function (r) { r.fila--; r.G = r.rel === "≥" ? escEx(r.g, -1) : r.g; r.lin = gradoEx(r.g) <= 1; if (!r.lin) P.lineal = false; });
+      var G = function (p, tol) { return P.R.every(function (r) { var u = enEx(r.G, V, p); return r.rel === "=" ? Math.abs(u) <= (tol || 1e-9) : u <= (tol || 1e-9); }); }; P.G = G;
+      if (P.lineal) {
+        P.vert = verticesIo(P.R, V);
+        var cx = 0, cy = 0, n = P.vert.length; P.vert.forEach(function (v) { cx += v[0] / n; cy += v[1] / n; });
+        P.vert.sort(function (a, b) { return Math.atan2(a[1] - cy, a[0] - cx) - Math.atan2(b[1] - cy, b[0] - cx); });
+        P.rayo = rayoIo(P); // una dirección en la que no termina, o null
+        P.vacio = !n && !hayPuntoIo(P);
+      }
+      // ¿convexo? Todas las condiciones g ≤ 0 con g convexa alcanzan; si no, se busca un par de puntos que lo desmienta
+      var conv = function (E) { if (gradoEx(E) > 2) return false; var M = V.map(function (a) { return V.map(function (b) { return enEx(derExIo(derExIo(E, a), b), V, [0, 0]); }); }); return /pos$|nula/.test(definidaIo(M)); };
+      P.seguro = P.R.every(function (r) { return r.lin || r.rel !== "=" && conv(r.G); });
+      P.R.forEach(function (r) { r.conv = r.lin ? "semiplano" : r.rel !== "=" && conv(r.G) ? "convexa" : ""; });
+      if (!P.seguro) {
+        var az = azarFijoIo(77), L = [], k, e;
+        for (k = 0; k < 60000 && L.length < 260; k++) { e = [1.5, 4, 12][k % 3]; var q = [(az() * 2 - 1) * e, (az() * 2 - 1) * e]; if (k < 21 * 21 * 3) q = [(k % 21 - 10) * [0.5, 1, 0.25][Math.floor(k / 441)], (Math.floor(k / 21) % 21 - 10) * [0.5, 1, 0.25][Math.floor(k / 441)]]; if (P.R.some(function (r) { return r.rel === "="; })) q = alBordeIo(P, q); if (q && G(q, 1e-7) && normaIo(q) < 30) L.push(q); }
+        P.pts = L; var me = null, red = function (p) { return [1, 2, 4].every(function (k, i) { return p.some(function (u) { return Math.abs(u * k - Math.round(u * k)) > 1e-9; }); }) ? 6 : p.every(function (u) { return Math.abs(u - Math.round(u)) < 1e-9; }) ? 0 : 3; };
+        for (var i = 0; i < L.length; i++) for (var j = 0; j < i; j++) { var m = [(L[i][0] + L[j][0]) / 2, (L[i][1] + L[j][1]) / 2]; if (!G(m, 1e-5)) { var c = normaIo(L[i]) + normaIo(L[j]) + red(L[i]) + red(L[j]) - 1.6 * Math.min(4, normaIo([L[i][0] - L[j][0], L[i][1] - L[j][1]])); if (!me || c < me.c) me = { c: c, P: L[j], Q: L[i], M: m }; } }
+        P.contra = me; if (!L.length) P.vacio = true;
+      }
+      P.convexo = P.seguro ? true : P.contra ? false : null;
+      var p = leerPtoIo(op.P, 2, 0), q = leerPtoIo(op.Q, 2, 0); if (p && q) P.seg = [p, q]; else if (p) P.punto = p;
+      return P;
+    });
+  }
+  function alBordeIo(P, q) { // lleva el punto a la igualdad, con Newton
+    var r = P.R.filter(function (r) { return r.rel === "="; })[0], V = P.vars, d = V.map(function (v) { return derExIo(r.G, v); });
+    for (var k = 0; k < 40; k++) { var u = enEx(r.G, V, q), g = d.map(function (e) { return enEx(e, V, q); }), n = puntoPIo(g, g); if (Math.abs(u) < 1e-11) return q; if (!n) return null; q = q.map(function (x, i) { return x - u * g[i] / n; }); }
+    return null;
+  }
+  function hayPuntoIo(P) {
+    var V = P.vars, c = []; V.forEach(function (v) { c.push({ rel: "≤", G: menosEx(vEx(v), nExIo(100000)) }, { rel: "≤", G: masEx(escEx(vEx(v), -1), nExIo(-100000)) }); });
+    return !!verticesIo(P.R.concat(c), V).length;
+  }
+  function rayoIo(P) { // d ≠ 0 con a·d ≤ 0 en todas
+    var V = P.vars, A = P.R.map(function (r) { return V.map(function (v) { return frValor(linealEx(r.G, v)); }); }), C = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+    A.forEach(function (a) { C.push([-a[1], a[0]], [a[1], -a[0]]); });
+    return C.filter(function (d) { return A.every(function (a, i) { var u = puntoPIo(a, d); return P.R[i].rel === "=" ? Math.abs(u) < 1e-9 : u < 1e-9; }); })[0] || null;
+  }
+  // λ de un punto como combinación convexa de tres vértices (o menos)
+  function combVertIo(P, p) {
+    var v = P.vert, r = null;
+    for (var i = 0; i < v.length && !r; i++) if (normaIo(v[i].map(function (u, k) { return u - p[k]; })) < 1e-9) r = [[i, 1]];
+    combinarIo(v.length, 3).forEach(function (c) {
+      if (r) return;
+      var l = resolverIo([[v[c[0]][0], v[c[1]][0], v[c[2]][0]], [v[c[0]][1], v[c[1]][1], v[c[2]][1]], [1, 1, 1]], [p[0], p[1], 1]);
+      if (l && l.every(function (u) { return u > -1e-9; })) r = c.map(function (i, k) { return [i, Math.abs(l[k]) < 1e-9 ? 0 : l[k]]; }).filter(function (q) { return q[1]; });
+    });
+    return r;
+  }
+  function generarConvexoIo(op, ox, oy, agregar) {
+    var P = leerConvexoIo(op); if (P.error) return;
+    var H = hojaIo(op, ox, oy, agregar), V = P.vars, col = colorIo(op), X = "(" + V.map(nomIo).join("; ") + ")", L = function (i) { return String.fromCharCode(65 + i); };
+    H.t("Conjunto S");
+    H.b(P.R.map(function (r) { return LnF(itsAr(r.ar, op), r.rel, itsAr(r.arb, op).concat(r.nombre ? [TF("      (" + r.nombre + ")", GUIA)] : [])); }));
+    if (P.vacio) { cajaFinIo(H, [TF("Ningún punto cumple todas las condiciones: S es vacío")], C_IO.mal); return; }
+    H.t("¿Es convexo?");
+    if (op.notas) H.p("Un conjunto es convexo si, para dos puntos cualesquiera P y Q del conjunto, todo el segmento que los une, λP + (1 − λ)Q con 0 ≤ λ ≤ 1, queda adentro.");
+    if (P.convexo) {
+      H.p(P.lineal ? "Cada desigualdad lineal es un semiplano" + (P.R.some(function (r) { return r.rel === "="; }) ? " (y cada igualdad, una recta)" : "") + ", que es convexo, y la intersección de conjuntos convexos es convexa." : "Cada condición se puede escribir g ≤ 0 con g convexa (lineal, o cuadrática con hessiana semidefinida positiva), y por eso define un conjunto convexo; la intersección de conjuntos convexos es convexa.");
+      if (P.lineal && op.demostracion) {
+        var r = P.R.filter(function (r) { return r.rel !== "="; })[0] || P.R[0], a = itsExIo(V.reduce(function (s, v) { return masEx(s, escEx(vEx(v), linealEx(r.g, v))); }, []), op), b = negIo(indepEx(r.g));
+        H.p([TF("Por ejemplo, para ")].concat(a, [TF(" " + r.rel + " ")], nIo(b, op), [TF(": si P y Q la cumplen, con a = ")], puntoIo(V.map(function (v) { return linealEx(r.g, v); }), op), [TF(",")]));
+        H.b([LnF([TF("a · [λP + (1 − λ)Q]")], "=", [TF("λ(a · P) + (1 − λ)(a · Q)")]), LnF(null, r.rel, [TF("λ · ")].concat(parIo(b, op), [TF(" + (1 − λ) · ")], parIo(b, op))), LnF(null, "=", nIo(b, op))]);
+      }
+    } else if (P.contra) {
+      var c = P.contra;
+      H.p([TF("No: P = ")].concat(ptoIts(c.P, op), [TF(" y Q = ")], ptoIts(c.Q, op), [TF(" están en S, pero el punto medio M = ½P + ½Q = ")], ptoIts(c.M, op), [TF(" no cumple ")], restrIts(P.R.filter(function (r) { var u = enEx(r.G, V, c.M); return r.rel === "=" ? Math.abs(u) > 1e-5 : u > 1e-5; })[0], op), [TF(".")]));
+    } else H.p("No se encontró ningún par de puntos que lo desmienta, pero esto no es una demostración: hay una condición g ≤ 0 con g no convexa, o que no es cuadrática.");
+    if (P.lineal) {
+      H.t("Puntos extremos");
+      if (op.notas) H.p("Un punto extremo (vértice) no está dentro de ningún segmento de S. Se obtienen donde se cortan dos rectas del borde y se cumplen todas las condiciones.");
+      if (P.vert.length) H.b([libreF(LnF(null, null, [].concat.apply([], P.vert.map(function (v, i) { return [TF((i ? ",   " : "") + L(i) + " = ", C_IO.red)].concat(ptoIts(v, op)); }))))]);
+      else H.p("S no tiene puntos extremos.");
+      H.p(P.rayo ? [TF("S no está acotado: desde cualquiera de sus puntos se puede avanzar sin límite en la dirección ")].concat(ptoIts(P.rayo, op), [TF(".")]) : "S está acotado: es un polígono, y todos sus puntos son combinaciones convexas de los vértices.");
+    }
+    if (P.seg) {
+      var l = Math.max(0, Math.min(100, op.lambda === undefined ? 50 : op.lambda)) / 100, x = P.seg[0].map(function (u, i) { return l * u + (1 - l) * P.seg[1][i]; }), dd = [P.G(P.seg[0]), P.G(P.seg[1]), P.G(x)], W = function (v) { return xIts(v, op); };
+      H.t("Combinación convexa de P y Q");
+      H.p([TF("P = ")].concat(ptoIts(P.seg[0], op), [TF(dd[0] ? " (está en S),   Q = " : " (no está en S),   Q = ")], ptoIts(P.seg[1], op), [TF(dd[1] ? " (está en S)" : " (no está en S)")]));
+      H.b([LnF([TF("λP + (1 − λ)Q")], "=", W(l).concat([TF(" · ")], ptoIts(P.seg[0], op), [TF(" + ")], W(1 - l), [TF(" · ")], ptoIts(P.seg[1], op))), LnF(null, "=", ptoIts(x, op).concat([TF(dd[2] ? "      está en S" : "      no está en S", dd[2] ? C_IO.ok : C_IO.mal)]))]);
+      P.X = x;
+    } else if (P.punto) {
+      H.t("El punto P como combinación de los vértices");
+      var k = P.lineal && !P.rayo ? combVertIo(P, P.punto) : null;
+      if (!P.G(P.punto)) H.p([TF("P = ")].concat(ptoIts(P.punto, op), [TF(" no está en S: no es combinación convexa de los vértices.")]));
+      else if (!k) H.p("El conjunto tiene que ser un polígono acotado para escribir cada punto con sus vértices.");
+      else {
+        H.b([LnF([TF("P")], "=", [].concat.apply([], k.map(function (q, i) { return [TF(i ? " + " : "")].concat(q[1] === 1 ? [] : xIts(q[1], op), [TF(" " + L(q[0]), C_IO.red)]); }))), LnF(ptoIts(P.punto, op), "=", [].concat.apply([], k.map(function (q, i) { return [TF(i ? " + " : "")].concat(q[1] === 1 ? [] : xIts(q[1], op).concat([TF(" · ")]), ptoIts(P.vert[q[0]], op)); })))]);
+        if (op.notas && k.length > 1) H.p([TF("Los coeficientes son positivos y suman 1: ")].concat([].concat.apply([], k.map(function (q, i) { return (i ? [TF(" + ")] : []).concat(xIts(q[1], op)); })), [TF(" = 1.")]));
+      }
+    }
+    cajaFinIo(H, [TF(P.convexo ? "S es convexo" + (P.lineal ? P.rayo ? " y no está acotado" : P.vert.length > 2 ? ": es un polígono de " + P.vert.length + " vértices" : "" : "") : P.contra ? "S no es convexo" : "No se pudo decidir")], P.contra ? C_IO.mal : col);
+    if (!op.grafico) return;
+    var C = P.lineal ? P.vert.slice() : P.pts ? P.pts.slice(0, 200).filter(function (p) { return normaIo(p) < 8; }) : [], c2 = P.contra;
+    if (!P.lineal && !P.pts) { var D = { x: [-12, 12], y: [-12, 12] }; for (var i = 0; i <= 80; i++) for (var j = 0; j <= 80; j++) { var p = [-12 + i * 0.3, -12 + j * 0.3]; if (P.G(p) && normaIo(p) < 9) C.push(p); } }
+    if (P.seg) C = C.concat(P.seg); if (P.punto) C.push(P.punto); if (c2) C = C.concat([c2.P, c2.Q]); if (P.rayo && P.vert.length) C = C.concat(P.vert.map(function (v) { var n = normaIo(P.rayo); return v.map(function (u, i) { return u + P.rayo[i] / n * 3; }); })); if (!C.length) C = [[0, 0]];
+    H.t("Gráfico");
+    var de = P.R.filter(function (r) { return r.rel !== "="; });
+    ejesIo(H, Object.assign(cuadroIo2(C, 2), { ejes: V.map(nomIo), fondo: function (G) { if (de.length && de.length === P.R.length) pintarRegionIo(G, de.map(function (r) { return function (x, y) { return enEx(r.G, V, [x, y]); }; })); } }), function (G) {
+      P.R.forEach(function (r) { nivelesIo(function (x, y) { return enEx(r.G, V, [x, y]); }, G.D, 0).forEach(function (l) { G.linea(l, { strokeColor: r.rel === "=" ? C_IO.entra : C_IO.sale, strokeWidth: 2 }); }); });
+      if (c2) { G.linea([c2.P, c2.Q], { strokeColor: C_IO.mal, strokeWidth: 2.5, strokeStyle: "dashed" }); [[c2.P, "P"], [c2.Q, "Q"], [c2.M, "M"]].forEach(function (q) { G.punto(q[0], C_IO.mal); G.rotulo(q[0], q[1], C_IO.mal); }); }
+      if (P.lineal) P.vert.forEach(function (v, i) { G.punto(v, C_IO.red); G.rotulo(v, L(i), C_IO.red); });
+      if (P.seg && !c2) { G.linea(P.seg, { strokeColor: C_IO.entra, strokeWidth: 2.5 }); G.punto(P.seg[0], C_IO.entra); G.punto(P.seg[1], C_IO.entra); G.punto(P.X, C_IO.ok); G.rotulo(P.seg[0], "P", C_IO.entra); G.rotulo(P.seg[1], "Q", C_IO.entra); G.rotulo(P.X, "X", C_IO.ok); }
+      else if (P.punto) { G.punto(P.punto, C_IO.entra); G.rotulo(P.punto, "P", C_IO.entra); }
+    });
+  }
+
+  // ---- todas las soluciones básicas (solución algebraica)
+  function resolverFrIo(A, b) { // exacto; null si es singular
+    var n = A.length, M = A.map(function (f, i) { return f.concat([b[i]]); });
+    for (var k = 0; k < n; k++) {
+      var p = -1; for (var i = k; i < n; i++) if (M[i][k].n) { p = i; break; }
+      if (p < 0) return null;
+      var t = M[k]; M[k] = M[p]; M[p] = t;
+      var q = M[k][k]; M[k] = M[k].map(function (x) { return sobreIo(x, q); });
+      M = M.map(function (f, i) { if (i === k || !f[k].n) return f; var h = f[k]; return f.map(function (x, j) { return menosIo(x, porIo(h, M[k][j])); }); });
+    }
+    return M.map(function (f) { return f[n]; });
+  }
+  function basicasIo(P) {
+    var S = estandarIo(P), N = listaIo(S.cols.length).filter(function (j) { return S.cols[j].tipo !== "a"; }), n = N.length, m = S.A.length, total = 1;
+    for (var i = 0; i < m; i++) total = total * (n - i) / (i + 1);
+    if (m > n) fallaIo("Hay más restricciones que variables en la forma estándar", 0);
+    if (total > 60) fallaIo("Son " + Math.round(total) + " combinaciones de variables básicas: probá con un modelo más chico (hasta 60)", 0);
+    var L = combinarIo(n, m).map(function (c) {
+      var B = c.map(function (k) { return N[k]; }), x = resolverFrIo(S.A.map(function (f) { return B.map(function (j) { return f[j]; }); }), S.b);
+      if (!x) return { B: B, nada: true };
+      var v = S.cols.map(function (_, j) { var k = B.indexOf(j); return k < 0 ? CERO_IO : x[k]; }), X = P.vars.map(function (_, j) { return S.cols.reduce(function (s, c, h) { return c.tipo === "x" && c.j === j ? masIo(s, porIo(v[h], fr(c.g))) : s; }, CERO_IO); });
+      return { B: B, x: x, v: v, X: X, ok: x.every(function (u) { return u.n >= 0; }), Z: masIo(prodEscIo(P.c, X), P.k) };
+    });
+    return { S: S, N: N, L: L, total: Math.round(total), m: m, n: n, R: simplexIo(P, "fases") };
+  }
+  function leerBasicasIo(op) { return tratarIo(function () { var P = leerPL0Io(op), Q = basicasIo(P); Q.P = P; return Q; }); }
+  function generarBasicasIo(op, ox, oy, agregar) {
+    var Q = leerBasicasIo(op); if (Q.error) return;
+    var P = Q.P, S = Q.S, H = hojaIo(op, ox, oy, agregar), nom = function (j) { return nomIo(S.cols[j].n); }, col = colorIo(op);
+    if (op.modelo) escribirModeloIo(H, P);
+    H.t("Sistema de ecuaciones");
+    if (op.notas) H.p((Q.S.cols.some(function (c) { return c.tipo === "s"; }) ? "Cada ≤ se completa con una holgura s. " : "") + (S.cols.some(function (c) { return c.tipo === "e"; }) ? "A cada ≥ se le resta un exceso e. " : "") + "Quedan m = " + Q.m + (Q.m > 1 ? " ecuaciones" : " ecuación") + " con n = " + Q.n + " incógnitas.");
+    H.b(S.A.map(function (f, i) { return LnF(sumaItsIo(Q.N.map(function (j) { return [f[j], S.cols[j].n]; }), op), "=", nIo(S.b[i], op)); }));
+    if (op.notas) H.p("En una solución básica, n − m = " + (Q.n - Q.m) + (Q.n - Q.m === 1 ? " variable vale" : " variables valen") + " 0 (no básicas) y el sistema da las otras " + Q.m + ". Si ninguna es negativa, es factible y corresponde a un vértice de la región.");
+    H.b([LnF([TF("Cantidad de bases")], "=", [FrF("n!", "m! (n − m)!"), TF(" = "), FrF(Q.n + "!", Q.m + "! · " + (Q.n - Q.m) + "!"), TF(" = " + Q.total)])]);
+    var R = Q.R, opt = R.estado === "optimo" ? R.Z : null;
+    H.t("Soluciones básicas");
+    H.g([["No básicas (= 0)", "Básicas", "Solución", "(" + P.vars.map(nomIo).join("; ") + ")", "¿Factible?", P.z]].concat(Q.L.map(function (q) {
+      var nb = Q.N.filter(function (j) { return q.B.indexOf(j) < 0; }).map(nom).join(", ") || "—", ba = q.B.map(nom).join(", ");
+      if (q.nada) return [nb, ba, { its: [TF("no tiene solución única", GUIA)], al: "izq" }, "—", "—", "—"];
+      var o = opt && q.ok && !cmpIo(q.Z, opt), f = [nb, ba, { its: igualesIo(q.B.map(function (j) { return S.cols[j].n; }), q.x, op), al: "izq" }, puntoIo(q.X, op), q.ok ? [TF("Sí", C_IO.ok)] : [TF("No", C_IO.mal)], q.ok ? nIo(q.Z, op) : [TF("—", GUIA)]];
+      return o ? f.map(function (c) { return Object.assign(c.its ? c : { its: c }, { fondo: C_IO.fOk }); }) : f;
+    })));
+    var fa = Q.L.filter(function (q) { return q.ok; }), dist = []; fa.forEach(function (q) { if (!dist.some(function (d) { return d.X.every(function (u, i) { return !cmpIo(u, q.X[i]); }); })) dist.push(q); });
+    if (op.notas && fa.length) H.p("Hay " + fa.length + (fa.length > 1 ? " soluciones básicas factibles" : " solución básica factible") + (dist.length < fa.length ? ", que dan " + dist.length + (dist.length > 1 ? " puntos distintos" : " punto") + ": varias bases para un mismo vértice indican una solución degenerada" : "") + ".");
+    if (!fa.length) cajaFinIo(H, [TF("Ninguna solución básica es factible: el problema no tiene solución")], C_IO.mal);
+    else if (R.estado === "noacotado") cajaFinIo(H, [TF("El problema no está acotado: " + P.z + " → " + (P.sentido === "max" ? "+∞" : "−∞") + " (ninguna solución básica es óptima)")], C_IO.mal);
+    else {
+      if (op.notas) H.p("Si un problema de programación lineal tiene óptimo, hay al menos una solución básica factible óptima: alcanza con comparar " + P.z + " en ellas.");
+      var m = dist.filter(function (q) { return !cmpIo(q.Z, opt); });
+      cajaFinIo(H, [TF((P.sentido === "max" ? "Máximo: " : "Mínimo: ") + P.z + " = ")].concat(nIo(opt, op), [TF("  en (" + P.vars.map(nomIo).join("; ") + ") = ")], [].concat.apply([], m.map(function (q, i) { return (i ? [TF(" y ")] : []).concat(puntoIo(q.X, op)); }))), col);
+    }
+    if (op.grafico && P.vars.length === 2) {
+      H.t("En el gráfico");
+      nuevoPaso(); comoFigura(agregar, function (ag) { var g = dibujarGrafIo(graficoPLIo(P), Object.assign({}, op, { recta: false, region: true, vertices: true, coord: true, flechas: false, nivel: 100, escala: 90 }), ox + H.tam * 2.2, H.y, ag); H.y = g.y; });
+    }
+  }
+
+  // ---- variantes del simplex: dual simplex y simplex revisado
+  function dualSimplexIo(P) { // todas las restricciones con ≤: la base inicial son las holguras, aunque haya b < 0
+    var R = []; P.R.forEach(function (r, i) {
+      var inv = { a: r.a.map(negIo), b: negIo(r.b), rel: "≤", de: i, inv: true }, dir = { a: r.a, b: r.b, rel: "≤", de: i };
+      if (r.rel === "≤") R.push(dir); else if (r.rel === "≥") R.push(inv); else R.push(dir, inv);
+    });
+    var S = { P: P, cols: [], sg: P.sentido === "min" ? -1 : 1, filas: R.map(function (r, i) { return Object.assign({ i: i }, r); }) };
+    P.vars.forEach(function (n, j) { if (P.libres[n]) S.cols.push({ n: n + "'", tipo: "x", j: j, g: 1 }, { n: n + "''", tipo: "x", j: j, g: -1 }); else S.cols.push({ n: n, tipo: "x", j: j, g: 1 }); });
+    var nx = S.cols.length; R.forEach(function (_, i) { S.cols.push({ n: "s" + (i + 1), tipo: "s", i: i }); });
+    var T = { A: R.map(function (r, i) { return S.cols.map(function (q) { return q.tipo === "x" ? porIo(r.a[q.j], fr(q.g)) : q.i === i ? UNO_IO : CERO_IO; }); }), b: R.map(function (r) { return r.b; }),
+      z: S.cols.map(function (q) { return zIo(q.tipo === "x" ? porIo(P.c[q.j], fr(-q.g * S.sg)) : CERO_IO); }), zb: zIo(), base: R.map(function (_, i) { return nx + i; }), cols: S.cols, filas: listaIo(R.length), fase: "simple" };
+    return correrDualIo({ P: P, S: S, tablas: [], R: R }, T);
+  }
+  function correrDualIo(Q, t) { // dual simplex mientras haya b < 0; después, simplex si falta
+    Q.gen = Q.gen || t.z.some(function (z) { return zSignoIo(z) < 0; }); // (empieza sin ser óptima: simplex dual generalizado)
+    for (var v = 0; v < 60; v++) {
+      Q.tablas.push(t);
+      var neg = t.b.map(function (_, i) { return i; }).filter(function (i) { return t.b[i].n < 0; }), k = -1, r = -1;
+      if (neg.length) {
+        t.paso = "dual"; r = v > 25 ? neg[0] : neg.reduce(function (m, i) { return cmpIo(t.b[i], t.b[m]) < 0 ? i : m; });
+        var C = t.A[r].map(function (_, j) { return j; }).filter(function (j) { return t.A[r][j].n < 0 && t.cols[j].tipo !== "a"; });
+        t.r = r; t.raz = C.map(function (j) { return [j, absIo(sobreIo(t.z[j].c, t.A[r][j]))]; });
+        if (!C.length) { Q.estado = "infactible"; break; }
+        k = t.raz.reduce(function (m, q) { return cmpIo(q[1], m[1]) < 0 ? q : m; })[0];
+        if (v > 25) k = C[0];
+      } else {
+        var cand = t.z.map(function (_, j) { return j; }).filter(function (j) { return zSignoIo(t.z[j]) < 0; });
+        if (!cand.length) { Q.estado = "optimo"; break; }
+        t.paso = "primal"; k = cand.reduce(function (m, j) { return zCmpIo(t.z[j], t.z[m]) < 0 ? j : m; }); t.coc = cocientesIo(t, k); t.sugerido = { k: k }; r = saleIo(t, t.coc).r;
+        if (r < 0) { t.k = k; Q.estado = "noacotado"; break; }
+      }
+      t.k = k; t.r = r; var de = t; t = pivotearIo(t, r, k); t.fase = "simple"; t.de = de;
+    }
+    if (!Q.estado) fallaIo("No se llegó al óptimo en 60 iteraciones", 0);
+    Q.fin = Q.tablas[Q.tablas.length - 1]; if (Q.estado === "optimo") { Q.x = valoresIo(Q.P, Q.fin); Q.Z = masIo(prodEscIo(Q.P.c, Q.x), Q.P.k); }
+    return Q;
+  }
+  function explicarDualIo(H, Q, t) {
+    var op = H.op; if (!op.notas) return;
+    if (t.paso === "primal") { explicarPivoteIo(H, Q, t); return; }
+    H.p([TF("Sale "), TF(nomIo(t.cols[t.base[t.r]].n), C_IO.sale), TF(": ")].concat(nIo(t.b[t.r], op, C_IO.sale), [TF(" es el segundo miembro más negativo. ")], t.raz.length ? [TF("Entra "), TF(nomIo(t.cols[t.k].n), C_IO.entra), TF(", el menor cociente en valor absoluto entre la fila del objetivo y los coeficientes negativos de esa fila:")] : []));
+    if (t.raz.length) renglonesIo(H, t.raz.map(function (q) {
+      var c = q[0] === t.k ? C_IO.entra : undefined; return [TF(nomIo(t.cols[q[0]].n) + ": |", c)].concat(nIo(zPorIo(t.z[q[0]], vistaZIo(Q, op)(t).k).c, op, c), [TF(" : ", c)], parIo(t.A[t.r][q[0]], op, c), [TF("| = ", c)], nIo(q[1], op, c));
+    }));
+  }
+  function revisadoIo(P) { // los datos de cada iteración, a partir de las tablas del simplex
+    P.R.forEach(function (r) { if (r.rel !== "≤" && !(r.rel === "≥" && r.b.n <= 0) || r.rel === "≤" && r.b.n < 0) fallaIo("El simplex revisado empieza con las holguras: las restricciones tienen que ser ≤ con segundo miembro no negativo (para otras, usá el simplex dual o «Método simplex»)", r.fila); });
+    var R = simplexIo(P, "fases"), S = R.S, h = S.filas.map(function (_, i) { return S.cols.findIndex(function (c) { return c.i === i; }); });
+    R.it = R.tablas.map(function (t) { return { t: t, Bi: t.A.map(function (f) { return h.map(function (j) { return f[j]; }); }), cB: t.base.map(function (j) { return S.c[j]; }), pi: h.map(function (j) { return t.z[j].c; }) }; });
+    return R;
+  }
+  function leerDualSimIo(op) { return tratarIo(function () { var P = leerPL0Io(op); return op.metodo === "revisado" ? revisadoIo(P) : dualSimplexIo(P); }); }
+  function matFrIts(M, op) { return { matriz: M.map(function (f) { return f.map(function (x) { return nIo(x, op); }); }) }; }
+  function generarDualSimIo(op, ox, oy, agregar) {
+    var Q = leerDualSimIo(op); if (Q.error) return;
+    var P = Q.P, H = hojaIo(op, ox, oy, agregar), col = colorIo(op);
+    if (op.modelo) escribirModeloIo(H, P);
+    if (op.metodo === "revisado") { revisadoDibIo(H, Q); return; }
+    H.t("Forma para el simplex dual");
+    if (op.notas) H.p("Todas las restricciones van con ≤" + (Q.R.some(function (r) { return r.inv; }) ? " (las ≥ se multiplican por −1" + (P.R.some(function (r) { return r.rel === "="; }) ? " y cada igualdad se reemplaza por dos desigualdades" : "") + ")" : "") + " y se completan con holguras. No hacen falta artificiales: los segundos miembros pueden ser negativos.");
+    var min = Q.S.sg < 0, dir = op.minimo === "directo", cz = paresIo(Q.S.cols.map(function (q) { return q.tipo === "x" ? porIo(P.c[q.j], fr(q.g * (min && !dir ? -1 : 1))) : CERO_IO; }), Q.S.cols.map(function (c) { return c.n; }));
+    var L = [LnF([TF((min && dir ? "Mín " + P.z : min ? "Máx (−" + P.z + ")" : "Máx " + P.z))], "=", sumaItsIo(cz, op).concat(P.k.n ? [TF((P.k.n < 0) === (min && !dir) ? " + " : " − ")].concat(nIo(absIo(P.k), op)) : []))];
+    Q.R.forEach(function (_, i) { var t0 = Q.tablas[0], l = LnF(sumaItsIo(t0.cols.map(function (c, j) { return [t0.A[i][j], c.n, c.tipo === "s" ? C_IO.sale : undefined]; }), op), "=", nIo(t0.b[i], op)); if (!i) l.corte = true; L.push(l); });
+    H.b(L);
+    H.t("Simplex dual");
+    if (op.notas) H.p(Q.gen ? "La tabla inicial no es factible ni óptima (simplex dual generalizado): primero se corrigen los segundos miembros negativos y después, si hace falta, se sigue con el simplex común." : Q.tablas.length > 1 ? "La tabla inicial ya cumple la condición de óptimo, pero no es factible (hay segundos miembros negativos). El simplex dual conserva la primera y busca la segunda." : "La tabla inicial es factible y óptima.");
+    Q.tablas.forEach(function (t, i) {
+      var ult = i === Q.tablas.length - 1;
+      if (i && t.paso === "primal" && Q.tablas[i - 1].paso === "dual" && op.notas) H.p("Ya no hay segundos miembros negativos: se sigue con el simplex.");
+      H.p([TF(i ? "Iteración " + i : "Tabla inicial", GUIA)]);
+      tablaSimplexIo(H, Q, ult && Q.estado === "infactible" ? Object.assign({}, t, { k: undefined, coc: null }) : t, { sin: ult });
+      if (!ult) { explicarDualIo(H, Q, t); operacionesIo(H, Q, t); }
+    });
+    finPLIo(H, Q, col);
+  }
+  function finPLIo(H, Q, col) {
+    var P = Q.P, op = H.op, t = Q.fin;
+    if (Q.estado === "infactible") {
+      if (op.notas) H.p([TF("En la fila de " + nomIo(t.cols[t.base[t.r]].n) + " el segundo miembro es negativo (")].concat(nIo(t.b[t.r], op), [TF(") y no hay coeficientes negativos: ninguna variable puede corregirlo.")]));
+      cajaFinIo(H, [TF("No hay solución factible")], C_IO.mal);
+    } else if (Q.estado === "noacotado") cajaFinIo(H, [TF("Solución no acotada: " + P.z + " → " + (P.sentido === "max" ? "+∞" : "−∞"))], C_IO.mal);
+    else {
+      if (op.notas) H.p("No hay segundos miembros negativos y la fila del objetivo cumple la condición de óptimo: la solución es factible y óptima.");
+      cajaFinIo(H, igualesIo(P.vars, Q.x, op).concat([TF(",   " + P.z + (P.sentido === "max" ? " máx" : " mín") + " = ")], nIo(Q.Z, op)), col);
+    }
+  }
+  function revisadoDibIo(H, R) {
+    var P = R.P, S = R.S, op = H.op, min = S.sg < 0, nm = function (j) { return nomIo(S.cols[j].n); }, col = function (j) { return S.A.map(function (f) { return f[j]; }); };
+    H.t("Forma matricial");
+    if (op.notas) H.p("Con las holguras, A · X = b." + (min ? " Se maximiza −" + P.z + "." : "") + " En cada iteración solo se necesita la inversa de la matriz de la base, B⁻¹, y se calculan únicamente la fila del objetivo y la columna que entra.");
+    H.b([LnF([TF("A")], "=", [matFrIts(S.A, op), TF(",   b = "), matFrIts(S.b.map(function (x) { return [x]; }), op)]), LnF([TF("c")], "=", puntoIo(S.c, op)), LnF([TF("X")], "=", [TF("(" + S.cols.map(function (_, j) { return nm(j); }).join("; ") + ")")])]);
+    R.it.forEach(function (q, i) {
+      var t = q.t, N = listaIo(S.cols.length).filter(function (j) { return t.base.indexOf(j) < 0; }), ult = i === R.it.length - 1;
+      H.t(i ? "Iteración " + i : "Base inicial");
+      var L = [LnF([TF("X"), { sub: [TF("B")] }], "=", [TF("(" + t.base.map(nm).join("; ") + "),   c"), { sub: [TF("B")] }, TF(" = ")].concat(puntoIo(q.cB, op))), LnF([TF("B"), { sup: [TF("−1")] }], "=", [matFrIts(q.Bi, op)]), LnF([TF("X"), { sub: [TF("B")] }], "=", [TF("B"), { sup: [TF("−1")] }, TF(" · b = "), matFrIts(t.b.map(function (x) { return [x]; }), op)]), LnF([TF("Y")], "=", [TF("c"), { sub: [TF("B")] }, TF(" · B"), { sup: [TF("−1")] }, TF(" = ")].concat(puntoIo(q.pi, op)))];
+      H.b(L);
+      H.p("Costos reducidos de las no básicas, zⱼ − cⱼ = Y · Aⱼ − cⱼ:");
+      H.b(N.map(function (j) { return LnF([TF(nm(j), !ult && j === t.k ? C_IO.entra : undefined)], ":", puntoIo(q.pi, op).concat([TF(" · ")], puntoIo(col(j), op), [TF(S.c[j].n < 0 ? " − (" : " − ")], nIo(S.c[j], op), [TF(S.c[j].n < 0 ? ") = " : " = ")], nIo(t.z[j].c, op, !ult && j === t.k ? C_IO.entra : undefined))); }));
+      if (ult && t.r === undefined && R.estado === "optimo") { if (op.notas) H.p("Ninguno es negativo: la base es óptima."); return; }
+      if (op.notas) H.p([TF("Entra "), TF(nm(t.k), C_IO.entra), TF(", con el más negativo. Su columna en la base actual es:")]);
+      H.b([LnF([TF("α = B"), { sup: [TF("−1")] }, TF(" · A(" + nm(t.k) + ")")], "=", [matFrIts(t.A.map(function (f) { return [f[t.k]]; }), op)])]);
+      if (t.r === undefined) { H.p("Ningún coeficiente es positivo: nada limita el aumento."); return; }
+      H.p([TF("Cocientes X"), { sub: [TF("B")] }, TF("/α:  ")].concat([].concat.apply([], t.base.map(function (b, k) { var c = k === t.r ? C_IO.sale : undefined; return [TF((k ? ";   " : "") + nm(b) + ": ", c)].concat(t.coc[k] ? nIo(t.coc[k], op, c) : [TF("—", GUIA)]); })), [TF(".  Sale "), TF(nm(t.base[t.r]), C_IO.sale), TF(".")]));
+      if (op.notas) { // B⁻¹ nueva = E · B⁻¹
+        var p = t.A[t.r][t.k], E = t.A.map(function (_, a) { return t.A.map(function (_, b) { return b !== t.r ? a === b ? UNO_IO : CERO_IO : a === t.r ? sobreIo(UNO_IO, p) : negIo(sobreIo(t.A[a][t.k], p)); }); });
+        H.b([LnF([TF("B"), { sup: [TF("−1")] }, TF(" nueva")], "=", [TF("E · B"), { sup: [TF("−1")] }, TF(",   con E = "), matFrIts(E, op)])]);
+      }
+    });
+    R.fin = R.fin || R.it[R.it.length - 1].t;
+    if (R.estado === "optimo") cajaFinIo(H, igualesIo(P.vars, R.x, op).concat([TF(",   " + P.z + (P.sentido === "max" ? " máx" : " mín") + " = ")], nIo(R.Z, op)), colorIo(op)); else finPLIo(H, R, colorIo(op));
+  }
+
+  // ---- puntos interiores: Karmarkar y escalamiento afín
+  function proyectarIo(A, c) { // [I − Aᵀ(AAᵀ)⁻¹A] c
+    var M = A.map(function (f) { return A.map(function (g) { return puntoPIo(f, g); }); }), y = resolverIo(M, A.map(function (f) { return puntoPIo(f, c); }));
+    return y && c.map(function (u, j) { var v = u - A.reduce(function (s, f, i) { return s + f[j] * y[i]; }, 0); return Math.abs(v) < 1e-13 ? 0 : v; });
+  }
+  function karmarkarIo(op) {
+    return tratarIo(function () {
+      var P = leerPL0Io(op), N = Math.max(1, Math.min(15, Math.round(decOpIo(op.maxit, 5, "la cantidad de iteraciones")))), V = P.vars, n = V.length, num = function (l) { return l.map(frValor); }, K = { P: P, T: [], mt: op.metodo || "karmarkar" };
+      Object.keys(P.libres).forEach(function (q) { fallaIo("En este método todas las variables son no negativas", P.libres[q]); });
+      if (K.mt === "karmarkar") {
+        if (P.sentido !== "min") fallaIo("El método de Karmarkar es para minimizar, con óptimo z = 0. Para un problema cualquiera, usá el escalamiento afín", 0);
+        if (n < 2) fallaIo("Hacen falta al menos 2 variables", 0);
+        var su = P.R.filter(function (r) { return r.rel === "=" && r.a.every(function (q) { return !cmpIo(q, r.a[0]); }) && r.b.n && !cmpIo(r.a[0], r.b); });
+        K.H = P.R.filter(function (r) { return su.indexOf(r) < 0; });
+        K.H.forEach(function (r) { if (r.rel !== "=" || r.b.n) fallaIo("Las restricciones tienen que ser igualdades a 0 (además de " + V.map(nomIo).join(" + ") + " = 1)", r.fila); if (r.a.reduce(masIo).n) fallaIo("El centro (1/" + n + "; …; 1/" + n + ") tiene que cumplir la restricción: la suma de los coeficientes debe ser 0", r.fila); });
+        if (!su.length) P.R.push({ a: V.map(function () { return UNO_IO; }), rel: "=", b: UNO_IO, nombre: "", fila: 0 });
+        K.sol = simplexIo(P, "fases"); if (K.sol.Z.n) fallaIo("El valor óptimo tiene que ser z = 0 y acá es " + frTexto(K.sol.Z) + ": usá el escalamiento afín, o restale ese valor a z multiplicado por " + V.map(nomIo).join(" + "), 0);
+        var c = num(P.c), A = K.H.map(function (r) { return num(r.a); }), r = 1 / Math.sqrt(n * (n - 1)), al = (n - 1) / (3 * n), x = V.map(function () { return 1 / n; }); K.r = r; K.al = al; if (op.alfa && String(op.alfa).trim()) { K.al = al = decOpIo(op.alfa, al, "α"); if (!(al > 0 && al < 1)) fallaIo("α tiene que estar entre 0 y 1", 0); }
+        for (var k = 0; k < N; k++) {
+          var cD = c.map(function (u, j) { return u * x[j]; }), AD = A.map(function (f) { return f.map(function (u, j) { return u * x[j]; }); }), M = AD.concat([V.map(function () { return 1; })]), cp = proyectarIo(M, cD); if (!cp) fallaIo("Una restricción depende de las otras: quitala", 0);
+          var nc = normaIo(cp), o = { x: x, z: puntoPIo(c, x), cD: cD, M: M, cp: cp, nc: nc }; if (nc < 1e-12) { K.fin = true; break; }
+          o.y = cp.map(function (u) { return 1 / n - al * r * u / nc; }); var dy = o.y.map(function (u, j) { return u * x[j]; }); o.s = dy.reduce(function (a, b) { return a + b; }); o.dy = dy; x = dy.map(function (u) { return u / o.s; }); o.x1 = x; K.T.push(o);
+        }
+        K.x = x; K.z = puntoPIo(c, x); K.ex = K.sol.x; return K;
+      }
+      // escalamiento afín: A x = b, x > 0, máx
+      var S = estandarIo(P), J = listaIo(S.cols.length).filter(function (j) { return S.cols[j].tipo !== "a"; }), m = S.A.length; K.S = S; K.J = J;
+      A = S.A.map(function (f) { return num(J.map(function (j) { return f[j]; })); }); var b = num(S.b); c = num(J.map(function (j) { return S.c[j]; })); al = decOpIo(op.alfa, 0.5, "α"); if (!(al > 0 && al < 1)) fallaIo("α tiene que estar entre 0 y 1", 0); K.al = al; K.A = A; K.b = b; K.c = c;
+      var x0 = leerPtoIo(op.x0, n, 0), completa = function (u) { return J.map(function (j) { var q = S.cols[j]; if (q.tipo === "x") return u[q.j]; var d = b[q.i] - u.reduce(function (s, w, h) { return s + A[q.i][h] * w; }, 0); return q.tipo === "e" ? -d : d; }); };
+      var sirve = function (u) { var w = completa(u); return w.every(function (v) { return v > 1e-9; }) && A.every(function (f, i) { return Math.abs(puntoPIo(f, w) - b[i]) < 1e-7; }); };
+      K.sol = simplexIo(P, "fases"); if (K.sol.estado === "infactible") fallaIo("El problema no tiene solución factible", 0);
+      if (x0 && !sirve(x0)) fallaIo("El punto inicial tiene que ser interior: todas las variables y las holguras positivas", 0);
+      if (!x0) {
+        for (k = 1; k <= 40 && !x0; k++) { var u = V.map(function () { return k; }); if (sirve(u)) { x0 = u; if (k < 40 && sirve(u.map(function (v) { return v + 1; }))) x0 = null; } }
+        if (!x0) { var Q = basicasIo(P).L.filter(function (q) { return q.ok; }).map(function (q) { return num(q.X); }); if (Q.length) { u = V.map(function (_, j) { return Q.reduce(function (s, q) { return s + q[j]; }, 0) / Q.length; }); if (sirve(u)) x0 = u; } }
+        if (!x0) fallaIo("No se encontró un punto interior: escribí el punto inicial", 0);
+      }
+      x = completa(x0);
+      for (k = 0; k < N; k++) {
+        var D = x, At = A.map(function (f) { return f.map(function (u, j) { return u * D[j]; }); }), ct = c.map(function (u, j) { return u * D[j]; }); cp = proyectarIo(At, ct); if (!cp) fallaIo("Una restricción depende de las otras: quitala", 0);
+        var v = -Math.min.apply(null, cp); o = { x: x, z: S.sg * puntoPIo(c, x) + frValor(P.k), At: At, ct: ct, cp: cp, v: v }; if (normaIo(cp) < 1e-10) { K.fin = true; break; }
+        if (v <= 1e-12) { K.noacotado = true; K.T.push(o); break; }
+        o.xt = cp.map(function (u) { return 1 + al / v * u; }); x = o.xt.map(function (u, j) { return u * D[j]; }); o.x1 = x; K.T.push(o);
+      }
+      K.x = x; K.z = S.sg * puntoPIo(c, x) + frValor(P.k); if (K.sol.estado === "optimo") K.ex = K.sol.x;
+      return K;
+    });
+  }
+  function generarKarmarkarIo(op, ox, oy, agregar) {
+    var K = karmarkarIo(op); if (K.error) return;
+    var P = K.P, H = hojaIo(op, ox, oy, agregar), V = P.vars, n = V.length, T = K.T, D = { numeros: "dec" }, c = function (x) { return d4Io(x); }, pt = function (x) { return ptoIts(x, D); }, sub = function (t, k) { return [TF(t), { sub: [TF(String(k))] }]; }, col = colorIo(op), T1 = { sup: [TF("T")] }, INV = { sup: [TF("−1")] };
+    var ver = Math.min(T.length, Math.max(0, Math.min(3, op.detalle === undefined ? 1 : +op.detalle)));
+    if (K.mt === "karmarkar") {
+      H.t("Problema"); H.b(modeloIo(P, op));
+      if (op.notas) H.p("Cumple lo que pide el método: las restricciones son A · X = 0 y Σxⱼ = 1, el centro (1/n; …; 1/n) es factible y el valor óptimo es z = 0. En lugar de recorrer vértices, avanza por el interior de la región.");
+      H.t("Método de Karmarkar");
+      H.b([LnF([TF("r")], "=", [FrF("1", [RzF([TF("n(n − 1)")])]), TF(" = "), FrF("1", [RzF([TF(String(n * (n - 1)))])]), TF(",      α = " + (op.alfa && String(op.alfa).trim() ? c(K.al) : "")), op.alfa && String(op.alfa).trim() ? TF("") : FrF("n − 1", "3n"), TF(op.alfa && String(op.alfa).trim() ? "" : " = ")].concat(op.alfa && String(op.alfa).trim() ? [] : xIts(K.al, op)))].concat([LnF(sub("X", 0), "=", ptoIts(V.map(function () { return 1 / n; }), op))]));
+      if (op.notas) {
+        H.p("En cada iteración, con D = diag(Xₖ):");
+        H.b([LnF([TF("P")], "=", [{ matriz: [[[TF("A · D")]], [[TF("1")]]] }, TF(",      c"), { sub: [TF("p")] }, TF(" = [I − P"), T1, TF("(P · P"), T1, TF(")"), INV, TF(" · P] · (c · D)"), T1]), LnF([TF("Y")], "=", [TF("("), FrF("1", "n"), TF("; …; "), FrF("1", "n"), TF(") − α · r · "), FrF([TF("c"), { sub: [TF("p")] }], [TF("|c"), { sub: [TF("p")] }, TF("|")]), TF(",      "), TF("X"), { sub: [TF("k+1")] }, TF(" = "), FrF("D · Y", "1 · D · Y")])]);
+      }
+      T.slice(0, ver).forEach(function (o, k) {
+        H.p([TF("Iteración " + (k + 1), C_IO.red)]);
+        H.b([LnF([TF("c · D")], "=", pt(o.cD)), LnF([TF("P")], "=", [matIts(o.M, D)]), LnF([TF("c"), { sub: [TF("p")] }], "=", pt(o.cp).concat([TF(",   |c"), { sub: [TF("p")] }, TF("| = " + c(o.nc))])), LnF([TF("Y")], "=", pt(o.y)), LnF(sub("X", k + 1), "=", [FrF(pt(o.dy), c(o.s)), TF(" = ")].concat(pt(o.x1), [TF(",   z = " + c(puntoPIo(P.c.map(frValor), o.x1)))]))]);
+      });
+      H.g([["k"].concat(V.map(nomIo), ["z"])].concat(T.map(function (o, k) { return [String(k)].concat(o.x.map(c), [c(o.z)]); }), [[String(T.length)].concat(K.x.map(c), [c(K.z)])]));
+    } else {
+      if (op.modelo !== false) escribirModeloIo(H, P);
+      var S = K.S, nj = K.J.map(function (j) { return nomIo(S.cols[j].n); });
+      H.t("Escalamiento afín");
+      if (op.notas) H.p("Con las holguras, A · X = b. Se parte de un punto interior, se reescala para que quede lejos de los bordes (X̃ = D⁻¹X = (1; …; 1)), se avanza en la dirección del gradiente proyectado y se vuelve a la escala original. α = " + c(K.al) + " es la parte que se recorre de la distancia hasta el borde." + (S.sg < 0 ? " Se maximiza −" + P.z + "." : ""));
+      H.b([LnF([TF("A")], "=", [matIts(K.A, op), TF(",   b = "), matIts(K.b.map(function (u) { return [u]; }), op), TF(",   c = ")].concat(ptoIts(K.c, op))), LnF([TF("X")], "=", [TF("(" + nj.join("; ") + "),      X"), { sub: [TF("0")] }, TF(" = ")].concat(pt(T[0].x)))]);
+      if (op.notas) H.b([LnF([TF("Ã")], "=", [TF("A · D,      c̃ = D · c,      c"), { sub: [TF("p")] }, TF(" = [I − Ã"), T1, TF("(Ã · Ã"), T1, TF(")"), INV, TF(" · Ã] · c̃")]), LnF([TF("X̃")], "=", [TF("(1; …; 1) + "), FrF("α", "v"), TF(" · c"), { sub: [TF("p")] }, TF(",   v = |componente más negativa de c"), { sub: [TF("p")] }, TF("|,      X nueva = D · X̃")])]);
+      T.slice(0, ver).forEach(function (o, k) {
+        H.p([TF("Iteración " + (k + 1), C_IO.red)]);
+        var L = [LnF([TF("D")], "=", [TF("diag")].concat(pt(o.x))), LnF([TF("Ã")], "=", [matIts(o.At, D), TF(",   c̃ = ")].concat(pt(o.ct))), LnF([TF("c"), { sub: [TF("p")] }], "=", pt(o.cp).concat([TF(",   v = " + c(o.v))]))];
+        if (o.xt) L.push(LnF([TF("X̃")], "=", pt(o.xt)), LnF(sub("X", k + 1), "=", pt(o.x1)));
+        H.b(L);
+      });
+      H.g([["k"].concat(nj, [P.z])].concat(T.map(function (o, k) { return [String(k)].concat(o.x.map(c), [c(o.z)]); }), K.noacotado ? [] : [[String(T.length)].concat(K.x.map(c), [c(K.z)])]));
+      if (K.noacotado || K.sol.estado === "noacotado") { cajaFinIo(H, [TF("El problema no está acotado: se puede avanzar sin llegar a un borde")], C_IO.mal); return; }
+    }
+    var xs = K.x.slice(0, n);
+    if (K.ex) H.p([TF("Los puntos se acercan a la solución óptima: (" + V.map(nomIo).join("; ") + ") = ")].concat(puntoIo(K.ex, op), [TF(", " + P.z + " = ")], nIo(K.sol.Z, op), [TF(".")]));
+    cajaFinIo(H, [TF("Después de " + T.length + (T.length > 1 ? " iteraciones" : " iteración") + ": (" + V.map(nomIo).join("; ") + ") ≈ ")].concat(pt(xs), [TF(",   " + P.z + " ≈ " + c(K.z))]), col);
+    if (op.grafico && n === 2 && K.mt === "afin") {
+      var R = P.R.map(function (r) { return { rel: r.rel, G: escEx(masEx(r.a.reduce(function (s, q, j) { return masEx(s, escEx(vEx(V[j]), q)); }, []), nExIo(negIo(r.b))), r.rel === "≥" ? -1 : 1) }; }).concat(V.map(function (v) { return { rel: "≤", G: escEx(vEx(v), -1) }; })), Ve = verticesIo(R, V), C = T.map(function (o) { return o.x.slice(0, 2); }).concat([xs]);
+      H.t("Camino por el interior");
+      ejesIo(H, Object.assign(cuadroIo2(Ve.concat(C), 1), { ejes: V.map(nomIo), fondo: function (G) { pintarRegionIo(G, R.map(function (r) { return function (x, y) { return enEx(r.G, V, [x, y]); }; })); } }), function (G) {
+        R.slice(0, P.R.length).forEach(function (r) { nivelesIo(function (x, y) { return enEx(r.G, V, [x, y]); }, G.D, 0).forEach(function (l) { G.linea(l, { strokeColor: C_IO.sale, strokeWidth: 2 }); }); });
+        G.linea(C, { strokeColor: C_IO.entra, strokeWidth: 2 }); C.forEach(function (p, i) { G.punto(p, i === C.length - 1 ? C_IO.mal : C_IO.entra); }); G.rotulo(C[0], sub("X", 0), C_IO.entra);
+      });
+    }
+  }
+
+  // ---- programación cuadrática: condiciones de KKT y simplex con entrada restringida (Wolfe)
+  function cuadraticaIo(op) {
+    return tratarIo(function () {
+      var P = leerPNLIo(op, { falta: "Escribí la función: max z = 4x1 + 6x2 − 2x1² − 2x1x2 − 2x2²", max: 4 }), V = P.vars, n = V.length, sg; P.sentido = P.sentido || "max"; sg = P.sentido === "max" ? -1 : 1;
+      if (gradoEx(P.E) > 2) fallaIo("La función tiene que ser cuadrática", 0);
+      P.R = P.R.filter(function (r) { if (gradoEx(r.g) > 1) fallaIo("Las restricciones tienen que ser lineales", r.fila); return !(r.rel === "≥" && r.g.length === 1 && varsEx(r.g).length === 1 && r.g[0].c.n > 0); }); // (x ≥ 0 va siempre)
+      if (!P.R.length) fallaIo("Agregá al menos una restricción", 1);
+      if (P.R.length > 4) fallaIo("Hasta 4 restricciones", P.R[4].fila);
+      P.F = escEx(P.E, sg); P.Q = V.map(function (a) { return V.map(function (b) { return indepEx(derExIo(derExIo(P.F, a), b)); }); }); P.c = V.map(function (v) { return linealEx(P.F, v); }); P.sg = sg;
+      if (!/pos$/.test(definidaIo(P.Q.map(function (f) { return f.map(frValor); }))) && P.Q.some(function (f) { return f.some(function (x) { return x.n; }); })) fallaIo(P.sentido === "max" ? "La función no es cóncava: el método no asegura el máximo (probá con «Condiciones de KKT»)" : "La función no es convexa: el método no asegura el mínimo (probá con «Condiciones de KKT»)", 0);
+      P.W = []; P.R.forEach(function (r) { var f = { a: V.map(function (v) { return linealEx(r.g, v); }), b: negIo(indepEx(r.g)) }, g = { a: f.a.map(negIo), b: negIo(f.b) }; if (r.rel !== "≥") P.W.push(f); if (r.rel !== "≤") P.W.push(g); });
+      var m = P.W.length, S = function (i) { return subindice(i + 1); }, cols = V.map(function (v, j) { return { n: v, tipo: "x", j: j, g: 1, par: n + m + j }; }).concat(P.W.map(function (_, i) { return { n: "λ" + S(i), tipo: "l", par: 2 * n + m + i }; }), V.map(function (_, j) { return { n: "μ" + S(j), tipo: "u", par: j }; }), P.W.map(function (_, i) { return { n: "s" + S(i), tipo: "s", par: n + i }; }));
+      // Qx + Aᵀλ − μ = −c;  Ax + s = b
+      var A = V.map(function (_, j) { return P.Q[j].concat(P.W.map(function (w) { return w.a[j]; }), V.map(function (_, h) { return h === j ? fr(-1) : CERO_IO; }), P.W.map(function () { return CERO_IO; })); }).concat(P.W.map(function (w, i) { return w.a.concat(P.W.map(function () { return CERO_IO; }), V.map(function () { return CERO_IO; }), P.W.map(function (_, h) { return h === i ? UNO_IO : CERO_IO; })); })), b = P.c.map(negIo).concat(P.W.map(function (w) { return w.b; }));
+      P.sis = { A: A.map(function (f) { return f.slice(); }), b: b.slice(), cols: cols.slice() };
+      var bas = [], art = [];
+      A = A.map(function (f, i) { if (b[i].n < 0) { b[i] = negIo(b[i]); return f.map(negIo); } return f; });
+      A.forEach(function (f, i) { var h = i < n ? n + m + i : 2 * n + m + i - n; if (f[h].n > 0) bas.push(h); else if (!b[i].n) { A[i] = f.map(negIo); if (A[i][h].n > 0) { bas.push(h); return; } art.push(i); bas.push(-art.length); } else { art.push(i); bas.push(-art.length); } });
+      art.forEach(function (i, k) { var j = cols.length; cols.push({ n: "a" + S(k), tipo: "a" }); A = A.map(function (f, h) { return f.concat([h === i ? UNO_IO : CERO_IO]); }); bas[i] = j; });
+      var t = { A: A, b: b, base: bas, cols: cols, filas: listaIo(A.length), fase: "1", z: cols.map(function (c) { return zIo(c.tipo === "a" ? UNO_IO : CERO_IO); }), zb: zIo(), canon: [] };
+      art.forEach(function (i) { t.canon.push({ i: i, k: zIo(fr(-1)) }); t.z = t.z.map(function (x, h) { return zMasIo(x, zPorIo(zIo(A[i][h]), fr(-1))); }); t.zb = zMasIo(t.zb, zIo(negIo(b[i]))); });
+      var R = { P: { z: "W", k: CERO_IO, vars: V, libres: {} }, S: { sg: 1, cols: cols }, tablas: [] }; P.sx = R;
+      // se elige el más negativo que respete la regla; si así se traba antes de W = 0, se vuelve atrás y se prueba otro
+      var vistas = {}, pasos = 0, corre = function (t, l) {
+        l = l.concat([t]); if (!t.zb.c.n) return l;
+        var id = t.base.slice().sort(function (a, b) { return a - b; }).join(); if (vistas[id] || pasos++ > 1500 || l.length > 25) return null; vistas[id] = 1;
+        var C = t.z.map(function (_, j) { return j; }).filter(function (j) { return t.cols[j].tipo !== "a" && t.base.indexOf(j) < 0 && zSignoIo(t.z[j]) <= 0; }).sort(function (a, b) { return zCmpIo(t.z[a], t.z[b]) || a - b; }), veto = [], mejor = null;
+        for (var h = 0; h < C.length; h++) {
+          var j = C[h], coc = cocientesIo(t, j), r = saleIo(t, coc).r; if (r < 0) continue;
+          var p = t.base.indexOf(t.cols[j].par);
+          if (p >= 0 && p !== r) { if (coc[p] && !cmpIo(coc[p], coc[r])) r = p; else if (t.b[p].n || coc[r].n) { if (zSignoIo(t.z[j]) < 0) veto.push(j); continue; } }
+          var de = Object.assign({}, t, { k: j, r: r, coc: coc, veto: mejor === null ? veto.slice() : [], sugerido: { k: j }, libre: !veto.length && h > 0 }), u = pivotearIo(t, r, j); u.fase = "1"; u.de = de; mejor = j;
+          var f = corre(u, l.slice(0, -1).concat([de])); if (f) return f;
+        }
+        return null;
+      };
+      R.tablas = corre(t, []) || [t];
+      R.fin = R.tablas[R.tablas.length - 1]; P.ok = !R.fin.zb.c.n;
+      if (P.ok) { var va = function (j) { var i = R.fin.base.indexOf(j); return i < 0 ? CERO_IO : R.fin.b[i]; }; P.x = V.map(function (_, j) { return va(j); }); P.l = P.W.map(function (_, i) { return va(n + i); }); P.u = V.map(function (_, j) { return va(n + m + j); }); P.s = P.W.map(function (_, i) { return va(2 * n + m + i); }); var X = {}; P.f = enEx(P.E, V, P.x.map(frValor)); }
+      return P;
+    });
+  }
+  function generarCuadraticaIo(op, ox, oy, agregar) {
+    var P = cuadraticaIo(op); if (P.error) return;
+    var H = hojaIo(op, ox, oy, agregar), V = P.vars, n = V.length, m = P.W.length, R = P.sx, col = colorIo(op), z = P.z, S = P.sis, mx = P.sentido === "max";
+    H.t("Problema"); H.b(modeloNLIo(P, op).concat([libreF(LnF(null, null, [TF(V.map(nomIo).join(", ") + " ≥ 0")]))]));
+    H.t("La función");
+    if (op.notas) H.p("La parte cuadrática se escribe con una matriz simétrica. " + (mx ? "Como " + z + " es cóncava (D es definida o semidefinida negativa)" : "Como " + z + " es convexa (D es definida o semidefinida positiva)") + " y las restricciones son lineales, las condiciones de KKT son necesarias y suficientes.");
+    H.b([LnF([TF(z)], "=", [TF("c · X + X"), { sup: [TF("T")] }, TF(" · D · X")]), LnF([TF("c")], "=", puntoIo(P.c.map(function (q) { return porIo(q, fr(P.sg)); }), op).concat([TF(",   D = "), matFrIts(P.Q.map(function (f) { return f.map(function (q) { return porIo(q, fr(P.sg, 2)); }); }), op)]))]);
+    H.t("Condiciones de KKT");
+    if (op.notas) H.p("Un multiplicador λ por cada restricción" + (P.R.some(function (r) { return r.rel !== "≤"; }) ? " (escritas todas con ≤" + (P.R.some(function (r) { return r.rel === "="; }) ? "; cada igualdad son dos desigualdades" : "") + ")" : "") + " y un μ por cada variable, todos no negativos:" + (mx ? "  −2D · X + Aᵀλ − μ = c,   A · X + s = b." : "  2D · X + Aᵀλ − μ = −c,   A · X + s = b."));
+    var nom = S.cols;
+    H.b(S.A.map(function (f, i) { return LnF(sumaItsIo(f.map(function (q, j) { return [q, nom[j].n, { l: C_IO.red, u: C_IO.entra, s: C_IO.sale }[nom[j].tipo]]; }), op), "=", nIo(S.b[i], op)); }));
+    H.p([TF("Holgura complementaria:  "), TF(V.map(function (v, j) { return "μ" + subindice(j + 1) + nomIo(v) + " = 0"; }).concat(P.W.map(function (_, i) { return "λ" + subindice(i + 1) + "s" + subindice(i + 1) + " = 0"; })).join(",   "))]);
+    H.t("Simplex con entrada restringida");
+    if (op.notas) H.p("El sistema es lineal, salvo la holgura complementaria. Se resuelve con la fase 1 del simplex (minimizar W, la suma de las artificiales), con una regla más: " + "μⱼ no entra si xⱼ está en la base con valor positivo, ni al revés; lo mismo con λᵢ y sᵢ.");
+    if (op.tablas !== false) R.tablas.forEach(function (t, i) {
+      var ult = i === R.tablas.length - 1; if (!i) canonIo(H, R, t);
+      H.p([TF(i ? "Iteración " + i : "Tabla inicial", GUIA)]); tablaSimplexIo(H, R, t, { sin: ult });
+      if (!ult) { if (t.veto.length && op.notas) H.p(unirY(t.veto.map(function (j) { return nomIo(t.cols[j].n) + " no puede entrar porque " + nomIo(t.cols[t.cols[j].par].n) + " está en la base"; })) + "."); if (t.libre) { if (op.notas) H.p([TF("Entra "), TF(nomIo(t.cols[t.k].n), C_IO.entra), TF(": con el coeficiente más negativo no se llega a W = 0 sin romper la holgura complementaria. Sale "), TF(nomIo(t.cols[t.base[t.r]].n), C_IO.sale), TF(".")]); } else explicarPivoteIo(H, R, t); operacionesIo(H, R, t); }
+    });
+    if (!P.ok) { cajaFinIo(H, [TF("W no llega a 0: el problema no tiene solución factible o no está acotado")], C_IO.mal); return; }
+    if (op.notas) H.p("W = 0: se cumplen todas las condiciones.");
+    H.t("Solución");
+    H.b([libreF(LnF(null, null, igualesIo(P.W.map(function (_, i) { return "λ" + subindice(i + 1); }).concat(V.map(function (_, j) { return "μ" + subindice(j + 1); }), P.W.map(function (_, i) { return "s" + subindice(i + 1); })), P.l.concat(P.u, P.s), op)))]);
+    cajaFinIo(H, igualesIo(V, P.x, op).concat([TF(",   " + z + (mx ? " máx" : " mín"))], igualIo(P.f, op)), col);
+    if (op.grafico && n === 2) {
+      H.t("Región y curvas de nivel");
+      var G0 = P.W.map(function (w) { return function (x, y) { return frValor(w.a[0]) * x + frValor(w.a[1]) * y - frValor(w.b); }; }).concat([function (x) { return -x; }, function (_, y) { return -y; }]), x0 = P.x.map(frValor), Ve = verticesIo(P.R.map(function (r) { return { rel: r.rel, G: r.rel === "≥" ? escEx(r.g, -1) : r.g }; }).concat(V.map(function (v) { return { rel: "≤", G: escEx(vEx(v), -1) }; })), V);
+      ejesIo(H, Object.assign(cuadroIo2(Ve.concat([x0]), 1), { ejes: V.map(nomIo), fondo: function (G) { if (!P.R.some(function (r) { return r.rel === "="; })) pintarRegionIo(G, G0); } }), function (G) {
+        curvasNivelIo(G, function (x, y) { return enEx(P.E, V, [x, y]); }, [x0], 5);
+        G0.slice(0, m).forEach(function (g) { nivelesIo(g, G.D, 0).forEach(function (l) { G.linea(l, { strokeColor: C_IO.sale, strokeWidth: 2 }); }); });
+        G.punto(x0, C_IO.mal); G.rotulo(x0, puntoIo(P.x, op), C_IO.mal, G.t2);
+      });
+    }
+  }
+  // ---- programación geométrica (posinomios sin restricciones)
+  function geometricaIo(op) {
+    return tratarIo(function () {
+      var P = leerFunIo((op.filas[0] || {}).texto, 0, { falta: "Escribí la función: min z = 4x + 1/x" }); if (P.sentido === "max") fallaIo("La programación geométrica minimiza sumas de términos positivos", 0);
+      var V = P.vars = ordenVarsIo(varsEx(P.E)), n = V.length; if (!n) fallaIo("La función no tiene variables", 0); if (n > 4) fallaIo("Hasta 4 variables", 0);
+      P.U = P.E.map(function (t) {
+        if (t.c.n <= 0) fallaIo("Todos los términos tienen que ser positivos", 0);
+        t.f.forEach(function (q) { if (!q.n) fallaIo("Cada término tiene que ser un producto de potencias, como 5x1/x2 o 3x1²x2", 0); });
+        return { c: t.c, a: V.map(function (v) { var q = t.f.filter(function (q) { return q.n === v; })[0]; return q ? q.e : CERO_IO; }), t: t };
+      });
+      // en el orden en que se escribieron
+      if (P.ar.k === "+" && P.ar.l.length === P.U.length) {
+        var or = P.ar.l.map(function (q) { var e = aEx(q, 0), k = e.length === 1 ? claveTEx(e[0]) : ""; return P.U.filter(function (u) { return claveTEx(u.t) === k; })[0]; });
+        if (or.every(function (u, i) { return u && or.indexOf(u) === i; })) P.U = or;
+      }
+      var N = P.U.length; if (N < 2) fallaIo("Hacen falta al menos 2 términos", 0); if (N > 7) fallaIo("Hasta 7 términos", 0);
+      P.N = N;
+      // ortogonalidad (una fila por variable) y normalidad, en forma escalonada
+      var M = V.map(function (_, i) { return P.U.map(function (u) { return u.a[i]; }).concat([CERO_IO]); }).concat([P.U.map(function () { return UNO_IO; }).concat([UNO_IO])]); P.M = M.map(function (f) { return f.slice(); });
+      var piv = [], f = 0;
+      for (var j = 0; j < N && f < n + 1; j++) {
+        var p = -1; for (var i = f; i < n + 1; i++) if (M[i][j].n) { p = i; break; } if (p < 0) continue;
+        var t = M[f]; M[f] = M[p]; M[p] = t; var q = M[f][j]; M[f] = M[f].map(function (x) { return sobreIo(x, q); });
+        M = M.map(function (g, i) { if (i === f || !g[j].n) return g; var h = g[j]; return g.map(function (x, k) { return menosIo(x, porIo(h, M[f][k])); }); });
+        piv.push(j); f++;
+      }
+      P.g = N - piv.length; if (M.slice(f).some(function (r) { return r[N].n; })) fallaIo("Las condiciones de ortogonalidad y normalidad no tienen solución: la función no tiene mínimo (se acerca a un ínfimo)", 0);
+      if (piv.length < n + 1) fallaIo("Las variables no quedan determinadas: los exponentes no son independientes", 0);
+      P.lib = listaIo(N).filter(function (j) { return piv.indexOf(j) < 0; });
+      // y_j = k + Σ coef · y libre
+      P.Y = listaIo(N).map(function (j) { var r = piv.indexOf(j); return r < 0 ? null : { k: M[r][N], l: P.lib.map(function (h) { return negIo(M[r][h]); }) }; });
+      if (!P.g) {
+        P.yf = P.Y.map(function (y) { return y.k; }); if (P.yf.some(function (y) { return y.n <= 0; })) { P.sin = true; return P; }
+        P.y = P.yf.map(frValor); P.z0 = Math.exp(P.U.reduce(function (s, u, j) { return s + P.y[j] * Math.log(frValor(u.c) / P.y[j]); }, 0));
+      } else { // el primal en w = ln x es convexo
+        var lc = P.U.map(function (u) { return Math.log(frValor(u.c)); }), A = P.U.map(function (u) { return u.a.map(frValor); });
+        var w = minLibreIo(function (w) {
+          var e = A.map(function (a, j) { return Math.exp(lc[j] + puntoPIo(a, w)); }), s = e.reduce(function (a, b) { return a + b; }), g = V.map(function (_, i) { return A.reduce(function (t, a, j) { return t + e[j] * a[i]; }, 0) / s; });
+          return { f: Math.log(s), g: g, H: V.map(function (_, i) { return V.map(function (_, k) { return A.reduce(function (t, a, j) { return t + e[j] * a[i] * a[k]; }, 0) / s - g[i] * g[k]; }); }) };
+        }, V.map(function () { return 0; }));
+        if (!w || w.some(function (u) { return Math.abs(u) > 30; })) { P.sin = true; return P; }
+        var e = A.map(function (a, j) { return Math.exp(lc[j] + puntoPIo(a, w)); }); P.z0 = e.reduce(function (a, b) { return a + b; }); P.y = e.map(function (u) { return u / P.z0; }); if (P.y.some(function (u) { return u < 1e-7; })) { P.sin = true; return P; }
+      }
+      // x: los logaritmos forman un sistema lineal
+      var F = [], B = []; A = P.U.map(function (u) { return u.a.map(frValor); });
+      combinarIo(N, n).some(function (c) { var S = resolverIo(c.map(function (j) { return A[j]; }), c.map(function (j) { return Math.log(P.y[j] * P.z0 / frValor(P.U[j].c)); })); if (!S) return false; P.x = S.map(Math.exp); P.fx = c; return true; });
+      P.f = enEx(P.E, V, P.x); return P;
+    });
+  }
+  function monoIts(u, V, op, sin) { return itsExIo([sin ? { c: UNO_IO, f: u.t.f } : u.t], op); }
+  function generarGeometricaIo(op, ox, oy, agregar) {
+    var P = geometricaIo(op); if (P.error) return;
+    var H = hojaIo(op, ox, oy, agregar), V = P.vars, n = V.length, N = P.N, z = P.z, col = colorIo(op), c = function (x) { return d4Io(x); }, y = function (j) { return "y" + subindice(j + 1); }, U = function (j) { return "U" + subindice(j + 1); }, todas = P.U.map(function (_, j) { return j; });
+    H.t("Problema"); H.b([LnF([TF("Mín " + z)], "=", itsAr(P.ar, op).concat([TF(",   " + V.map(nomIo).join(", ") + " > 0")]))]);
+    H.b([LnF([TF(z)], "=", [TF(todas.map(U).join(" + "))])].concat([libreF(LnF(null, null, [].concat.apply([], P.U.map(function (u, j) { return [TF((j ? ",   " : "con ") + U(j) + " = ")].concat(monoIts(u, V, op)); }))))]));
+    if (op.deduccion === "calculo") {
+      H.t("De dónde salen las condiciones: con derivadas");
+      H.p("En el mínimo, las derivadas parciales son 0. Cada una se multiplica por su variable:");
+      H.b(V.map(function (v, i) { return LnF([TF(nomIo(v)), parcialIo(z, v)], "=", sumaItsIo(P.U.map(function (u, j) { return [u.a[i], U(j)]; }), op).concat([TF(" = 0")])); }));
+      H.p("Como " + z + " > 0, se divide por el valor mínimo " + z + "* y se llama yⱼ = Uⱼ/" + z + "* a la parte que aporta cada término. Además, los aportes suman 1.");
+    } else if (op.deduccion === "desigualdad") {
+      H.t("De dónde salen las condiciones: con la desigualdad entre las medias");
+      H.p("La media aritmética ponderada es mayor o igual que la geométrica. Para pesos yⱼ > 0 que suman 1:");
+      var pr = []; P.U.forEach(function (u, j) { pr = pr.concat([TF(j ? " · (" : "("), FrF(U(j), y(j)), TF(")"), { sup: [TF(y(j))] }]); });
+      var pc = []; P.U.forEach(function (u, j) { pc = pc.concat([TF(j ? " · (" : "("), FrF(nIo(u.c, { numeros: "dec" }), y(j)), TF(")"), { sup: [TF(y(j))] }]); });
+      H.b([LnF([TF(z + " = " + todas.map(U).join(" + "))], "≥", pr), LnF(null, "=", pc.concat([].concat.apply([], V.map(function (v, i) { return [TF(" · " + nomIo(v)), { sup: sumaItsIo(P.U.map(function (u, j) { return [u.a[i], y(j)]; }), { numeros: "dec" }) }]; }))))]);
+      H.p("Si los exponentes de las variables son 0, el segundo miembro no depende de ellas: es una cota inferior, que se alcanza cuando Uⱼ = yⱼ · " + z + "*.");
+    }
+    H.t("Ortogonalidad y normalidad");
+    if (op.notas) H.p("Una ecuación por cada variable, con sus exponentes en los " + N + " términos, y una que dice que los aportes suman 1.");
+    H.b(P.M.map(function (f, i) { return LnF(sumaItsIo(f.slice(0, N).map(function (q, j) { return [q, "y" + (j + 1)]; }), op), "=", nIo(f[N], op).concat([TF(i < n ? "      (" + nomIo(V[i]) + ")" : "      (normalidad)", GUIA)])); }));
+    H.b([LnF([TF("Grado de dificultad")], "=", [TF("términos − variables − 1 = " + N + " − " + n + " − 1 = " + P.g)])]);
+    if (!P.g) {
+      if (op.notas) H.p("Hay tantas ecuaciones como incógnitas: la solución es única.");
+      H.b([libreF(LnF(null, null, igualesIo(P.Y.map(function (_, j) { return "y" + (j + 1); }), P.Y.map(function (q) { return q.k; }), op)))]);
+      if (P.sin) { cajaFinIo(H, [TF("Algún aporte no es positivo: la función no tiene mínimo (se acerca a un ínfimo sin alcanzarlo)")], C_IO.mal); return; }
+    } else {
+      if (P.sin) { cajaFinIo(H, [TF("La función no tiene mínimo: se acerca a un ínfimo sin alcanzarlo")], C_IO.mal); return; }
+      if (op.notas) H.p("Hay más incógnitas que ecuaciones: se despejan en función de " + unirY(P.lib.map(y)) + ", y se busca el máximo de la función dual.");
+      H.b(P.Y.map(function (q, j) { return q && LnF([TF(y(j))], "=", sumarK(q.k, sumaItsIo(q.l.map(function (x, h) { return [x, "y" + (P.lib[h] + 1)]; }), op), q.l, op)); }).filter(Boolean));
+      var w = []; P.U.forEach(function (u, j) { w = w.concat([TF(j ? " · (" : "("), FrF(nIo(u.c, { numeros: "dec" }), y(j)), TF(")"), { sup: [TF(y(j))] }]); });
+      H.b([LnF([TF("w")], "=", w)]);
+      if (P.g === 1) {
+        // Σ β ln(c/y) = 0: se iguala a 0 la derivada de ln w
+        var be = P.Y.map(function (q) { return q ? q.l[0] : UNO_IO; }), sb = be.reduce(masIo); // (suma 0)
+        H.p("Se deriva ln w respecto de " + y(P.lib[0]) + " y se iguala a 0. Como los coeficientes de " + y(P.lib[0]) + " suman 0, queda:");
+        H.b([LnF(unirConMas(be.map(function (b, j) { return b.n ? [b, FrF(nIo(P.U[j].c, { numeros: "dec" }), y(j))] : null; }).filter(Boolean), op), "=", "0")]);
+      }
+      H.p((P.g === 1 ? "La ecuación se resuelve numéricamente" : "El máximo se calcula numéricamente") + ":");
+      H.b([libreF(LnF(null, null, [TF(P.y.map(function (u, j) { return y(j) + " ≈ " + c(u); }).join(",   "))]))]);
+    }
+    H.t("Valor mínimo");
+    var pz = []; P.U.forEach(function (u, j) { pz = pz.concat([TF(j ? " · (" : "("), FrF(nIo(u.c, { numeros: "dec" }), P.yf ? nIo(P.yf[j], op) : c(P.y[j])), TF(")"), { sup: P.yf ? [TF(frTexto(P.yf[j]))] : [TF(c(P.y[j]))] }]); });
+    H.b([LnF([TF(z + "*")], "=", pz), LnF(null, relIo(P.z0, op), xIts(P.z0, op))]);
+    H.t("Valores de las variables");
+    if (op.notas) H.p("Cada término vale Uⱼ = yⱼ · " + z + "*. Como son productos de potencias, al aplicar logaritmos queda un sistema lineal.");
+    H.b(P.U.map(function (u, j) { return LnF([TF(U(j) + " = ")].concat(monoIts(u, V, op)), relIo(P.y[j] * P.z0, op), xIts(P.y[j] * P.z0, op)); }));
+    cajaFinIo(H, [TF("Mínimo: " + z + " " + relIo(P.z0, op) + " ")].concat(xIts(P.z0, op), V.length < 2 ? [TF("  en " + nomIo(V[0]) + " " + relIo(P.x, op) + " ")].concat(xIts(P.x[0], op)) : [TF("  en (" + V.map(nomIo).join("; ") + ") " + relIo(P.x, op) + " ")].concat(ptoIts(P.x, op))), col);
+    if (op.notas) H.p("Aporte de cada término al mínimo: " + P.y.map(function (u, j) { return U(j) + ": " + d4Io(u * 100, 1) + " %"; }).join(";  ") + ". Estos porcentajes no dependen de los coeficientes cuando el grado de dificultad es 0.");
+    if (op.grafico && n === 1) { H.t("Gráfico"); var fn = function (x) { return enEx(P.E, V, [x]); }, x0 = P.x[0]; ejesIo(H, { x: [0, x0 * 3], y: [0, fn(x0) * 2.6], ejes: [nomIo(V[0]), z] }, function (G) { P.U.forEach(function (u, j) { G.curva(function (x) { return valEx([u.t], (function () { var o = {}; o[V[0]] = x; return o; })()); }, C_IO.red, { strokeWidth: 1, strokeStyle: "dashed" }, x0 * 0.02); }); G.curva(fn, col, null, x0 * 0.02); G.linea([[x0, 0], [x0, P.z0]], { strokeColor: GUIA, strokeWidth: 1, strokeStyle: "dashed" }); G.punto([x0, P.z0], C_IO.ok); G.rotulo([x0, P.z0], ptoIts([x0, P.z0], { numeros: "dec" }), C_IO.ok, G.t2); }); }
+    else if (op.grafico && n === 2) { H.t("Curvas de nivel"); var r = Math.max(P.x[0], P.x[1]) * 2.4; ejesIo(H, { x: [0, r], y: [0, r], W: 380, A: 380, ejes: V.map(nomIo) }, function (G) { var F = function (x, y) { return x > 0 && y > 0 ? enEx(P.E, V, [x, y]) : NaN; }; [1.03, 1.12, 1.3, 1.6, 2.1, 3].forEach(function (k) { nivelesIo(F, { x: [r / 200, r], y: [r / 200, r] }, P.z0 * k, 70).forEach(function (l) { G.linea(l, { strokeColor: "#74c0fc", strokeWidth: 1 }); }); }); G.punto(P.x, C_IO.ok); G.rotulo(P.x, ptoIts(P.x, op), C_IO.ok, G.t2); }); }
+  }
+  function sumarK(k, its, l, op) { // k + 2y₄ …
+    var v = l.every(frCero); if (!k.n) return its; if (v) return nIo(k, op);
+    var p = l.filter(function (x) { return x.n; })[0]; if (p.n > 0) return nIo(k, op).concat([TF(" + ")], its);
+    var s = its.slice(), a = s[0]; if (a && a.t !== undefined) s[0] = Object.assign({}, a, { t: a.t.replace(/^−/, "") }); return nIo(k, op).concat([TF(" − ")], s);
+  }
+  function unirConMas(l, op) { // b · ln(c/y) + …
+    var r = []; l.forEach(function (q, i) { r = r.concat([TF(i ? q[0].n < 0 ? " − " : " + " : q[0].n < 0 ? "−" : "")], coefIo(absIo(q[0]), op), [TF(" ln(")], [q[1]], [TF(")")]); }); return r;
+  }
+
+  // ---- grafos: lectura de arcos y dibujo
+  function leerArcosIo(filas, o) { // «1-2: 7; 1-3: 8» en una o más filas. o.libre: el valor es opcional
+    var A = [], N = [], tab = {}; o = o || {};
+    (filas || []).forEach(function (f, i) {
+      var s = normIo(f.texto), re = /([A-Za-z0-9]+)\s*(?:->|→|-)\s*([A-Za-z0-9]+)(?:\s*[:=]\s*(-?\d+(?:[.,]\d+)?))?\s*(?:;|,|$|\s)/y; s = s.trim(); if (!s) return;
+      re.lastIndex = 0; var u = 0, m;
+      while (u < s.length) {
+        re.lastIndex = u; m = re.exec(s); if (!m) fallaIo("No se entiende «" + s.slice(u) + "»: escribí 1-2: 7; 1-3: 8", i);
+        if (m[3] === undefined && !o.libre) fallaIo("Falta el valor de " + m[1] + "-" + m[2] + ": escribí " + m[1] + "-" + m[2] + ": 7", i);
+        if (m[1] === m[2]) fallaIo("Un arco no puede ir de un nodo a él mismo", i);
+        var v = m[3] === undefined ? null : parseFloat(m[3].replace(",", ".")); if (v < 0 && !o.neg) fallaIo("Los valores tienen que ser positivos", i);
+        [m[1], m[2]].forEach(function (n) { if (tab[n] === undefined) { tab[n] = 1; N.push(n); } });
+        if (A.some(function (a) { return a.a === m[1] && a.b === m[2] || !o.dir && a.a === m[2] && a.b === m[1]; })) fallaIo("El arco " + m[1] + "-" + m[2] + " está repetido", i);
+        A.push({ a: m[1], b: m[2], v: v, fila: i }); u = re.lastIndex; while (/[\s,;]/.test(s[u] || "")) u++;
+      }
+    });
+    if (!A.length) fallaIo(o.falta || "Escribí los arcos: 1-2: 7; 1-3: 8", 0);
+    if (N.length > 12) fallaIo("Hasta 12 nodos", 0);
+    if (N.every(function (n) { return /^\d+$/.test(n); })) N.sort(function (a, b) { return a - b; }); else if (!o.sinOrden) N.sort(function (a, b) { return a < b ? -1 : a > b ? 1 : 0; });
+    return { A: A, N: N };
+  }
+  function ubicarIo(R, ini) { // posiciones por capas (con arcos hacia adelante) { n: [columna, fila] }
+    var cam = {}, capa = {}, N = R.N, out = function (n) { return R.A.filter(function (a) { return a.a === n || a.b === n; }).map(function (a) { return a.a === n ? a.b : a.a; }); };
+    var ent = {}; R.A.forEach(function (a) { ent[a.b] = 1; }); ini = ini || N.filter(function (n) { return !ent[n]; })[0] || N[0];
+    // capas por la ruta más larga si no hay ciclos; si no, por distancia en cantidad de arcos
+    var L = {}, est = {}, ciclo = false, lar = function (n) { if (est[n] === 1) { ciclo = true; return 0; } if (L[n] !== undefined) return L[n]; est[n] = 1; var m = 0; R.A.forEach(function (a) { if (a.b === n && !ciclo) m = Math.max(m, lar(a.a) + 1); }); est[n] = 2; return L[n] = m; };
+    if (R.dir) N.forEach(lar); else ciclo = true;
+    if (ciclo) { L = {}; L[ini] = 0; var q = [ini]; while (q.length) { var u = q.shift(); out(u).forEach(function (w) { if (L[w] === undefined) { L[w] = L[u] + 1; q.push(w); } }); } N.forEach(function (n) { if (L[n] === undefined) L[n] = 0; }); }
+    N.forEach(function (n) { (capa[L[n]] = capa[L[n]] || []).push(n); });
+    var C = Object.keys(capa).map(Number).sort(function (a, b) { return a - b; }).map(function (k) { return capa[k]; }), mejor = null;
+    var pos = function (C) { var p = {}; C.forEach(function (l, c) { l.forEach(function (n, i) { p[n] = [c * 1.5 + (l.length > 2 && i > 0 && i < l.length - 1 ? 0.35 : 0), i - (l.length - 1) / 2 + (c % 2 && l.length === 1 && C.length > 3 ? 0.25 : 0)]; }); }); return p; };
+    var mal = function (p) { // cruces, y arcos que pasan cerca de un nodo
+      var s = 0, A = R.A, cr = function (a, b, c) { return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); };
+      A.forEach(function (e, i) {
+        var a = p[e.a], b = p[e.b], l = Math.hypot(b[0] - a[0], b[1] - a[1]); s += l * 0.15;
+        A.slice(0, i).forEach(function (f) { if (e.a === f.a || e.a === f.b || e.b === f.a || e.b === f.b) return; var c = p[f.a], d = p[f.b]; if (cr(a, b, c) * cr(a, b, d) < 0 && cr(c, d, a) * cr(c, d, b) < 0) s += 2; });
+        N.forEach(function (n) { if (n === e.a || n === e.b) return; if (distSegIo(p[n], a, b) < 0.3) s += 5; });
+      });
+      return s;
+    };
+    var az = azarFijoIo(4321), act = C.map(function (l) { return l.slice(); }), m0 = mal(pos(act)); mejor = pos(act);
+    for (var v = 0; v < 1500; v++) { var k = Math.floor(az() * act.length); if (act[k].length < 2) continue; var nu = act.map(function (l) { return l.slice(); }), i = Math.floor(az() * nu[k].length), j = Math.floor(az() * nu[k].length), t = nu[k][i]; nu[k][i] = nu[k][j]; nu[k][j] = t; var w = mal(pos(nu)); if (w < m0 - 1e-9) { m0 = w; act = nu; mejor = pos(nu); } }
+    return mejor;
+  }
+  function distSegIo(p, a, b) { var d = [b[0] - a[0], b[1] - a[1]], t = ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / (d[0] * d[0] + d[1] * d[1]); t = Math.max(0, Math.min(1, t)); return Math.hypot(p[0] - a[0] - t * d[0], p[1] - a[1] - t * d[1]); }
+  function circuloIo(N) { var p = {}, r = Math.max(1.2, N.length * 0.28); N.forEach(function (n, i) { var a = -Math.PI / 2 + 2 * Math.PI * i / N.length; p[n] = [r * Math.cos(a), r * Math.sin(a)]; }); return p; }
+  // o: { pos, arco(a) → { color, ancho, its, estilo }, nodo(n) → { color, fondo, abajo }, dir }
+  function grafoIo(H, R, o) {
+    nuevoPaso();
+    var tam = H.tam, f = H.fuente, t2 = Math.round(tam * 0.85), p = o.pos || ubicarIo(R, o.ini), N = R.N, ps = N.map(function (n) { return p[n]; }), x0 = Math.min.apply(null, ps.map(function (q) { return q[0]; })), y0 = Math.min.apply(null, ps.map(function (q) { return q[1]; })), y1 = Math.max.apply(null, ps.map(function (q) { return q[1]; }));
+    var r = Math.max(tam * 0.95, Math.max.apply(null, N.map(function (n) { return medir((o.nom || String)(n), tam, f); })) / 2 + tam * 0.35), e = tam * 5.2 * (o.esc || 1), top = H.y + r + tam * 1.1;
+    var px = function (n) { return [H.x + r + (p[n][0] - x0) * e, top + (p[n][1] - y0) * e]; }, cajas = N.map(function (n) { var q = px(n); return [q[0] - r, q[1] - r, q[0] + r, q[1] + r]; });
+    comoFigura(H.agregar, function (ag) {
+      var ET = [];
+      R.A.forEach(function (a) {
+        var q = o.arco ? o.arco(a) || {} : {}, u = px(a.a), v = px(a.b), L = Math.hypot(v[0] - u[0], v[1] - u[1]), d = [(v[0] - u[0]) / L, (v[1] - u[1]) / L], nn = [-d[1], d[0]], cur = 0;
+        N.forEach(function (n) { if (n !== a.a && n !== a.b && distSegIo(px(n), u, v) < r * 1.25) cur = ((px(n)[0] - u[0]) * nn[0] + (px(n)[1] - u[1]) * nn[1] > 0 ? -1 : 1) * r * 3.4; });
+        if (o.dir && R.A.some(function (b) { return b.a === a.b && b.b === a.a; })) cur = r * 0.9;
+        var B = function (t) { var s = 1 - t; return [u[0] + d[0] * L * t + nn[0] * cur * 2 * t * s, u[1] + d[1] * L * t + nn[1] * cur * 2 * t * s]; }, pts = [], k;
+        for (k = 0; k <= 24; k++) { var w = B(k / 24); if (Math.hypot(w[0] - u[0], w[1] - u[1]) >= r + 1 && Math.hypot(w[0] - v[0], w[1] - v[1]) >= r + 2) pts.push(w); }
+        if (!cur) pts = [[u[0] + d[0] * (r + 1), u[1] + d[1] * (r + 1)], [v[0] - d[0] * (r + 2), v[1] - d[1] * (r + 2)]];
+        if (cur && o.dir && pts.length > 4) pts = [0, 1, 2, 3].map(function (k) { return pts[Math.round(k * (pts.length - 1) / 3)]; }); // (la punta de la flecha no puede ser más larga que el último tramo)
+        if (pts.length > 1) ag(trazo(pts, Object.assign({ strokeColor: q.color || GUIA, strokeWidth: q.ancho || 1.5 }, q.estilo ? { strokeStyle: q.estilo } : {}, o.dir ? { type: "arrow", endArrowhead: "arrow" } : {}, cur && o.dir ? { roundness: { type: 2 } } : {})));
+        ET.push({ its: itF(q.its === undefined ? a.v === null ? "" : d4Io(a.v) : q.its), B: B, nn: nn, color: q.color && q.color !== GUIA ? q.color : TINTA });
+      });
+      ET.forEach(function (t) {
+        var m = medirItsF(t.its, t2, f), h = m.ar + m.ab, mejor = null; if (!m.w) return;
+        [0.5, 0.4, 0.6, 0.3, 0.7].forEach(function (k, i) { [1, -1].forEach(function (s, j) {
+          var q = t.B(k), dd = (Math.abs(t.nn[0]) * m.w + Math.abs(t.nn[1]) * h) / 2 + 3, x = q[0] + s * t.nn[0] * dd, y = q[1] + s * t.nn[1] * dd, b = [x - m.w / 2, y - h / 2, x + m.w / 2, y + h / 2], mal = i * 0.3 + j * 0.1;
+          cajas.forEach(function (c) { if (b[0] < c[2] && c[0] < b[2] && b[1] < c[3] && c[1] < b[3]) mal += 6; });
+          ET.forEach(function (z) { if (z === t) return; for (var g = 0; g <= 30; g++) { var w = z.B(g / 30); if (w[0] > b[0] && w[0] < b[2] && w[1] > b[1] && w[1] < b[3]) { mal += 2; break; } } });
+          if (!mejor || mal < mejor.mal) mejor = { mal: mal, b: b };
+        }); });
+        cajas.push(mejor.b); dibujarItsF(t.its, mejor.b[0], mejor.b[1] + m.ar, t.color, t2, f, ag);
+      });
+      N.forEach(function (n) {
+        var q = px(n), s = o.nodo ? o.nodo(n) || {} : {}; ag(base("ellipse", { x: q[0] - r, y: q[1] - r, width: 2 * r, height: 2 * r, strokeColor: s.color || TINTA, backgroundColor: s.fondo || "#ffffff", fillStyle: "solid", strokeWidth: s.color ? 2.5 : 1.5 }));
+        ag(texto(q[0], q[1] - tam * f.lh / 2, (o.nom || String)(n), tam, f, s.color || TINTA, "center"));
+        if (s.abajo) { var m = medirItsF(itF(s.abajo), t2, f); dibujarItsF(itF(s.abajo), q[0] - m.w / 2, q[1] + r + 4 + m.ar, s.cAbajo || C_IO.red, t2, f, ag); }
+      });
+    });
+    H.y = top + (y1 - y0) * e + r + H.lh * 1.5;
+  }
+
+  // ---- programación dinámica
+  var MET_DIN_IO = [["ruta", "Ruta más corta", "Por etapas, en una red sin ciclos"], ["mochila", "Mochila", "Cuántas unidades llevar de cada artículo"], ["recursos", "Asignación de recursos", "Repartir unidades entre actividades"], ["reemplazo", "Reemplazo de equipo", "Conservar o reemplazar una máquina cada año"]];
+  function enteroIo(s, que, max, fila) { var v = numOpIo(s); if (v === null || v !== Math.round(v) || v < 1) fallaIo(que + " tiene que ser un número entero positivo", fila); if (v > max) fallaIo(que + ": hasta " + max, fila); return v; }
+  function dinamicaIo(op) {
+    return tratarIo(function () {
+      var mt = op.metodo || "ruta", D = { mt: mt }, mx = op.objetivo !== "min", fl = (op.filas || []).map(function (f, i) { return { n: String(f.nombre || "").trim(), t: normIo(f.texto), i: i }; }).filter(function (f) { return f.t; }), i, j;
+      if (mt === "ruta") {
+        mx = op.objetivo === "max"; D.mx = mx; var R = leerArcosIo(op.filas, { dir: true }); R.dir = true; D.R = R;
+        var sal = function (n) { return R.A.filter(function (a) { return a.a === n; }); }, ini = R.N.filter(function (n) { return !R.A.some(function (a) { return a.b === n; }); }), fin = R.N.filter(function (n) { return !sal(n).length; });
+        var est = {}, et = {}, prof = function (n) { if (est[n] === 1) fallaIo("La red tiene un ciclo: para estas redes usá «Modelos de redes»", 0); if (et[n] !== undefined) return et[n]; est[n] = 1; var m = 0; sal(n).forEach(function (a) { m = Math.max(m, prof(a.b) + 1); }); est[n] = 2; return et[n] = m; }; R.N.forEach(prof);
+        if (ini.length !== 1 || fin.length !== 1) fallaIo("La red tiene que tener un solo nodo inicial y uno solo final", 0);
+        D.ini = ini[0]; D.fin = fin[0]; D.et = et; D.n = et[D.ini]; D.f = {}; D.f[D.fin] = 0; D.dec = {}; D.T = [];
+        for (i = 1; i <= D.n; i++) { var F = R.N.filter(function (n) { return et[n] === i; }).map(function (n) { var l = sal(n).map(function (a) { return { j: a.b, c: a.v, f: D.f[a.b], v: r6Io(a.v + D.f[a.b]) }; }), b = l.reduce(function (m, q) { return (mx ? q.v > m : q.v < m) ? q.v : m; }, l[0].v); D.f[n] = b; D.dec[n] = l.filter(function (q) { return q.v === b; }).map(function (q) { return q.j; }); return { n: n, l: l, b: b }; }); D.T.push(F); }
+        D.val = D.f[D.ini]; D.rutas = (function g(n) { return n === D.fin ? [[n]] : [].concat.apply([], D.dec[n].map(function (k) { return g(k).map(function (r) { return [n].concat(r); }); })); })(D.ini);
+        return D;
+      }
+      if (!fl.length) fallaIo("Escribí los datos", 0);
+      if (mt === "reemplazo") {
+        D.I = numOpIo(op.costoNuevo); if (D.I === null) fallaIo("Falta el costo de la máquina nueva", 0); var n = enteroIo(op.anios, "La cantidad de años", 10, 0), t0 = numOpIo(op.edad); if (t0 === null || t0 !== Math.round(t0) || t0 < 1) fallaIo("La edad inicial tiene que ser un entero positivo", 0);
+        D.d = fl.map(function (q, k) { var l = listaNumIo(q.t.replace(/—|(^|\s)-(?=\s|$)/g, " 0"), q.i, "Datos"); if (l.length !== 3) fallaIo("Cada fila lleva ingreso, costo de operación y valor de recuperación: 19 0,6 80", q.i); return l; });
+        var mxT = D.d.length - 1; if (t0 > mxT) fallaIo("Falta la fila de la edad " + t0, fl[fl.length - 1].i); if (mxT < 1) fallaIo("Hacen falta al menos las edades 0 y 1", 0); D.n = n; D.t0 = t0; D.max = mxT;
+        // edades posibles al empezar cada año
+        D.E = [[t0]]; for (i = 1; i < n; i++) { var s = {}; D.E[i - 1].forEach(function (t) { s[1] = 1; if (t < mxT) s[t + 1] = 1; }); D.E.push(Object.keys(s).map(Number).sort(function (a, b) { return a - b; })); }
+        D.T = []; var fs = null, r0 = D.d[0];
+        for (i = n - 1; i >= 0; i--) { var g = {}, L = D.E[i].map(function (t) { var d = D.d[t], K = t >= mxT ? null : { p: [d[0], -d[1]], f: i === n - 1 ? D.d[t + 1][2] : fs[t + 1] }, Re = { p: [r0[0], d[2], -r0[1], -D.I], f: i === n - 1 ? D.d[1][2] : fs[1] }; [K, Re].forEach(function (q) { if (q) q.v = r6Io(q.p.reduce(function (a, b) { return a + b; }, 0) + q.f); }); var b = K ? Math.max(K.v, Re.v) : Re.v; g[t] = b; return { t: t, K: K, R: Re, b: b, dec: (K && K.v === b ? ["C"] : []).concat(Re.v === b ? ["R"] : []) }; }); D.T.unshift(L); fs = g; }
+        D.val = D.T[0][0].b; D.pol = [(function g(i, t) { if (i === n) return []; var q = D.T[i].filter(function (q) { return q.t === t; })[0], d = q.dec[0]; return [d].concat(g(i + 1, d === "C" ? t + 1 : 1)); })(0, t0)];
+        D.todas = (function g(i, t) { if (i === n) return [[]]; var q = D.T[i].filter(function (q) { return q.t === t; })[0]; return [].concat.apply([], q.dec.map(function (d) { return g(i + 1, d === "C" ? t + 1 : 1).map(function (r) { return [d].concat(r); }); })); })(0, t0);
+        return D;
+      }
+      if (fl.length > 6) fallaIo("Hasta 6 filas", fl[6].i);
+      D.mx = mt === "mochila" ? true : mx; D.Q = enteroIo(op.capacidad, mt === "mochila" ? "La capacidad" : "La cantidad para repartir", 20, 0);
+      D.art = fl.map(function (q, k) {
+        var l = listaNumIo(q.t, q.i, "Datos"), a = { n: q.n || (mt === "mochila" ? "Artículo " : "Actividad ") + (k + 1) };
+        if (mt === "mochila") { if (l.length < 2 || l.length > 3) fallaIo("Cada fila lleva peso y beneficio (y, si hay, el máximo de unidades): 2 31", q.i); if (l[0] !== Math.round(l[0]) || l[0] < 1) fallaIo("El peso tiene que ser un entero positivo", q.i); a.w = l[0]; a.r = l[1]; a.M = Math.min(Math.floor(D.Q / a.w), op.unidades === "una" ? 1 : l.length > 2 ? l[2] : 1e9); a.ren = function (m) { return r6Io(a.r * m); }; }
+        else { a.w = 1; a.l = l; a.M = Math.min(D.Q, l.length - 1); if (l.length < 2) fallaIo("Cada fila lleva el rendimiento con 0, 1, 2… unidades: 0 3 7 9", q.i); a.ren = function (m) { return l[m]; }; }
+        if (a.M > 12) fallaIo("Son demasiadas alternativas (" + (a.M + 1) + ") para la tabla: achicá la capacidad", q.i);
+        return a;
+      });
+      D.n = D.art.length; D.T = []; var fsig = listaIo(D.Q + 1).map(function () { return 0; });
+      for (i = D.n - 1; i >= 0; i--) { a0(i); }
+      function a0(i) { var a = D.art[i], F = listaIo(D.Q + 1).map(function (x) { var l = []; for (var m = 0; m <= a.M; m++) l.push(a.w * m > x ? null : { r: a.ren(m), f: fsig[x - a.w * m], v: r6Io(a.ren(m) + fsig[x - a.w * m]) }); var b = l.reduce(function (s, q) { return q && (s === null || (D.mx ? q.v > s : q.v < s)) ? q.v : s; }, null); return { x: x, l: l, b: b, dec: listaIo(l.length).filter(function (m) { return l[m] && l[m].v === b; }) }; }); D.T.unshift(F); fsig = F.map(function (q) { return q.b; }); }
+      D.val = D.T[0][D.Q].b; D.todas = (function g(i, x) { if (i === D.n) return [[]]; return [].concat.apply([], D.T[i][x].dec.map(function (m) { return g(i + 1, x - D.art[i].w * m).map(function (r) { return [m].concat(r); }); })); })(0, D.Q);
+      return D;
+    });
+  }
+  function generarDinamicaIo(op, ox, oy, agregar) {
+    var D = dinamicaIo(op); if (D.error) return;
+    var H = hojaIo(op, ox, oy, agregar), c = d4Io, col = colorIo(op), mt = D.mt, M = D.mx === false ? "mín" : "máx", fi = function (i, x) { return "f" + subindice(i) + "(" + x + ")"; }, neg = function (v) { return v < 0 ? " − " + c(-v) : " + " + c(v); };
+    if (mt === "ruta") {
+      H.t("Red"); grafoIo(H, D.R, { dir: true });
+      H.t("Modelo");
+      if (op.notas) H.p("Se recorre de atrás para adelante. La etapa es la cantidad máxima de arcos que faltan; f(i) es la distancia " + (D.mx ? "máxima" : "mínima") + " desde el nodo i hasta el final, y f(" + D.fin + ") = 0. Cualquiera sea el camino hasta i, lo que sigue tiene que ser óptimo (principio de optimalidad).");
+      H.b([LnF([TF("f(i)")], "=", [TF(M + " { d(i; j) + f(j) }")])]);
+      D.T.forEach(function (F, k) {
+        H.t("Etapa " + (k + 1)); var J = []; F.forEach(function (q) { q.l.forEach(function (x) { if (J.indexOf(x.j) < 0) J.push(x.j); }); }); J.sort(function (a, b) { return D.R.N.indexOf(a) - D.R.N.indexOf(b); });
+        H.g([["i"].concat(J.map(function (j) { return "j = " + j; }), ["f(i)", "j óptimo"])].concat(F.map(function (q) { return [q.n].concat(J.map(function (j) { var x = q.l.filter(function (x) { return x.j === j; })[0]; return x ? { its: c(x.c) + " + " + c(x.f) + " = " + c(x.v), fondo: x.v === q.b ? C_IO.fOk : null } : [TF("—", GUIA)]; }), [[TF(c(q.b), C_IO.red)], D.dec[q.n].join(" o ")]); })), { cols: [1, J.length + 1] });
+      });
+      H.t("Solución"); if (op.notas) H.p("Desde el primer nodo se siguen los j óptimos de cada tabla.");
+      var en = {}; D.rutas.forEach(function (r) { r.forEach(function (n, i) { if (i) en[r[i - 1] + ">" + n] = 1; }); });
+      grafoIo(H, D.R, { dir: true, arco: function (a) { return en[a.a + ">" + a.b] ? { color: C_IO.mal, ancho: 3.5 } : null; }, nodo: function (n) { return { abajo: "f = " + c(D.f[n]), color: D.rutas.some(function (r) { return r.indexOf(n) >= 0; }) ? C_IO.mal : undefined }; } });
+      cajaFinIo(H, [TF((D.mx ? "Ruta más larga: " : "Ruta más corta: ") + D.rutas.slice(0, 4).map(function (r) { return r.join(" → "); }).join("   o   ") + ",   distancia " + c(D.val))], col);
+      return;
+    }
+    if (mt === "reemplazo") {
+      var I = D.I, d0 = D.d[0];
+      H.t("Datos"); H.g([["Edad t", "Ingreso r(t)", "Costo c(t)", "Recuperación s(t)"]].concat(D.d.map(function (l, t) { return [String(t), c(l[0]), c(l[1]), t ? c(l[2]) : "—"]; })));
+      H.p("Máquina nueva: I = " + c(I) + ". Horizonte: " + D.n + " años. Edad inicial: " + D.t0 + (D.t0 > 1 ? " años" : " año") + ". A los " + D.max + " años se reemplaza siempre.");
+      H.t("Modelo"); if (op.notas) H.p("Etapa: el año i. Estado: la edad t de la máquina al empezar el año. Alternativas: conservarla (C) o reemplazarla (R). fᵢ(t) es la ganancia máxima desde el año i hasta el final, cuando la máquina se vende.");
+      H.b([LnF([TF(fi("i", "t").replace("fi", "fᵢ").replace(/f[^(]*\(/, "fᵢ("))], "=", [TF("máx { C: r(t) − c(t) + fᵢ₊₁(t + 1);   R: r(0) + s(t) − c(0) − I + fᵢ₊₁(1) }")]), LnF([TF("f" + subindice(D.n + 1) + "(t)")], "=", [TF("s(t)")])]);
+      for (var i = D.n - 1; i >= 0; i--) {
+        H.t("Año " + (i + 1));
+        H.g([["t", "Conservar: r(t) − c(t) + " + fi(i + 2, "t + 1"), "Reemplazar: r(0) + s(t) − c(0) − I + " + fi(i + 2, "1"), fi(i + 1, "t"), "Decisión"]].concat(D.T[i].map(function (q) {
+          var e = function (x) { return x ? { its: x.p.map(function (v, k) { return k ? neg(v) : c(v); }).join("") + neg(x.f) + " = " + c(x.v), fondo: x.v === q.b ? C_IO.fOk : null } : [TF("(se debe reemplazar)", GUIA)]; };
+          return [String(q.t), e(q.K), e(q.R), [TF(c(q.b), C_IO.red)], q.dec.join(" o ")];
+        })));
+      }
+      H.t("Solución"); var tr = D.todas.slice(0, 4);
+      if (op.notas) H.p("Se empieza con t = " + D.t0 + " en el año 1. Si se conserva, el año siguiente la edad es t + 1; si se reemplaza, es 1.");
+      H.g([[""].concat(listaIo(D.n).map(function (k) { return "Año " + (k + 1); }))].concat(tr.map(function (p, k) { return [tr.length > 1 ? "Política " + (k + 1) : "Política"].concat(p.map(function (d) { return { its: d === "C" ? "Conservar" : "Reemplazar", fondo: d === "R" ? C_IO.fEntra : null }; })); })));
+      cajaFinIo(H, [TF("Ganancia máxima: " + c(D.val) + ",   con " + tr.map(function (p) { return p.join("-"); }).join("  o  "))], col); return;
+    }
+    var mo = mt === "mochila", A = D.art;
+    H.t("Datos");
+    if (mo) H.g([["Artículo", "Peso wᵢ", "Beneficio rᵢ", "Hasta"]].concat(A.map(function (a) { return [a.n, c(a.w), c(a.r), a.M + (a.M === 1 ? " unidad" : " unidades")]; })));
+    else { var mM = Math.max.apply(null, A.map(function (a) { return a.M; })); H.g([["Unidades"].concat(listaIo(mM + 1).map(String))].concat(A.map(function (a) { return [a.n].concat(listaIo(mM + 1).map(function (m) { return m <= a.M ? c(a.ren(m)) : "—"; })); }))); }
+    H.p((mo ? "Capacidad: W = " : "Cantidad para repartir: ") + D.Q + ".");
+    H.t("Modelo"); if (op.notas) H.p("Etapa i: " + (mo ? "cada artículo" : "cada actividad") + ". Alternativa m: cuántas unidades se " + (mo ? "llevan" : "le asignan") + ". Estado x: " + (mo ? "el peso disponible" : "las unidades disponibles") + " para las etapas i, i + 1, …, " + D.n + ". Se empieza por la última etapa.");
+    H.b([LnF([TF("fᵢ(x)")], "=", [TF(M + " { " + (mo ? "rᵢ · m + fᵢ₊₁(x − wᵢ · m)" : "rᵢ(m) + fᵢ₊₁(x − m)") + " },   " + (mo ? "m = 0, 1, …, con wᵢ · m ≤ x" : "0 ≤ m ≤ x") + ",   f" + subindice(D.n + 1) + " = 0")])]);
+    for (i = D.n - 1; i >= 0; i--) {
+      var a = A[i], usa = {}; if (!i) usa[D.Q] = 1;
+      H.t("Etapa " + (i + 1) + ": " + a.n);
+      H.g([["x"].concat(listaIo(a.M + 1).map(function (m) { return "m = " + m; }), [fi(i + 1, "x"), "m óptimo"])].concat(D.T[i].filter(function (q) { return i || q.x === D.Q; }).map(function (q) { return [String(q.x)].concat(q.l.map(function (e) { return e ? { its: i === D.n - 1 ? c(e.v) : c(e.r) + " + " + c(e.f) + " = " + c(e.v), fondo: e.v === q.b ? C_IO.fOk : null } : [TF("—", GUIA)]; }), [[TF(c(q.b), C_IO.red)], q.dec.join(" o ")]); })), { cols: [1, a.M + 2] });
+      if (!i && op.notas && D.n > 1) H.p("En la primera etapa solo interesa x = " + D.Q + ".");
+    }
+    H.t("Solución"); var S = D.todas.slice(0, 5), x = D.Q;
+    if (op.notas) H.p("Se recorren las tablas hacia adelante: " + S[0].map(function (m, k) { var t = "x" + subindice(k + 1) + " = " + x + " → m" + subindice(k + 1) + " = " + m; x -= A[k].w * m; return t; }).join(";   ") + (x ? "  (sobran " + x + ")." : "."));
+    H.g([A.map(function (a) { return a.n; }).concat([mo ? "Peso" : "Total", D.mx ? "Beneficio" : "Costo"])].concat(S.map(function (s) { return s.map(String).concat([c(s.reduce(function (t, m, k) { return t + m * A[k].w; }, 0)), c(D.val)]); })), { cols: [D.n] });
+    cajaFinIo(H, [TF((D.mx ? "Máximo: " : "Mínimo: ") + c(D.val) + ",   con " + S[0].map(function (m, k) { return A[k].n + ": " + m; }).join(", ") + (D.todas.length > 1 ? "  (hay otras " + (D.todas.length - 1 > 1 ? D.todas.length - 1 + " soluciones" : "solución") + ")" : "").replace("otras solución", "otra solución"))], col);
+  }
+
+  // ---- programación dinámica continua
+  function dinContinuaIo(op) {
+    return tratarIo(function () {
+      var P = leerPNLIo({ filas: op.filas }, { falta: "Escribí la función: min z = x1² + 2x2² + x3²", min: 2, max: 5 }), V = P.vars, n = V.length; P.sentido = P.sentido || "min";
+      P.R = P.R.filter(function (r) { return !(r.rel === "≥" && r.g.length === 1); });
+      if (P.R.length !== 1 || P.R[0].rel !== "=" || gradoEx(P.R[0].g) > 1) fallaIo("Hace falta una sola restricción, lineal y con =: x1 + x2 + x3 = 10", P.R.length ? P.R[P.R.length - 1].fila : 1);
+      var g = P.R[0].g; P.a = V.map(function (v) { return linealEx(g, v); }); P.B = negIo(indepEx(g)); if (P.a.some(frCero)) fallaIo("Todas las variables tienen que estar en la restricción", P.R[0].fila);
+      P.T = []; var i, F;
+      if (P.E.length === 1) { // producto de potencias
+        var t = P.E[0]; P.tipo = "producto"; if (P.sentido !== "max" || t.c.n <= 0) fallaIo("Con un producto, el problema es de máximo y con coeficiente positivo", 0);
+        P.e = V.map(function (v) { var q = t.f.filter(function (q) { return q.n === v; })[0]; if (!q || q.e.n <= 0 || q.e.d !== 1) fallaIo("El producto tiene que tener todas las variables, con exponentes naturales", 0); return q.e.n; }); if (P.a.some(function (q) { return q.n < 0; }) || P.B.n <= 0) fallaIo("En la restricción, los coeficientes y el segundo miembro tienen que ser positivos", P.R[0].fila);
+        // f_i(s) = K s^d
+        F = { K: UNO_IO, d: 0 }; for (i = n - 1; i >= 0; i--) { var e = P.e[i], d = F.d + e, x = sobreIo(fr(e, d), P.a[i]), K = porIo(porIo(potEIo(x, e), F.K), potEIo(fr(d - e, d), d - e)); if (i === n - 1) K = potEIo(x, e); F = { i: i, x: x, K: K, d: d, sig: F }; P.T.unshift(F); }
+        var s = P.B; P.x = V.map(function (_, i) { var x = porIo(P.T[i].x, s); P.T[i].s = s; s = menosIo(s, porIo(P.a[i], x)); return x; }); P.val = porIo(t.c, porIo(P.T[0].K, potEIo(P.B, P.T[0].d))); P.k0 = t.c; return P;
+      }
+      P.tipo = "suma"; if (gradoEx(P.E) > 2) fallaIo("La función tiene que ser una suma de cuadráticas, como x1² + 2x2² − 4x3, o un producto de potencias", 0);
+      var sg = P.sentido === "min" ? 1 : -1; P.k0 = indepEx(P.E);
+      P.p = V.map(function (v) { return coefEx(P.E, v + "^2/1"); }); P.q = V.map(function (v) { return linealEx(P.E, v); });
+      if (P.E.some(function (t) { return t.f.length > 1; })) fallaIo("Los términos no pueden mezclar variables: la función tiene que ser separable", 0);
+      F = null;
+      for (i = n - 1; i >= 0; i--) { // f_i(s) = A s² + B s + C;  x = u s + w
+        var a = P.a[i], p = P.p[i], q = P.q[i];
+        if (!F) { var u = sobreIo(UNO_IO, a); F = { i: i, u: u, w: CERO_IO, A: porIo(p, porIo(u, u)), B: porIo(q, u), C: CERO_IO }; }
+        else { var h = masIo(p, porIo(F.A, porIo(a, a))); if (h.n * sg <= 0) fallaIo("En la etapa " + (i + 1) + " la función no tiene " + (sg > 0 ? "mínimo" : "máximo") + ": los cuadrados tienen que ser " + (sg > 0 ? "positivos" : "negativos"), 0);
+          // p x² + q x + A(s − a x)² + B(s − a x) + C: la derivada es 2h x + q − 2aA s − aB
+          u = sobreIo(porIo(a, F.A), h); w = sobreIo(menosIo(porIo(a, F.B), q), porIo(fr(2), h)); var r = menosIo(UNO_IO, porIo(a, u)), t2 = negIo(porIo(a, w)); // s' = r s + t2
+          var N = { i: i, u: u, w: w, h: h, sig: F }; N.A = masIo(porIo(p, porIo(u, u)), porIo(F.A, porIo(r, r))); N.B = masIo(masIo(porIo(porIo(fr(2), p), porIo(u, w)), porIo(q, u)), masIo(porIo(porIo(fr(2), F.A), porIo(r, t2)), porIo(F.B, r))); N.C = masIo(masIo(porIo(p, porIo(w, w)), porIo(q, w)), masIo(masIo(porIo(F.A, porIo(t2, t2)), porIo(F.B, t2)), F.C)); F = N; }
+        P.T.unshift(F);
+      }
+      s = P.B; P.x = V.map(function (_, i) { var x = masIo(porIo(P.T[i].u, s), P.T[i].w); P.T[i].s = s; s = menosIo(s, porIo(P.a[i], x)); return x; }); F = P.T[0]; P.val = masIo(masIo(porIo(F.A, porIo(P.B, P.B)), porIo(F.B, P.B)), masIo(F.C, P.k0)); return P;
+    });
+  }
+  function potEIo(x, n) { var r = UNO_IO; for (var k = 0; k < n; k++) r = porIo(r, x); return r; }
+  function polSIts(A, B, C, s, op) { // A s² + B s + C
+    var r = []; [[A, [TF(s), { sup: [TF("2")] }]], [B, [TF(s)]], [C, null]].forEach(function (q) { if (!q[0].n) return; r = r.concat([TF(r.length ? q[0].n < 0 ? " − " : " + " : q[0].n < 0 ? "−" : "")], q[1] ? coefIo(absIo(q[0]), op).concat(q[1]) : nIo(absIo(q[0]), op)); }); return r.length ? r : [TF("0")];
+  }
+  function generarDinContinuaIo(op, ox, oy, agregar) {
+    var P = dinContinuaIo(op); if (P.error) return;
+    var H = hojaIo(op, ox, oy, agregar), V = P.vars, n = V.length, col = colorIo(op), M = P.sentido === "min" ? "mín" : "máx", S = function (i) { return "s" + subindice(i + 1); }, F = function (i, s) { return "f" + subindice(i + 1) + "(" + (s || S(i)) + ")"; }, pr = P.tipo === "producto", X = function (i) { return nomIo(V[i]); };
+    H.t("Problema"); H.b(modeloNLIo(P, op)); if (pr) H.p(V.map(nomIo).join(", ") + " ≥ 0");
+    H.t("Etapas y estados");
+    if (op.notas) H.p("En la etapa i se decide " + "xᵢ".replace("x", V[0][0]) + ". El estado sᵢ es lo que queda del segundo miembro para las etapas i, …, " + n + "; puede ser cualquier número real, así que en lugar de tablas se obtienen funciones de sᵢ.");
+    H.b(V.map(function (_, i) { return LnF([TF(S(i))], "=", i ? [TF(S(i - 1) + (P.a[i - 1].n < 0 ? " + " : " − "))].concat(coefIo(absIo(P.a[i - 1]), op), [TF(X(i - 1))]) : nIo(P.B, op)); }));
+    for (var i = n - 1; i >= 0; i--) {
+      var T = P.T[i], a = P.a[i], x = X(i), s = S(i); H.t("Etapa " + (i + 1));
+      if (pr) {
+        var e = P.e[i], xe = e > 1 ? [TF(x), { sup: [TF(String(e))] }] : [TF(x)], Kd = function (K, its, d) { return coefIo(K, op).concat(its, d > 1 ? [{ sup: [TF(String(d))] }] : []); }, xs = coefIo(T.x, op).concat([TF(s)]);
+        if (i === n - 1) { if (op.notas) H.p("En la última etapa se usa todo lo que queda."); H.b([LnF([TF(x)], "=", xs), LnF([TF(F(i))], "=", Kd(T.K, [TF(s)], T.d))]); continue; }
+        var R = T.sig, resto = [TF("(" + s + " − ")].concat(coefIo(a, op), [TF(x + ")")]);
+        H.b([LnF([TF(F(i))], "=", [TF(M + " { ")].concat(xe, [TF(" · ")], Kd(R.K, resto, R.d), [TF(" }")]))]);
+        H.p([TF("Se deriva respecto de " + x + " y se iguala a 0. Al sacar factor común queda: ")].concat(e > 1 ? [TF(e + "(" + s + " − ")] : [TF("" + s + " − ")], coefIo(a, op), [TF(x + (e > 1 ? ")" : "") + " − ")], coefIo(porIo(fr(R.d), a), op), [TF(x + " = 0")]));
+        H.b([LnF([TF(x)], "=", xs.concat([TF(",      " + S(i + 1) + " = ")], coefIo(menosIo(UNO_IO, porIo(a, T.x)), op), [TF(s)])), LnF([TF(F(i))], "=", Kd(T.K, [TF(s)], T.d))]);
+      } else {
+        var px = polSIts(P.p[i], P.q[i], CERO_IO, x, op);
+        if (i === n - 1) { if (op.notas) H.p("En la última etapa se usa todo lo que queda: no hay nada que elegir."); H.b([LnF([TF(x)], "=", coefIo(T.u, op).concat([TF(s)])), LnF([TF(F(i))], "=", polSIts(T.A, T.B, T.C, s, op))]); continue; }
+        R = T.sig; var so = S(i + 1), dx = []; resto = [TF("(" + s + (a.n < 0 ? " + " : " − "))].concat(coefIo(absIo(a), op), [TF(x + ")")]);
+        var f2 = []; [[R.A, 2], [R.B, 1], [R.C, 0]].forEach(function (q) { if (!q[0].n) return; f2 = f2.concat([TF(q[0].n < 0 ? " − " : " + ")], q[1] ? coefIo(absIo(q[0]), op).concat(resto, q[1] > 1 ? [{ sup: [TF("2")] }] : []) : nIo(absIo(q[0]), op)); });
+        H.b([LnF([TF(F(i))], "=", [TF(M + " { ")].concat(itsSinCero(px), f2, [TF(" }")]))]);
+        // derivada: 2p x + q − 2aA(s − a x) − aB = 0
+        var k2 = porIo(fr(2), porIo(a, R.A)), cte = menosIo(P.q[i], porIo(a, R.B)), iz = [];
+        [[porIo(fr(2), P.p[i]), [TF(x)]], [negIo(k2), resto], [cte, null]].forEach(function (q) { if (!q[0].n) return; iz = iz.concat([TF(iz.length ? q[0].n < 0 ? " − " : " + " : q[0].n < 0 ? "−" : "")], q[1] ? coefIo(absIo(q[0]), op).concat(q[1]) : nIo(absIo(q[0]), op)); });
+        if (op.notas) H.p("Se deriva respecto de " + x + " y se iguala a 0:");
+        H.b([LnF(iz, "=", "0"), LnF([TF(x)], "=", polSIts(CERO_IO, T.u, T.w, s, op)), LnF([TF(F(i))], "=", polSIts(T.A, T.B, T.C, s, op))]);
+      }
+    }
+    H.t("Solución"); if (op.notas) H.p([TF("Se reemplaza hacia adelante, desde " + S(0) + " = ")].concat(nIo(P.B, op), [TF(":")]));
+    H.g([["Etapa", "sᵢ", "xᵢ".replace("x", V[0][0])]].concat(V.map(function (v, i) { return [String(i + 1), nIo(P.T[i].s, op), [TF(nomIo(v) + " = ")].concat(nIo(P.x[i], op))]; })));
+    cajaFinIo(H, [TF((P.sentido === "min" ? "Mínimo: " : "Máximo: ") + P.z + " = ")].concat(nIo(P.val, op), [TF("  en (" + V.map(nomIo).join("; ") + ") = ")], puntoIo(P.x, op)), col);
+    if (!pr && P.x.some(function (x) { return x.n < 0; }) && op.notas) H.p("(Las variables pueden tomar cualquier valor real: no se pidió que fueran no negativas.)", GUIA);
+  }
+  function itsSinCero(its) { return its; }
+
+  // ---- programación entera: ramificación y poda, y cortes de Gomory
+  function pisoIo(v) { return Math.floor(v.n / v.d); }
+  function leerEnteraIo(op) {
+    return tratarIo(function () {
+      var P = leerPL0Io(op), V = P.vars, l = normIo(op.enteras).replace(/;/g, ",").split(/[,\s]+/).filter(Boolean); l.forEach(function (n) { if (V.indexOf(n) < 0) fallaIo("En «Variables enteras», " + nomIo(n) + " no está en el modelo", 0); });
+      var Q = { P: P, ent: V.map(function (v) { return !l.length || l.indexOf(v) >= 0; }), mt: op.metodo || "ramas" }; Q.todas = Q.ent.every(Boolean);
+      var mejorQue = function (a, b) { return (P.sentido === "max" ? 1 : -1) * cmpIo(a, b) > 0; };
+      if (Q.mt === "ramas") {
+        var intZ = Q.todas && P.c.every(function (c) { return c.d === 1; }) && P.k.d === 1; Q.intZ = intZ; Q.N = []; Q.mejor = null;
+        var pila = [{ id: 1, cot: [], padre: null, niv: 0 }], cont = 1; Q.raiz = pila[0];
+        while (pila.length) {
+          var q = pila.pop(); if (Q.N.length >= 41) fallaIo("Hacen falta demasiadas ramas: probá con un modelo más chico o con Gomory", 0);
+          q.orden = Q.N.length; Q.N.push(q); var R = simplexIo(Object.assign({}, P, { R: P.R.concat(q.cot.map(function (c) { return { a: V.map(function (_, j) { return fr(j === c.j ? 1 : 0); }), rel: c.rel, b: fr(c.v) }; })) }), "fases"); q.est = R.estado;
+          if (R.estado === "noacotado") { if (q.id === 1) { Q.noacotado = true; break; } q.fin = "no acotado"; Q.noacotado = true; break; }
+          if (R.estado === "infactible") { q.fin = "no factible"; continue; }
+          q.x = R.x; q.Z = R.Z; var fra = V.map(function (_, j) { return j; }).filter(function (j) { return Q.ent[j] && R.x[j].d !== 1; });
+          q.cota = intZ ? fr(P.sentido === "max" ? pisoIo(R.Z) : -pisoIo(negIo(R.Z))) : R.Z;
+          if (Q.mejor && !mejorQue(q.cota, Q.mejor.Z)) { q.fin = fra.length ? "poda por cota" : "no mejora"; continue; }
+          if (!fra.length) { q.fin = "entera"; q.inc = true; Q.mejor = q; continue; }
+          var j = op.rama === "mayor" ? fra.reduce(function (m, j) { var f = function (k) { var u = frValor(R.x[k]); return Math.min(u - Math.floor(u), Math.ceil(u) - u); }; return f(j) > f(m) + 1e-12 ? j : m; }) : fra[0], p = pisoIo(R.x[j]); q.j = j;
+          q.h = [{ rel: "≤", v: p }, { rel: "≥", v: p + 1 }].map(function (c) { return { id: 0, cot: q.cot.concat([{ j: j, rel: c.rel, v: c.v }]), padre: q, niv: q.niv + 1 }; }); q.h[0].id = ++cont; q.h[1].id = ++cont; pila.push(q.h[1], q.h[0]);
+        }
+        return Q;
+      }
+      if (!Q.todas) fallaIo("Los cortes de Gomory que se hacen acá son para problemas con todas las variables enteras", 0);
+      var mal = P.R.filter(function (r) { return r.b.d !== 1 || r.a.some(function (a) { return a.d !== 1; }); })[0]; if (mal) fallaIo("Para los cortes, los coeficientes de las restricciones tienen que ser enteros (multiplicá la restricción)", mal.fila);
+      if (Object.keys(P.libres).length) fallaIo("En este método las variables son no negativas", P.libres[Object.keys(P.libres)[0]]);
+      var R0 = simplexIo(P, "fases"); Q.R0 = R0; Q.est = R0.estado; Q.C = []; if (R0.estado !== "optimo") return Q;
+      var t = R0.fin; t = { A: t.A, b: t.b, z: t.z, zb: t.zb, base: t.base, cols: t.cols, filas: t.filas, fase: t.fase }; Q.t0 = t;
+      if (t.cols.some(function (c) { return c.tipo === "a"; })) { var N = listaIo(t.cols.length).filter(function (j) { return t.cols[j].tipo !== "a"; }); t = Object.assign({}, t, { A: t.A.map(function (f) { return N.map(function (j) { return f[j]; }); }), z: N.map(function (j) { return t.z[j]; }), cols: N.map(function (j) { return t.cols[j]; }), base: t.base.map(function (j) { return N.indexOf(j); }) }); }
+      // cada columna en función de las variables del problema: a · x + k
+      var ex = t.cols.map(function (c) { if (c.tipo === "x") return { a: V.map(function (_, j) { return fr(j === c.j ? 1 : 0); }), k: CERO_IO }; var f = R0.S.filas[c.i], a = V.map(function (_, j) { return f.a[R0.S.cols.findIndex(function (q) { return q.tipo === "x" && q.j === j; })]; }), s = c.tipo === "e" ? 1 : -1; return { a: a.map(function (x) { return porIo(x, fr(s)); }), k: porIo(f.b, fr(-s)) }; });
+      for (var v = 0; v < 15; v++) {
+        var fq = t.b.map(function (b) { return menosIo(b, fr(pisoIo(b))); }), r = -1; t.base.forEach(function (j, i) { if (fq[i].n && (r < 0 || cmpIo(fq[i], fq[r]) > 0)) r = i; }); // (también holguras: son enteras)
+        if (!t.base.some(function (j, i) { return t.cols[j].tipo === "x" && fq[i].n; })) break;
+        if (v === 14) { Q.corta = true; break; }
+        var fj = t.A[r].map(function (x) { return menosIo(x, fr(pisoIo(x))); }), g = fq[r], nc = "s" + (P.R.length + Q.C.length + 1), cx = V.map(function (_, j) { return fj.reduce(function (s, f, h) { return masIo(s, porIo(f, ex[h].a[j])); }, CERO_IO); }), ck = menosIo(g, fj.reduce(function (s, f, h) { return masIo(s, porIo(f, ex[h].k)); }, CERO_IO)); // cx · x ≥ ck
+        var l2 = cx.concat([ck]).reduce(function (m, q) { var g = function (a, b) { return b ? g(b, a % b) : a; }; return m * q.d / g(m, q.d); }, 1), g2 = cx.concat([ck]).reduce(function (m, q) { var g = function (a, b) { return b ? g(b, a % b) : a; }; return g(m, Math.abs(q.n * l2 / q.d)); }, 0) || 1, cr = { a: cx.map(function (q) { return fr(-q.n * l2 / q.d / g2); }), b: fr(-ck.n * l2 / ck.d / g2) }; // ≤
+        ex.push({ a: cx, k: negIo(ck) });
+        var T = { A: t.A.map(function (f) { return f.concat([CERO_IO]); }).concat([fj.map(negIo).concat([UNO_IO])]), b: t.b.concat([negIo(g)]), z: t.z.concat([zIo()]), zb: t.zb, base: t.base.concat([t.cols.length]), cols: t.cols.concat([{ n: nc, tipo: "s", corte: true }]), filas: t.filas.concat([t.filas.length]), fase: t.fase };
+        var D = correrDualIo({ P: P, S: R0.S, tablas: [] }, T); Q.C.push({ de: t, r: r, fj: fj, g: g, n: nc, corte: cr, D: D }); if (D.estado !== "optimo") { Q.est = "infactible"; return Q; } t = D.fin;
+      }
+      Q.t = t; Q.x = valoresIo(P, t); Q.Z = masIo(prodEscIo(P.c, Q.x), P.k); return Q;
+    });
+  }
+  function generarEnteraIo(op, ox, oy, agregar) {
+    var Q = leerEnteraIo(op); if (Q.error) return;
+    var P = Q.P, V = P.vars, H = hojaIo(op, ox, oy, agregar), col = colorIo(op), mx = P.sentido === "max", enN = V.filter(function (_, j) { return Q.ent[j]; });
+    escribirModeloIo(H, P); H.p((Q.todas ? V : enN).map(nomIo).join(", ") + (enN.length > 1 ? " enteras" : " entera"));
+    var fin = function (x, Z) { cajaFinIo(H, igualesIo(V, x, op).concat([TF(",   " + P.z + (mx ? " máx" : " mín") + " = ")], nIo(Z, op)), col); };
+    if (Q.mt === "ramas") {
+      H.t("Ramificación y poda");
+      if (op.notas) H.p("Se resuelve el problema sin pedir que las variables sean enteras (PL1). Si una da fraccionaria, por ejemplo x = 2,4, se abren dos ramas: x ≤ 2 y x ≥ 3. Una rama se cierra si no tiene solución, si da una solución entera, o si su valor no puede superar a la mejor solución entera que se tiene" + (Q.intZ ? " (como " + P.z + " es entero, la cota se redondea)" : "") + ".");
+      if (Q.noacotado) { cajaFinIo(H, [TF("El problema sin las condiciones de enteras no está acotado")], C_IO.mal); return; }
+      if (op.arbol !== false) arbolIo(H, Q, op);
+      if (op.tabla !== false) {
+        H.t("Cada subproblema");
+        H.g([["", "Condiciones agregadas", "Solución", P.z, "Qué se hace"]].concat(Q.N.map(function (q) {
+          var qu = q.fin === "entera" ? [TF("Solución entera: es la mejor hasta ahora", C_IO.ok)] : q.fin === "no factible" ? "No tiene solución: se cierra" : q.fin === "poda por cota" ? "No puede mejorar a la mejor entera: se cierra" : q.fin === "no mejora" ? "Es entera, pero no mejora: se cierra" : "Se ramifica con " + nomIo(V[q.j]);
+          return ["PL" + q.id, { its: q.cot.length ? q.cot.map(function (c) { return nomIo(V[c.j]) + " " + c.rel + " " + c.v; }).join(", ") : "—", al: "izq" }, q.x ? puntoIo(q.x, op) : "—", q.Z ? nIo(q.Z, op) : "—", { its: qu, al: "izq", fondo: q === Q.mejor ? C_IO.fOk : null }];
+        })));
+      }
+      if (!Q.mejor) { cajaFinIo(H, [TF("No hay soluciones enteras")], C_IO.mal); } else fin(Q.mejor.x, Q.mejor.Z);
+    } else {
+      H.t("Cortes de Gomory");
+      if (Q.est !== "optimo" && !Q.C.length) { cajaFinIo(H, [TF(Q.est === "infactible" ? "No hay solución factible" : "El problema sin las condiciones de enteras no está acotado")], C_IO.mal); return; }
+      if (op.notas) H.p("Se resuelve el problema sin las condiciones de enteras. Si la solución no es entera, se agrega una restricción (un corte) que elimina esa solución sin perder ninguna entera, y se sigue con el simplex dual.");
+      if (op.simplex) { Q.R0.tablas.length && tablasIo(H, Q.R0); } else { H.p([TF("Tabla óptima sin las condiciones de enteras (sale del método simplex)", GUIA)]); tablaSimplexIo(H, Q.R0, Q.t0, { sin: true }); }
+      if (!Q.C.length) H.p("La solución ya es entera: no hacen falta cortes.");
+      Q.C.forEach(function (c, k) {
+        var t = c.de, nom = function (j) { return t.cols[j].n; }, NB = listaIo(t.cols.length).filter(function (j) { return t.base.indexOf(j) < 0; });
+        H.t("Corte " + (k + 1));
+        if (op.notas) H.p([TF("Se elige la fila con mayor parte fraccionaria, la de " + nomIo(nom(t.base[c.r])) + " (")].concat(nIo(t.b[c.r], op), [TF("). Cada número se separa en su parte entera y una parte fraccionaria no negativa:")]));
+        H.b([LnF(sumaItsIo([[UNO_IO, nom(t.base[c.r])]].concat(NB.map(function (j) { return [t.A[c.r][j], nom(j)]; })), op), "=", nIo(t.b[c.r], op))].concat(NB.filter(function (j) { return t.A[c.r][j].d !== 1; }).map(function (j) { return LnF(nIo(t.A[c.r][j], op), "=", nIo(fr(pisoIo(t.A[c.r][j])), op).concat([TF(" + ")], nIo(c.fj[j], op, C_IO.entra))); }), [LnF(nIo(t.b[c.r], op), "=", nIo(fr(pisoIo(t.b[c.r])), op).concat([TF(" + ")], nIo(c.g, op, C_IO.entra)))]));
+        if (op.notas) H.p("La combinación de las partes fraccionarias tiene que ser al menos la del segundo miembro:");
+        var li = NB.map(function (j) { return [c.fj[j], nom(j), C_IO.entra]; });
+        H.b([LnF(sumaItsIo(li, op), "≥", nIo(c.g, op)), LnF(sumaItsIo(li.map(function (q) { return [negIo(q[0]), q[1]]; }).concat([[UNO_IO, c.n, C_IO.sale]]), op), "=", nIo(negIo(c.g), op))]);
+        if (op.notas) H.p([TF("Con las variables del problema, el corte es ")].concat(sumaItsIo(paresIo(c.corte.a, V), op), [TF(" ≤ ")], nIo(c.corte.b, op), [TF(".")]));
+        c.D.tablas.forEach(function (u, i) { var ult = i === c.D.tablas.length - 1; tablaSimplexIo(H, c.D, ult && c.D.estado !== "optimo" ? Object.assign({}, u, { k: undefined, coc: null }) : u, { sin: ult }); if (!ult) { explicarDualIo(H, c.D, u); operacionesIo(H, c.D, u); } });
+        if (c.D.estado === "optimo") H.p([TF("Nueva solución: ")].concat(igualesIo(V, c.D.x, op), [TF(",  " + P.z + " = ")], nIo(c.D.Z, op), [TF(c.D.x.every(function (x) { return x.d === 1; }) ? ": es entera." : ": todavía no es entera.")]));
+      });
+      if (Q.est !== "optimo") cajaFinIo(H, [TF("No hay soluciones enteras")], C_IO.mal); else if (Q.corta) H.p("Hacen falta más de 14 cortes: conviene usar ramificación y poda.", C_IO.mal); else fin(Q.x, Q.Z);
+    }
+    if (op.grafico && V.length === 2) graficoEnteraIo(H, Q, op);
+  }
+  function arbolIo(H, Q, op) {
+    nuevoPaso();
+    var P = Q.P, V = P.vars, tam = H.tam, t2 = Math.round(tam * 0.8), f = H.fuente, lh2 = t2 * f.lh, ag = H.agregar;
+    var tx = function (q) { return q.x ? [[TF("PL" + q.id, C_IO.tit)], [TF("(" + V.map(nomIo).join("; ") + ") = ")].concat(puntoIo(q.x, op)), [TF(P.z + " = ")].concat(nIo(q.Z, op))] : [[TF("PL" + q.id, C_IO.tit)], [TF("No factible", C_IO.mal)]]; };
+    var W = 0, h0 = 0; Q.N.forEach(function (q) { q.tx = tx(q); q.ms = q.tx.map(function (l) { return medirItsF(l, t2, f); }); W = Math.max(W, Math.max.apply(null, q.ms.map(function (m) { return m.w; }))); q.hh = q.ms.reduce(function (s, m) { return s + Math.max(lh2, m.ar + m.ab + 4); }, 0) + tam * 0.5; h0 = Math.max(h0, q.hh); }); W += tam;
+    var x = 0, pone = function (q) { if (q.h) { q.h.forEach(pone); q.px = (q.h[0].px + q.h[1].px) / 2; } else { q.px = x; x += W + tam * 1.2; } }; pone(Q.raiz);
+    var dy = h0 + tam * 3.6, y0 = H.y + tam * 0.3, niv = 0;
+    Q.N.forEach(function (q) {
+      var y = y0 + q.niv * dy, c = q === Q.mejor ? C_IO.ok : q.fin && q.fin !== "entera" ? GUIA : C_IO.sale; niv = Math.max(niv, q.niv);
+      if (q.padre) { var p = q.padre, pr = q === p.h[0], X0 = H.x + p.px + W / 2, X1 = H.x + q.px + W / 2, Y0 = y0 + p.niv * dy + p.hh, k = q.cot[q.cot.length - 1], s = nomIo(V[k.j]) + " " + k.rel + " " + k.v, w = medir(s, t2, f); ag(trazo([[X0, Y0], [X1, y - 2]], { type: "arrow", endArrowhead: "arrow", strokeColor: GUIA, strokeWidth: 1.5 })); var mxx = X0 + (X1 - X0) * 0.5, my = (Y0 + y) / 2; ag(texto(mxx + (pr ? -8 : 8), my - lh2 * 0.75, s, t2, f, C_IO.entra, pr ? "right" : "left")); }
+      ag(base("rectangle", { x: H.x + q.px, y: y, width: W, height: q.hh, strokeColor: c, backgroundColor: q === Q.mejor ? C_IO.fOk : "#ffffff", fillStyle: "solid", strokeWidth: q === Q.mejor ? 3 : 1.5, roundness: { type: 3 } }));
+      var yy = y + tam * 0.25; q.tx.forEach(function (l, i) { var m = q.ms[i], al = Math.max(lh2, m.ar + m.ab + 4); dibujarItsF(l, H.x + q.px + (W - m.w) / 2, yy + (al - m.ar - m.ab) / 2 + m.ar, TINTA, t2, f, ag); yy += al; });
+      var ro = { "no factible": "", "poda por cota": "se cierra por la cota", "no mejora": "no mejora", entera: q === Q.mejor ? "óptima" : "entera" }[q.fin]; if (ro) ag(texto(H.x + q.px + W / 2, y + q.hh + 3, ro, t2, f, q === Q.mejor ? C_IO.ok : GUIA, "center"));
+    });
+    H.y = y0 + niv * dy + h0 + H.lh * 1.5;
+  }
+  function graficoEnteraIo(H, Q, op) {
+    var P = Q.P, V = P.vars, R = P.R.map(function (r) { return { rel: r.rel, G: escEx(masEx(r.a.reduce(function (s, q, j) { return masEx(s, escEx(vEx(V[j]), q)); }, []), nExIo(negIo(r.b))), r.rel === "≥" ? -1 : 1) }; }), T = R.concat(V.filter(function (v) { return !P.libres[v]; }).map(function (v) { return { rel: "≤", G: escEx(vEx(v), -1) }; })), C = (Q.C || []).map(function (c) { return { rel: "≤", G: masEx(c.corte.a.reduce(function (s, q, j) { return masEx(s, escEx(vEx(V[j]), q)); }, []), nExIo(negIo(c.corte.b))) }; });
+    var Ve = verticesIo(T, V); if (!Ve.length || P.R.some(function (r) { return r.rel === "="; })) return; var sol = Q.mt === "ramas" ? Q.mejor && Q.mejor.x : Q.x, pl = Q.mt === "ramas" ? Q.raiz.x : Q.R0.x;
+    H.t("En el gráfico"); if (op.notas) H.p("Los puntos son las soluciones enteras de la región" + (C.length ? "; las líneas naranjas son los cortes" : "") + ".");
+    var X1 = Math.max.apply(null, Ve.map(function (v) { return v[0]; })), Y1 = Math.max.apply(null, Ve.map(function (v) { return v[1]; })), L = Math.max(X1, Y1); if (L > 60) return;
+    ejesIo(H, { x: [0, L * 1.12], y: [0, L * 1.12], W: 400, A: 400, ejes: V.map(nomIo), fondo: function (G) { pintarRegionIo(G, T.map(function (r) { return function (x, y) { return enEx(r.G, V, [x, y]); }; })); } }, function (G) {
+      R.forEach(function (r) { nivelesIo(function (x, y) { return enEx(r.G, V, [x, y]); }, G.D, 0).forEach(function (l) { G.linea(l, { strokeColor: C_IO.sale, strokeWidth: 1.5 }); }); });
+      C.forEach(function (r) { nivelesIo(function (x, y) { return enEx(r.G, V, [x, y]); }, G.D, 0).forEach(function (l) { G.linea(l, { strokeColor: C_IO.entra, strokeWidth: 2, strokeStyle: "dashed" }); }); });
+      var r = L > 25 ? 1.5 : L > 12 ? 2.5 : 3.5; for (var i = 0; i <= X1 + 1e-9; i++) for (var j = 0; j <= Y1 + 1e-9; j++) if (T.every(function (t) { return enEx(t.G, V, [i, j]) < 1e-9; })) G.punto([i, j], GUIA, r);
+      G.punto(pl.map(frValor), C_IO.mal); G.rotulo(pl.map(frValor), "PL", C_IO.mal); if (sol) { G.punto(sol.map(frValor), C_IO.ok); G.rotulo(sol.map(frValor), puntoIo(sol, op), C_IO.ok); }
+    });
+  }
+
+  // ---- heurísticas: el problema del viajero
+  function viajeroIo(op) {
+    return tratarIo(function () {
+      var fl = (op.filas || []).map(function (f, i) { return { n: String(f.nombre || "").trim(), t: normIo(f.texto), i: i }; }).filter(function (f) { return f.t; }), n = fl.length; if (n < 3) fallaIo("Hacen falta al menos 3 ciudades", 0); if (n > 9) fallaIo("Hasta 9 ciudades", fl[9].i);
+      var D = fl.map(function (f, i) { var l = f.t.split(/[\s;|]+/).filter(Boolean).map(function (t) { return /^(∞|—|M|x|inf)$/i.test(t) || t === "-" ? Infinity : leerNumIo(t, f.i, "Distancias"); }); if (l.length === n - 1) l.splice(i, 0, Infinity); if (l.length !== n) fallaIo("Cada fila lleva " + n + " distancias, una por ciudad (— en la diagonal)", f.i); l[i] = Infinity; return l; });
+      var N = fl.map(function (f, i) { return f.n || String(i + 1); }), larg = function (r) { return r6Io(r.reduce(function (s, a, i) { return s + D[a][r[(i + 1) % n]]; }, 0)); }, T = { D: D, N: N, n: n, larg: larg, sim: D.every(function (f, i) { return f.every(function (d, j) { return d === D[j][i]; }); }) };
+      T.vec = listaIo(n).map(function (s) { var r = [s], p = []; while (r.length < n) { var u = r[r.length - 1], c = listaIo(n).filter(function (j) { return r.indexOf(j) < 0; }), b = c.reduce(function (m, j) { return D[u][j] < D[u][m] ? j : m; }); p.push({ u: u, c: c, b: b, d: D[u][b] }); r.push(b); } return { s: s, r: r, p: p, L: larg(r) }; });
+      var ini = String(op.inicio || "").trim(), k0 = ini ? N.indexOf(ini) : 0; if (ini && k0 < 0 && op.desde === "una") fallaIo("La ciudad inicial «" + ini + "» no está en la tabla", 0); T.k0 = Math.max(0, k0);
+      T.ini = op.desde === "todas" ? T.vec.reduce(function (m, v) { return v.L < m.L ? v : m; }) : T.vec[T.k0];
+      // inversión de tramos: se invierten 2, 3, … ciudades seguidas y queda la mejor de las que mejoran
+      T.inv = []; var r = T.ini.r.slice(), L = T.ini.L;
+      if (op.inversion !== false) for (var v = 0; v < 20; v++) { var X = []; for (var t = 2; t < n; t++) for (var i = 1; i + t <= n; i++) { var q = r.slice(0, i).concat(r.slice(i, i + t).reverse(), r.slice(i + t)); X.push({ i: i, t: t, r: q, L: larg(q) }); } var b = X.reduce(function (m, x) { return x.L < m.L ? x : m; }); T.inv.push({ r: r, L: L, X: X, b: b.L < L ? b : null }); if (!(b.L < L)) break; r = b.r; L = b.L; }
+      T.r = r; T.L = L;
+      // el óptimo, por programación dinámica
+      var F = {}, todo = (1 << n) - 1, mejor = Infinity, k; F["1,0"] = [0, null];
+      for (var m = 1; m <= todo; m += 2) for (var a = 0; a < n; a++) { k = F[m + "," + a]; if (!k) continue; for (b = 1; b < n; b++) { if (m >> b & 1 || !isFinite(D[a][b])) continue; var m2 = (m | 1 << b) + "," + b, w = k[0] + D[a][b]; if (!F[m2] || w < F[m2][0]) F[m2] = [w, a, m]; } }
+      var ul = -1; for (a = 1; a < n; a++) { k = F[todo + "," + a]; if (k && k[0] + D[a][0] < mejor) { mejor = k[0] + D[a][0]; ul = a; } }
+      T.opt = r6Io(mejor); if (ul >= 0) { var ru = [], mm = todo; a = ul; while (a !== null) { ru.unshift(a); k = F[mm + "," + a]; mm = k[2]; a = k[1]; } T.ropt = ru; } else fallaIo("No hay ningún recorrido que pase por todas las ciudades", 0);
+      return T;
+    });
+  }
+  function generarViajeroIo(op, ox, oy, agregar) {
+    var T = viajeroIo(op); if (T.error) return;
+    var H = hojaIo(op, ox, oy, agregar), N = T.N, n = T.n, c = function (x) { return isFinite(x) ? d4Io(x) : "∞"; }, col = colorIo(op), R = function (r) { return r.concat([r[0]]).map(function (i) { return N[i]; }).join(" → "); };
+    H.t("Distancias"); H.g([[""].concat(N)].concat(T.D.map(function (f, i) { return [N[i]].concat(f.map(function (d, j) { return i === j ? [TF("—", GUIA)] : c(d); })); })));
+    if (op.notas) H.p("Hay que pasar una vez por cada ciudad y volver a la primera, con la menor distancia. Son (n − 1)!" + (T.sim ? " : 2" : "") + " recorridos: una heurística encuentra uno bueno en pocos pasos, aunque no asegura que sea el mejor.");
+    H.t("Vecino más próximo"); if (op.notas) H.p("Desde cada ciudad se va a la más cercana de las que faltan.");
+    H.g([["Desde", "Ciudades que faltan", "Se va a", "Distancia"]].concat(T.ini.p.map(function (p) { return [N[p.u], p.c.map(function (j) { return N[j] + ": " + c(T.D[p.u][j]); }).join(",  "), [TF(N[p.b], C_IO.entra)], c(p.d)]; }), [[N[T.ini.r[n - 1]], "(vuelta al inicio)", N[T.ini.s], c(T.D[T.ini.r[n - 1]][T.ini.s])]]));
+    H.p(R(T.ini.r) + ":  " + (isFinite(T.ini.L) ? "distancia " + c(T.ini.L) : "usa un tramo prohibido, no sirve"));
+    if (op.desde === "todas") { H.p("Se repite empezando en cada ciudad y queda el mejor:"); H.g([["Inicio", "Recorrido", "Distancia"]].concat(T.vec.map(function (v) { var f = v === T.ini ? C_IO.fOk : null; return [N[v.s], { its: R(v.r), al: "izq", fondo: f }, { its: c(v.L), fondo: f }]; }))); }
+    if (op.inversion !== false) {
+      H.t("Mejora: inversión de tramos"); if (op.notas) H.p("Se invierte el orden de 2, 3, … ciudades seguidas (sin la primera) y se compara. Si alguna inversión mejora, se toma la mejor y se repite.");
+      T.inv.forEach(function (q, k) {
+        H.p([TF("Recorrido actual: " + R(q.r) + ",  distancia " + c(q.L), C_IO.red)]); var X = q.X.slice(0, 15);
+        H.g([["Tramo que se invierte", "Recorrido", "Distancia"]].concat(X.concat(q.b && X.indexOf(q.b) < 0 ? [q.b] : []).map(function (x) { var f = x === q.b ? C_IO.fOk : null; return [q.r.slice(x.i, x.i + x.t).map(function (i) { return N[i]; }).join("-"), { its: R(x.r), al: "izq", fondo: f }, { its: c(x.L), fondo: f }]; })));
+        if (q.X.length > X.length) H.p("(Se muestran las primeras 15 inversiones de " + q.X.length + ".)", GUIA);
+        H.p(q.b ? "Mejora de " + c(q.L) + " a " + c(q.b.L) + "." : "Ninguna inversión mejora: termina la heurística.");
+      });
+    }
+    cajaFinIo(H, [TF("Recorrido de la heurística: " + R(T.r) + ",   distancia " + c(T.L))], col);
+    if (op.exacto !== false) H.p(T.L === T.opt ? "Comparado con todos los recorridos posibles, es el óptimo." : "El óptimo (comparando todos los recorridos) es " + R(T.ropt) + ", con distancia " + c(T.opt) + ": la heurística queda un " + d4Io((T.L / T.opt - 1) * 100, 1) + " % por encima.");
+    if (op.grafico) { H.t("Recorrido"); var G = { N: listaIo(n), A: T.r.map(function (a, i) { return { a: a, b: T.r[(i + 1) % n], v: T.D[a][T.r[(i + 1) % n]] }; }) }; grafoIo(H, G, { pos: circuloIo(T.r), dir: true, nom: function (i) { return N[i]; }, arco: function () { return { color: C_IO.mal, ancho: 2.5 }; }, nodo: function (i) { return i === T.r[0] ? { color: C_IO.ok } : null; } }); }
+  }
+  // ---- modelos de redes
+  var MET_RED_IO = [["terminos", "Terminología", "Nodos, arcos, grados, caminos, ciclos y árboles"], ["arbol", "Árbol de expansión mínima", "Conectar todos los nodos con la menor longitud"], ["ruta", "Ruta más corta", "Dijkstra o Floyd"], ["flujo", "Flujo máximo", "Ford y Fulkerson, con el corte mínimo"]];
+  function redesIo(op) {
+    return tratarIo(function () {
+      var mt = op.metodo || "arbol", dir = mt === "flujo" || mt !== "arbol" && op.dirigida === true, R = leerArcosIo(op.filas, { dir: dir, libre: mt === "terminos" }), N = R.N, n = N.length, A = R.A; R.dir = dir; R.mt = mt;
+      var nodo = function (s, def, que) { s = String(s === undefined ? "" : s).trim(); if (!s) return def; if (N.indexOf(s) < 0) fallaIo("El nodo " + que + " «" + s + "» no está en la red", 0); return s; };
+      var vec = function (u, sin) { return A.filter(function (a) { return a.a === u || (!dir || sin) && a.b === u; }).map(function (a) { return { n: a.a === u ? a.b : a.a, a: a }; }); }; R.vec = vec;
+      var comp = [], vis = {}; N.forEach(function (s) { if (vis[s]) return; var c = [], q = [s]; vis[s] = 1; while (q.length) { var u = q.shift(); c.push(u); vec(u, true).forEach(function (w) { if (!vis[w.n]) { vis[w.n] = 1; q.push(w.n); } }); } comp.push(c); }); R.comp = comp;
+      if (mt === "terminos") {
+        R.arbol = comp.length === 1 && A.length === n - 1;
+        // un ciclo (siguiendo el sentido de los arcos si es dirigida)
+        var ci = null, cam = null, dfs = function (u, l, us) { if (ci) return; vec(u).forEach(function (w) { if (ci || us.indexOf(w.a) >= 0) return; var k = l.indexOf(w.n); if (k >= 0) { ci = l.slice(k).concat([w.n]); return; } dfs(w.n, l.concat([w.n]), us.concat([w.a])); }); }; N.some(function (s) { dfs(s, [s], []); return ci; }); R.ciclo = ci;
+        var o = nodo(op.origen, N[0], "de origen"), de = nodo(op.destino, N[n - 1], "de destino"), pr = {}, q = [o]; pr[o] = null; while (q.length) { var u = q.shift(); vec(u).forEach(function (w) { if (pr[w.n] === undefined) { pr[w.n] = u; q.push(w.n); } }); } R.o = o; R.d = de; if (pr[de] !== undefined && o !== de) { cam = []; for (u = de; u !== null; u = pr[u]) cam.unshift(u); } R.camino = cam;
+        var us = {}, T = []; us[comp[0][0]] = 1; q = [comp[0][0]]; while (q.length) { u = q.shift(); vec(u, true).forEach(function (w) { if (!us[w.n]) { us[w.n] = 1; T.push(w.a); q.push(w.n); } }); } R.exp = T; return R;
+      }
+      if (mt === "arbol") {
+        if (comp.length > 1) fallaIo("La red no es conexa: no hay un árbol que una todos los nodos", 0);
+        R.T = []; R.pasos = []; var ori = nodo(op.origen, N[0], "inicial"); R.o = ori;
+        if (op.alg === "kruskal") { var g = {}; N.forEach(function (x) { g[x] = x; }); var rz = function (x) { while (g[x] !== x) x = g[x]; return x; }; A.slice().sort(function (a, b) { return a.v - b.v; }).some(function (a) { var x = rz(a.a), y = rz(a.b), ok = x !== y; if (ok) { g[x] = y; R.T.push(a); } R.pasos.push({ a: a, ok: ok }); return R.T.length === n - 1; }); }
+        else { var C = [ori]; while (C.length < n) { var ca = A.filter(function (a) { return C.indexOf(a.a) >= 0 !== C.indexOf(a.b) >= 0; }), b = ca.reduce(function (m, a) { return a.v < m.v ? a : m; }), nu = C.indexOf(b.a) >= 0 ? b.b : b.a; R.pasos.push({ C: C.slice(), ca: ca, a: b, nu: nu }); R.T.push(b); C.push(nu); } }
+        R.L = r6Io(R.T.reduce(function (s, a) { return s + a.v; }, 0)); return R;
+      }
+      if (mt === "ruta") {
+        R.o = nodo(op.origen, N[0], "de origen"); R.d = nodo(op.destino, N[n - 1], "de destino"); if (R.o === R.d) fallaIo("El origen y el destino tienen que ser distintos", 0);
+        if (op.alg === "floyd") {
+          if (n > 7) fallaIo("Con Floyd, hasta 7 nodos (son " + n + " tablas de " + n + " × " + n + ")", 0);
+          var D = N.map(function (u, i) { return N.map(function (w, j) { if (i === j) return null; var a = A.filter(function (a) { return a.a === u && a.b === w || !dir && a.b === u && a.a === w; })[0]; return a ? a.v : Infinity; }); }), S = N.map(function (_, i) { return N.map(function (w, j) { return i === j ? null : j; }); });
+          R.M = [{ D: D, S: S, cam: {} }];
+          for (var k = 0; k < n; k++) { var D2 = D.map(function (f) { return f.slice(); }), S2 = S.map(function (f) { return f.slice(); }), cm = {}; for (var i = 0; i < n; i++) for (var j = 0; j < n; j++) if (i !== j && i !== k && j !== k && D[i][k] + D[k][j] < D[i][j] - 1e-12) { D2[i][j] = r6Io(D[i][k] + D[k][j]); S2[i][j] = k; cm[i + "," + j] = 1; } D = D2; S = S2; R.M.push({ D: D, S: S, cam: cm, k: k }); }
+          i = N.indexOf(R.o); j = N.indexOf(R.d); R.L = D[i][j]; var des = function (i, j) { return S[i][j] === j ? [N[i]] : des(i, S[i][j]).concat(des(S[i][j], j)); }; R.ruta = isFinite(R.L) ? des(i, j).concat([R.d]) : null; return R;
+        }
+        var di = {}, pe = {}, per = []; di[R.o] = 0; pe[R.o] = null; R.it = [];
+        for (;;) {
+          var te = N.filter(function (x) { return di[x] !== undefined && per.indexOf(x) < 0; }); if (!te.length) break;
+          var z = te.reduce(function (m, x) { return di[x] < di[m] ? x : m; }); per.push(z); var es = {}; N.forEach(function (x) { if (di[x] !== undefined) es[x] = [di[x], pe[x]]; }); R.it.push({ n: z, es: es, per: per.slice() });
+          if (op.todos === false && z === R.d) break;
+          vec(z).forEach(function (w) { if (per.indexOf(w.n) >= 0) return; var v = r6Io(di[z] + w.a.v); if (di[w.n] === undefined || v < di[w.n]) { di[w.n] = v; pe[w.n] = z; } });
+        }
+        R.di = di; R.pe = pe; R.L = di[R.d]; if (R.L !== undefined) { R.ruta = []; for (u = R.d; u !== null; u = pe[u]) R.ruta.unshift(u); } else R.L = Infinity; return R;
+      }
+      // flujo máximo
+      R.o = nodo(op.origen, N[0], "de origen"); R.d = nodo(op.destino, N[n - 1], "de destino"); if (R.o === R.d) fallaIo("El origen y el destino tienen que ser distintos", 0);
+      var c = {}; A.forEach(function (a) { c[a.a + ">" + a.b] = a.v; if (c[a.b + ">" + a.a] === undefined) c[a.b + ">" + a.a] = 0; }); R.pasos = []; R.F = 0;
+      for (var v = 0; v < 60; v++) {
+        // como en la tabla de etiquetas: desde cada nodo se sigue por el arco con mayor capacidad residual
+        var ru = [R.o], mu = {}; mu[R.o] = 1;
+        while (ru.length && ru[ru.length - 1] !== R.d) { u = ru[ru.length - 1]; var sg = N.filter(function (w) { return !mu[w] && c[u + ">" + w] > 1e-9; }); if (!sg.length) { ru.pop(); continue; } if (sg.indexOf(R.d) >= 0) w = R.d; else var w = sg.reduce(function (m, w) { return c[u + ">" + w] > c[u + ">" + m] ? w : m; }); mu[w] = 1; ru.push(w); }
+        if (!ru.length) { R.X = Object.keys(mu); break; }
+        var caps = ru.slice(1).map(function (w, i) { return c[ru[i] + ">" + w]; }), f = Math.min.apply(null, caps); ru.slice(1).forEach(function (w, i) { c[ru[i] + ">" + w] = r6Io(c[ru[i] + ">" + w] - f); c[w + ">" + ru[i]] = r6Io(c[w + ">" + ru[i]] + f); }); R.F = r6Io(R.F + f); R.pasos.push({ r: ru, caps: caps, f: f });
+      }
+      A.forEach(function (a) { a.f = Math.max(0, r6Io(a.v - c[a.a + ">" + a.b])); }); R.corte = A.filter(function (a) { return R.X.indexOf(a.a) >= 0 && R.X.indexOf(a.b) < 0; }); return R;
+    });
+  }
+  function generarRedesIo(op, ox, oy, agregar) {
+    var R = redesIo(op); if (R.error) return;
+    var H = hojaIo(op, ox, oy, agregar), N = R.N, A = R.A, c = d4Io, col = colorIo(op), mt = R.mt, ar = function (a) { return R.dir ? "(" + a.a + "; " + a.b + ")" : a.a + "–" + a.b; }, pos = ubicarIo(R, mt === "terminos" ? undefined : R.o), dib = function (o) { grafoIo(H, R, Object.assign({ pos: pos, dir: R.dir }, o)); }, en = function (l) { return function (a) { return l.indexOf(a) >= 0 ? { color: C_IO.mal, ancho: 3.5 } : null; }; };
+    H.t(mt === "flujo" ? "Red, con la capacidad de cada arco" : "Red"); dib({});
+    var enR = function (r) { return A.filter(function (a) { return r.some(function (n, i) { return i && (r[i - 1] === a.a && n === a.b || !R.dir && r[i - 1] === a.b && n === a.a); }); }); };
+    if (mt === "terminos") {
+      H.t("Nodos y arcos"); if (op.notas) H.p("Una red es un conjunto de nodos N unidos por arcos A" + (R.dir ? " (dirigidos: se recorren en un solo sentido)." : " (no dirigidos: se recorren en los dos sentidos)."));
+      H.b([LnF([TF("N")], "=", [TF("{" + N.join("; ") + "},   " + N.length + " nodos")]), LnF([TF("A")], "=", [TF("{" + A.map(ar).join(", ") + "},   " + A.length + " arcos")])]);
+      H.t("Grados"); if (op.notas) H.p(R.dir ? "El grado de entrada es la cantidad de arcos que llegan al nodo; el de salida, la de los que salen." : "El grado de un nodo es la cantidad de arcos que lo tocan. La suma de los grados es el doble de la cantidad de arcos: 2 · " + A.length + " = " + 2 * A.length + ".");
+      var gr = function (n, k) { return String(A.filter(function (a) { return k === 0 ? a.b === n : k === 1 ? a.a === n : a.a === n || a.b === n; }).length); };
+      H.g(R.dir ? [["Nodo"].concat(N), ["Entrada"].concat(N.map(function (n) { return gr(n, 0); })), ["Salida"].concat(N.map(function (n) { return gr(n, 1); }))] : [["Nodo"].concat(N), ["Grado"].concat(N.map(function (n) { return gr(n, 2); }))]);
+      H.t("Camino y ciclo"); if (op.notas) H.p("Un camino es una sucesión de arcos que une dos nodos" + (R.dir ? ", siguiendo el sentido de las flechas" : "") + ". Un ciclo (o lazo) es un camino que vuelve al nodo del que salió.");
+      H.p(R.camino ? "Un camino de " + R.o + " a " + R.d + ": " + R.camino.join(" → ") + "." : "No hay ningún camino de " + R.o + " a " + R.d + "."); H.p(R.ciclo ? "Un ciclo: " + R.ciclo.join(" → ") + "." : "La red no tiene ciclos" + (R.dir ? " dirigidos" : "") + ".");
+      H.t("Red conexa, árbol y árbol de expansión"); if (op.notas) H.p("Una red es conexa si hay al menos un camino entre cada par de nodos" + (R.dir ? ", sin tener en cuenta el sentido" : "") + ". Un árbol es una red conexa sin ciclos: con n nodos tiene n − 1 arcos. Un árbol de expansión une todos los nodos de la red, con algunos de sus arcos.");
+      H.p(R.comp.length > 1 ? "No es conexa: tiene " + R.comp.length + " partes, " + unirY(R.comp.map(function (q) { return "{" + q.join("; ") + "}"; })) + "." : "Es conexa" + (R.arbol ? " y no tiene ciclos: es un árbol." : ". No es un árbol, porque tiene " + A.length + " arcos y no " + (N.length - 1) + "."));
+      if (R.comp.length === 1 && !R.arbol) { H.p("Un árbol de expansión:"); dib({ arco: function (a) { return R.exp.indexOf(a) >= 0 ? { color: C_IO.ok, ancho: 3 } : { color: GRIS, estilo: "dashed" }; } }); }
+      if (op.matriz) { H.t("Matriz de adyacencia"); if (op.notas) H.p("Lleva un 1 si hay un arco del nodo de la fila al de la columna, y un 0 si no."); H.g([[""].concat(N)].concat(N.map(function (u) { return [[TF(u)]].concat(N.map(function (w) { var s = A.some(function (a) { return a.a === u && a.b === w || !R.dir && a.b === u && a.a === w; }); return s ? { its: "1", fondo: C_IO.fOk } : [TF("0", GUIA)]; })); }))); }
+      return;
+    }
+    if (mt === "arbol") {
+      if (op.alg === "kruskal") { H.t("Algoritmo de Kruskal"); if (op.notas) H.p("Se ordenan los arcos de menor a mayor y se van agregando, salvo los que formarían un ciclo con los ya elegidos. Se termina con n − 1 = " + (N.length - 1) + " arcos."); H.g([["Arco", "Longitud", "¿Se agrega?"]].concat(R.pasos.map(function (p) { return [ar(p.a), c(p.a.v), p.ok ? { its: "Sí", fondo: C_IO.fOk } : "No: forma un ciclo"]; }))); }
+      else { H.t("Algoritmo de Prim"); if (op.notas) H.p("Se empieza en un nodo cualquiera (acá, " + R.o + "). En cada paso se agrega el arco más corto que une un nodo ya conectado con uno que no lo está."); H.g([["Paso", "Nodos conectados", "Arcos candidatos", "Se agrega"]].concat(R.pasos.map(function (p, i) { return [String(i + 1), "{" + p.C.join("; ") + "}", { its: [].concat.apply([], p.ca.map(function (a, k) { return [TF(k ? ",  " : ""), TF(ar(a) + ": " + c(a.v), a === p.a ? C_IO.entra : undefined)]; })), al: "izq" }, [TF(ar(p.a), C_IO.entra)]]; }))); }
+      H.t("Árbol de expansión mínima"); dib({ arco: function (a) { return R.T.indexOf(a) >= 0 ? { color: C_IO.mal, ancho: 3.5 } : { color: GRIS, estilo: "dashed" }; } });
+      cajaFinIo(H, [TF("Arcos: " + R.T.map(ar).join(", ") + ".   Longitud total: " + R.T.map(function (a) { return c(a.v); }).join(" + ") + " = " + c(R.L))], col); return;
+    }
+    if (mt === "ruta") {
+      if (op.alg === "floyd") {
+        H.t("Algoritmo de Floyd"); if (op.notas) { H.p("La tabla D tiene las distancias y la tabla S, el nodo intermedio (al empezar, el destino). En el paso k se prueba si pasar por el nodo k acorta el camino de i a j:"); H.b([LnF([TF("si d(i; k) + d(k; j)")], "<", [TF("d(i; j),  entonces  d(i; j) = d(i; k) + d(k; j)  y  s(i; j) = k")])]); }
+        R.M.forEach(function (m, h) {
+          H.p([TF(h ? "Paso " + h + ": pasando por " + N[m.k] : "Tablas iniciales", C_IO.red)]); var q = Object.keys(m.cam).length; if (h && !q) { H.p("No hay cambios."); return; }
+          H.g([["D"].concat(N, [""], ["S"], N)].concat(N.map(function (u, i) { return [u].concat(m.D[i].map(function (v, j) { return { its: v === null ? [TF("—", GUIA)] : isFinite(v) ? c(v) : "∞", fondo: m.cam[i + "," + j] ? C_IO.fOk : h && (i === m.k || j === m.k) ? C_IO.fSale : null }; }), [""], [u], m.S[i].map(function (v, j) { return { its: v === null ? [TF("—", GUIA)] : N[v], fondo: m.cam[i + "," + j] ? C_IO.fOk : null }; })); })), { cols: [1, N.length + 1, N.length + 2, N.length + 3] });
+        });
+      } else {
+        H.t("Algoritmo de Dijkstra"); if (op.notas) H.p("Cada nodo lleva una etiqueta [distancia desde " + R.o + "; nodo anterior]. En cada paso, la etiqueta temporal con menor distancia pasa a ser permanente, y desde ese nodo se actualizan las de sus vecinos si se acortan.");
+        H.g([["Paso", "Permanente"].concat(N)].concat(R.it.map(function (q, i) { return [String(i), [TF(q.n, C_IO.entra)]].concat(N.map(function (x) { var e = q.es[x], t = e ? "[" + c(e[0]) + "; " + (e[1] === null ? "—" : e[1]) + "]" : "∞", p = q.per.indexOf(x); return x === q.n ? { its: [TF(t, C_IO.entra)], fondo: C_IO.fEntra } : p >= 0 ? [TF(t, GRIS)] : t; })); })), { cols: [2] });
+        if (R.ruta && op.notas) H.p("La ruta se lee hacia atrás, con el nodo anterior de cada etiqueta: " + R.ruta.slice().reverse().join(" ← ") + ".");
+        if (op.todos !== false) { var ot = N.filter(function (x) { return x !== R.o; }); H.p("Distancias mínimas desde " + R.o + ": " + ot.map(function (x) { return "a " + x + ", " + (R.di[x] === undefined ? "no se llega" : c(R.di[x])); }).join(";  ") + "."); }
+      }
+      if (!R.ruta) { cajaFinIo(H, [TF("No hay ningún camino de " + R.o + " a " + R.d)], C_IO.mal); return; }
+      H.t("Ruta más corta"); dib({ arco: en(enR(R.ruta)), nodo: function (n) { return R.ruta.indexOf(n) >= 0 ? { color: C_IO.mal } : null; } });
+      cajaFinIo(H, [TF("De " + R.o + " a " + R.d + ":  " + R.ruta.join(" → ") + ",   distancia " + c(R.L))], col); return;
+    }
+    H.t("Algoritmo de Ford y Fulkerson"); if (op.notas) H.p("Se busca un camino de " + R.o + " a " + R.d + " con capacidad disponible y se le manda todo el flujo posible: la menor de sus capacidades residuales. Esa cantidad se resta en cada arco y se suma en el sentido contrario (por si después conviene devolverla). Se repite hasta que no haya más caminos.");
+    if (!R.pasos.length) { cajaFinIo(H, [TF("No hay ningún camino de " + R.o + " a " + R.d + ": el flujo es 0")], C_IO.mal); return; }
+    var ac = 0; H.g([["Paso", "Camino", "Capacidades residuales", "Flujo que se agrega", "Flujo total"]].concat(R.pasos.map(function (p, i) { ac = r6Io(ac + p.f); return [String(i + 1), { its: p.r.join(" → "), al: "izq" }, p.caps.map(c).join(";  "), "mín = " + c(p.f), c(ac)]; })));
+    H.t("Flujo máximo"); H.p("En cada arco: flujo / capacidad. En rojo, los arcos del corte mínimo."); dib({ arco: function (a) { return { its: c(a.f) + " / " + c(a.v), color: R.corte.indexOf(a) >= 0 ? C_IO.mal : a.f > 0 ? C_IO.sale : GRIS, ancho: a.f > 0 ? 2.5 : 1.5 }; }, nodo: function (n) { return { fondo: R.X.indexOf(n) >= 0 ? C_IO.fOk : "#ffffff" }; } });
+    if (op.notas) H.p("Un corte es un conjunto de arcos que, si se quitan, separa el origen del destino. Con {" + N.filter(function (n) { return R.X.indexOf(n) >= 0; }).join("; ") + "} de un lado, el corte " + R.corte.map(ar).join(", ") + " tiene capacidad " + R.corte.map(function (a) { return c(a.v); }).join(" + ") + " = " + c(R.F) + ", igual al flujo: por eso el flujo es máximo.");
+    cajaFinIo(H, [TF("Flujo máximo de " + R.o + " a " + R.d + ": " + c(R.F))], col);
+  }
+
+  // ---- inventarios determinísticos, de revisión continua
+  var MET_INV_IO = [["eoq", "Sin faltantes", "Lote económico (EOQ)"], ["faltantes", "Con faltantes", "Se permite quedar debiendo pedidos"], ["lep", "Producción", "El pedido entra de a poco, a una tasa a"], ["descuentos", "Por cantidad", "El precio baja si se compra más"]];
+  function inventarioIo(op) {
+    return tratarIo(function () {
+      var I = { mt: op.metodo || "eoq", v: {} }, s = normIo((op.filas[0] || {}).texto); if (!s) fallaIo("Escribí los datos: D = 100; K = 100; h = 0,02", 0);
+      s.split(/;|\s{2,}/).forEach(function (t) { t = t.trim(); if (!t) return; var m = /^([A-Za-z])\s*=\s*([\d.,]+)\s*(%?)$/.exec(t); if (!m || !/^[DKhpcaLi]$/.test(m[1])) fallaIo("No se entiende «" + t + "»: los datos son D, K, h, p, c, a, L e i, separados con «;»", 0); var v = parseFloat(m[2].replace(",", ".")); if (!isFinite(v)) fallaIo("No se entiende «" + t + "»", 0); I.v[m[1]] = m[3] ? v / 100 : v; });
+      var v = I.v, falta = function (k, q) { if (!(v[k] > 0)) fallaIo("Falta " + k + " (" + q + "), mayor que 0", 0); }, mt = I.mt; falta("D", "la demanda por unidad de tiempo"); falta("K", "el costo de hacer un pedido"); if (mt !== "descuentos" || v.i === undefined) { if (v.h === undefined && v.i > 0 && v.c > 0) v.h = v.i * v.c; falta("h", "el costo de almacenar una unidad por unidad de tiempo"); }
+      if (mt === "faltantes") falta("p", "el costo por unidad faltante y por unidad de tiempo"); if (mt === "lep") falta("a", "la tasa de producción"); if (mt === "lep" && v.a <= v.D) fallaIo("La tasa de producción a tiene que ser mayor que la demanda D", 0);
+      var D = v.D, K = v.K, h = v.h; I.cd = v.c ? v.c * D : 0;
+      if (mt === "descuentos") {
+        I.P = []; op.filas.slice(1).forEach(function (f, i) { var t = normIo(f.texto); if (!t) return; var m = /^(?:desde\s*)?([\d.,]+)\s*(?::|a\s*\$?|=)\s*\$?\s*([\d.,]+)$/i.exec(t); if (!m) fallaIo("Cada precio se escribe con la cantidad desde la que vale: 1000: 2,5", i + 1); I.P.push({ q: parseFloat(m[1].replace(",", ".")), c: parseFloat(m[2].replace(",", ".")), fila: i + 1 }); });
+        if (v.c && !I.P.some(function (p) { return p.q === 0; })) I.P.unshift({ q: 0, c: v.c, fila: 0 }); I.P.sort(function (a, b) { return a.q - b.q; }); if (I.P.length < 2) fallaIo("Hacen falta al menos dos precios, en las filas siguientes: 0: 3 y 1000: 2,5", 0); if (I.P[0].q > 1) fallaIo("Falta el precio desde la primera unidad: 0: 3", I.P[0].fila);
+        I.P.forEach(function (p, j) { if (j && !(p.c < I.P[j - 1].c)) fallaIo("El precio tiene que bajar cuando aumenta la cantidad", p.fila); p.hasta = j < I.P.length - 1 ? I.P[j + 1].q : Infinity; p.h = v.i ? v.i * p.c : h; p.ym = Math.sqrt(2 * K * D / p.h); p.T = function (y) { return p.c * D + K * D / y + p.h * y / 2; }; p.y = p.ym < p.q ? p.q : p.ym >= p.hasta ? null : p.ym; p.val = p.y === null ? Infinity : p.T(p.y); });
+        I.opt = I.P.reduce(function (m, p) { return p.val < m.val - 1e-9 ? p : m; }); I.y = I.opt.y; I.val = I.opt.val; I.h = I.opt.h; I.max = I.y; I.B = 0;
+      } else {
+        I.ro = mt === "lep" ? 1 - D / v.a : 1; var fp = mt === "faltantes" ? (v.p + h) / v.p : 1; I.y = Math.sqrt(2 * K * D / (h * I.ro) * fp); I.max = I.y * I.ro / fp; I.B = mt === "faltantes" ? I.y - I.max : 0; I.h = h;
+        I.cp = K * D / I.y; I.ca = mt === "faltantes" ? h * I.max * I.max / (2 * I.y) : h * I.max / 2; I.cf = mt === "faltantes" ? v.p * I.B * I.B / (2 * I.y) : 0; I.val = I.cp + I.ca + I.cf + I.cd;
+      }
+      I.t0 = I.y / D;
+      if (v.L !== undefined) { I.n = Math.floor(v.L / I.t0 + 1e-9); I.Le = Math.max(0, v.L - I.n * I.t0); if (I.Le < 1e-9) I.Le = 0; var tb = I.max / D; I.R = mt === "lep" && I.Le > tb ? (v.a - D) * (I.t0 - I.Le) : I.Le * D - I.B; }
+      return I;
+    });
+  }
+  function generarInventarioIo(op, ox, oy, agregar) {
+    var I = inventarioIo(op); if (I.error) return;
+    var H = hojaIo(op, ox, oy, agregar), v = I.v, mt = I.mt, c = function (x) { return d4Io(x, 4); }, $ = function (x) { return "$ " + d4Io(x, 2); }, col = colorIo(op), ud = String(op.unidad || "").trim() || "unidades", ti = String(op.tiempo || "").trim() || "día", tis = /[aeiouáéíóú]$/.test(ti) ? ti + "s" : ti + "es", T = function (t) { return [TF(t)]; }, D = v.D, K = v.K, h = I.h, sup = function (s) { return { sup: [TF(s)] }; }, Y = [TF("y*")];
+    var ap = function (x, n) { return Math.abs(x * Math.pow(10, n || 4) - Math.round(x * Math.pow(10, n || 4))) < 1e-6 ? "=" : "≈"; };
+    H.t("Datos"); var F = [["D", "demanda", c(D) + " " + ud + " por " + ti], ["K", mt === "lep" ? "costo de preparación de cada tanda" : "costo de hacer un pedido", $(K)]];
+    if (mt !== "descuentos" || !v.i) F.push(["h", "costo de almacenamiento", "$ " + c(v.h) + " por unidad y por " + ti]); else F.push(["i", "costo de almacenamiento, como parte del precio", d4Io(v.i * 100, 2) + " % por " + ti]);
+    if (mt === "faltantes") F.push(["p", "costo por faltantes", "$ " + c(v.p) + " por unidad y por " + ti]); if (mt === "lep") F.push(["a", "tasa de producción", c(v.a) + " " + ud + " por " + ti]); if (v.c && mt !== "descuentos") F.push(["c", "precio de compra", "$ " + c(v.c) + " por unidad"]); if (v.L !== undefined) F.push(["L", "tiempo de entrega", c(v.L) + " " + (v.L === 1 ? ti : tis)]);
+    H.g(F.map(function (f) { return [[TF(f[0], C_IO.red)], { its: f[1], al: "izq" }, { its: f[2], al: "izq" }]; }), { cab: 0 });
+    if (mt === "descuentos") H.g([["Cantidad pedida y", "Precio por unidad"]].concat(I.P.map(function (p, j) { return [j ? p.hasta < Infinity ? c(p.q) + " ≤ y < " + c(p.hasta) : "y ≥ " + c(p.q) : "y < " + c(p.hasta), "$ " + c(p.c)]; })));
+    if (op.deduccion && mt !== "descuentos") {
+      H.t("De dónde sale la fórmula"); H.p("Se pide una cantidad y cada vez que " + (mt === "faltantes" ? "los faltantes llegan a su máximo" : "el inventario llega a 0") + ". Un ciclo dura t₀ = y/D " + tis + ". El costo por " + ti + " es la suma del costo de pedir y el de almacenar" + (mt === "faltantes" ? " y el de los faltantes" : "") + ":");
+      if (mt === "eoq") { H.b([LnF(T("C(y)"), "=", [FrF("K", [TF("y/D")]), TF(" + h · "), FrF("y", "2"), TF(" = "), FrF("KD", "y"), TF(" + "), FrF("hy", "2")]), LnF(T("C′(y)"), "=", [TF("− "), FrF("KD", [TF("y"), sup("2")]), TF(" + "), FrF("h", "2"), TF(" = 0      ⇒      y"), sup("2"), TF(" = "), FrF("2KD", "h")])]); H.p("C″(y) = 2KD/y³ > 0: es un mínimo."); }
+      else if (mt === "lep") { H.p("Mientras se produce, el inventario crece a razón de a − D durante y/a " + tis + ", así que llega hasta y(1 − D/a)."); H.b([LnF(T("C(y)"), "=", [FrF("KD", "y"), TF(" + "), FrF("h", "2"), TF(" · y(1 − "), FrF("D", "a"), TF(")")]), LnF(T("C′(y)"), "=", [TF("− "), FrF("KD", [TF("y"), sup("2")]), TF(" + "), FrF("h", "2"), TF("(1 − "), FrF("D", "a"), TF(") = 0      ⇒      y"), sup("2"), TF(" = "), FrF("2KD", "h(1 − D/a)")])]); }
+      else { H.p("Si S es el inventario máximo, en cada ciclo hay inventario durante S/D " + tis + " y faltantes durante (y − S)/D. Los promedios salen de las áreas de los triángulos."); H.b([LnF(T("C(y; S)"), "=", [FrF("KD", "y"), TF(" + "), FrF([TF("hS"), sup("2")], "2y"), TF(" + "), FrF([TF("p(y − S)"), sup("2")], "2y")]), LnF([FrF("∂C", "∂S")], "=", [FrF("hS", "y"), TF(" − "), FrF("p(y − S)", "y"), TF(" = 0      ⇒      S = y · "), FrF("p", "p + h")]), LnF([FrF("∂C", "∂y")], "=", [TF("0      ⇒      y"), sup("2"), TF(" = "), FrF("2KD", "h"), TF(" · "), FrF("p + h", "p")])]); }
+    }
+    if (mt !== "descuentos") {
+      H.t(mt === "lep" ? "Cantidad económica de producción" : "Cantidad económica de pedido");
+      var rad = I.y * I.y, fo = mt === "eoq" ? [FrF("2KD", "h")] : mt === "lep" ? [FrF("2KD", "h(1 − D/a)")] : [FrF("2KD", "h"), TF(" · "), FrF("p + h", "p")], re = mt === "eoq" ? [FrF("2 · " + c(K) + " · " + c(D), c(h))] : mt === "lep" ? [FrF("2 · " + c(K) + " · " + c(D), c(h) + " · (1 − " + c(D) + "/" + c(v.a) + ")")] : [FrF("2 · " + c(K) + " · " + c(D), c(h)), TF(" · "), FrF(c(v.p) + " + " + c(h), c(v.p))];
+      H.b([LnF(Y, "=", [RzF(fo), TF(" = "), RzF(re), TF(" " + ap(I.y, 2) + " " + d4Io(I.y, 2) + " " + ud)])]);
+      if (mt === "faltantes") H.b([LnF(T("Inventario máximo S"), "=", [TF("y* · "), FrF("p", "p + h"), TF(" " + ap(I.max, 2) + " " + d4Io(I.max, 2))]), LnF(T("Faltante máximo"), "=", T("y* − S " + ap(I.B, 2) + " " + d4Io(I.B, 2)))]);
+      if (mt === "lep") H.b([LnF(T("Inventario máximo"), "=", T("y*(1 − D/a) " + ap(I.max, 2) + " " + d4Io(I.max, 2))), LnF(T("Tiempo de producción"), "=", T("y*/a " + ap(I.y / v.a, 2) + " " + d4Io(I.y / v.a, 2) + " " + tis))]);
+      H.b([LnF(T("Duración del ciclo t₀"), "=", [FrF("y*", "D"), TF(" = "), FrF(d4Io(I.y, 2), c(D)), TF(" " + ap(I.t0, 2) + " " + d4Io(I.t0, 2) + " " + tis)])]);
+      H.t("Costo mínimo por " + ti);
+      var li = [["Pedidos", mt === "lep" ? "KD/y*" : "KD/y*", I.cp], ["Almacenamiento", mt === "eoq" ? "h · y*/2" : mt === "lep" ? "h · y*(1 − D/a)/2" : "h · S²/(2y*)", I.ca]]; if (mt === "faltantes") li.push(["Faltantes", "p · (y* − S)²/(2y*)", I.cf]); if (I.cd) li.push(["Compra", "c · D", I.cd]); li.push(["Total", "", I.val]);
+      H.g(li.map(function (l, i) { return [{ its: l[0], al: "izq" }, { its: l[1], al: "izq" }, { its: $(l[2]), fondo: i === li.length - 1 ? C_IO.fOk : null }]; }), { cab: 0, gruesas: [li.length - 1] });
+      if (mt !== "faltantes" && op.notas) H.p("En la cantidad económica, el costo de pedir y el de almacenar son iguales.");
+      if (mt === "faltantes" && op.notas) H.p("El nivel de servicio es S/y* = p/(p + h) ≈ " + d4Io(v.p / (v.p + h) * 100, 1) + " %: esa parte del tiempo hay inventario.");
+    } else {
+      H.t("Costo con cada precio"); if (op.notas) H.p("El costo por " + ti + " incluye la compra, porque el precio depende de la cantidad: C(y) = cD + KD/y + hy/2. Con cada precio, la mejor cantidad es la económica; si queda por debajo de su intervalo, el extremo inferior (desde ahí el costo crece); si queda por encima, ese precio no conviene, porque corresponde el siguiente, que es menor.");
+      H.b([LnF([TF("y"), { sub: [TF("m")] }], "=", [RzF([FrF("2KD", "h")])].concat(v.i ? [TF(",   con h = i · c")] : [TF(" = "), RzF([FrF("2 · " + c(K) + " · " + c(D), c(h))]), TF(" " + ap(I.P[0].ym, 2) + " " + d4Io(I.P[0].ym, 2))]))]);
+      H.g([["Precio c"].concat(v.i ? ["h"] : [], [[TF("y"), { sub: [TF("m")] }], "Intervalo", "Mejor cantidad y", "Costo por " + ti])].concat(I.P.map(function (p, j) { var o = p === I.opt ? C_IO.fOk : null; return ["$ " + c(p.c)].concat(v.i ? [c(p.h)] : [], [d4Io(p.ym, 2), p.hasta < Infinity ? "[" + c(p.q) + "; " + c(p.hasta) + ")" : "[" + c(p.q) + "; +∞)", { its: p.y === null ? "(pasa al siguiente)" : d4Io(p.y, 2) + (p.y === p.q ? " (extremo)" : ""), fondo: o }, { its: p.y === null ? "—" : $(p.val), fondo: o }]); })));
+      H.b([LnF(T("Duración del ciclo t₀"), "=", [FrF("y*", "D"), TF(" " + ap(I.t0, 2) + " " + d4Io(I.t0, 2) + " " + tis)])]);
+    }
+    if (v.L !== undefined) {
+      H.t("Cuándo pedir"); var nL = d4Io(v.L, 2), ta = d4Io(I.Le, 2);
+      H.p(I.n ? "El tiempo de entrega es más largo que un ciclo: entran " + I.n + (I.n > 1 ? " ciclos completos" : " ciclo completo") + ". El tiempo efectivo es Lₑ = L − " + (I.n > 1 ? I.n + " · " : "") + "t₀ = " + nL + " − " + (I.n > 1 ? I.n + " · " : "") + d4Io(I.t0, 2) + " " + ap(I.Le, 2) + " " + ta + " " + tis + "." : "El tiempo de entrega es menor que un ciclo: Lₑ = L = " + nL + " " + (v.L === 1 ? ti : tis) + ".");
+      H.b([LnF(T("Punto de reorden"), "=", T(mt === "lep" && I.Le > I.max / D ? "(a − D) · (t₀ − Lₑ) " + ap(I.R, 2) + " " + d4Io(I.R, 2) : "Lₑ · D" + (I.B ? " − " + d4Io(I.B, 2) : "") + " " + ap(I.R, 2) + " " + d4Io(I.R, 2)))]);
+      if (I.R < 0 && op.notas) H.p("Es negativo: se pide cuando ya hay " + d4Io(-I.R, 2) + " " + ud + " pendientes de entrega.");
+    }
+    cajaFinIo(H, [TF((mt === "lep" ? "Producir " : "Pedir ") + d4Io(I.y, 2) + " " + ud + (v.L !== undefined ? I.R < 0 ? " cuando falten " + d4Io(-I.R, 2) : " cuando el inventario baje a " + d4Io(I.R, 2) : "") + ", cada " + d4Io(I.t0, 2) + " " + tis + ".   Costo mínimo: " + $(I.val) + " por " + ti)], col);
+    if (op.grafico) {
+      H.t("Nivel del inventario"); var t0 = I.t0, m = I.max, B = I.B, Z = 2.6 * t0, su = mt === "lep" ? I.y / v.a : 0;
+      var niv = []; for (var k = 0; k < 3; k++) niv.push([k * t0, -B], su ? [k * t0 + su, m] : [k * t0, m], [(k + 1) * t0, -B]); var R = I.R;
+      ejesIo(H, { x: [0, Z], y: [B ? -B * 1.5 : 0, m * 1.25], A: 220, ejes: [ti, "inventario"] }, function (G) {
+        var L = niv.filter(function (p) { return p[0] <= Z + 1e-9; }); var ult = L[L.length - 1], sig = niv[L.length]; if (sig && ult[0] < Z) { var q = (Z - ult[0]) / (sig[0] - ult[0]); L = L.concat([[Z, ult[1] + q * (sig[1] - ult[1])]]); } if (L[0][1] === -B && !su && !B) L = L.slice(0); G.linea(L, { strokeColor: col, strokeWidth: 2.5 });
+        G.linea([[0, m], [Z, m]], { strokeColor: C_IO.red, strokeWidth: 1, strokeStyle: "dashed" }); G.rotulo([Z * 0.98, m], (mt === "faltantes" ? "S = " : mt === "lep" ? "máx = " : "y* = ") + d4Io(m, 2), C_IO.red, G.t2);
+        if (B) { G.linea([[0, -B], [Z, -B]], { strokeColor: C_IO.mal, strokeWidth: 1, strokeStyle: "dashed" }); G.rotulo([Z * 0.98, -B], "faltan " + d4Io(B, 2), C_IO.mal, G.t2); }
+        if (R !== undefined) { G.linea([[0, R], [Z, R]], { strokeColor: C_IO.entra, strokeWidth: 1, strokeStyle: "dashed" }); [1, 2].forEach(function (k) { G.punto([k * t0 - I.Le, R], C_IO.entra); }); G.rotulo([t0 - I.Le, R], "pedir", C_IO.entra, G.t2); }
+      });
+      H.t("Costo según la cantidad"); var y = I.y, x1, x2;
+      if (mt === "descuentos") { x1 = Math.min(I.P[0].ym, I.P[1].q) * 0.3; x2 = Math.max(I.P[I.P.length - 1].q, y, I.P[0].ym) * 1.5; } else { x1 = y * 0.25; x2 = y * 2.6; }
+      var tot = function (x) { return mt === "faltantes" ? K * D / x + h * x / 2 * v.p / (v.p + h) + I.cd : K * D / x + h * I.ro * x / 2 + I.cd; };
+      if (mt === "descuentos") { var vs = []; I.P.forEach(function (p) { [Math.max(x1, p.q), Math.min(x2, p.hasta), Math.max(Math.min(p.ym, x2), x1)].forEach(function (x) { vs.push(p.T(x)); }); }); var lo = Math.min.apply(null, vs), hi = Math.max.apply(null, vs); ejesIo(H, { x: [0, x2], y: [lo - (hi - lo) * 0.15, hi + (hi - lo) * 0.05], A: 260, ejes: ["y", "costo"] }, function (G) { I.P.forEach(function (p, j) { var cc = COLORES[j % COLORES.length]; G.curva(p.T, GRIS, { strokeWidth: 1, strokeStyle: "dashed" }, x1); G.curva(p.T, cc, { strokeWidth: 3 }, Math.max(x1, p.q), Math.min(x2, p.hasta)); G.rotulo([Math.min(x2, p.hasta) * 0.5 + Math.max(x1, p.q) * 0.5, p.T(Math.min(x2, p.hasta) * 0.5 + Math.max(x1, p.q) * 0.5)], "$ " + c(p.c), cc, G.t2); if (j) G.linea([[p.q, G.D.y[0]], [p.q, I.P[j - 1].T(p.q)]], { strokeColor: GUIA, strokeWidth: 1, strokeStyle: "dashed" }); }); G.punto([y, I.val], C_IO.ok); G.rotulo([y, I.val], "y* = " + d4Io(y, 2), C_IO.ok); }); }
+      else ejesIo(H, { x: [0, x2], y: [0, tot(x1)], A: 260, ejes: ["y", "costo"] }, function (G) { G.curva(function (x) { return K * D / x; }, C_IO.entra, { strokeWidth: 1.5 }, x1 * 0.5); var al = function (x) { return tot(x) - K * D / x - I.cd; }; G.curva(al, C_IO.red, { strokeWidth: 1.5 }, 0.0001); G.curva(tot, col, { strokeWidth: 2.5 }, x1); G.rotulo([x2 * 0.85, K * D / (x2 * 0.85)], "pedidos", C_IO.entra, G.t2); G.rotulo([x2 * 0.52, al(x2 * 0.52)], mt === "faltantes" ? "almacenamiento y faltantes" : "almacenamiento", C_IO.red, G.t2); G.rotulo([x2 * 0.72, tot(x2 * 0.72)], "total", col, G.t2); G.linea([[y, 0], [y, tot(y)]], { strokeColor: GUIA, strokeWidth: 1, strokeStyle: "dashed" }); G.punto([y, tot(y)], C_IO.ok); G.rotulo([y, tot(y)], "y* = " + d4Io(y, 2), C_IO.ok); });
+    }
+  }
+  // ---- enunciados de los temas de optimización, programación avanzada, redes e inventarios
+  function enunciadoIo(leer, datos, tareas) {
+    return function (op) {
+      var P = leer(op); if (P.error) return [];
+      var h = String(op.historia || "").trim(), t = tareas(op, P).filter(Boolean);
+      return (h ? [h].concat(datos.siempre ? datos.siempre(P, op) : []) : datos(P, op)).concat(t.length > 1 ? letrasEn(t, true) : [capEn(t[0]) + "."]);
+    };
+  }
+  var DATOS_NL_IO = function (P) { return modeloNLTx(P); };
+  function unaTxIo(P, op) { return (P.sentido === "max" ? "Maximizar " : P.sentido === "min" ? "Minimizar " : "") + P.z + "(" + nomIo(P.v) + ") = " + planoArIo(P.ar) + (P.I && op.metodo !== "newton" ? ", con " + nomIo(P.v) + " en " + planoIts2(intIts(P.I, { numeros: "dec" })) : "") + "."; }
+  function nomMetIo(L, m) { var q = L.filter(function (x) { return x[0] === m; })[0]; return (q || L[0])[1]; }
+  function buscaIo(P) { return P.sentido === "max" ? "máximo" : "mínimo"; }
+  var DE_MET_IO = { dicotomica: "de búsqueda dicotómica", aurea: "de la sección áurea", fibonacci: "de Fibonacci", biseccion: "de bisección", newton: "de Newton-Raphson", cuadratica: "de interpolación cuadrática" };
+  var DE_MVAR_IO = { gradiente: "del gradiente", conjugado: "del gradiente conjugado", newton: "de Newton", bfgs: "cuasi-Newton (BFGS)", univariada: "univariado", hooke: "de Hooke y Jeeves", nelder: "de Nelder y Mead" };
+  var DE_RES_IO = { exterior: "de penalización exterior", interior: "de la barrera", lineales: "de las combinaciones lineales" };
+  function arcosTxIo(R, sin) { return R.A.map(function (a) { return a.a + (R.dir ? " → " : "–") + a.b + (sin || a.v === null ? "" : ": " + d4Io(a.v)); }).join("; "); }
+  function enunciadosIo2() {
+    return {
+      optUna: enunciadoIo(leerUnaIo, function (P, op) { return [unaTxIo(P, op)]; }, function (op, P) { return op.historia ? ["plantear la función y hallar su " + buscaIo(P)] : ["hallar los puntos estacionarios y clasificarlos", P.I && P.I.ca && P.I.cb ? "hallar el máximo y el mínimo absolutos en el intervalo" : "indicar si los extremos son absolutos"]; }),
+      optVarias: enunciadoIo(leerVariasIo, DATOS_NL_IO, function () { return ["hallar los puntos estacionarios", "clasificarlos con la matriz hessiana"]; }),
+      lagrange: enunciadoIo(leerLagrangeIo, DATOS_NL_IO, function (op) { return [op.historia ? "plantear el problema y resolverlo con multiplicadores de Lagrange" : "hallar los puntos estacionarios con multiplicadores de Lagrange", op.suficiente ? "clasificarlos con la hessiana orlada" : ""]; }),
+      numUna: enunciadoIo(minUnaIo, function (P, op) { return [unaTxIo(P, op)]; }, function (op, P) { return ["Aproximar el " + buscaIo(P) + " con el método " + DE_MET_IO[P.mt] + (P.mt === "newton" ? ", empezando en " + nomIo(P.v) + "₀ = " + d4Io(P.x0) + ", hasta que dos valores seguidos difieran en menos de " + d4Io(P.eps) : ", con una tolerancia de " + d4Io(P.eps) + (P.mt === "dicotomica" ? " y δ = " + d4Io(P.del) : ""))]; }),
+      numVarias: enunciadoIo(minVariasIo, DATOS_NL_IO, function (op, P) { return ["Aproximar el " + buscaIo(P) + " con el método " + DE_MVAR_IO[P.mt] + ", empezando en " + planoIts2(ptoIts(P.x0, { numeros: "dec" }))]; }),
+      kkt: enunciadoIo(leerKktIo, DATOS_NL_IO, function (op) { return [op.historia ? "plantear el problema y escribir las condiciones de Karush-Kuhn-Tucker" : "escribir las condiciones de Karush-Kuhn-Tucker", "hallar los puntos que las cumplen", "indicar si se puede asegurar que el óptimo es global"]; }),
+      penaliza: enunciadoIo(penalIo, DATOS_NL_IO, function (op, P) { return ["Aproximar la solución con el método " + DE_RES_IO[P.mt] + (P.mt === "lineales" ? ", empezando en " + planoIts2(ptoIts(P.cam[0], { numeros: "dec" })) : ", con r₁ = " + d4Io(P.T[0].r) + (P.mt === "exterior" ? " y multiplicando r por 10 en cada paso" : " y dividiendo r por 10 en cada paso"))]; }),
+      convexos: enunciadoIo(leerConvexoIo, function (P) { return ["Dado el conjunto S de los puntos (" + P.vars.map(nomIo).join("; ") + ") que cumplen " + P.R.map(function (r) { return planoArIo(r.ar) + " " + r.rel + " " + planoArIo(r.arb); }).join(";  ") + ":"]; }, function (op, P) { return ["representarlo e indicar si es convexo", P.lineal ? "hallar sus puntos extremos e indicar si está acotado" : "", P.seg ? "comprobar si la combinación convexa de P = " + planoIts2(ptoIts(P.seg[0], op)) + " y Q = " + planoIts2(ptoIts(P.seg[1], op)) + " con λ = " + d4Io((op.lambda === undefined ? 50 : op.lambda) / 100) + " está en S" : P.punto ? "escribir P = " + planoIts2(ptoIts(P.punto, op)) + " como combinación convexa de los puntos extremos" : ""]; }),
+      basicas: enunciadoPLIo(function (op, P, con) { return (con ? [PLANTEAR_IO] : []).concat(["hallar todas las soluciones básicas e indicar cuáles son factibles", "hallar la solución óptima"]); }),
+      simplexDual: enunciadoPLIo(function (op, P, con) { return (con ? [PLANTEAR_IO] : []).concat(["resolver con el método simplex " + (op.metodo === "revisado" ? "revisado" : "dual")]); }),
+      karmarkar: enunciadoIo(karmarkarIo, function (K) { return modeloTxIo(K.P); }, function (op, K) { return ["Hacer " + K.T.length + (K.T.length > 1 ? " iteraciones" : " iteración") + " del método " + (K.mt === "karmarkar" ? "de Karmarkar" : "de escalamiento afín" + ", con α = " + d4Io(K.al) + ", empezando en " + planoIts2(ptoIts(K.T[0].x.slice(0, K.P.vars.length), { numeros: "dec" })))]; }),
+      cuadratica: enunciadoIo(cuadraticaIo, function (P) { var l = modeloNLTx(P); l[l.length - 1] = { letra: "", texto: l[l.length - 1].texto.replace(/\.$/, ";") }; return l.concat([{ letra: "", texto: P.vars.map(nomIo).join(", ") + " ≥ 0." }]); }, function () { return ["escribir las condiciones de KKT", "resolver con el simplex de entrada restringida"]; }),
+      geometrica: enunciadoIo(geometricaIo, function (P) { return ["Minimizar " + P.z + " = " + planoArIo(P.ar) + ", con " + P.vars.map(nomIo).join(", ") + " > 0."]; }, function (op) { return [op.historia ? "plantear el problema y resolverlo con programación geométrica" : "resolver con programación geométrica", "indicar qué parte del mínimo aporta cada término"]; }),
+      dinamica: enunciadoDinIo,
+      dinContinua: enunciadoIo(dinContinuaIo, DATOS_NL_IO, function () { return ["Resolver con programación dinámica"]; }),
+      entera: enunciadoPLIo(function (op, P, con) { var l = normIo(op.enteras).replace(/;/g, ",").split(/[,\s]+/).filter(Boolean); l = l.length ? l : P.vars; return (con ? [PLANTEAR_IO] : []).concat(["hallar la solución óptima con " + l.map(nomIo).join(", ") + (l.length > 1 ? " enteras" : " entera") + ", con el método de " + (op.metodo === "gomory" ? "los cortes de Gomory" : "ramificación y poda")]); }),
+      viajero: function (op) { var T = viajeroIo(op); if (T.error) return []; return [(String(op.historia || "").trim() || "Hay que recorrer " + T.n + " ciudades, pasando una vez por cada una, y volver a la primera.") + (/cuadro/.test(op.historia || "") ? "" : " El cuadro da las distancias" + (T.sim ? "" : " (de la ciudad de la fila a la de la columna)") + "."), cuadroIo([[""].concat(T.N)].concat(T.D.map(function (f, i) { return [T.N[i]].concat(f.map(function (d, j) { return i === j ? "—" : isFinite(d) ? d4Io(d) : "∞"; })); })))].concat(letrasEn(["hallar un recorrido con la heurística del vecino más próximo" + (op.desde === "todas" ? ", empezando en cada ciudad" : ", empezando en " + T.N[T.k0]), op.inversion !== false ? "mejorarlo con inversiones de tramos" : ""].filter(Boolean), true)); },
+      redes: function (op) {
+        var R = redesIo(op); if (R.error) return []; var h = String(op.historia || "").trim(), mt = R.mt;
+        var t = { terminos: ["dibujar la red y escribir los conjuntos de nodos y de arcos", "hallar el grado de cada nodo", "dar un camino de " + R.o + " a " + R.d + " y, si hay, un ciclo", "indicar si es conexa y si es un árbol"], arbol: ["hallar el árbol de expansión mínima con el algoritmo de " + (op.alg === "kruskal" ? "Kruskal" : "Prim")], ruta: ["hallar la ruta más corta de " + R.o + " a " + R.d + " con el algoritmo de " + (op.alg === "floyd" ? "Floyd" : "Dijkstra")], flujo: ["hallar el flujo máximo de " + R.o + " a " + R.d, "indicar el corte mínimo"] }[mt];
+        return (h ? [h] : []).concat([(mt === "terminos" ? "Arcos de la red: " : mt === "flujo" ? "Capacidad de cada arco: " : "Longitud de cada arco: ") + arcosTxIo(R) + "."], t.length > 1 ? letrasEn(t, true) : [capEn(t[0]) + "."]);
+      },
+      inventario: function (op) {
+        var I = inventarioIo(op); if (I.error) return []; var v = I.v, c = function (x) { return d4Io(x); }, u = String(op.unidad || "").trim() || "unidades", t = String(op.tiempo || "").trim() || "día", ts = v.L === 1 ? t : /[aeiouáéíóú]$/.test(t) ? t + "s" : t + "es", mt = I.mt, h = String(op.historia || "").trim();
+        var s = "La demanda de un artículo es de " + c(v.D) + " " + u + " por " + t + ". Cada " + (mt === "lep" ? "tanda de producción tiene un costo de preparación de $" : "pedido cuesta $") + c(v.K) + (mt === "descuentos" && v.i ? " y almacenar una unidad cuesta por " + t + " un " + c(v.i * 100) + " % de su precio" : " y almacenar una unidad cuesta $" + c(v.h) + " por " + t) + "." + (mt === "faltantes" ? " Se aceptan faltantes, con un costo de $" + c(v.p) + " por unidad y por " + t + "." : "") + (mt === "lep" ? " Se producen " + c(v.a) + " " + u + " por " + t + "." : "") + (mt === "descuentos" ? " El precio es de " + I.P.map(function (p, j) { return "$" + c(p.c) + (j ? " desde " + c(p.q) + " " + u : ""); }).join(" y de ") + "." : v.c ? " Cada unidad se compra a $" + c(v.c) + "." : "") + (v.L !== undefined ? " La entrega tarda " + c(v.L) + " " + ts + "." : "");
+        return [h || s].concat(letrasEn(["hallar " + (mt === "lep" ? "cuánto conviene producir en cada tanda" : "cuánto conviene pedir") + " y cada cuánto tiempo", mt === "faltantes" ? "hallar el inventario máximo y el faltante máximo" : "", "calcular el costo mínimo por " + t, v.L !== undefined ? "indicar con qué nivel de inventario hay que hacer el pedido" : ""].filter(Boolean), true));
+      },
+    };
+  }
+  function enunciadoDinIo(op) {
+    var D = dinamicaIo(op); if (D.error) return []; var h = String(op.historia || "").trim(), c = d4Io;
+    if (D.mt === "ruta") return [(h ? h + " " : "") + "Distancias: " + arcosTxIo(D.R) + ".", "Hallar la ruta más " + (D.mx ? "larga" : "corta") + " de " + D.ini + " a " + D.fin + " con programación dinámica."];
+    if (D.mt === "reemplazo") return [(h || "Una máquina tiene hoy " + D.t0 + (D.t0 > 1 ? " años" : " año") + ". Al empezar cada año se decide si se conserva o se reemplaza por una nueva, que cuesta " + c(D.I) + ".") + " A los " + D.max + " años se reemplaza siempre, y al final de los " + D.n + " años se vende.", cuadroIo([["Edad", "Ingreso", "Costo de operación", "Valor de recuperación"]].concat(D.d.map(function (l, t) { return [String(t), c(l[0]), c(l[1]), t ? c(l[2]) : "—"]; }))), "Hallar la mejor política para " + D.n + " años con programación dinámica."];
+    if (D.mt === "mochila") return [h || "Se quiere cargar un vehículo que lleva hasta " + D.Q + " toneladas" + (op.unidades === "una" ? ", con una unidad de cada artículo como máximo." : "."), cuadroIo([["Artículo", "Peso", "Beneficio"]].concat(D.art.map(function (a) { return [a.n, c(a.w), c(a.r)]; }))), "Hallar la carga de mayor beneficio con programación dinámica."];
+    var m = Math.max.apply(null, D.art.map(function (a) { return a.M; })); return [h || "Hay " + D.Q + " unidades de un recurso para repartir entre " + D.n + " actividades. El cuadro da " + (D.mx ? "el beneficio" : "el costo") + " según las unidades asignadas.", cuadroIo([["Unidades"].concat(listaIo(m + 1).map(String))].concat(D.art.map(function (a) { return [a.n].concat(listaIo(m + 1).map(function (k) { return k <= a.M ? c(a.ren(k)) : "—"; })); }))), "Hallar el reparto de " + (D.mx ? "mayor beneficio" : "menor costo") + " con programación dinámica."];
+  }
+
+  // ---- ejercicios al azar de esos temas
+  function filasTxIo(l) { return l.map(function (t) { return { nombre: "", texto: t }; }); }
+  function azarIo(hacer, leer, def, sirve) { // repite hasta que el ejercicio se pueda leer y sirva
+    return function (azar, dificultad, op) {
+      var d = { facil: 0, media: 1, dificil: 2 }[dificultad], k = function (a, b) { return azar.entero(a, b); };
+      for (var v = 0; v < 400; v++) {
+        var r = hacer(k, azar, d, op || {}); if (!r) continue; var o = Object.assign({}, op, r.opciones, { filas: r.filas }), P = leer(o);
+        if (!P || P.error || sirve && !sirve(P, d, o)) continue; return r;
+      }
+      return copiar(typeof def === "function" ? def(op || {}) : def);
+    };
+  }
+  function noCeroIo(k, a, b) { for (;;) { var x = k(a, b); if (x) return x; } }
+  function polTxIo(c, v) { // coeficientes de mayor a menor grado
+    var n = c.length - 1, s = ""; c.forEach(function (q, i) { if (!q) return; var g = n - i, a = Math.abs(q); s += (s ? q < 0 ? " − " : " + " : q < 0 ? "−" : "") + (a === 1 && g ? "" : a) + (g ? v + (g > 1 ? superindice(g) : "") : ""); }); return s || "0";
+  }
+  function cuadTxIo(Q, c, V) { // Σ Q[i][j] xi xj (i ≤ j) + c·x
+    var l = []; V.forEach(function (v, i) { l.push([Q[i][i], v + "²"]); }); V.forEach(function (v, i) { V.slice(i + 1).forEach(function (w, j) { l.push([Q[i][i + 1 + j], v + w]); }); }); V.forEach(function (v, i) { l.push([c[i], v]); });
+    return l.filter(function (q) { return q[0]; }).map(function (q, i) { var a = Math.abs(q[0]); return (i ? q[0] < 0 ? " − " : " + " : q[0] < 0 ? "−" : "") + (a === 1 ? "" : String(a).replace(".", ",")) + q[1]; }).join("");
+  }
+  function varsAzIo(n) { return listaIo(n).map(function (i) { return "x" + (i + 1); }); }
+  function cuadAzIo(k, n, s, x) { // cuadrática definida (s = 1, positiva), con el punto estacionario en x
+    var Q = varsAzIo(n).map(function (_, i) { return varsAzIo(n).map(function (_, j) { return i === j ? k(1, 3) : j === i + 1 || n < 3 && j > i ? k(-2, 2) : 0; }); });
+    var M = Q.map(function (_, i) { return Q.map(function (_, j) { return i === j ? 2 * Q[i][i] : Q[Math.min(i, j)][Math.max(i, j)]; }); }); if (definidaIo(M) !== "pos") return null;
+    var c = M.map(function (f) { return -puntoPIo(f, x); }); return { Q: Q.map(function (f) { return f.map(function (q) { return s * q; }); }), c: c.map(function (q) { return s * q; }) };
+  }
+  function azarUnaIo(k, azar, d, op) {
+    if (op.tipoOp === "problema") {
+      var t = azar.elegir(["cerco", "caja", "costo", "ingreso"]), a = k(2, 9);
+      if (t === "cerco") return { filas: filasTxIo(["max A = x(" + 20 * a + " − 2x)"]), opciones: { intervalo: "[0; " + 10 * a + "]", historia: "Con " + 20 * a + " m de alambre se quiere cercar un terreno rectangular que da a un río; del lado del río no hace falta alambre. ¿Qué medidas dan el terreno de mayor área?" } };
+      if (t === "caja") return { filas: filasTxIo(["max V = x(" + 6 * a + " − 2x)²"]), opciones: { intervalo: "[0; " + 3 * a + "]", historia: "Con una lámina cuadrada de " + 6 * a + " cm de lado se hace una caja sin tapa, cortando un cuadrado en cada esquina y doblando los bordes. ¿Cuánto tiene que medir el lado de los cuadrados para que el volumen sea máximo?" } };
+      if (t === "costo") { var h = k(1, 5), x = 5 * k(2, 8); return { filas: filasTxIo(["min C = " + h * x * x + "/x + " + h + "x + " + 10 * a]), opciones: { intervalo: "x > 0", historia: "El costo por unidad de producir x unidades es de " + 10 * a + " pesos, más " + h * x * x + "/x por los gastos fijos y " + (h > 1 ? h + "x" : "x") + " por el almacenamiento. ¿Cuántas unidades conviene producir para que el costo por unidad sea mínimo?" } }; }
+      var b = k(1, 4); return { filas: filasTxIo(["max I = (" + 20 * a + " − " + (b > 1 ? b : "") + "x)(" + 10 * k(5, 9) + " + " + b * 2 + "x)"]), opciones: { intervalo: "[0; " + Math.floor(20 * a / b) + "]", historia: "" } };
+    }
+    var r = k(-4, 3), s = r + k(1, 4), v = "x", int = k(0, 1) || op.tipoOp === "absolutos", I = op.tipoOp === "absolutos" ? "[" + numAzIo(Math.min(r, 0) - k(0, 2)) + "; " + numAzIo(s + k(1, 2)) + "]" : "", c = k(-5, 5), c2;
+    if (d === 0) { a = azar.elegir([-3, -2, -1, 1, 2, 3]); c2 = [a, -2 * a * r, c]; }
+    else if (d === 1) { a = azar.elegir([-1, 1]) * ((r + s) % 2 ? 2 : 1); c2 = [a, -3 * a * (r + s) / 2, 3 * a * r * s, c]; }
+    else { a = azar.elegir([-1, 1]); if (!r || !s) { r = r || -k(1, 3); s = s || k(1, 3); } var q = (r + s) % 3 ? 3 : 1; c2 = [3 * a, -4 * a * (r + s), 6 * a * r * s, 0, c]; if (k(0, 3) === 0) c2 = [3 * a, -4 * a * r, 0, 0, c]; }
+    return { filas: filasTxIo(["f(x) = " + polTxIo(c2, v)]), opciones: { intervalo: I, historia: "" } };
+  }
+  function azarVariasIo(k, azar, d, op) {
+    var t = op.tipoVar === "varios" ? azar.elegir(["cub", "cub2", "cub3"]) : "cuad", a = k(1, 3);
+    if (t === "cub") return { filas: filasTxIo(["f = x³ + y³ − " + 3 * a + "xy" + (d ? azar.elegir(["", " + " + k(1, 9)]) : "")]) };
+    if (t === "cub2") return { filas: filasTxIo(["f = x³ − " + 3 * a * a + "x + y² " + azar.elegir(["+ ", "− "]) + 2 * k(1, 4) + "y"]) };
+    if (t === "cub3") { var b = k(1, 3); return { filas: filasTxIo(["f = x³ + y³ − " + 3 * a * a + "x − " + 3 * b * b + "y"]) }; }
+    var n = d < 2 ? 2 : 3, x = varsAzIo(n).map(function () { return k(-3, 4); }), s = azar.elegir([-1, 1]), V = n === 2 ? ["x", "y"] : varsAzIo(3), C = cuadAzIo(k, n, s, x); if (!C) return null;
+    if (k(0, 4) === 0 && n === 2) C.Q[1][1] = -C.Q[1][1]; return { filas: filasTxIo(["f = " + cuadTxIo(C.Q, C.c, V)]) };
+  }
+  function azarLagIo(k, azar, d, op) {
+    if (op.tipoOp === "problema") {
+      var t = azar.elegir(["area", "caja", "prod"]), a = k(2, 9);
+      if (t === "area") return { filas: filasTxIo(["max A = x·y", "2x + 2y = " + 4 * a]), opciones: { historia: "Entre todos los rectángulos de perímetro " + 4 * a + " cm, ¿cuál tiene la mayor área?" } };
+      if (t === "prod") { var p = k(1, 4), q = k(1, 4), m = k(1, 4); return { filas: filasTxIo(["min C = " + (p > 1 ? p : "") + "x² + " + (q > 1 ? q : "") + "y²", "x + y = " + (p + q) * m]), opciones: { historia: "Una empresa tiene dos plantas. Producir x unidades en la primera cuesta " + (p > 1 ? p : "") + "x² y producir y unidades en la segunda, " + (q > 1 ? q : "") + "y². Hay que entregar " + (p + q) * m + " unidades. ¿Cuánto conviene producir en cada planta?" } }; }
+      a = k(1, 3); return { filas: filasTxIo(["min S = xy + 2xz + 2yz", "xyz = " + 4 * a * a * a]), opciones: { historia: "Se quiere hacer una caja sin tapa de " + 4 * a * a * a + " dm³. ¿Qué medidas usan la menor cantidad de material?" } };
+    }
+    if (d === 1 && k(0, 1)) { a = k(1, 4); return { filas: filasTxIo([azar.elegir(["max", "min"]) + " f = " + azar.elegir(["xy", "x + y", "2xy"]), "x² + y² = " + 2 * a * a]), opciones: { historia: "" } }; }
+    var n = d < 2 ? 2 : 3, V = n === 2 ? ["x", "y"] : varsAzIo(3), x = V.map(function () { return k(1, 4); }), w = V.map(function () { return k(1, 3); }), l = k(1, 3), c = V.map(function (_, i) { return 2 * l * w[i]; }), e = V.map(function (_, i) { return c[i] / (2 * x[i]); });
+    if (e.some(function (q) { return q !== Math.round(q); })) return null;
+    return { filas: filasTxIo(["min f = " + V.map(function (v, i) { return (e[i] > 1 ? e[i] : "") + v + "²"; }).join(" + "), linAzIo(w, V) + " = " + puntoPIo(w, x)]), opciones: { historia: "" } };
+  }
+  function azarNumUnaIo(k, azar, d, op) {
+    var s = azar.elegir([1, -1]), m = k(1, 4) + azar.elegir([0, 0.25, 0.5, 0.3]), q = d ? azar.elegir(["cuad", "cuart", "exp", "rac"]) : "cuad", f, a = Math.max(0, Math.floor(m) - k(1, 2)), b = Math.ceil(m) + k(1, 3), p = k(1, 4), mt = op.metodo, n = function (x) { return String(Math.round(x * 1000) / 1000).replace(".", ","); };
+    if (q === "cuad") f = (s < 0 ? "−" : "") + (p > 1 ? p : "") + "x² " + (s < 0 ? "+ " : "− ") + n(2 * p * m) + "x + " + k(1, 9);
+    else if (q === "cuart") { m = k(1, 3); s = 1; f = "x⁴ − " + 4 * m * m * m * p + "x"; a = 0; b = m * p + k(1, 2); }
+    else if (q === "exp") { s = 1; f = "e^x − " + k(2, 12) + "x"; a = 0; b = 3; }
+    else { s = 1; p = k(2, 20); f = p + "/x + " + k(1, 4) + "x"; a = 0.5; b = k(4, 6); }
+    return { filas: filasTxIo([(s < 0 ? "max" : "min") + " f(x) = " + f]), opciones: { intervalo: "[" + n(a) + "; " + n(b) + "]", eps: d === 2 ? "0,05" : d ? "0,1" : "0,3", delta: "0,01", x0: n(mt === "newton" ? Math.max(1, a + 1) : b), iter: 100 } };
+  }
+  function azarNumVarIo(k, azar, d, op) {
+    var s = azar.elegir([1, -1]), x = [k(-2, 3), k(-2, 3)], C = cuadAzIo(k, 2, s, x); if (!C) return null; if (d === 0) { C.Q[0][1] = 0; C.c = [-2 * C.Q[0][0] * x[0], -2 * C.Q[1][1] * x[1]]; }
+    return { filas: filasTxIo([(s < 0 ? "max" : "min") + " f = " + cuadTxIo(C.Q, C.c, ["x1", "x2"])]), opciones: { x0: k(-1, 3) + "; " + k(-1, 3), eps: d ? "0,05" : "0,1", maxit: "12", paso: "1", iter: 100 } };
+  }
+  function restAzIo(k, n, V, r, dir) { var w = V.map(function () { return k(1, 3); }); return linAzIo(w, V) + " " + (dir || "≤") + " " + r(w); }
+  function azarKktIo(k, azar, d, op) {
+    var V = ["x1", "x2"], s = azar.elegir([1, -1]), x = [k(1, 5), k(1, 5)], C = cuadAzIo(k, 2, s, x); if (!C) return null; if (d === 0) { C.Q[0][1] = 0; C.c = [-2 * C.Q[0][0] * x[0], -2 * C.Q[1][1] * x[1]]; }
+    var R = []; for (var i = 0; i < (d === 0 ? 1 : 2); i++) R.push(restAzIo(k, 2, V, function (w) { return Math.max(2, puntoPIo(w, x) - k(-1, 5)); }));
+    return { filas: filasTxIo([(s < 0 ? "max" : "min") + " f = " + cuadTxIo(C.Q, C.c, V)].concat(R, d && op.sinNN ? ["x1, x2 ≥ 0"] : [])), opciones: { historia: "" } };
+  }
+  var aleatorioKktIo = azarIo(function (k, azar, d) { return azarKktIo(k, azar, d, { sinNN: d === 2 }); }, leerKktIo, { filas: filasTxIo(["min f = (x1 − 3)² + (x2 − 2)²", "x1 + x2 ≤ 4"]), opciones: { historia: "" } }, function (P) { return P.K.length && P.K[0].act.length && P.K[0].x.concat(P.K[0].mu).every(function (x) { var q = reconIo(x); return q && q.v && q.v.d <= 9; }); });
+  function azarConvexoIo(k, azar, d, op) {
+    var t = op.tipoCx === "curvos" ? "c" : "l", V = ["x", "y"], a = k(2, 4);
+    if (t === "c") { var q = azar.elegir([["x² + y² ≤ " + a * a, "x + y ≥ " + k(0, 2)], ["y ≥ x²", "y ≤ " + a * a], ["y ≤ x²", "y ≥ 0", "x ≤ " + a, "x ≥ 0"], ["x² + y² ≥ " + (a - 1) * (a - 1), "x² + y² ≤ " + a * a], ["y ≥ x²", "y ≤ x + " + 2 * k(1, 3)], ["x² + y² = " + a * a], ["y ≤ x² + " + k(1, 2), "y ≥ x² − " + k(1, 3), "x ≥ −" + a, "x ≤ " + a]]); return { filas: filasTxIo(q), opciones: { P: "", Q: "" } }; }
+    var A = restAzIo(k, 2, V, function (w) { return 6 * k(1, 3); }), B = restAzIo(k, 2, V, function () { return 4 * k(1, 4); }), C = [A, B].concat(d ? [azar.elegir(["x − y ≤ ", "y − x ≤ "]) + k(1, 4)] : [], d === 2 ? [azar.elegir(["x ≤ ", "y ≤ "]) + k(3, 6)] : [], ["x, y ≥ 0"]);
+    return { filas: filasTxIo(C), opciones: { P: "1; 1", Q: "" } };
+  }
+  function pobreIo(r, met) { r.opciones = Object.assign({}, r.opciones, met); return r; }
+  function azarKarmIo(k, azar, d, op) {
+    if (op.metodo === "karmarkar") {
+      var a = k(1, 4), b = k(1, 4), A = azar.elegir([[-a, -b, a + b], [a, b, -a - b], [a, -a - b, b]]), c = varsAzIo(3).map(function () { return k(-4, 6); }), l = varsAzIo(3); if (c.every(function (q) { return q === c[0]; })) return null;
+      var P = leerPLIo({ filas: filasTxIo(["min Z = " + linAzIo(c, l), linAzIo(A, l) + " = 0", "x1 + x2 + x3 = 1"]) }); if (P.error) return null; var R = simplexIo(P, "fases"); if (R.estado !== "optimo" || R.Z.d !== 1) return null; c = c.map(function (q) { return q - R.Z.n; }); if (c.filter(Boolean).length < 2 || puntoPIo(c, [1, 1, 1]) <= 0) return null;
+      return { filas: filasTxIo(["min Z = " + linAzIo(c, l), linAzIo(A, l) + " = 0", "x1 + x2 + x3 = 1"]), opciones: { maxit: d ? "3" : "2", x0: "", alfa: "", detalle: d ? "2" : "1" } };
+    }
+    var m = d ? 2 : 1, M = []; for (var i = 0; i < m; i++) M.push(restAzIo(k, 2, ["x1", "x2"], function (w) { return 6 * k(1, 3); })); return { filas: filasTxIo(["max Z = " + linAzIo([k(1, 6), k(1, 6)], ["x1", "x2"])].concat(M)), opciones: { maxit: d === 2 ? "4" : "3", x0: "1; 1", alfa: "0,5", detalle: "1" } };
+  }
+  function azarGeomIo(k, azar, d, op) {
+    var n = d === 0 ? 1 : d === 1 ? 2 : 3, V = n === 1 ? ["x"] : varsAzIo(n), N = n + 1 + (op.gradoG === "uno" ? 1 : 0), T = [];
+    for (var j = 0; j < N; j++) { var e = V.map(function () { return n === 1 ? noCeroIo(k, -2, 3) : azar.elegir([-1, 0, 0, 1, 1, -1, 2, -2].slice(0, d > 1 ? 6 : 8)); }); if (!e.some(Boolean)) return null; var up = "", dn = [], c = azar.elegir([1, 2, 3, 4, 5, 8, 10, 20]); e.forEach(function (q, i) { if (q > 0) up += V[i] + (q > 1 ? superindice(q) : ""); if (q < 0) dn.push(V[i] + (q < -1 ? superindice(-q) : "")); }); T.push((c > 1 || !up ? c : "") + up + (dn.length ? "/" + (dn.length > 1 ? "(" + dn.join("") + ")" : dn[0]) : "")); }
+    return { filas: filasTxIo(["min z = " + T.join(" + ")]), opciones: { historia: "" } };
+  }
+  function azarDinIo(k, azar, d, op) {
+    var mt = op.metodo || "ruta", i, j;
+    if (mt === "ruta") {
+      var cap = d === 0 ? [1, 2, 2, 1] : d === 1 ? [1, 3, 2, 1] : [1, 3, 3, 2, 1], C = [], n = 1; cap.forEach(function (q) { var l = []; for (i = 0; i < q; i++) l.push(n++); C.push(l); }); var L = [];
+      for (i = 0; i + 1 < C.length; i++) C[i].forEach(function (u) { var sg = C[i + 1].filter(function () { return C[i + 1].length < 2 || C[i].length < 2 || k(0, 3) > 0; }); if (!sg.length) sg = [C[i + 1][0]]; L.push(sg.map(function (w) { return u + "-" + w + ": " + k(2, 15); }).join("; ")); });
+      return { filas: filasTxIo(L), opciones: { objetivo: "min", historia: "", metAnt: mt } };
+    }
+    if (mt === "mochila") { var m = d < 1 ? 2 : 3, F = []; for (i = 0; i < m; i++) { var w = k(1, 3 + (d > 1 ? 1 : 0)); F.push({ nombre: "Artículo " + "ABCD"[i], texto: w + " " + (w * k(8, 14) + k(0, 6)) }); } return { filas: F, opciones: { capacidad: String(d === 0 ? 4 : d === 1 ? 5 : 7), historia: "", metAnt: mt } }; }
+    if (mt === "recursos") { var Q = d === 0 ? 3 : d === 1 ? 4 : 5; F = []; var no = azar.elegir([["Sucursal ", "vendedores", "la ganancia"], ["Materia ", "días de estudio", "el puntaje"], ["Zona ", "médicos", "la cantidad de consultas"]]); for (i = 0; i < 3; i++) { var l = [0], s = 0; for (j = 1; j <= Q; j++) { s += k(0, 9); l.push(s); } F.push({ nombre: no[0] + "123"[i], texto: l.join(" ") }); } return { filas: F, opciones: { capacidad: String(Q), objetivo: "max", historia: "Hay " + Q + " " + no[1] + " para repartir. El cuadro da " + no[2] + " según la cantidad asignada.", metAnt: mt } }; }
+    var e = d === 2 ? 5 : 4, r = 10 * k(3, 6), c = k(1, 4), v = 10 * k(6, 10), I = v + 10 * k(0, 4); F = []; for (i = 0; i <= e; i++) { F.push({ nombre: "", texto: r + " " + c + " " + (i ? v : 0) }); r -= k(1, 5); c += k(1, 5); if (i) v = Math.max(2, v - 5 * k(2, 5)); }
+    return { filas: F, opciones: { costoNuevo: String(I), anios: String(d === 0 ? 3 : 4), edad: String(k(1, 3)), historia: "", metAnt: mt } };
+  }
+  function azarDinContIo(k, azar, d) {
+    var n = d ? 3 : 2, V = varsAzIo(n), x = V.map(function () { return k(1, 5); });
+    if (k(0, 1)) { var e = V.map(function () { return d === 2 ? k(1, 3) : 1; }), m = k(1, 3); return { filas: filasTxIo(["max z = " + V.map(function (v, i) { return v + (e[i] > 1 ? superindice(e[i]) : ""); }).join("·"), V.join(" + ") + " = " + m * e.reduce(function (a, b) { return a + b; })]) }; }
+    var l = k(1, 6), p = V.map(function () { return k(1, 3); }), q = V.map(function (_, i) { return d ? 2 * l - 2 * p[i] * x[i] : 0; }); if (!d) { var h = p.map(function (u) { return 6 / u; }), s = k(1, 3); return { filas: filasTxIo(["min z = " + cuadTxIo(p.map(function (u, i) { return p.map(function (_, j) { return i === j ? u : 0; }); }), q, V), V.join(" + ") + " = " + s * h.reduce(function (a, b) { return a + b; })]) }; }
+    return { filas: filasTxIo(["min z = " + cuadTxIo(p.map(function (u, i) { return p.map(function (_, j) { return i === j ? u : 0; }); }), q, V), V.join(" + ") + " = " + x.reduce(function (a, b) { return a + b; })]) };
+  }
+  function azarEnteraIo(k, azar, d, op) {
+    var V = ["x1", "x2"], M = []; for (var i = 0; i < 2; i++) M.push(linAzIo([k(1, 6), k(1, 6)], V) + " ≤ " + k(8, 35)); return { filas: filasTxIo(["max Z = " + linAzIo([k(1, 9), k(1, 9)], V)].concat(M)), opciones: { historia: "", variables: "", enteras: "" } };
+  }
+  function azarViajeroIo(k, azar, d, op) {
+    var n = 4 + d, C = mezclarIo(azar, CIUDADES_IO).slice(0, n), si = op.tipoVi !== "asim", P = C.map(function () { return [k(0, 30), k(0, 30)]; }), M = C.map(function (_, i) { return C.map(function (_, j) { return si ? Math.round(Math.hypot(P[i][0] - P[j][0], P[i][1] - P[j][1]) * 1.3) + 2 : k(3, 30); }); });
+    return { filas: M.map(function (f, i) { return { nombre: C[i], texto: f.map(function (x, j) { return i === j ? "—" : x; }).join(" ") }; }), opciones: { historia: "Un viajante tiene que visitar " + n + " ciudades, pasando una vez por cada una, y volver a la primera.", inicio: "" } };
+  }
+  function azarRedesIo(k, azar, d, op) {
+    var mt = op.metodo || "arbol", cap = d === 0 ? [1, 2, 1, 1] : d === 1 ? [1, 2, 2, 1] : [1, 2, 2, 2, 1], C = [], n = 1, L = []; cap.forEach(function (q) { var l = []; for (var i = 0; i < q; i++) l.push(n++); C.push(l); });
+    var v = function () { return mt === "flujo" ? 5 * k(1, 8) : k(1, 15); }, p = function (a, b) { L.push(a + "-" + b + (mt === "terminos" ? "" : ": " + v())); }, sal = {}, ent = {};
+    for (var c = 0; c + 1 < C.length; c++) { C[c].forEach(function (u) { C[c + 1].forEach(function (w) { if (C[c].length < 2 || C[c + 1].length < 2 || k(0, 2)) { p(u, w); sal[u] = 1; ent[w] = 1; } }); }); if (C[c].length > 1 && k(0, 2)) { p(C[c][0], C[c][1]); } }
+    if (mt === "terminos" && k(0, 1)) p(1, n - 1); if (mt === "terminos" && k(0, 2) === 0) { p(n - 1, n); n++; }
+    for (var i = 1; i < n - 1; i++) if (!sal[i]) return null; for (i = 2; i < n; i++) if (!ent[i]) return null;
+    var f = []; L.forEach(function (t, j) { var b = Math.floor(j / 4); f[b] = f[b] ? f[b] + "; " + t : t; }); return { filas: filasTxIo(f), opciones: { origen: "", destino: "", historia: "" } };
+  }
+  function azarInvIo(k, azar, d, op) {
+    var mt = op.metodo || "eoq", s = azar.elegir([["litros de aceite", "día"], ["cajas", "semana"], ["repuestos", "día"], ["bolsas de harina", "semana"], ["resmas de papel", "día"]]), D = 10 * k(2, 30), h = azar.elegir([0.02, 0.05, 0.1, 0.2, 0.5]), y = 100 * k(2, 12), n = function (x) { return String(Math.round(x * 10000) / 10000).replace(".", ","); }, t = y / D, L = d ? Math.max(1, Math.round(t * (d > 1 ? 1.6 : 0.5))) : Math.max(1, Math.round(t * 0.3)), a = D * azar.elegir([2, 4, 5]), p = h * azar.elegir([3, 4, 8, 9, 15]), K = h * y * y / (2 * D) * (mt === "lep" ? 1 - D / a : mt === "faltantes" ? p / (p + h) : 1);
+    if (mt === "descuentos") K = 10 * k(2, 15); else if (K < 5 || K > 2000 || Math.abs(K * 100 - Math.round(K * 100)) > 1e-9) return null;
+    var c = k(5, 20), F = ["D = " + n(D) + "; K = " + n(K) + "; h = " + n(h) + (mt === "faltantes" ? "; p = " + n(p) : "") + (mt === "lep" ? "; a = " + a : "") + "; L = " + L]; if (mt === "descuentos") { F.push("0: " + c, 100 * k(3, 15) + ": " + n(c * azar.elegir([0.8, 0.9, 0.95]))); if (d === 2) F.push(100 * k(18, 30) + ": " + n(c * 0.75)); }
+    return { filas: filasTxIo(F), opciones: { unidad: s[0], tiempo: s[1], historia: "", metAnt: mt } };
+  }
+
+  // ---- paneles de esos temas
+  // los datos dependen del método: al cambiarlo se guardan los de antes y vuelven los que tenía (o los iniciales)
+  function porMetodoIo(D, leer) {
+    return function (op) {
+      if (op.metodo === op.metAnt || !D[op.metodo]) return;
+      var cl = Object.keys(D[op.metodo]), g = {}; (Object.keys(D[op.metAnt] || {})).concat(["filas"]).forEach(function (c) { g[c] = copiar(op[c]); });
+      op.otras = Object.assign({}, op.otras); op.otras[op.metAnt] = g;
+      var n = op.otras[op.metodo] || Object.assign({}, D[op.metodo], { filas: D[op.metodo].filas.map(function (f, i) { return { nombre: f[0], texto: f[1], color: COLORES[i % COLORES.length] }; }) });
+      if (!leer || leer(op).error || op.otras[op.metodo]) Object.keys(n).forEach(function (c) { op[c] = copiar(n[c]); });
+      op.metAnt = op.metodo;
+    };
+  }
+  var SIMB_NL_IO = [["max", "max f = ", "Maximizar"], ["min", "min f = ", "Minimizar"], ["≤", " ≤ ", "Menor o igual (también <=)"], ["≥", " ≥ ", "Mayor o igual (también >=)"], ["=", " = ", "Igual"], ["x₁", "x1", "Variable"], ["x₂", "x2", "Variable"], ["□²", "²", "Al cuadrado (también ^2)"], ["□³", "³", "Al cubo (también ^3)"], ["√", "√(", "Raíz"], ["eˣ", "e^(", "Exponencial"], ["ln", "ln(", "Logaritmo natural"]];
+  var AYUDA_NL_IO = "Las potencias se escriben x1² o x1^2; los productos, 2x1x2; también sirven /, √( ), e^( ), ln, sen y cos. ";
+  function panelNLIo(tipo, g, leer, generar) {
+    return genIo(tipo, Object.assign({ agregarFila: "+ Restricción", simbolos: SIMB_NL_IO, sinLigaduras: true, erroresFila: erroresConIo(leer), contenido: CONT_NL_IO }, g), generar);
+  }
+  var CONT_NL_IO = ["filas", "historia", "intervalo", "x0", "eps", "delta", "maxit", "paso", "r0", "barrera", "metodo", "metAnt", "otras", "P", "Q", "lambda", "iter", "semilla", "dificultad", "practica", "soloEnunciado", "tipoOp", "tipoVar", "tipoCx", "gradoG", "tipoVi", "unidad", "tiempo", "capacidad", "unidades", "objetivo", "costoNuevo", "anios", "edad", "enteras", "inicio", "desde", "origen", "destino", "dirigida", "alg", "alfa", "variables"];
+  function campoIo(ui, txt, clave, titulo, ancho, mas) { ui.campos(txt, [{ clave: clave, prefijo: "", texto: true, ancho: ancho || 250, titulo: titulo }].concat(mas || [])); }
+  function historiaIo(ui) { campoIo(ui, "Situación", "historia", "El problema con palabras (opcional): va en el enunciado, en lugar de las fórmulas"); }
+  function partidoIo(l) { l = l.slice(); l.partido = true; return l; }
+  function opsMetodoIo(L, t) { return ["metodo", t || "Método", L, true]; }
+  var UNA_FILA_IO = { minFilas: function () { return 1; }, maxFilas: function () { return 1; } }, TIPO_OP_IO = ["tipoOp", "Datos", [["funcion", "Función"], ["problema", "Problema", "Una situación para plantear"]]];
+  function verIo(ui, mas) { ui.chk("Explicaciones", "notas"); (mas || []).forEach(function (q) { ui.chk(q[1], q[0], q[2]); }); ui.chk("Gráfico", "grafico", true); }
+  function escalaIo(ui, op) { if (op.grafico) ui.parametro("Tamaño del gráfico (%)", "escala", 60, 200, 5); }
+  function iteraIo(ui, op) { if (op.grafico) { ui.parametro("Avance en el gráfico (%)", "iter", 0, 100, 1, C_IO.entra, null, true); ui.animar("▶ Recorrer las iteraciones", "El gráfico muestra las iteraciones una por una", "iter", 0, 100, 5000, true, true); } }
+
+  Object.assign(GEN_IO, {
+    optUna: panelNLIo("optUna", Object.assign({
+      titulo: "Optimización de una variable", defecto: defIo({ filas: filasDefIo(["f(x) = x³ − 6x² + 9x + 1"]), intervalo: "", desarrollo: true, grafico: true, escala: 100, tipoOp: "funcion" }),
+      placeholder: "f(x) = x³ − 6x² + 9x + 1", aleatorio: azarIo(azarUnaIo, leerUnaIo, { filas: filasTxIo(["f(x) = x³ − 3x"]), opciones: { intervalo: "", historia: "" } }, function (P) { return P.C.length && P.C.every(function (c) { var q = reconIo(c.x); return q && q.v && q.v.d <= 6 && c.tipo !== "sin decidir"; }); }),
+      opcionesPractica: [["tipoOp", "Datos", [["funcion", "Función", "Puntos estacionarios y su clasificación"], ["absolutos", "En un intervalo", "Máximo y mínimo absolutos"], ["problema", "Problema", "Una situación para plantear"]]]],
+      ayuda: AYUDA_NL_IO + "Resuelve f′(x) = 0, clasifica cada punto con la segunda derivada (o con la primera derivada que no se anula) y, si se escribe un intervalo como [0; 3], (0; +∞) o x > 0, busca el máximo y el mínimo absolutos.",
+      opciones: function (ui, op) { ui.arriba(function () { campoIo(ui, "Intervalo", "intervalo", "Opcional: [0; 3], (0; +∞), x > 0. Con seno o coseno hace falta", 120); historiaIo(ui); }); verIo(ui, [["desarrollo", "Desarrollo"]]); escalaIo(ui, op); estiloIo(ui, this.titulo); },
+    }, UNA_FILA_IO), leerUnaIo, generarUnaIo),
+
+    optVarias: panelNLIo("optVarias", Object.assign({
+      titulo: "Optimización de varias variables", defecto: defIo({ filas: filasDefIo(["f = x1 + 2x3 + x2x3 − x1² − x2² − x3²"]), desarrollo: true, grafico: true, escala: 100, tipoVar: "cuad" }),
+      placeholder: "f = x³ + y³ − 3xy", aleatorio: azarIo(azarVariasIo, leerVariasIo, { filas: filasTxIo(["f = x² + y² − 4x − 2y"]) }, function (P) { return P.K.length && P.K.every(function (c) { return c.tipo !== "sin decidir" && c.x.every(function (x) { var q = reconIo(x); return q && q.v && q.v.d <= 6; }); }); }),
+      opcionesPractica: [["tipoVar", "Función", [["cuad", "Cuadrática", "Un solo punto estacionario"], ["varios", "Cúbica", "Varios puntos, con puntos de silla"]]]],
+      ayuda: AYUDA_NL_IO + "De dos a cuatro variables. Resuelve ∇f = 0 y clasifica los puntos con los menores principales de la matriz hessiana: mínimo, máximo o punto de silla. Con dos variables dibuja las curvas de nivel.",
+      opciones: function (ui, op) { ui.arriba(function () { historiaIo(ui); }); verIo(ui, [["desarrollo", "La hessiana en cada punto"]]); escalaIo(ui, op); estiloIo(ui, this.titulo); },
+    }, UNA_FILA_IO), leerVariasIo, generarVariasIo),
+
+    lagrange: panelNLIo("lagrange", {
+      titulo: "Multiplicadores de Lagrange", defecto: defIo({ filas: filasDefIo(["min f = x1² + x2² + x3²", "x1 + x2 + 3x3 = 2", "5x1 + 2x2 + x3 = 5"]), suficiente: true, grafico: true, escala: 100, tipoOp: "funcion" }),
+      placeholder: "min f = x² + y²  ·  x + y = 4", minFilas: function () { return 2; }, opcionesPractica: [TIPO_OP_IO],
+      aleatorio: azarIo(azarLagIo, leerLagrangeIo, { filas: filasTxIo(["min f = x² + y²", "x + y = 4"]), opciones: { historia: "" } }, function (P) { var t = P.sentido === "max" ? "máximo" : "mínimo"; return !P.inf && P.K.some(function (k) { return k.tipo === t; }); }),
+      ayuda: AYUDA_NL_IO + "La primera fila es la función y las demás, las restricciones, con =. Escribe la función de Lagrange L = f − λ · g, resuelve ∇L = 0, clasifica los puntos con la hessiana orlada e interpreta el multiplicador. Con dos variables dibuja la restricción sobre las curvas de nivel.",
+      opciones: function (ui, op) { ui.arriba(function () { historiaIo(ui); }); verIo(ui, [["suficiente", "Condición suficiente (hessiana orlada)"]]); escalaIo(ui, op); estiloIo(ui, this.titulo); },
+    }, leerLagrangeIo, generarLagrangeIo),
+
+    numUna: panelNLIo("numUna", Object.assign({
+      titulo: "Métodos numéricos de una variable", defecto: defIo({ filas: filasDefIo(["min f(x) = x² − 3x + 4"]), metodo: "aurea", intervalo: "[0; 3]", eps: "0,1", delta: "0,01", x0: "1", grafico: true, iter: 100, escala: 100 }),
+      placeholder: "min f(x) = e^x − 3x", aleatorio: azarIo(azarNumUnaIo, minUnaIo, { filas: filasTxIo(["min f(x) = x² − 5x + 2"]), opciones: { intervalo: "[0; 4]", eps: "0,1", delta: "0,01", x0: "1", iter: 100 } }, function (P) { return !P.otro && P.T.length > 1 && P.T.length < 14; }), opcionesPractica: [opsMetodoIo(MET_UNA_IO)],
+      ayuda: AYUDA_NL_IO + "Eliminación de regiones (búsqueda dicotómica, sección áurea y Fibonacci), bisección y Newton con derivadas, e interpolación cuadrática. Hace la tabla de las iteraciones hasta la tolerancia pedida; el gráfico se puede recorrer iteración por iteración.",
+      opciones: function (ui, op) { ui.arriba(function () { if (!op.practica) ui.seg("Método", "metodo", partidoIo(MET_UNA_IO), true); if (op.metodo === "newton") campoIo(ui, "Empieza en", "x0", "El valor inicial x₀", 70); else campoIo(ui, "Intervalo", "intervalo", "Donde se busca: [0; 3]", 110); campoIo(ui, "Tolerancia ε", "eps", "Se termina cuando el intervalo (o el cambio en x) es menor", 60, op.metodo === "dicotomica" ? [{ clave: "delta", prefijo: "δ =", texto: true, ancho: 60, titulo: "Distancia de los dos puntos al centro" }] : []); iteraIo(ui, op); }); verIo(ui); escalaIo(ui, op); estiloIo2(ui, this.titulo); },
+    }, UNA_FILA_IO), minUnaIo, generarNumUnaIo),
+
+    numVarias: panelNLIo("numVarias", Object.assign({
+      titulo: "Métodos numéricos de varias variables", defecto: defIo({ filas: filasDefIo(["max f = 4x1 + 6x2 − 2x1² − 2x1x2 − 2x2²"]), metodo: "gradiente", x0: "1; 1", eps: "0,05", maxit: "10", paso: "1", desarrollo: true, grafico: true, iter: 100, escala: 100 }),
+      placeholder: "min f = (x2 − x1²)² + (1 − x1)²", aleatorio: azarIo(azarNumVarIo, minVariasIo, { filas: filasTxIo(["min f = x1² + 2x2² − 4x1"]), opciones: { x0: "0; 1", eps: "0,05", maxit: "12", paso: "1", iter: 100 } }, function (P) { return P.T.length > (P.mt === "newton" ? 0 : 1) && P.fin; }), opcionesPractica: [opsMetodoIo(MET_VAR_IO)],
+      ayuda: AYUDA_NL_IO + "Métodos descendentes (gradiente, gradiente conjugado, Newton y BFGS) y de búsqueda directa (univariado, Hooke y Jeeves, Nelder y Mead). Detalla las primeras iteraciones, hace la tabla y dibuja el camino sobre las curvas de nivel, que se puede recorrer.",
+      opciones: function (ui, op) { ui.arriba(function () { if (!op.practica) ui.seg("Método", "metodo", partidoIo(MET_VAR_IO), true); var dir = op.metodo === "hooke" || op.metodo === "nelder"; campoIo(ui, "Punto inicial", "x0", "Las coordenadas, separadas con «;»: 1; 1", 80, dir ? [{ clave: "paso", prefijo: op.metodo === "hooke" ? "paso h" : "lado", texto: true, ancho: 50, titulo: op.metodo === "hooke" ? "Cuánto se mueve en cada exploración" : "Tamaño del triángulo inicial" }] : []); campoIo(ui, "Tolerancia ε", "eps", "Cuándo se termina", 60, [{ clave: "maxit", prefijo: "hasta", texto: true, ancho: 40, sufijo: op.metodo === "univariada" ? "ciclos" : "iteraciones", titulo: "Cantidad máxima de iteraciones" }]); iteraIo(ui, op); }); verIo(ui, ["gradiente", "conjugado", "newton", "bfgs"].indexOf(op.metodo) >= 0 ? [["desarrollo", "Detalle de las primeras iteraciones"]] : []); escalaIo(ui, op); estiloIo(ui, this.titulo); },
+    }, UNA_FILA_IO), minVariasIo, generarNumVariasIo),
+
+    kkt: panelNLIo("kkt", {
+      titulo: "Condiciones de Karush-Kuhn-Tucker", defecto: defIo({ filas: filasDefIo(["min f = (x1 − 3)² + (x2 − 2)²", "x1 + x2 ≤ 4", "x1, x2 ≥ 0"]), casos: true, grafico: true, escala: 100 }),
+      placeholder: "min f = x1² + x2²  ·  x1 + x2 ≥ 4", minFilas: function () { return 2; }, aleatorio: aleatorioKktIo,
+      ayuda: AYUDA_NL_IO + "La primera fila es la función y las demás, las restricciones, con ≤, ≥ o = (x1, x2 ≥ 0 también se escribe, si hace falta). Lleva el problema a minimizar con g ≤ 0, escribe las cuatro condiciones, prueba los casos de la holgura complementaria e indica si el problema es convexo.",
+      opciones: function (ui, op) { ui.arriba(function () { historiaIo(ui); }); verIo(ui, [["casos", "Tabla con los casos"]]); escalaIo(ui, op); estiloIo(ui, this.titulo); },
+    }, leerKktIo, generarKktIo),
+
+    penaliza: panelNLIo("penaliza", {
+      titulo: "Métodos con restricciones", defecto: defIo({ filas: filasDefIo(["max f = 4x1 + 6x2 − 2x1² − 2x1x2 − 2x2²", "x1 + 2x2 ≤ 2", "x1, x2 ≥ 0"]), metodo: "exterior", x0: "", r0: "1", maxit: "5", barrera: "log", grafico: true, escala: 100 }),
+      placeholder: "min f = x1² + x2²  ·  x1 + x2 ≥ 4", minFilas: function () { return 2; }, opcionesPractica: [opsMetodoIo(MET_RES_IO)],
+      aleatorio: azarIo(function (k, azar, d, op) { var r = azarKktIo(k, azar, d, { sinNN: true }); if (r) { if (d === 0) r.filas.push({ nombre: "", texto: "x1, x2 ≥ 0" }); r.opciones = { historia: "", x0: op.metodo === "lineales" ? "0; 0" : "", r0: "1", maxit: "5" }; } return r; }, penalIo, { filas: filasTxIo(["min f = (x1 − 3)² + (x2 − 2)²", "x1 + x2 ≤ 4", "x1, x2 ≥ 0"]), opciones: { historia: "", x0: "", r0: "1", maxit: "5" } }, function (P) { return P.ex && P.ex.act.length && P.T.length > 1; }),
+      ayuda: AYUDA_NL_IO + "Métodos indirectos: la penalización exterior y la barrera reemplazan el problema por otros sin restricciones, que se acercan a la solución. Método directo: las combinaciones lineales resuelven un programa lineal en cada paso (las restricciones tienen que ser lineales).",
+      opciones: function (ui, op) { ui.arriba(function () { if (!op.practica) ui.seg("Método", "metodo", MET_RES_IO.map(function (m) { return [m[0], { exterior: "Exterior", interior: "Barrera", lineales: "Comb. lineales" }[m[0]], m[1] + ". " + m[2]]; }), true); if (op.metodo === "interior") ui.seg("Barrera", "barrera", [["log", "Logarítmica", "−r · ln(−g)"], ["inversa", "Inversa", "−r/g"]]); campoIo(ui, "Punto inicial", "x0", "Opcional: 1; 1", 80, [{ clave: "maxit", prefijo: "pasos", texto: true, ancho: 40, titulo: "Cantidad de iteraciones, de 2 a 9" }]); if (op.metodo !== "lineales") campoIo(ui, "r inicial", "r0", "El parámetro del primer problema; después se multiplica (o se divide) por 10", 60); historiaIo(ui); }); verIo(ui); escalaIo(ui, op); estiloIo(ui, this.titulo); },
+    }, penalIo, generarPenalIo),
+
+    convexos: panelNLIo("convexos", {
+      titulo: "Conjuntos convexos", defecto: defIo({ filas: filasDefIo(["x + y ≤ 6", "x − y ≤ 2", "x, y ≥ 0"]), P: "1; 1", Q: "", lambda: 50, demostracion: true, grafico: true, escala: 100, tipoCx: "rectas" }), agregarFila: "+ Condición",
+      placeholder: "x + 2y ≤ 8", minFilas: function () { return 1; }, simbolos: SIMB_NL_IO.slice(2), aleatorio: azarIo(azarConvexoIo, leerConvexoIo, { filas: filasTxIo(["x + y ≤ 6", "x, y ≥ 0"]), opciones: { P: "1; 1", Q: "" } }, function (P) { return !P.vacio && P.convexo !== null && (!P.lineal || P.vert.length > 2 && !P.rayo && P.G(P.punto) && (combVertIo(P, P.punto) || []).length > 1); }),
+      opcionesPractica: [["tipoCx", "Conjunto", [["rectas", "Con rectas", "Regiones de desigualdades lineales"], ["curvos", "Con curvas", "Hay que decidir si es convexo"]]]],
+      ayuda: "Cada fila es una condición con dos variables: x + 2y ≤ 8, x² + y² ≤ 9, x, y ≥ 0. Decide si el conjunto es convexo (o da dos puntos que muestran que no), halla los puntos extremos y dice si está acotado. Con un punto P lo escribe como combinación convexa de los vértices; con P y Q, muestra el punto λP + (1 − λ)Q, que se puede mover.",
+      opciones: function (ui, op) { ui.arriba(function () { campoIo(ui, "Puntos", "P", "Opcional: 1; 1", 60, [{ clave: "Q", prefijo: "y Q =", texto: true, ancho: 60, titulo: "Opcional: con P y Q se muestra su combinación convexa" }]); ui.parametro("λ (%)", "lambda", 0, 100, 1, C_IO.entra, null, true); ui.animar("▶ Recorrer el segmento PQ", "El punto λP + (1 − λ)Q va de Q a P", "lambda", 0, 100, 4000, true, true); }); verIo(ui, [["demostracion", "Por qué un semiplano es convexo"]]); escalaIo(ui, op); estiloIo(ui, this.titulo); },
+    }, leerConvexoIo, generarConvexoIo),
+
+    basicas: panelPLIo("basicas", {
+      titulo: "Soluciones básicas", defecto: defIo({ filas: filasDefIo(["max Z = 2x1 + 3x2", "2x1 + x2 ≤ 4", "x1 + 2x2 ≤ 5"]), variables: "", modelo: true, grafico: true, datosPL: "modelo", tipoPL: "max" }), contenido: CONT_PL_IO,
+      aleatorio: function (azar, dificultad, op) { return aleatorioPLIo("grafico")(azar, dificultad === "dificil" ? "media" : dificultad, Object.assign({}, op, { casoPL: "unica" })); }, opcionesPractica: [PRAC_DATOS_IO, PRAC_TIPO_IO], erroresFila: erroresConIo(leerBasicasIo),
+      ayuda: AYUDA_PL_IO + "Escribe el sistema de ecuaciones, resuelve todas las bases posibles (hasta 60) e indica cuáles son factibles y cuál es la óptima. Con dos variables muestra que las soluciones básicas factibles son los vértices de la región.",
+      opciones: function (ui, op) { ui.arriba(function () { camposPLIo(ui, op); }); ui.chk("Escribir el modelo", "modelo"); ui.chk("Explicaciones", "notas"); ui.chk("Gráfico (con dos variables)", "grafico"); estiloIo(ui, this.titulo); },
+    }, generarBasicasIo),
+
+    simplexDual: panelPLIo("simplexDual", {
+      titulo: "Simplex dual y simplex revisado", defecto: defIo({ filas: filasDefIo(["min Z = 3x1 + 2x2", "3x1 + x2 ≥ 3", "4x1 + 3x2 ≥ 6", "x1 + x2 ≤ 3"]), variables: "", metodo: "dual", metAnt: "dual", otras: {}, minimo: "opuesto", modelo: true, filaZ: "abajo", datosPL: "modelo" }), contenido: CONT_PL_IO.concat(["metodo", "metAnt", "otras"]),
+      maxFilas: (function () { var f = porMetodoIo({ dual: { filas: [["", "min Z = 3x1 + 2x2"], ["", "3x1 + x2 ≥ 3"], ["", "4x1 + 3x2 ≥ 6"], ["", "x1 + x2 ≤ 3"]], variables: "", historia: "" }, revisado: { filas: [["", "max Z = 3x1 + 5x2"], ["", "x1 ≤ 4"], ["", "2x2 ≤ 12"], ["", "3x1 + 2x2 ≤ 18"]], variables: "", historia: "" } }, leerDualSimIo); return function (op) { f(op); return Infinity; }; })(),
+      aleatorio: function (azar, dificultad, op) { var r = aleatorioPLIo("dual")(azar, dificultad, Object.assign({}, op, { casoPL: "unica", tipoPL: op && op.metodo === "revisado" ? "max" : "min" })); r.opciones.metAnt = op && op.metodo || "dual"; return r; }, opcionesPractica: [["metodo", "Método", [["dual", "Simplex dual"], ["revisado", "Simplex revisado"]]], PRAC_DATOS_IO], erroresFila: erroresConIo(leerDualSimIo),
+      ayuda: AYUDA_PL_IO + "El simplex dual empieza con una tabla que cumple la condición de óptimo y corrige los segundos miembros negativos, sin artificiales (si al principio no la cumple, usa el simplex dual generalizado). El simplex revisado trabaja con la inversa de la base: es para restricciones ≤ con segundo miembro no negativo.",
+      opciones: function (ui, op) { ui.arriba(function () { if (!op.practica) ui.seg("Método", "metodo", [["dual", "Simplex dual"], ["revisado", "Simplex revisado"]], "filas"); camposPLIo(ui, op); if (op.metodo === "dual") ui.seg("Al minimizar", "minimo", [["opuesto", "Maximizar −Z"], ["directo", "Con Z"]]); }); ui.chk("Escribir el modelo", "modelo"); ui.chk("Explicaciones y operaciones de filas", "notas"); if (op.metodo === "dual") ui.seg("Fila Z", "filaZ", [["abajo", "Abajo"], ["arriba", "Arriba"]]); estiloIo(ui, this.titulo); },
+    }, generarDualSimIo),
+
+    karmarkar: panelPLIo("karmarkar", {
+      titulo: "Método de Karmarkar", defecto: defIo({ filas: filasDefIo(["min Z = 2x1 + 2x2 − 3x3", "−x1 − 2x2 + 3x3 = 0", "x1 + x2 + x3 = 1"]), variables: "", metodo: "karmarkar", metAnt: "karmarkar", otras: {}, x0: "", alfa: "", maxit: "4", detalle: "1", modelo: true, grafico: true, escala: 100 }), contenido: CONT_NL_IO,
+      maxFilas: (function () { var f = porMetodoIo({ karmarkar: { filas: [["", "min Z = 2x1 + 2x2 − 3x3"], ["", "−x1 − 2x2 + 3x3 = 0"], ["", "x1 + x2 + x3 = 1"]], x0: "", alfa: "", maxit: "4" }, afin: { filas: [["", "max Z = x1 + 2x2"], ["", "x1 + x2 ≤ 8"]], x0: "2; 2", alfa: "0,5", maxit: "5" } }); return function (op) { f(op); return Infinity; }; })(),
+      aleatorio: azarIo(function (k, azar, d, op) { var r = azarKarmIo(k, azar, d, op); return r && pobreIo(r, { metAnt: op.metodo || "karmarkar", historia: "" }); }, karmarkarIo, function (op) { return op.metodo === "afin" ? { filas: filasTxIo(["max Z = x1 + 2x2", "x1 + x2 ≤ 8"]), opciones: { x0: "2; 2", alfa: "0,5", maxit: "3", detalle: "1", metAnt: "afin", historia: "" } } : { filas: filasTxIo(["min Z = 2x1 + 2x2 − 3x3", "−x1 − 2x2 + 3x3 = 0", "x1 + x2 + x3 = 1"]), opciones: { x0: "", alfa: "", maxit: "2", detalle: "1", metAnt: "karmarkar", historia: "" } }; }), opcionesPractica: [["metodo", "Método", [["karmarkar", "Karmarkar"], ["afin", "Escalamiento afín"]]]], erroresFila: erroresConIo(karmarkarIo),
+      ayuda: "Karmarkar: el problema tiene que estar en la forma que pide el método (minimizar, restricciones = 0 que cumpla el centro, x1 + … + xn = 1 y óptimo 0). Escalamiento afín: una variante para cualquier problema de programación lineal, desde un punto interior. Las matrices se muestran en las primeras iteraciones y el resto va en una tabla.",
+      opciones: function (ui, op) { ui.arriba(function () { if (!op.practica) ui.seg("Método", "metodo", [["karmarkar", "Karmarkar"], ["afin", "Escalamiento afín"]], "filas"); campoIo(ui, "Iteraciones", "maxit", "De 1 a 15", 40, [{ clave: "alfa", prefijo: "α =", texto: true, ancho: 50, titulo: op.metodo === "afin" ? "Parte de la distancia al borde que se recorre, entre 0 y 1" : "Vacío: (n − 1)/(3n)" }]); if (op.metodo === "afin") campoIo(ui, "Punto inicial", "x0", "Un punto interior: 2; 2 (vacío: se busca uno)", 90); }); ui.seg("Con todas las cuentas", "detalle", [["0", "Ninguna"], ["1", "1 iteración"], ["2", "2"], ["3", "3"]]); verIo(ui); escalaIo(ui, op); estiloIo(ui, this.titulo); },
+    }, generarKarmarkarIo),
+
+    cuadratica: panelNLIo("cuadratica", {
+      titulo: "Programación cuadrática", defecto: defIo({ filas: filasDefIo(["max z = 4x1 + 6x2 − 2x1² − 2x1x2 − 2x2²", "x1 + 2x2 ≤ 2"]), tablas: true, minimo: "opuesto", filaZ: "abajo", grafico: true, escala: 100 }), placeholder: "max z = 4x1 − x1²  ·  x1 + x2 ≤ 3", minFilas: function () { return 2; },
+      aleatorio: azarIo(function (k, azar, d) { return azarKktIo(k, azar, d, {}); }, cuadraticaIo, { filas: filasTxIo(["max z = 4x1 + 6x2 − 2x1² − 2x1x2 − 2x2²", "x1 + 2x2 ≤ 2"]), opciones: { historia: "" } }, function (P) { return P.ok && P.sx.tablas.length < 8 && P.l.some(function (x) { return x.n; }) && P.x.every(function (x) { return x.d < 20; }); }),
+      ayuda: AYUDA_NL_IO + "Función cuadrática con restricciones lineales (≤, ≥ o =); las variables son no negativas y no hace falta escribirlo. Arma el sistema de las condiciones de KKT y lo resuelve con la fase 1 del simplex, con entrada restringida por la holgura complementaria. Al maximizar, la función tiene que ser cóncava; al minimizar, convexa.",
+      opciones: function (ui, op) { ui.arriba(function () { historiaIo(ui); }); verIo(ui, [["tablas", "Tablas del simplex"]]); escalaIo(ui, op); estiloIo(ui, this.titulo); },
+    }, cuadraticaIo, generarCuadraticaIo),
+
+    geometrica: panelNLIo("geometrica", Object.assign({
+      titulo: "Programación geométrica", defecto: defIo({ filas: filasDefIo(["min z = 7x1/x2 + 3x2/x3² + 5x2x3/x1³ + x1x2x3"]), deduccion: "calculo", grafico: true, escala: 100, gradoG: "cero" }), placeholder: "min z = 4x + 1/x",
+      aleatorio: azarIo(azarGeomIo, geometricaIo, { filas: filasTxIo(["min z = 4x + 9/x"]), opciones: { historia: "" } }, function (P, d) { return !P.sin && P.x.every(function (x) { return x > 0.05 && x < 50; }) && (P.g || P.yf.every(function (y) { return y.d <= 8 + 4 * d; })); }), opcionesPractica: [["gradoG", "Dificultad", [["cero", "Grado 0", "Un sistema con solución única"], ["uno", "Grado 1", "Hay que maximizar la función dual"]]]],
+      ayuda: "Una suma de términos positivos, cada uno un producto de potencias: 5x1/x2 + 2x2²x3. Plantea la ortogonalidad y la normalidad, calcula el mínimo sin conocer las variables y después las halla con logaritmos. «Deducción» muestra de dónde salen las condiciones: con derivadas o con la desigualdad entre la media aritmética y la geométrica.",
+      opciones: function (ui, op) { ui.arriba(function () { ui.seg("Deducción", "deduccion", [["no", "No"], ["calculo", "Con derivadas"], ["desigualdad", "Con las medias", "Con la desigualdad entre la media aritmética y la geométrica"]]); historiaIo(ui); }); verIo(ui); escalaIo(ui, op); estiloIo(ui, this.titulo); },
+    }, UNA_FILA_IO), geometricaIo, generarGeometricaIo),
+
+    dinamica: panelNLIo("dinamica", {
+      titulo: "Programación dinámica", defecto: defIo({ filas: [["", "1-2: 7; 1-3: 8; 1-4: 5"], ["", "2-5: 12; 3-5: 8; 3-6: 9"], ["", "4-5: 7; 4-6: 13; 5-7: 9; 6-7: 6"]].map(function (f, i) { return { nombre: f[0], texto: f[1], color: COLORES[i] }; }), metodo: "ruta", metAnt: "ruta", otras: {}, objetivo: "min", capacidad: "4", unidades: "varias", costoNuevo: "100", anios: "4", edad: "3" }),
+      agregarFila: "+ Fila", placeholder: "Ruta: 1-2: 7; 1-3: 8  ·  mochila: peso y beneficio", minFilas: function () { return 1; },
+      nombreFila: { porDefecto: function (i) { return String(i + 1); }, titulo: "Nombre del artículo o de la actividad (en los otros problemas no se usa)" }, simbolos: [["—", "—", "Sin dato"]], sinLigaduras: true,
+      maxFilas: (function () { var f = porMetodoIo({ ruta: { filas: [["", "1-2: 7; 1-3: 8; 1-4: 5"], ["", "2-5: 12; 3-5: 8; 3-6: 9"], ["", "4-5: 7; 4-6: 13; 5-7: 9; 6-7: 6"]], objetivo: "min", historia: "" }, mochila: { filas: [["Artículo 1", "2 31"], ["Artículo 2", "3 47"], ["Artículo 3", "1 14"]], capacidad: "4", historia: "" }, recursos: { filas: [["Actividad 1", "0 5 9 12"], ["Actividad 2", "0 4 9 15"], ["Actividad 3", "0 6 8 9"]], capacidad: "4", objetivo: "max", historia: "" }, reemplazo: { filas: [["", "20 0,2 —"], ["", "19 0,6 80"], ["", "18,5 1,2 60"], ["", "17,2 1,5 50"], ["", "15,5 1,7 30"], ["", "14 1,8 10"], ["", "12,2 2,2 5"]], costoNuevo: "100", anios: "4", edad: "3", historia: "" } }); return function (op) { f(op); return 11; }; })(),
+      aleatorio: azarIo(azarDinIo, dinamicaIo, { filas: filasTxIo(["1-2: 7; 1-3: 8", "2-4: 5; 3-4: 3"]), opciones: { objetivo: "min", metAnt: "ruta", historia: "" } }), opcionesPractica: [opsMetodoIo(MET_DIN_IO, "Problema")],
+      ayuda: "Ruta: los arcos, 1-2: 7; 1-3: 8 (en una o más filas). Mochila: en cada fila, el peso y el beneficio de un artículo (y, si hay, el máximo de unidades). Asignación de recursos: en cada fila, el rendimiento de una actividad con 0, 1, 2… unidades. Reemplazo: una fila por cada edad, desde 0, con ingreso, costo de operación y valor de recuperación. Resuelve hacia atrás, con la tabla de cada etapa.",
+      opciones: function (ui, op) { ui.arriba(function () { if (!op.practica) ui.seg("Problema", "metodo", partidoIo(MET_DIN_IO), "filas"); var mt = op.metodo; if (mt === "mochila" || mt === "recursos") campoIo(ui, mt === "mochila" ? "Capacidad" : "Para repartir", "capacidad", "Un número entero, hasta 20", 50); if (mt === "mochila") ui.seg("Cada artículo", "unidades", [["varias", "Varias unidades"], ["una", "Una o ninguna", "Mochila 0-1"]]); if (mt === "ruta") ui.seg("Buscar", "objetivo", [["min", "La más corta"], ["max", "La más larga"]]); if (mt === "recursos") ui.seg("Objetivo", "objetivo", [["max", "Maximizar"], ["min", "Minimizar"]]); if (mt === "reemplazo") { campoIo(ui, "Máquina nueva", "costoNuevo", "Cuánto cuesta", 70); campoIo(ui, "Años", "anios", "Cuántos años se planifican, hasta 10", 40, [{ clave: "edad", prefijo: "edad inicial", texto: true, ancho: 40, titulo: "Cuántos años tiene hoy la máquina" }]); } historiaIo(ui); }); ui.chk("Explicaciones", "notas"); estiloIo2(ui, this.titulo); },
+    }, dinamicaIo, generarDinamicaIo),
+
+    dinContinua: panelNLIo("dinContinua", {
+      titulo: "Programación dinámica continua", defecto: defIo({ filas: filasDefIo(["min z = x1² + x2² + x3²", "x1 + x2 + x3 = 10"]) }), placeholder: "max z = x1x2x3  ·  x1 + x2 + x3 = 12", minFilas: function () { return 2; }, maxFilas: function () { return 2; },
+      aleatorio: azarIo(azarDinContIo, dinContinuaIo, { filas: filasTxIo(["min z = x1² + x2²", "x1 + x2 = 10"]) }, function (P) { return P.x.every(function (x) { return x.d <= 3; }); }),
+      ayuda: AYUDA_NL_IO + "El estado es un número real, así que en cada etapa se obtiene una función y no una tabla. Sirve para una suma de cuadráticas sin productos entre variables (x1² + 2x2² − 4x3) o para un producto de potencias (x1x2²x3), con una restricción lineal con =.",
+      opciones: function (ui, op) { ui.arriba(function () { historiaIo(ui); }); ui.chk("Explicaciones", "notas"); estiloIo(ui, this.titulo); },
+    }, dinContinuaIo, generarDinContinuaIo),
+
+    entera: panelPLIo("entera", {
+      titulo: "Programación lineal entera", defecto: defIo({ filas: filasDefIo(["max Z = 5x1 + 4x2", "x1 + x2 ≤ 5", "10x1 + 6x2 ≤ 45"]), variables: "", metodo: "ramas", enteras: "", rama: "primera", arbol: true, tabla: true, simplex: false, minimo: "opuesto", filaZ: "abajo", grafico: true, escala: 100 }), contenido: CONT_PL_IO.concat(["metodo", "enteras"]),
+      aleatorio: azarIo(azarEnteraIo, leerEnteraIo, { filas: filasTxIo(["max Z = 5x1 + 4x2", "x1 + x2 ≤ 5", "10x1 + 6x2 ≤ 45"]), opciones: { historia: "", variables: "", enteras: "" } }, function (Q, d) { return Q.mt === "ramas" ? Q.mejor && Q.N.length >= 3 && Q.N.length <= 5 + 4 * d : Q.est === "optimo" && !Q.corta && Q.C.length && Q.C.length <= 1 + d; }), opcionesPractica: [["metodo", "Método", [["ramas", "Ramificación y poda"], ["gomory", "Cortes de Gomory"]]]], erroresFila: erroresConIo(leerEnteraIo),
+      ayuda: AYUDA_PL_IO + "Ramificación y poda dibuja el árbol de subproblemas y dice por qué se cierra cada rama; permite que solo algunas variables sean enteras. Gomory agrega cortes a la tabla óptima y sigue con el simplex dual; los coeficientes de las restricciones tienen que ser enteros. Con dos variables dibuja los puntos enteros y los cortes.",
+      opciones: function (ui, op) { ui.arriba(function () { if (!op.practica) ui.seg("Método", "metodo", [["ramas", "Ramificación y poda"], ["gomory", "Cortes de Gomory"]], true); camposPLIo(ui, op); if (op.metodo === "ramas") campoIo(ui, "Enteras", "enteras", "Vacío: todas. Si son algunas: x1, x3", 110); }); if (op.metodo === "ramas") { ui.seg("Se ramifica con", "rama", [["primera", "La primera fraccionaria"], ["mayor", "La más fraccionaria", "La que está más lejos de un entero"]]); ui.chk("Árbol", "arbol"); ui.chk("Tabla con los subproblemas", "tabla"); } else ui.chk("Todas las tablas del simplex inicial", "simplex"); verIo(ui); escalaIo(ui, op); estiloIo(ui, this.titulo); },
+    }, generarEnteraIo),
+
+    viajero: panelNLIo("viajero", {
+      titulo: "Heurísticas: problema del viajero", defecto: defIo({ filas: [["Rosario", "— 10 3 6 9"], ["Córdoba", "5 — 5 4 2"], ["Mendoza", "4 9 — 7 8"], ["Salta", "7 1 3 — 4"], ["Neuquén", "3 2 6 5 —"]].map(function (f, i) { return { nombre: f[0], texto: f[1], color: COLORES[i] }; }), desde: "una", inicio: "", inversion: true, exacto: true, grafico: true, tipoVi: "sim" }), agregarFila: "+ Ciudad", placeholder: "Distancias: — 10 3 6", minFilas: function () { return 3; }, maxFilas: function () { return 9; },
+      nombreFila: { porDefecto: function (i) { return String(i + 1); }, titulo: "Nombre de la ciudad" }, simbolos: [["—", " — ", "La diagonal"], ["∞", " ∞ ", "Tramo prohibido"]], aleatorio: azarIo(azarViajeroIo, viajeroIo, { filas: [{ nombre: "A", texto: "— 5 8 4" }, { nombre: "B", texto: "5 — 6 9" }, { nombre: "C", texto: "8 6 — 7" }, { nombre: "D", texto: "4 9 7 —" }], opciones: { historia: "", inicio: "" } }, function (T, d) { return T.inv.length < 4 && (!d || T.inv.length > 1); }), opcionesPractica: [["tipoVi", "Distancias", [["sim", "Iguales ida y vuelta"], ["asim", "Distintas", "La ida y la vuelta pueden ser distintas"]]]],
+      ayuda: "Cada fila es una ciudad y sus números, las distancias a las demás, separados con espacios (— en la diagonal, ∞ si no hay camino). Construye un recorrido con la heurística del vecino más próximo, lo mejora invirtiendo tramos y lo compara con el óptimo.",
+      opciones: function (ui, op) { ui.arriba(function () { ui.seg("Empezar", "desde", [["una", "En una ciudad"], ["todas", "En cada ciudad", "Y queda el mejor recorrido"]], true); if (op.desde === "una") campoIo(ui, "Ciudad inicial", "inicio", "Vacío: la primera", 110); historiaIo(ui); }); ui.chk("Mejora por inversión de tramos", "inversion"); ui.chk("Comparar con el óptimo", "exacto"); ui.chk("Explicaciones", "notas"); ui.chk("Dibujo del recorrido", "grafico"); estiloIo2(ui, this.titulo); },
+    }, viajeroIo, generarViajeroIo),
+
+    redes: panelNLIo("redes", {
+      titulo: "Modelos de redes", defecto: defIo({ filas: filasDefIo(["1-2: 1; 1-3: 5; 1-4: 7; 1-5: 9", "2-3: 6; 2-4: 4; 2-5: 3; 3-4: 5", "3-6: 10; 4-5: 8; 4-6: 3"]), metodo: "arbol", metAnt: "arbol", otras: {}, alg: "prim", origen: "", destino: "", dirigida: false, matriz: true, todos: true }), agregarFila: "+ Fila", placeholder: "1-2: 7; 1-3: 8; 2-3: 4", simbolos: [["–", "-", "Arco: 1-2"], [";", "; ", "Separa los arcos"]], minFilas: function () { return 1; },
+      maxFilas: (function () { var f = porMetodoIo({ terminos: { filas: [["", "1-2; 1-3; 2-3; 2-5"], ["", "3-4; 3-5; 4-5"]], origen: "", destino: "" }, arbol: { filas: [["", "1-2: 1; 1-3: 5; 1-4: 7; 1-5: 9"], ["", "2-3: 6; 2-4: 4; 2-5: 3; 3-4: 5"], ["", "3-6: 10; 4-5: 8; 4-6: 3"]], origen: "", destino: "" }, ruta: { filas: [["", "1-2: 100; 1-3: 30; 2-3: 20"], ["", "3-4: 10; 3-5: 60; 4-2: 15; 4-5: 50"]], origen: "", destino: "", dirigida: true }, flujo: { filas: [["", "1-2: 20; 1-3: 30; 1-4: 10"], ["", "2-3: 40; 2-5: 30; 3-4: 10"], ["", "3-5: 20; 4-3: 5; 4-5: 20"]], origen: "", destino: "" } }, redesIo); return function (op) { var m = op.metAnt; f(op); if (op.metodo === "ruta" && ["dijkstra", "floyd"].indexOf(op.alg) < 0) op.alg = "dijkstra"; if (op.metodo === "arbol" && ["prim", "kruskal"].indexOf(op.alg) < 0) op.alg = "prim"; return 12; }; })(),
+      aleatorio: azarIo(function (k, azar, d, op) { var r = azarRedesIo(k, azar, d, op); return r && pobreIo(r, { metAnt: op.metodo || "arbol" }); }, redesIo, { filas: filasTxIo(["1-2: 4; 1-3: 6; 2-3: 5; 2-4: 8; 3-4: 3"]), opciones: { origen: "", destino: "", historia: "" } }, function (R) { return R.mt === "ruta" ? R.ruta && R.ruta.length > 2 : R.mt === "flujo" ? R.pasos.length > 1 : true; }), opcionesPractica: [opsMetodoIo(MET_RED_IO, "Problema")],
+      ayuda: "Los arcos se escriben 1-2: 7; 1-3: 8, en una o más filas; los nodos pueden ser números o letras. Terminología (nodos, arcos, grados, caminos, ciclos, red conexa, árbol), árbol de expansión mínima (Prim o Kruskal), ruta más corta (Dijkstra o Floyd) y flujo máximo con el corte mínimo. En el flujo máximo los arcos son siempre dirigidos.",
+      opciones: function (ui, op) { ui.arriba(function () { if (!op.practica) ui.seg("Problema", "metodo", partidoIo(MET_RED_IO), "filas"); var mt = op.metodo; if (mt === "arbol") ui.seg("Algoritmo", "alg", [["prim", "Prim"], ["kruskal", "Kruskal"]], true); if (mt === "ruta") ui.seg("Algoritmo", "alg", [["dijkstra", "Dijkstra"], ["floyd", "Floyd", "Entre todos los pares de nodos"]], true); if (mt !== "arbol" || op.alg !== "kruskal") campoIo(ui, mt === "arbol" ? "Nodo inicial" : "Nodos", "origen", "Vacío: el primero", 50, mt === "arbol" ? [] : [{ clave: "destino", prefijo: "a", texto: true, ancho: 50, titulo: "Nodo de destino. Vacío: el último" }]); if (mt === "terminos" || mt === "ruta") ui.chk("Arcos dirigidos (con flecha)", "dirigida"); historiaIo(ui); }); ui.chk("Explicaciones", "notas"); if (op.metodo === "terminos") ui.chk("Matriz de adyacencia", "matriz"); if (op.metodo === "ruta" && op.alg === "dijkstra") ui.chk("Distancias a todos los nodos", "todos"); estiloIo2(ui, this.titulo); },
+    }, redesIo, generarRedesIo),
+
+    inventario: panelNLIo("inventario", {
+      titulo: "Modelos de inventario", defecto: defIo({ filas: filasDefIo(["D = 100; K = 100; h = 0,02; L = 12"]), metodo: "eoq", metAnt: "eoq", otras: {}, unidad: "unidades", tiempo: "día", deduccion: false, grafico: true, escala: 100 }), agregarFila: "+ Precio", placeholder: "D = 100; K = 100; h = 0,02  ·  1000: 2,5", simbolos: ["D", "K", "h", "p", "a", "L"].map(function (s) { return [s, "; " + s + " = ", { D: "Demanda por unidad de tiempo", K: "Costo de cada pedido", h: "Costo de almacenar una unidad por unidad de tiempo", p: "Costo por faltantes", a: "Tasa de producción", L: "Tiempo de entrega" }[s]]; }), minFilas: function (op) { return op.metodo === "descuentos" ? 3 : 1; },
+      maxFilas: (function () { var f = porMetodoIo({ eoq: { filas: [["", "D = 100; K = 100; h = 0,02; L = 12"]], unidad: "unidades", tiempo: "día", historia: "" }, faltantes: { filas: [["", "D = 100; K = 100; h = 0,02; p = 0,08; L = 3"]], unidad: "unidades", tiempo: "día", historia: "" }, lep: { filas: [["", "D = 50; K = 20; h = 0,05; a = 100; L = 2"]], unidad: "unidades", tiempo: "día", historia: "" }, descuentos: { filas: [["", "D = 187,5; K = 20; h = 0,02; L = 2"], ["", "0: 3"], ["", "1000: 2,5"]], unidad: "litros", tiempo: "día", historia: "" } }, inventarioIo); return function (op) { f(op); return op.metodo === "descuentos" ? 6 : 1; }; })(),
+      aleatorio: azarIo(azarInvIo, inventarioIo, { filas: filasTxIo(["D = 100; K = 100; h = 0,02; L = 12"]), opciones: { unidad: "unidades", tiempo: "día", historia: "", metAnt: "eoq" } }), opcionesPractica: [opsMetodoIo(MET_INV_IO, "Modelo")],
+      ayuda: "En la primera fila van los datos, separados con «;»: D (demanda por unidad de tiempo), K (costo de cada pedido), h (costo de almacenar una unidad por unidad de tiempo) y, si hacen falta, p (costo por faltantes), a (tasa de producción), c (precio) y L (tiempo de entrega). Con descuentos, cada fila siguiente es un precio y desde qué cantidad vale: 0: 3 y 1000: 2,5; en lugar de h se puede dar i = 20%. Calcula cuánto pedir, cada cuánto, el costo mínimo y el punto de reorden.",
+      opciones: function (ui, op) { ui.arriba(function () { if (!op.practica) ui.seg("Modelo", "metodo", MET_INV_IO, "filas"); campoIo(ui, "Unidades", "unidad", "De qué es el inventario: cajas, litros...", 110, [{ clave: "tiempo", prefijo: "por", texto: true, ancho: 70, titulo: "La unidad de tiempo, en singular: día, semana, mes..." }]); historiaIo(ui); if (op.metodo !== "descuentos") ui.chk("De dónde sale la fórmula", "deduccion"); }); verIo(ui); escalaIo(ui, op); estiloIo2(ui, this.titulo); },
+    }, inventarioIo, generarInventarioIo),
+  });
+
+  // ---- ejemplos de esos temas
+  function ejemplosIo2(ej, filasEj) {
+    var F = function (l) { return filasEj(l.map(function (t) { return Array.isArray(t) ? { nombre: t[0], texto: t[1] } : { nombre: "", texto: t }; })); };
+    var e = function (n, d, l, o) { o = Object.assign({ historia: "" }, o); if (o.metodo && !("metAnt" in o)) { o.metAnt = o.metodo; o.otras = {}; } return ej(n, d, Object.assign({ filas: F(Array.isArray(l) ? l : [l]) }, o)); };
+    return {
+      optUna: [
+        e("Máximo, mínimo e inflexión", "Hay que mirar la tercera derivada en x = 0", "f(x) = 6x⁵ − 4x³ + 10", { intervalo: "" }),
+        e("Tres puntos estacionarios", "Un polinomio de cuarto grado", "f(x) = 4x⁴ − x² + 5", { intervalo: "" }),
+        e("Producto de cuadrados", "Dos mínimos absolutos", "f(x) = (3x − 2)²(2x − 3)²", { intervalo: "" }),
+        e("Absolutos en un intervalo", "Se comparan también los extremos", "f(x) = x³ − 6x² + 9x + 1", { intervalo: "[0; 5]" }),
+        e("La caja de mayor volumen", "Un problema para plantear", "max V = x(18 − 2x)²", { intervalo: "[0; 9]", historia: "Con una lámina cuadrada de 18 cm de lado se hace una caja sin tapa, cortando un cuadrado en cada esquina y doblando los bordes. ¿Cuánto tiene que medir el lado de los cuadrados para que el volumen sea máximo?" }),
+        e("Costo por unidad", "En un intervalo no acotado", "min C = 3x + 48/x", { intervalo: "x > 0" }),
+        e("Con una exponencial", "El máximo está en x = 1", "f(x) = x·e^(−x)", { intervalo: "" }),
+      ],
+      optVarias: [
+        e("Cuadrática de tres variables", "Un máximo: la hessiana es definida negativa", "f = x1 + 2x3 + x2x3 − x1² − x2² − x3²"),
+        e("Mínimo y punto de silla", "Una cúbica de dos variables", "f = x1³ + x2³ − 3x1x2"),
+        e("Cinco puntos estacionarios", "Cuatro puntos de silla y un mínimo", "f = 2x1x2x3 − 4x1x3 − 2x2x3 + x1² + x2² + x3² − 2x1 − 4x2 + 4x3"),
+        e("Punto de silla", "La hessiana es indefinida", "f = x² − y² + 2x"),
+        e("El criterio no decide", "La hessiana es nula en el origen", "f = x⁴ + y⁴"),
+        e("Dos productos", "Ganancia de dos artículos que compiten", "max G = 40x + 50y − 2x² − 3y² − 2xy", { historia: "Una empresa vende dos artículos que compiten entre sí. Si produce x del primero e y del segundo, la ganancia es G = 40x + 50y − 2x² − 3y² − 2xy. ¿Cuánto conviene producir de cada uno?" }),
+      ],
+      lagrange: [
+        e("Dos restricciones", "Tres variables", ["min f = x1² + x2² + x3²", "x1 + x2 + 3x3 = 2", "5x1 + 2x2 + x3 = 5"]),
+        e("Restricción no lineal", "Tres puntos estacionarios", ["min f = x1² + x2² + x3²", "4x1 + x2² + 2x3 = 14"]),
+        e("Producto constante", "Con dos variables y el gráfico", ["min f = 5x1² + x2² + 2x1x2", "x1x2 = 10"]),
+        e("Sobre una circunferencia", "Dos máximos y dos mínimos", ["f = xy", "x² + y² = 8"]),
+        e("Rectángulo de mayor área", "Un problema para plantear", ["max A = xy", "2x + 2y = 20"], { historia: "Entre todos los rectángulos de perímetro 20 cm, ¿cuál tiene la mayor área?" }),
+        e("Caja sin tapa", "La menor cantidad de material", ["min S = xy + 2xz + 2yz", "xyz = 32"], { historia: "Se quiere hacer una caja sin tapa de 32 dm³. ¿Qué medidas usan la menor cantidad de material?" }),
+      ],
+      numUna: [
+        e("Sección áurea", "El intervalo se achica por 0,618", "max f(x) = x·sen(x)", { metodo: "aurea", intervalo: "[1,5; 2,5]", eps: "0,1", iter: 100 }),
+        e("Búsqueda dicotómica", "Dos puntos cerca del centro", "min f(x) = x² − 3x + 4", { metodo: "dicotomica", intervalo: "[0; 3]", eps: "0,1", delta: "0,01", iter: 100 }),
+        e("Fibonacci", "La cantidad de evaluaciones se sabe de antemano", "max f(x) = 4x − x²", { metodo: "fibonacci", intervalo: "[0; 5]", eps: "0,4", iter: 100 }),
+        e("Bisección", "Con el signo de la derivada", "max f(x) = 12x − 3x⁴ − 2x⁶", { metodo: "biseccion", intervalo: "[0; 2]", eps: "0,05", iter: 100 }),
+        e("Newton", "Converge en pocos pasos", "max f(x) = 12x − 3x⁴ − 2x⁶", { metodo: "newton", x0: "1", eps: "0,001", iter: 100 }),
+        e("Interpolación cuadrática", "El vértice de una parábola por tres puntos", "min f(x) = e^x − 3x", { metodo: "cuadratica", intervalo: "[0; 2]", eps: "0,01", iter: 100 }),
+      ],
+      numVarias: [
+        e("Gradiente", "El camino hace un zigzag", "max f = 4x1 + 6x2 − 2x1² − 2x1x2 − 2x2²", { metodo: "gradiente", x0: "1; 1", eps: "0,05", maxit: "10", iter: 100 }),
+        e("Gradiente conjugado", "Dos pasos para dos variables", "min f = x1 − x2 + 2x1² + 2x1x2 + x2²", { metodo: "conjugado", x0: "0; 0", eps: "0,01", maxit: "10", iter: 100 }),
+        e("Newton", "Una función que no es cuadrática", "min f = (x2 − x1²)² + (1 − x1)²", { metodo: "newton", x0: "0; 0", eps: "0,01", maxit: "10", iter: 100 }),
+        e("Cuasi-Newton (BFGS)", "Se aproxima la inversa de la hessiana", "min f = x1 − x2 + 2x1² + 2x1x2 + x2²", { metodo: "bfgs", x0: "0; 0", eps: "0,01", maxit: "10", iter: 100 }),
+        e("Univariada", "De a una variable por vez", "min f = x1 − x2 + 2x1² + 2x1x2 + x2²", { metodo: "univariada", x0: "0; 0", eps: "0,1", maxit: "6", iter: 100 }),
+        e("Hooke y Jeeves", "Exploración y patrón", "min f = (x2 − x1²)² + (1 − x1)²", { metodo: "hooke", x0: "0; 0", eps: "0,1", paso: "0,5", maxit: "12", iter: 100 }),
+        e("Nelder y Mead", "Un triángulo que se mueve", "min f = x1 − x2 + 2x1² + 2x1x2 + x2²", { metodo: "nelder", x0: "4; 4", eps: "0,2", paso: "1", maxit: "10", iter: 100 }),
+      ],
+      kkt: [
+        e("Cóncava con una restricción", "El óptimo está en un vértice", ["max f = −(2x1 − 5)² − (2x2 − 1)²", "x1 + 2x2 ≤ 2", "x1, x2 ≥ 0"]),
+        e("Tres variables", "Con cinco restricciones", ["min f = x1² + x2² + x3²", "2x1 + x2 ≤ 5", "x1 + x3 ≤ 2", "x1 ≥ 1", "x2 ≥ 2", "x3 ≥ 0"]),
+        e("El punto más cercano", "La restricción está activa", ["min f = (x1 − 3)² + (x2 − 2)²", "x1 + x2 ≤ 4"]),
+        e("Dentro de un círculo", "Una restricción no lineal", ["max f = x + y", "x² + y² ≤ 2"]),
+        e("Problema no convexo", "Varios puntos cumplen las condiciones", ["max f = x² + y²", "x + 2y ≤ 4", "x, y ≥ 0"]),
+        e("Con una igualdad", "Lleva un λ además de los μ", ["min f = x1² + 2x2²", "x1 + x2 = 6", "x1 ≤ 3"]),
+      ],
+      penaliza: [
+        e("Penalización exterior", "Se llega desde afuera", ["min f = x1² + x2²", "x1 + x2 ≥ 4"], { metodo: "exterior", x0: "", r0: "1", maxit: "5" }),
+        e("Barrera", "Se llega desde adentro", ["min f = (x1 − 2)² + (x2 − 1)²", "x1² − x2 ≤ 0", "x1 + x2 ≤ 2"], { metodo: "interior", barrera: "log", x0: "0; 1", r0: "1", maxit: "5" }),
+        e("Combinaciones lineales", "Un programa lineal en cada paso", ["max f = 4x1 + 6x2 − 2x1² − 2x1x2 − 2x2²", "x1 + 2x2 ≤ 2", "x1, x2 ≥ 0"], { metodo: "lineales", x0: "0,5; 0,5", maxit: "4" }),
+        e("Con una igualdad", "La penalización es un cuadrado", ["min f = x1² + 2x2²", "x1 + x2 = 3"], { metodo: "exterior", x0: "", r0: "1", maxit: "5" }),
+      ],
+      convexos: [
+        e("Región de un problema lineal", "Un polígono, y un punto como combinación de sus vértices", ["x + y ≤ 6", "x − y ≤ 2", "x, y ≥ 0"], { P: "2; 2", Q: "" }),
+        e("Combinación convexa de dos puntos", "λ mueve el punto sobre el segmento", ["x + 2y ≤ 8", "x ≤ 6", "x, y ≥ 0"], { P: "0; 4", Q: "6; 0", lambda: 50 }),
+        e("Región no acotada", "Con una dirección en la que no termina", ["x + y ≥ 4", "x, y ≥ 0"], { P: "", Q: "" }),
+        e("Círculo y recta", "Convexo, pero no es un polígono", ["x² + y² ≤ 9", "x + y ≥ 1"], { P: "", Q: "" }),
+        e("Corona", "No es convexo", ["x² + y² ≥ 4", "x² + y² ≤ 16"], { P: "", Q: "" }),
+        e("Debajo de una parábola", "No es convexo", ["y ≤ x²", "x² ≤ 9", "y ≥ 0"], { P: "", Q: "" }),
+      ],
+      basicas: [
+        e("Dos restricciones", "Seis bases: cuatro factibles", ["max Z = 2x1 + 3x2", "2x1 + x2 ≤ 4", "x1 + 2x2 ≤ 5"], { variables: "" }),
+        e("Tres variables", "No hace falta el gráfico", ["max Z = 2x1 − 4x2 + 5x3", "x1 + 2x2 + 2x3 ≤ 8", "2x1 − x2 + 3x3 = 6"], { variables: "" }),
+        e("Solución degenerada", "Varias bases para un mismo vértice", ["max Z = 3x1 + 9x2", "x1 + 4x2 ≤ 8", "x1 + 2x2 ≤ 4"], { variables: "" }),
+        e("Sin solución factible", "Ninguna base es factible", ["max Z = x1 + x2", "x1 + 2x2 ≤ 3", "2x1 + x2 ≥ 9"], { variables: "" }),
+      ],
+      simplexDual: [
+        e("Un mínimo con ≥", "Empieza óptimo, pero no factible", ["min Z = 3x1 + 2x2", "3x1 + x2 ≥ 3", "4x1 + 3x2 ≥ 6", "x1 + x2 ≤ 3"], { metodo: "dual", variables: "" }),
+        e("Dos restricciones ≥", "Sin variables artificiales", ["min Z = 5x1 + 6x2", "x1 + x2 ≥ 2", "4x1 + x2 ≥ 4"], { metodo: "dual", variables: "" }),
+        e("Simplex dual generalizado", "No empieza factible ni óptimo", ["max Z = 2x3", "−x1 + 2x2 − 2x3 ≥ 8", "−x1 + x2 + x3 ≤ 4", "2x1 − x2 + 4x3 ≤ 10"], { metodo: "dual", variables: "" }),
+        e("Sin solución factible", "La fila que sale no tiene coeficientes negativos", ["min Z = 2x1 + 3x2", "x1 + x2 ≥ 5", "x1 + x2 ≤ 3"], { metodo: "dual", variables: "" }),
+        e("Simplex revisado", "Con la inversa de la base", ["max Z = 3x1 + 5x2", "x1 ≤ 4", "2x2 ≤ 12", "3x1 + 2x2 ≤ 18"], { metodo: "revisado", variables: "" }),
+        e("Revisado con cuatro restricciones", "Pinturas para interiores y exteriores", ["max Z = 5x1 + 4x2", "6x1 + 4x2 ≤ 24", "x1 + 2x2 ≤ 6", "−x1 + x2 ≤ 1", "x2 ≤ 2"], { metodo: "revisado", variables: "" }),
+      ],
+      karmarkar: [
+        e("Karmarkar", "Tres variables: el óptimo es (0; 0,6; 0,4)", ["min Z = 2x1 + 2x2 − 3x3", "−x1 − 2x2 + 3x3 = 0", "x1 + x2 + x3 = 1"], { metodo: "karmarkar", x0: "", alfa: "", maxit: "4", detalle: "1" }),
+        e("Escalamiento afín", "Una restricción, desde (2; 2)", ["max Z = x1 + 2x2", "x1 + x2 ≤ 8"], { metodo: "afin", x0: "2; 2", alfa: "0,5", maxit: "5", detalle: "2" }),
+        e("Afín con tres restricciones", "El camino va por adentro de la región", ["max Z = 3x1 + 5x2", "x1 ≤ 4", "2x2 ≤ 12", "3x1 + 2x2 ≤ 18"], { metodo: "afin", x0: "1; 1", alfa: "0,5", maxit: "8", detalle: "1" }),
+      ],
+      cuadratica: [
+        e("Dos variables", "Un máximo con una restricción", ["max z = 4x1 + 6x2 − 2x1² − 2x1x2 − 2x2²", "x1 + 2x2 ≤ 2"]),
+        e("Dos restricciones", "El óptimo está en un vértice", ["max z = 6x1 + 3x2 − 4x1x2 − 2x1² − 3x2²", "x1 + x2 ≤ 1", "2x1 + 3x2 ≤ 4"]),
+        e("Tres variables", "Un mínimo, con una restricción ≥", ["min z = 2x1² + 2x2² + 3x3² + 2x1x2 + 2x2x3 + x1 − 3x2 − 5x3", "x1 + x2 + x3 ≥ 1", "3x1 + 2x2 + x3 ≤ 6"]),
+        e("Cartera de inversión", "El menor riesgo para un rendimiento mínimo", ["min z = 4x1² + 2x2² + 2x1x2", "x1 + x2 = 10", "3x1 + x2 ≥ 14"], { historia: "Se invierten 10 mil pesos en dos acciones. El riesgo se mide con z = 4x₁² + 2x₂² + 2x₁x₂, donde x₁ y x₂ son los miles de pesos en cada una, y se quiere que 3x₁ + x₂ sea al menos 14. ¿Cómo conviene repartir el dinero?" }),
+      ],
+      geometrica: [
+        e("Grado de dificultad 0", "Tres variables y cuatro términos", "min z = 7x1/x2 + 3x2/x3² + 5x2x3/x1³ + x1x2x3", { deduccion: "calculo" }),
+        e("Grado de dificultad 1", "Se maximiza la función dual", "min z = 5x1/x2 + 2x2/x1 + 5x1 + 1/x2", { deduccion: "no" }),
+        e("Transporte en cajones", "Costo del cajón y de los viajes", "min z = 40/(x1x2x3) + 40x2x3 + 20x1x3 + 10x1x2", { deduccion: "desigualdad", historia: "Hay que llevar 400 m³ de un material en un cajón de x₁ por x₂ por x₃ metros. Contando los viajes, el fondo, los lados y los extremos, el costo es z = 40/(x₁x₂x₃) + 40x₂x₃ + 20x₁x₃ + 10x₁x₂. ¿Qué medidas dan el menor costo?" }),
+        e("Una variable", "La desigualdad entre las medias", "min z = 4x + 9/x", { deduccion: "desigualdad" }),
+      ],
+      dinamica: [
+        e("Ruta más corta", "Tres etapas", ["1-2: 7; 1-3: 8; 1-4: 5", "2-5: 12; 3-5: 8; 3-6: 9", "4-5: 7; 4-6: 13; 5-7: 9; 6-7: 6"], { metodo: "ruta", objetivo: "min" }),
+        e("Mochila", "Un barco que lleva 4 toneladas", [["Artículo 1", "2 31"], ["Artículo 2", "3 47"], ["Artículo 3", "1 14"]], { metodo: "mochila", capacidad: "4", unidades: "varias", historia: "Un barco lleva hasta 4 toneladas de tres artículos. El cuadro da el peso de cada unidad, en toneladas, y el ingreso, en miles de dólares." }),
+        e("Mochila 0-1", "Cada artículo se lleva o no", [["Carpa", "4 40"], ["Comida", "3 30"], ["Abrigo", "2 25"], ["Cámara", "1 10"]], { metodo: "mochila", capacidad: "6", unidades: "una", historia: "En una mochila entran 6 kg. De cada artículo se sabe el peso y el puntaje de su utilidad." }),
+        e("Repartir médicos", "Cinco equipos para tres países", [["País 1", "0 45 70 90 105 120"], ["País 2", "0 20 45 75 110 150"], ["País 3", "0 50 70 80 100 130"]], { metodo: "recursos", capacidad: "5", objetivo: "max", historia: "Hay 5 equipos médicos para repartir entre tres países. El cuadro da los años de vida ganados, en miles, según la cantidad de equipos." }),
+        e("Reemplazo de una máquina", "Conservar o reemplazar durante 4 años", ["20 0,2 —", "19 0,6 80", "18,5 1,2 60", "17,2 1,5 50", "15,5 1,7 30", "14 1,8 10", "12,2 2,2 5"], { metodo: "reemplazo", costoNuevo: "100", anios: "4", edad: "3" }),
+      ],
+      dinContinua: [
+        e("Suma de cuadrados", "El menor valor con suma fija", ["min z = x1² + x2² + x3²", "x1 + x2 + x3 = 10"]),
+        e("Mayor producto", "Partir un número en partes", ["max z = x1·x2²·x3", "x1 + x2 + x3 = 8"]),
+        e("Con términos lineales", "Coeficientes distintos en la restricción", ["min z = x1² + 2x2² + 3x3² − 4x1", "x1 + 2x2 + x3 = 12"]),
+        e("Un máximo cóncavo", "Repartir 5 unidades entre dos actividades", ["max z = 4x1 − x1² + 6x2 − 2x2²", "x1 + x2 = 5"]),
+      ],
+      entera: [
+        e("Ramificación y poda", "Dos variables", ["max Z = 5x1 + 4x2", "x1 + x2 ≤ 5", "10x1 + 6x2 ≤ 45"], { metodo: "ramas", enteras: "", variables: "" }),
+        e("Varias ramas", "Una cota cierra varias", ["max Z = 3x1 + 2x2", "2x1 + 5x2 ≤ 9", "4x1 + 2x2 ≤ 9"], { metodo: "ramas", enteras: "", variables: "" }),
+        e("Una sola variable entera", "Programación entera mixta", ["max Z = 5x1 + 4x2", "x1 + x2 ≤ 5", "10x1 + 6x2 ≤ 45"], { metodo: "ramas", enteras: "x1", variables: "" }),
+        e("Cortes de Gomory", "Dos cortes", ["max Z = 7x1 + 10x2", "−x1 + 3x2 ≤ 6", "7x1 + x2 ≤ 35"], { metodo: "gomory", enteras: "", variables: "" }),
+        e("Carga de un camión", "Tres artículos enteros", ["max Z = 18x1 + 14x2 + 8x3", "15x1 + 12x2 + 7x3 ≤ 43"], { metodo: "ramas", enteras: "", variables: "" }),
+      ],
+      viajero: [
+        e("Cinco ciudades", "Distancias distintas de ida y de vuelta", [["A", "— 10 3 6 9"], ["B", "5 — 5 4 2"], ["C", "4 9 — 7 8"], ["D", "7 1 3 — 4"], ["E", "3 2 6 5 —"]], { desde: "una", inicio: "", inversion: true }),
+        e("Producción de pinturas", "En qué orden fabricar los colores", [["Blanco", "— 10 17 15"], ["Amarillo", "20 — 19 18"], ["Negro", "50 44 — 25"], ["Rojo", "45 40 20 —"]], { desde: "todas", inicio: "", inversion: true, historia: "Una fábrica hace pinturas de cuatro colores en la misma máquina, en tandas que se repiten. El cuadro da los minutos de limpieza para pasar del color de la fila al de la columna. ¿En qué orden conviene hacerlas?" }),
+        e("Seis ciudades", "La inversión mejora el recorrido", [["1", "— 12 29 22 13 24"], ["2", "12 — 19 3 25 6"], ["3", "29 19 — 21 23 28"], ["4", "22 3 21 — 4 5"], ["5", "13 25 23 4 — 16"], ["6", "24 6 28 5 16 —"]], { desde: "una", inicio: "", inversion: true }),
+      ],
+      redes: [
+        e("Terminología", "Grados, caminos, ciclos y conexión", ["1-2; 1-3; 2-3; 2-5", "3-4; 3-5; 4-5"], { metodo: "terminos", dirigida: false, origen: "", destino: "" }),
+        e("Tendido de cable", "Árbol de expansión mínima con Prim", ["1-2: 1; 1-3: 5; 1-4: 7; 1-5: 9", "2-3: 6; 2-4: 4; 2-5: 3; 3-4: 5", "3-6: 10; 4-5: 8; 4-6: 3"], { metodo: "arbol", alg: "prim", origen: "", destino: "", historia: "Una empresa va a tender cable de televisión para cinco barrios. Se conocen los kilómetros de cada tramo posible." }),
+        e("Árbol con Kruskal", "Los arcos de menor a mayor", ["A-B: 4; A-C: 8; B-C: 9; B-D: 8", "C-E: 1; D-E: 7; D-F: 9; E-F: 10"], { metodo: "arbol", alg: "kruskal", origen: "", destino: "" }),
+        e("Ruta más corta con Dijkstra", "Una red dirigida", ["1-2: 100; 1-3: 30; 2-3: 20", "3-4: 10; 3-5: 60; 4-2: 15; 4-5: 50"], { metodo: "ruta", alg: "dijkstra", dirigida: true, origen: "1", destino: "2" }),
+        e("Ruta más corta con Floyd", "Entre todos los pares de nodos", ["1-2: 3; 1-3: 10; 2-4: 5", "3-4: 6; 4-5: 4"], { metodo: "ruta", alg: "floyd", dirigida: false, origen: "1", destino: "5" }),
+        e("Flujo máximo", "Con el corte mínimo", ["1-2: 20; 1-3: 30; 1-4: 10", "2-3: 40; 2-5: 30; 3-4: 10", "3-5: 20; 4-3: 5; 4-5: 20"], { metodo: "flujo", origen: "1", destino: "5" }),
+      ],
+      inventario: [
+        e("Sin faltantes", "Lámparas: el tiempo de entrega es mayor que un ciclo", "D = 100; K = 100; h = 0,02; L = 12", { metodo: "eoq", unidad: "lámparas", tiempo: "día" }),
+        e("Con faltantes", "Se acepta quedar debiendo pedidos", "D = 100; K = 100; h = 0,02; p = 0,08; L = 3", { metodo: "faltantes", unidad: "unidades", tiempo: "día" }),
+        e("Producción propia", "El pedido entra de a poco", "D = 50; K = 20; h = 0,05; a = 100; L = 2", { metodo: "lep", unidad: "unidades", tiempo: "día" }),
+        e("Descuento por cantidad", "Cambio de aceite: conviene llegar al descuento", ["D = 187,5; K = 20; h = 0,02; L = 2", "0: 3", "1000: 2,5"], { metodo: "descuentos", unidad: "litros", tiempo: "día" }),
+        e("Tres precios", "El almacenamiento es un porcentaje del precio", ["D = 5000; K = 49; i = 20%", "0: 5", "1000: 4,8", "2000: 4,75"], { metodo: "descuentos", unidad: "autitos", tiempo: "año" }),
+      ],
+    };
+  }
+
   var ENUNCIADOS = {
     recta: function (op) {
       var I = filasValidas(op).filter(function (f) {
@@ -22604,6 +27886,14 @@
 
     ecDif2: enunciadoE2,
 
+    plGrafico: enunciadoGrafIo,
+    simplex: enunciadoSimIo,
+    dualPL: enunciadoDualIo,
+    sensibPL: enunciadoSensIo,
+    transporte: enunciadoTranspIo,
+    asignacion: enunciadoAsigIo,
+    cpm: enunciadoRedIo,
+
     divPolinomios: function (op) {
       var L = filasValidas(op, leerDivPoli).map(function (f) {
         var E = leerDivPoli(f.texto);
@@ -22707,6 +27997,7 @@
     };
   }
   ["simpLogica", "simpBoole", "simpConjuntos"].forEach(function (k) { ENUNCIADOS[k] = enunciadoSimp(k); });
+  Object.assign(ENUNCIADOS, enunciadosIo2()); // (los de Matemática 5)
   ENUNCIADOS.cuantificadores = function (op) {
     var P = [], D = [];
     analizarFilasC(op).forEach(function (it) {
@@ -27525,8 +32816,8 @@
       var a = q.t[0], b = q.t[1];
       // su proyección sobre el plano xy ayuda a ver por dónde pasa
       if (esp && op.sombra && Math.hypot(q.u[0], q.u[1]) > 1e-9) seg([a[0], a[1], 0], [b[0], b[1], 0], { strokeColor: q.color, strokeWidth: 1.5, strokeStyle: "dotted", opacity: 55 }, 1);
-      seg(a, b, { strokeColor: q.color, strokeWidth: 2 }, 3);
-      var rc = recortar(H(a), H(b));
+      seg(a, b, { strokeColor: q.color, strokeWidth: q.trazos ? 1.5 : 2, strokeStyle: q.trazos ? "dashed" : "solid" }, 3);
+      var rc = q.its.length ? recortar(H(a), H(b)) : null;
       if (rc) etiquetas.push({ a: [0, 1].map(function (j) { return rc.a[j] + (rc.b[j] - rc.a[j]) * 0.7; }), b: rc.b, its: q.its, color: q.color, grande: true, paso: pasoActual });
     });
     (filas.marcas || []).forEach(function (q, i) {
@@ -30195,6 +35486,1426 @@
     var sinCero = function (q) { return q.map(function (x) { return x || 0; }); }, E = dos(3), J = varios(3, 3);
     return [f(sim(sinCero(mas(I, D[0], ent(2))), D[0]) + " | " + sim(sinCero(mas(I, D[1], ent(2))), D[1])),
       f(pv(mas(J, E[0], ent(2)), E[0], 1) + " | " + pv(mas(mas(J, [0, 0, 1], ent(3)), E[1], ent(2)), E[1], 2))];
+  }
+
+  // ============================================ GEOMETRÍA ANALÍTICA: CÓNICAS Y CUÁDRICAS
+  // (Matemática discreta, unidad 8) Cada fila es una ecuación de segundo grado en x, y
+  // (cónicas) o en x, y, z (cuádricas), sin términos xy, xz ni yz:
+  //   x² + y² − 4x + 6y − 3 = 0     (x − 1)²/9 + (y + 2)²/4 = 1     y² = 8x
+  // o, en las cónicas, los datos que la determinan:
+  //   C(2; −3), r = 4     C(1; 2), P(4; 6)     V(1; 2), F(1; 4)     F(0; 2), y = −2
+  //   F₁(−3; 0), F₂(3; 0), a = 5     (elipse si a > c, hipérbola si a < c)
+  // Todo se lleva a una cuadrática S (leerEcuacionGA): por cada variable, a·v² + d·v, más el
+  // término independiente F. De ahí sale la canónica C (canonicaGA), de donde se toman los
+  // elementos y el gráfico; piezasGA escribe el pasaje completando cuadrados.
+
+  // ---- lectura: árbol { k: num | var | par | suma | prod | div | cuad }
+  function leerExprGA(s, ejes) {
+    var t = String(s).replace(/\s+/g, "").replace(/[−–]/g, "-").replace(/\^\(?2\)?/g, "²").replace(/\^\(?1\)?(?!\d)/g, "").toLowerCase(), i = 0, m;
+    function mal() { fallaM("No entiendo «" + String(s).trim() + "»"); }
+    if (!t) fallaM("Falta un miembro de la ecuación");
+    if (/√/.test(t)) fallaM("Los coeficientes tienen que ser racionales (sin raíces)");
+    if (/[³⁴⁵⁶⁷⁸⁹]|\^/.test(t)) fallaM("Solo van exponentes 2: la ecuación tiene que ser de segundo grado");
+    function suma() {
+      var l = [], g = 1;
+      if (t[i] === "-" || t[i] === "+") g = t[i++] === "-" ? -1 : 1;
+      l.push({ s: g, n: term() });
+      while (t[i] === "+" || t[i] === "-") { g = t[i++] === "-" ? -1 : 1; l.push({ s: g, n: term() }); }
+      return l.length === 1 && l[0].s > 0 ? l[0].n : { k: "suma", l: l };
+    }
+    function term() {
+      var a = factor();
+      for (;;) {
+        if (t[i] === "/") {
+          i++;
+          var b = factor(), v = cteGA(polGA(b, ejes));
+          if (!v) fallaM("No puede haber incógnitas en un denominador");
+          if (frCero(v)) fallaM("No se puede dividir por 0");
+          a = { k: "div", a: a, b: b };
+        } else if (t[i] && /[*·⋅]/.test(t[i])) { i++; a = { k: "prod", a: a, b: factor() }; }
+        else if (t[i] && /[a-z(\d]/.test(t[i])) a = { k: "prod", a: a, b: factor() };
+        else return a;
+      }
+    }
+    function factor() {
+      var a, r = t.slice(i);
+      if ((m = /^\d+(?:[.,]\d+)?/.exec(r))) { i += m[0].length; a = { k: "num", v: frDeTextoM(m[0]) }; }
+      else if (/^[a-z]/.test(r)) {
+        if (ejes.indexOf(r[0]) < 0) fallaM("La ecuación solo lleva " + listaM(ejes) + " (está «" + r[0] + "»)");
+        i++;
+        a = { k: "var", v: r[0] };
+      } else if (r[0] === "(") {
+        i++;
+        a = { k: "par", a: suma() };
+        if (t[i++] !== ")") fallaM("Falta cerrar un paréntesis");
+      } else mal();
+      if (t[i] === "²") { i++; a = { k: "cuad", a: a }; }
+      return a;
+    }
+    var r = suma();
+    if (i < t.length) mal();
+    return r;
+  }
+  // polinomio: { "2,0": racional, ... } (los exponentes de cada eje). Con `sin`, los
+  // cuadrados de un paréntesis, (x − 1)², valen 0: queda lo que está sin agrupar
+  function polGA(n, ejes, sin) {
+    var cero = ejes.map(function () { return 0; });
+    function limpiar(p) { Object.keys(p).forEach(function (k) { if (frCero(p[k])) delete p[k]; }); return p; }
+    function mas(a, b, s) {
+      var r = Object.assign({}, a);
+      Object.keys(b).forEach(function (k) { var x = s < 0 ? frNeg(b[k]) : b[k]; r[k] = r[k] ? frSuma(r[k], x) : x; });
+      return limpiar(r);
+    }
+    function por(a, b) {
+      var r = {};
+      Object.keys(a).forEach(function (p) {
+        Object.keys(b).forEach(function (q) {
+          var e = q.split(","), k = p.split(",").map(function (x, i) { return +x + +e[i]; }).join(), x = frMul(a[p], b[q]);
+          r[k] = r[k] ? frSuma(r[k], x) : x;
+        });
+      });
+      return limpiar(r);
+    }
+    function cte(v) { var r = {}; r[cero.join()] = v; return limpiar(r); }
+    function ver(n) {
+      switch (n.k) {
+        case "num": return cte(n.v);
+        case "var": var r = {}; r[ejes.map(function (e) { return e === n.v ? 1 : 0; }).join()] = fr(1); return r;
+        case "par": return ver(n.a);
+        case "suma": return n.l.reduce(function (s, x) { return mas(s, ver(x.n), x.s); }, {});
+        case "prod": return por(ver(n.a), ver(n.b));
+        case "div": return por(ver(n.a), cte(frDiv(fr(1), cteGA(ver(n.b)))));
+        case "cuad": var a = ver(n.a); return sin && n.a.k === "par" && !cteGA(a) ? {} : por(a, a);
+      }
+    }
+    return ver(n);
+  }
+  // el valor de un polinomio constante, o null
+  function cteGA(p) {
+    var k = Object.keys(p);
+    return !k.length ? fr(0) : k.length === 1 && /^[0,]+$/.test(k[0]) ? p[k[0]] : null;
+  }
+  function claveGA(ejes, i, g) { return ejes.map(function (_, j) { return j === i ? g : 0; }).join(); }
+  // polinomio -> términos { v, c }, x² y x antes que y² e y
+  function terminosGA(p, ejes) {
+    var l = [];
+    ejes.forEach(function (e, i) {
+      [[2, e + "²"], [1, e]].forEach(function (q) { var c = p[claveGA(ejes, i, q[0])]; if (c) l.push({ v: q[1], c: nuV(c) }); });
+    });
+    var c = p[claveGA(ejes, -1, 0)];
+    return c ? l.concat([{ v: "", c: nuV(c) }]) : l;
+  }
+  function raizGA(q) { var z = raizRacional(q); return frCero(q) ? [] : [{ c: z.coef, m: z.m }]; }
+
+  // la ecuación -> { A, B: árboles, pa, pb, a, d: por eje, F, faltan: los ejes que hay que completar }
+  function leerEcuacionGA(t, ejes) {
+    var ms = t.split("="), cual = ejes.length === 2 ? "cónica" : "cuádrica";
+    if (ms.length !== 2) fallaM("Va una ecuación con un signo igual: " + (ejes.length === 2 ? "x² + y² − 4x = 5" : "x² + y² + z² − 4x = 5"));
+    var E = { A: leerExprGA(ms[0], ejes), B: leerExprGA(ms[1], ejes) };
+    E.pa = polGA(E.A, ejes); E.pb = polGA(E.B, ejes);
+    var todo = { k: "suma", l: [{ s: 1, n: E.A }, { s: -1, n: E.B }] }, p = polGA(todo, ejes), suelto = polGA(todo, ejes, true);
+    Object.keys(p).forEach(function (k) {
+      var e = k.split(",").map(Number), g = e.reduce(function (s, x) { return s + x; }, 0);
+      if (g > 2) fallaM("La ecuación tiene que ser de segundo grado");
+      if (g === 2 && e.indexOf(2) < 0) fallaM("Tiene un término en " + ejes.filter(function (_, i) { return e[i]; }).join("") + ": habría que rotar los ejes. Acá van " + cual + "s con los ejes paralelos a los coordenados");
+    });
+    var co = function (q, i, g) { return q[claveGA(ejes, i, g)] || fr(0); };
+    E.a = ejes.map(function (_, i) { return co(p, i, 2); });
+    E.d = ejes.map(function (_, i) { return co(p, i, 1); });
+    E.F = co(p, -1, 0);
+    if (E.a.every(frCero)) fallaM("No queda ningún término al cuadrado: no es una " + cual);
+    E.faltan = ejes.map(function (_, i) { return i; }).filter(function (i) { return !frCero(E.a[i]) && !frCero(co(suelto, i, 1)); });
+    E.agrupada = Object.keys(p).some(function (k) { return k.indexOf("2") >= 0 && !(suelto[k] && frIgual(suelto[k], p[k])); });
+    return E;
+  }
+
+  // La forma canónica: { tipo, sq: [{ i, v, h, a, q, s }] con s·(v − h)²/q, los positivos adelante,
+  // lin: { i, v, l, m } (… = m · (v − l)) o null, c: el segundo miembro (1 o 0), R, D: por cuánto se divide }
+  function canonicaGA(E, ejes) {
+    var n = ejes.length, sq = [], ls = [], R = frNeg(E.F);
+    ejes.forEach(function (v, i) {
+      if (frCero(E.a[i])) { if (!frCero(E.d[i])) ls.push({ i: i, v: v, e: frNeg(E.d[i]) }); return; }
+      var h = frDiv(frNeg(E.d[i]), frMul(fr(2), E.a[i]));
+      sq.push({ i: i, v: v, h: h, a: E.a[i] });
+      R = frSuma(R, frMul(E.a[i], frMul(h, h)));
+    });
+    var C = { dim: n, sq: sq, lin: null, c: 1, R: R, D: fr(1), ejes: ejes };
+    C.libres = ejes.filter(function (_, i) { return frCero(E.a[i]) && frCero(E.d[i]); });
+    var poner = function (D) {
+      C.D = D;
+      sq.forEach(function (t) { var x = frDiv(t.a, D); t.s = x.n < 0 ? -1 : 1; t.q = frDiv(fr(1), frAbs(x)); });
+      C.orden = sq.filter(function (t) { return t.s > 0; }).concat(sq.filter(function (t) { return t.s < 0; }));
+    };
+    var signos = function () { return sq.filter(function (t) { return t.s > 0; }).length; };
+    if (ls.length > 1) fallaM("Es un cilindro parabólico con las generatrices inclinadas: habría que rotar los ejes");
+    if (ls.length) {
+      var e = ls[0].e;
+      C.lin = { i: ls[0].i, v: ls[0].v, e: e, l: frDiv(frNeg(R), e) };
+      if (sq.length === 1) {
+        C.tipo = n === 2 ? "parabola" : "cilParabolico";
+        poner(sq[0].a);
+        C.lin.m = frDiv(e, sq[0].a);
+      } else {
+        C.tipo = (sq[0].a.n < 0) === (sq[1].a.n < 0) ? "paraboloide" : "silla";
+        poner(C.tipo === "silla" ? e : sq[0].a.n < 0 ? frNeg(frAbs(e)) : frAbs(e));
+        C.lin.m = frDiv(e, C.D);
+      }
+      return C;
+    }
+    var iguales = sq.every(function (t) { return frIgual(t.a, sq[0].a); });
+    if (sq.length === 1) {
+      poner(sq[0].a);
+      C.k = frDiv(R, sq[0].a);
+      C.tipo = C.k.n < 0 ? "vacio" : frCero(C.k) ? "doble" : "paralelas";
+      return C;
+    }
+    if (!frCero(R)) {
+      poner(R);
+      var mas = signos(), menos = sq.length - mas;
+      if (!mas) C.tipo = "vacio";
+      else if (n === 2) C.tipo = menos ? "hiperbola" : iguales ? "circunferencia" : "elipse";
+      else if (sq.length === 2) C.tipo = menos ? "cilHiperbolico" : "cilEliptico";
+      else C.tipo = ["elipsoide", "unaHoja", "dosHojas"][menos];
+      C.redonda = iguales && !menos && sq.length === n;
+      return C;
+    }
+    // igualada a 0
+    C.c = 0;
+    var K = sq.reduce(function (k, t) { var x = Math.abs(t.a.n); return k * x / mcdAbs(k, x); }, 1), neg = sq.filter(function (t) { return t.a.n < 0; }).length;
+    poner(fr(neg > sq.length - neg ? -K : K));
+    var hay = neg && neg < sq.length;
+    C.tipo = sq.length === n ? (!hay ? "punto" : n === 2 ? "secantes" : "cono") : hay ? "planosSecantes" : "recta";
+    return C;
+  }
+  // (x − h)² con h de los cuadrados y l del lineal, en las coordenadas de los ejes
+  function centroGA(C) {
+    return C.ejes.map(function (_, i) {
+      var t = C.sq.filter(function (q) { return q.i === i; })[0];
+      return t ? t.h : C.lin && C.lin.i === i ? C.lin.l : fr(0);
+    });
+  }
+  var NOMBRES_GA = {
+    circunferencia: "una circunferencia", elipse: "una elipse", hiperbola: "una hipérbola", parabola: "una parábola", secantes: "dos rectas secantes",
+    elipsoide: "un elipsoide", unaHoja: "un hiperboloide de una hoja", dosHojas: "un hiperboloide de dos hojas", cono: "un cono", paraboloide: "un paraboloide elíptico",
+    silla: "un paraboloide hiperbólico (silla de montar)", cilEliptico: "un cilindro elíptico", cilHiperbolico: "un cilindro hiperbólico", cilParabolico: "un cilindro parabólico",
+    planosSecantes: "dos planos secantes", recta: "una recta", punto: "un punto", vacio: "el conjunto vacío",
+  };
+  function nombreGA(C) {
+    if (C.tipo === "paralelas") return C.dim === 2 ? "dos rectas paralelas" : "dos planos paralelos";
+    if (C.tipo === "doble") return C.dim === 2 ? "una recta (doble)" : "un plano (doble)";
+    if (C.tipo === "elipsoide" && C.redonda) return "una esfera";
+    var ig = function (l) { return l.length > 1 && frIgual(l[0].q, l[1].q); }, mas = C.orden.filter(function (t) { return t.s > 0; }), menos = C.orden.filter(function (t) { return t.s < 0; });
+    if (C.tipo === "cilEliptico" && ig(mas)) return "un cilindro circular";
+    if (C.tipo === "cono" && ig(mas)) return "un cono circular";
+    if (C.tipo === "paraboloide" && ig(C.orden)) return "un paraboloide circular (de revolución)";
+    if (C.tipo === "elipsoide" && (ig(C.sq) || ig(C.sq.slice(1)) || ig([C.sq[0], C.sq[2]])) || C.tipo === "unaHoja" && ig(mas) || C.tipo === "dosHojas" && ig(menos)) return NOMBRES_GA[C.tipo] + " de revolución";
+    return NOMBRES_GA[C.tipo];
+  }
+
+  // ---- los datos de una cónica
+  function leerDatosGA(r, t) {
+    var ds = partirDatosR(t.replace(/\)\s+y\s+(?=[A-Z(])/g, "), ")), pts = [], val = {}, dir = null, m;
+    var rac = function (v) { return v.map(function (x) { var q = nuRacV(x); if (!q) fallaM("Las coordenadas tienen que ser racionales"); return q; }); };
+    ds.forEach(function (x) {
+      x = x.replace(/^(?:la\s+)?(?:directriz)\s*:?\s*/i, "").replace(/^(?:de\s+)?(?:centro|v[eé]rtice|focos?|radio|pasa\s+por)\s+(?=[A-Z(rO])/i, "").trim();
+      if ((m = /^([ra])\s*=\s*(.+)$/i.exec(x))) {
+        var v = leerNumV(m[2]), q = v && nuRacV(nuMulV(v, v));
+        if (!q || nuValorV(v) <= 0) fallaM("«" + x + "» tiene que ser un número positivo: 3, 5/2, √5");
+        val[m[1].toLowerCase()] = { v: v, q: q };
+      } else if ((m = /^([xy])\s*=\s*(.+)$/i.exec(x))) {
+        var k = leerNumV(m[2]), kr = k && nuRacV(k);
+        if (!kr) fallaM("La directriz se escribe y = −2 o x = 3");
+        dir = { v: m[1].toLowerCase(), k: kr };
+      } else {
+        var T = leerTuplaR(x);
+        if (!T || T.vector) fallaM("No entiendo «" + x + "»: va un punto, C(2; −3), r = 4, a = 5 o la directriz y = −2");
+        if (T.vec && T.vec.length !== 2) fallaM("El punto «" + x + "» tiene que tener dos coordenadas");
+        pts.push({ n: T.n, p: T.vec ? rac(T.vec) : [fr(0), fr(0)] });
+      }
+    });
+    var hay = pts.map(function (p) { return p.n.replace(/[₀-₉]/g, ""); }).join(""), uno = fr(1);
+    var ecuacion = function (a, h, lin, R) { // Σ aᵢ(v − hᵢ)² = lin.e · (v − l) + R
+      var E = { a: a, d: a.map(function (x, i) { return frMul(fr(-2), frMul(x, h[i])); }), F: frNeg(R), faltan: [] };
+      a.forEach(function (x, i) { E.F = frSuma(E.F, frMul(x, frMul(h[i], h[i]))); });
+      if (lin) { E.d[lin.i] = frNeg(lin.e); E.F = frSuma(E.F, frMul(lin.e, h[lin.i])); }
+      return E;
+    };
+    var dist2 = function (p, q) { return frSuma(frMul(frRes(q[0], p[0]), frRes(q[0], p[0])), frMul(frRes(q[1], p[1]), frRes(q[1], p[1]))); };
+    var igualP = function (p, q) { return frIgual(p[0], q[0]) && frIgual(p[1], q[1]); };
+    if (val.r || hay === "CP") {
+      if (!pts.length) fallaM("Falta el centro: C(2; −3), r = 4");
+      if (val.r && pts.length > 1) fallaM("Con el centro y el radio alcanza");
+      if (!val.r && igualP(pts[0].p, pts[1].p)) fallaM("El punto no puede ser el centro");
+      var q = val.r ? val.r.q : dist2(pts[0].p, pts[1].p);
+      r.dato = { que: val.r ? "radio" : "centroPunto", C: pts[0], P: pts[1], q: q };
+      return ecuacion([uno, uno], pts[0].p, null, q);
+    }
+    if (dir || hay === "VF" || hay === "FV") {
+      var F = pts.filter(function (p) { return p.n[0] === "F"; })[0] || pts[0], V = pts.filter(function (p) { return p.n[0] === "V"; })[0], i;
+      if (!F || dir && pts.length > 1) fallaM("La parábola se da con el vértice y el foco, V(1; 2), F(1; 4), o con el foco y la directriz, F(0; 2), y = −2");
+      if (dir) {
+        i = dir.v === "x" ? 0 : 1;
+        if (frIgual(F.p[i], dir.k)) fallaM("El foco no puede estar en la directriz");
+        V = { n: "V", p: F.p.slice() };
+        V.p[i] = frDiv(frSuma(F.p[i], dir.k), fr(2));
+      } else {
+        if (igualP(V.p, F.p)) fallaM("El vértice y el foco tienen que ser distintos");
+        i = frIgual(V.p[0], F.p[0]) ? 1 : 0;
+        if (!i && !frIgual(V.p[1], F.p[1])) fallaM("El vértice y el foco tienen que estar en una recta paralela a uno de los ejes");
+      }
+      var med = frRes(F.p[i], V.p[i]), a = [uno, uno];
+      a[i] = fr(0);
+      r.dato = { que: dir ? "directriz" : "verticeFoco", V: V, F: F, dir: dir, i: i, med: med };
+      return ecuacion(a, V.p, { i: i, e: frMul(fr(4), med) }, fr(0));
+    }
+    if (hay === "FF" || val.a) {
+      if (pts.length !== 2 || !val.a) fallaM("Van los dos focos y el semieje a: F₁(−3; 0), F₂(3; 0), a = 5");
+      var A = pts[0].p, B = pts[1].p, j = frIgual(A[1], B[1]) ? 0 : 1;
+      if (igualP(A, B)) fallaM("Los focos tienen que ser distintos");
+      if (j && !frIgual(A[0], B[0])) fallaM("Los focos tienen que estar en una recta paralela a uno de los ejes");
+      var c = frDiv(frAbs(frRes(B[j], A[j])), fr(2)), a2 = val.a.q, c2 = frMul(c, c), b2 = frRes(a2, c2), h = A.map(function (x, k) { return frDiv(frSuma(x, B[k]), fr(2)); });
+      if (frCero(b2)) fallaM("a no puede ser igual a c (la mitad de la distancia entre los focos): quedaría un segmento o dos semirrectas");
+      var co = [];
+      co[j] = frDiv(uno, a2); co[1 - j] = frDiv(uno, b2); // (negativo si es una hipérbola)
+      r.dato = { que: b2.n > 0 ? "focosElipse" : "focosHiperbola", F1: pts[0], F2: pts[1], a: val.a, c: c, b2: frAbs(b2), i: j };
+      return ecuacion(co, h, null, uno);
+    }
+    fallaM("No entiendo los datos: una ecuación, x² + y² − 4x = 5; C(2; −3), r = 4; V(1; 2), F(1; 4); F(0; 2), y = −2; o F₁(−3; 0), F₂(3; 0), a = 5");
+  }
+
+  function analizarGA(tipo, op) {
+    var letra = 0, ejes = tipo === "cuadricas" ? ["x", "y", "z"] : ["x", "y"];
+    return op.filas.map(function (f) {
+      var r = { color: f.color, errores: [], tipo: "op", dim: ejes.length, nombre: "" };
+      try {
+        var t = String(f.texto || "").trim().replace(/\s*[.;]$/, "");
+        if (!t) fallaM(r.dim === 2 ? "Escribí la ecuación, x² + y² − 4x = 5, o los datos, C(2; −3), r = 4" : "Escribí la ecuación: x² + 4y² + z² = 16");
+        var conDatos = r.dim === 2 && /(?:^|[\s,])(?:O\b|[A-Z][\d₀-₉_]*\s*\()/.test(t);
+        r.E = conDatos ? leerDatosGA(r, t) : leerEcuacionGA(t, ejes);
+        r.C = canonicaGA(r.E, ejes);
+        r.etiqueta = "abcdefghijklmnopqrstuvwxyz".charAt(letra++ % 26) + ")";
+      } catch (e) {
+        if (!e || !e.errorM) throw e;
+        r.errores.push(e.errorM);
+      }
+      return r;
+    });
+  }
+  function analizarConicas(op) { return analizarGA("conicas", op); }
+  function analizarCuadricas(op) { return analizarGA("cuadricas", op); }
+  function erroresGA(tipo) { return function (t, op, i) { var f = analizarGA(tipo, op)[i]; return f ? f.errores : []; }; }
+
+  // los elementos de una cónica, exactos: { C, a, b, c, focos, vertices, ... }. i: el eje focal
+  function elementosGA(C) {
+    var ce = centroGA(C).map(nuV), X = { O: ce };
+    var en = function (i, x) { var p = ce.slice(); p[i] = nuSumaV(p[i], x); return p; };
+    if (C.tipo === "circunferencia") { X.r = raizGA(C.orden[0].q); X.a = X.b = X.r; return X; }
+    if (C.tipo === "parabola") {
+      var i = C.lin.i;
+      X.i = i; X.med = frDiv(C.lin.m, fr(4)); // del vértice al foco, con signo
+      X.p = frAbs(frDiv(C.lin.m, fr(2)));
+      X.F = en(i, nuV(X.med)); X.dir = frRes(C.lin.l, X.med);
+      return X;
+    }
+    if (C.tipo !== "elipse" && C.tipo !== "hiperbola") return X;
+    var el = C.tipo === "elipse", t = el ? C.orden.slice().sort(function (p, q) { return frValor(q.q) - frValor(p.q); }) : C.orden;
+    X.i = t[0].i; X.a2 = t[0].q; X.b2 = t[1].q; X.c2 = el ? frRes(X.a2, X.b2) : frSuma(X.a2, X.b2);
+    X.a = raizGA(X.a2); X.b = raizGA(X.b2); X.c = raizGA(X.c2);
+    X.focos = [en(X.i, nuNegV(X.c)), en(X.i, X.c)];
+    X.vertices = [en(X.i, nuNegV(X.a)), en(X.i, X.a)];
+    X.otros = [en(1 - X.i, nuNegV(X.b)), en(1 - X.i, X.b)];
+    X.e = divR(X.c, X.a);
+    X.dirs = [-1, 1].map(function (s) { var d = divR(nuV(X.a2), X.c); return nuSumaV(ce[X.i], s < 0 ? nuNegV(d) : d); });
+    X.m = X.i ? divR(X.a, X.b) : divR(X.b, X.a); // la pendiente de las asíntotas
+    X.lado = nuMulV(nuV(fr(2)), divR(nuV(X.b2), X.a));
+    return X;
+  }
+
+  function piezasGA(tipo, op) {
+    var P = piezasV(op), R = piezasRectas(op), num = P.num, nota = P.nota, ts = R.ts, ren = R.ren, pasar = R.pasar, suelta = R.suelta, sec = R.sec, juntar = R.juntar;
+    var ejes = tipo === "cuadricas" ? ["x", "y", "z"] : ["x", "y"], cP = COLOR_PRODUCTO, cS = COLOR_SUMA, UNO = fr(1), sep = op.separador === "coma" ? ", " : "; ";
+    function q(x, color, par) { return num(nuV(x), color, par); }
+    function ordenar(l) {
+      var k = [].concat.apply([], ejes.map(function (e) { return [e + "²", e]; })).concat([""]);
+      return l.slice().sort(function (a, b) { return k.indexOf(a.v) - k.indexOf(b.v); });
+    }
+    // lo escrito, tal cual
+    function escrita(n) {
+      switch (n.k) {
+        case "num": return itsRac(n.v);
+        case "var": return [TF(n.v)];
+        case "par": return P.enPar(escrita(n.a));
+        case "cuad": return escrita(n.a).concat([TF("²")]);
+        case "div": return [FrF(escrita(n.a.k === "par" ? n.a.a : n.a), escrita(n.b.k === "par" ? n.b.a : n.b))];
+        case "prod": return escrita(n.a).concat(n.b.k === "num" || n.b.k === "div" ? [TF(" · ")] : [], escrita(n.b));
+      }
+      return [].concat.apply([], n.l.map(function (x, i) { return [TF(i ? (x.s < 0 ? " − " : " + ") : x.s < 0 ? "−" : "")].concat(escrita(x.n)); }));
+    }
+    // x − h entre paréntesis; x si h = 0
+    function dif(v, h, color) { return frCero(h) ? [TF(v, color)] : [TF("(", color)].concat(ts(R.dif(v, nuV(h)), color), [TF(")", color)]); }
+    function cuad(v, h, color) { return dif(v, h, color).concat([TF("²", color)]); }
+    // k · its, con el signo como sigue en una suma
+    function sumando(k, its, primero, color) {
+      var ab = frAbs(k);
+      return [TF(primero ? (k.n < 0 ? "−" : "") : k.n < 0 ? " − " : " + ")].concat(frUno(ab) ? [] : q(ab, color), its);
+    }
+    function unir(l) { return [].concat.apply([], l); }
+    function cuadrados(C, color) { return unir(C.sq.map(function (t, i) { return sumando(t.a, cuad(t.v, t.h, color), !i); })); }
+    // (x − h)²/q ± (y − k)²/q'
+    function canonica(C) {
+      return unir(C.orden.map(function (t, i) {
+        var c = cuad(t.v, t.h);
+        return [TF(i ? (t.s < 0 ? " − " : " + ") : t.s < 0 ? "−" : "")].concat(frUno(t.q) ? c : [FrF(c, q(t.q))]);
+      }));
+    }
+    // m · (v − l)
+    function lineal(C) {
+      var m = C.lin.m, d = dif(C.lin.v, C.lin.l), uno = frUno(frAbs(m));
+      return uno ? (m.n < 0 ? [TF("−")].concat(d) : frCero(C.lin.l) ? d : ts(R.dif(C.lin.v, nuV(C.lin.l)))) : q(m).concat(d);
+    }
+    function segundo(C) { return C.lin ? lineal(C) : C.tipo === "paralelas" || C.tipo === "doble" ? q(C.k) : C.redonda ? q(frAbs(frDiv(C.R, C.sq[0].a))) : [TF(String(C.c))]; }
+    function primero(C) { return C.redonda ? unir(C.sq.map(function (t, i) { return [TF(i ? " + " : "")].concat(cuad(t.v, t.h)); })) : canonica(C); }
+    function aprox(v) { return op.aprox && !(nuRacV(v) && nuRacV(v).d === 1) && v.length ? [TF(" ≈ " + aproxF(Math.round(nuValorV(v) * 100) / 100))] : []; }
+
+    function resolucion(r) {
+      var L = [], E = r.E, C = r.C, color = op.colorResultado ? r.color : null;
+      // con los cuadrados solo en el segundo miembro se intercambian los miembros: B − A = 0
+      var alReves = !r.dato && !C.sq.some(function (t) { return E.pa[claveGA(ejes, t.i, 2)] || E.pa[claveGA(ejes, t.i, 1)]; });
+      if (alReves) C = canonicaGA({ a: E.a.map(frNeg), d: E.d.map(frNeg), F: frNeg(E.F) }, ejes);
+      function frase(t) { L.push(suelta([TF(t)])); }
+      function titulo(t) { L.push(suelta([TF(t, GUIA)])); }
+      function fin(its) { var l = suelta(color ? P.pintar(its, color) : its); l.caja = color || TINTA; L.push(l); return l; }
+
+      // ---- de la ecuación a la canónica
+      function completar() {
+        L.push(LnF(escrita(E.A), "=", escrita(E.B)));
+        var A = terminosGA(E.pa, ejes), B = terminosGA(E.pb, ejes), texto = P.plano(escrita(E.A)) + "=" + P.plano(escrita(E.B));
+        var sq = C.sq, esCuad = function (t) { return t.v && sq.some(function (s) { return s.v === t.v[0]; }); }, x;
+        if (!E.faltan.length && E.agrupada) {
+          // los cuadrados ya están armados
+          ren(L, cuadrados(C), lado2(), nota("Ordenar: los cuadrados en el primer miembro", TINTA));
+          return;
+        }
+        if (/\(/.test(texto) || contar(E.A) > A.length || contar(E.B) > Math.max(1, B.length)) ren(L, ts(A), ts(B), nota("Desarrollar y reducir los términos semejantes", TINTA));
+        // z = x² + y²: alcanza con dar vuelta la igualdad
+        if (alReves) { x = A; A = B; B = x; ren(L, ts(A), ts(B), nota("Intercambiar los miembros", TINTA)); }
+        x = B.filter(esCuad);
+        if (x.length) { x = pasar(L, A, B, x); A = ordenar(x[0]); B = ordenar(x[1]); }
+        x = A.filter(function (t) { return !esCuad(t); });
+        if (x.length) { x = pasar(L, A, B, x); A = ordenar(x[0]); B = ordenar(x[1]); }
+        if (!E.faltan.length) return;
+        // agrupar, con el coeficiente de cada cuadrado como factor común
+        var falta = function (t) { return E.faltan.indexOf(t.i) >= 0; }, mitad = function (t) { return frNeg(t.h); };
+        var comun = sq.some(function (t) { return falta(t) && !frUno(t.a); });
+        var grupo = function (t, mas) {
+          var l = [{ v: t.v + "²", c: nuV(UNO) }, { v: t.v, c: nuV(frMul(fr(2), mitad(t))) }];
+          return P.enPar(ts(l).concat(mas || []));
+        };
+        var factor = function (t, i, its) {
+          var ab = frAbs(t.a);
+          return [TF(i ? (t.a.n < 0 ? " − " : " + ") : t.a.n < 0 ? "−" : "")].concat(frUno(ab) ? [] : q(ab, falta(t) && comun && its.pinta ? cP : undefined), its);
+        };
+        var izq = function (mas, pinta) {
+          return unir(sq.map(function (t, i) {
+            var g = falta(t) ? grupo(t, mas && mas(t)) : [TF(t.v + "²")];
+            g.pinta = pinta;
+            return factor(t, i, g);
+          }));
+        };
+        if (comun || sq.length > 1) ren(L, izq(null, true), ts(B), nota(comun ? "Sacar factor común el coeficiente de cada cuadrado" : "Agrupar los términos de cada variable", comun ? cP : TINTA));
+        var nt = [sq.length > 1 ? "Completar los cuadrados, sumando" : "Completar el cuadrado, sumando", "lo mismo en ambos miembros"].concat(sq.filter(falta).map(function (t) {
+          var c = frAbs(frMul(fr(2), t.h));
+          return notaItsF([TF(t.v + ":  ("), FrF(q(c), "2"), TF(")² = ")].concat(q(frMul(t.h, t.h))));
+        }));
+        var suma = unir(sq.filter(falta).map(function (t, k) {
+          var c = frMul(t.h, t.h), ab = frAbs(t.a), its = frUno(ab) ? q(c, cS) : q(ab, cS).concat([TF(" · ", cS)], q(c, cS));
+          return [TF(k || B.length ? (t.a.n < 0 ? " − " : " + ") : t.a.n < 0 ? "−" : "", cS)].concat(its);
+        }));
+        var der = function () { return (B.length ? ts(B) : []).concat(suma.map(function (t) { return Object.assign({}, t); })); };
+        var l = ren(L, izq(function (t) { return [TF(" + ", cS)].concat(q(frMul(t.h, t.h), cS)); }), der(), nota(nt, cS));
+        // las llaves sobre cada trinomio
+        var abre = [], ab2 = null, prof = 0;
+        l.izq.forEach(function (it, i) {
+          if (it.t === "(") { prof = 1; ab2 = l.izq[i + 1]; }
+          if (it.t === ")" && prof) { prof = 0; abre.push({ de: ab2, a: l.izq[i - 1], color: COLOR_PROP }); }
+        });
+        l.arriba = abre;
+        suma = P.pintar(suma, TINTA);
+        ren(L, unir(sq.map(function (t, i) { return sumando(t.a, cuad(t.v, t.h, falta(t) ? COLOR_PROP : undefined), !i); })), der(), nota("Aplicar trinomio cuadrado perfecto", COLOR_PROP));
+        ren(L, cuadrados(C), lado2(), nota("Resolver", TINTA));
+      }
+      // cuántos sumandos tiene lo escrito
+      function contar(n) { return n.k === "suma" ? n.l.length : 1; }
+      // el segundo miembro, con los cuadrados ya armados: e · v + R
+      function lado2() { return ts((C.lin ? [{ v: C.lin.v, c: nuV(C.lin.e) }] : []).concat(frCero(C.R) ? [] : [{ v: "", c: nuV(C.R) }])); }
+      function dividirPor(D, der, tachA) {
+        var neg = D.n < 0;
+        var izq = unir(C.sq.map(function (t, i) {
+          var ab = frAbs(t.a), coef = frUno(ab) ? [] : tachA && frIgual(t.a, D) ? tacharH(q(ab)) : q(ab);
+          if (tachA && neg && !i) return [FrDivF([TF("−")].concat(coef, cuad(t.v, t.h)), q(D, cP), cP)];
+          return [TF(i ? (t.a.n < 0 ? " − " : " + ") : t.a.n < 0 ? "−" : ""), FrDivF(coef.concat(cuad(t.v, t.h)), tachA && !neg && !frUno(ab) ? tacharH(q(D, cP)) : q(D, cP), cP)];
+        }));
+        ren(L, izq, [FrDivF(der, q(D, cP), cP)], nota(notaItsF(["Dividir ambos miembros por "].concat(q(D))), cP));
+      }
+      function aCanonica() {
+        if (r.dato) return;
+        completar();
+        var vacia = C.tipo === "vacio";
+        if (vacia && C.sq.length > 1) { return; }
+        if (C.lin) {
+          if (C.sq.length === 1) {
+            if (!frUno(C.sq[0].a)) dividirPor(C.sq[0].a, lado2(), true);
+            var m = nuV(C.lin.m), dos = ts([{ v: C.lin.v, c: m }].concat(frCero(C.lin.l) ? [] : [{ v: "", c: nuV(frNeg(frMul(C.lin.m, C.lin.l))) }]));
+            if (!frUno(C.sq[0].a)) ren(L, canonica(C), dos, nota("Simplificar", TINTA));
+            if (!frCero(C.lin.l) && !frUno(C.lin.m)) ren(L, canonica(C), q(C.lin.m, cP).concat(dif(C.lin.v, C.lin.l)), nota(notaItsF(["Sacar factor común "].concat(q(C.lin.m))), cP));
+          } else {
+            var e = C.lin.e, der = q(e, cP).concat(dif(C.lin.v, C.lin.l));
+            if (frUno(e)) der = ts(R.dif(C.lin.v, nuV(C.lin.l)));
+            else if (e.n === -1 && e.d === 1) der = [TF("−", cP)].concat(dif(C.lin.v, C.lin.l));
+            if (!frCero(C.lin.l) && !frUno(e)) ren(L, cuadrados(C), der, nota(notaItsF(["Sacar factor común "].concat(q(e))), cP));
+            if (!frUno(C.D)) { dividirPor(C.D, P.pintar(der.slice(), undefined)); }
+            ren(L, canonica(C), lineal(C), nota("Simplificar", TINTA));
+          }
+          return;
+        }
+        if (C.redonda || C.sq.length === 1) {
+          if (!frUno(C.sq[0].a)) { dividirPor(C.sq[0].a, q(C.R), true); ren(L, primero(C), segundo(C), nota("Simplificar", TINTA)); }
+          return;
+        }
+        if (C.tipo === "punto" || C.tipo === "recta") return;
+        if (!C.c) {
+          if (!frUno(C.D) && C.tipo === "cono") { dividirPor(C.D, [TF("0")]); ren(L, canonica(C), [TF("0")], nota("Simplificar", TINTA)); }
+          return;
+        }
+        if (!frUno(C.R)) dividirPor(C.R, q(C.R));
+        if (!frUno(C.R) && L[L.length - 1].der[0].frac) L[L.length - 1].der = [FrDivF(tacharH(q(C.R)), tacharH(q(C.R, cP)), cP)];
+        ren(L, canonica(C), [TF("1")], nota(frUno(C.R) ? "Escribir los coeficientes como denominadores" : "Simplificar", TINTA));
+      }
+
+      // ---- de los datos a la canónica
+      function desdeDatos() {
+        var D = r.dato, pt = function (x) { return [TF(x.n)].concat(P.vector(x.p.map(nuV))); }, v = ejes, h = centroGA(C);
+        var formula = function (its) { if (op.formulas) L.push(suelta(its)); };
+        if (D.que === "radio" || D.que === "centroPunto") {
+          formula([TF("(x − h)² + (y − k)² = r²,   con C(h" + sep + "k)")]);
+          if (D.que === "centroPunto") {
+            var d = [0, 1].map(function (i) { return frRes(D.P.p[i], D.C.p[i]); });
+            frase("El radio es la distancia del centro al punto:");
+            L.push(sec(LnF([TF("r")], "=", [RzF(unir([0, 1].map(function (i) { return [TF(i ? " + (" : "(")].concat(q(D.P.p[i]), [TF(" − ")], q(D.C.p[i], null, true), [TF(")²")]); })))])));
+            L.push(LnF(null, "=", [RzF(q(frMul(d[0], d[0])).concat([TF(" + ")], q(frMul(d[1], d[1]))))], nota("Restar y elevar al cuadrado", TINTA)));
+            ren2(num(raizGA(D.q)), "Resolver");
+          }
+          var rr = raizGA(D.q), ra = nuRacV(rr);
+          L.push(sec(LnF(unir(C.sq.map(function (t, i) { return [TF(i ? " + " : "")].concat(cuad(t.v, t.h)); })), "=", ra && ra.d === 1 ? num(rr).concat([TF("²")]) : P.enPar(num(rr)).concat([TF("²")]), nota("Reemplazar el centro y el radio", TINTA))));
+          L[L.length - 1].nota = null;
+          return;
+        }
+        if (D.que === "directriz" || D.que === "verticeFoco") {
+          var i = D.i, e = ejes[i], o = ejes[1 - i];
+          if (D.que === "directriz") {
+            frase("El vértice está en el medio entre el foco y la directriz:");
+            L.push(suelta([TF(e + " = "), FrF(q(D.F.p[i]).concat([TF(" + ")], q(D.dir.k, null, true)), "2"), TF(" = ")].concat(q(D.V.p[i]), [{ flecha: 2.2 }], pt(D.V))));
+          }
+          frase("Del vértice al foco, en la dirección del eje " + e + ":");
+          L.push(suelta(q(D.F.p[i]).concat([TF(" − ")], q(D.V.p[i], null, true), [TF(" = ")], q(D.med), [TF("   (" + (D.med.n > 0 ? "se abre hacia el lado positivo" : "se abre hacia el lado negativo") + " del eje " + e + ")")])));
+          var dp = op.parabola !== "4p", val = dp ? frAbs(frMul(fr(2), D.med)) : frAbs(D.med), sg = D.med.n < 0 ? "−" : "";
+          formula([TF("(" + o + " − " + (i ? "h" : "k") + ")² = " + sg + (dp ? "2p" : "4p") + "(" + e + " − " + (i ? "k" : "h") + "),   con p = " + (dp ? "distancia del foco a la directriz" : "distancia del vértice al foco") + " = ")].concat(q(val)));
+          return;
+        }
+        var el = D.que === "focosElipse", a2 = D.a.q, c2 = frMul(D.c, D.c), I = D.i;
+        frase("El centro es el punto medio de los focos, y c, la mitad de la distancia entre ellos:");
+        L.push(suelta([TF("C")].concat(P.vector(h.map(nuV)), [TF(",   c = ")], q(D.c), [TF(",   a = ")], num(D.a.v))));
+        frase(el ? "Como a > c, es una elipse: b² = a² − c²" : "Como a < c, es una hipérbola: b² = c² − a²");
+        L.push(suelta([TF("b² = ")].concat(q(el ? a2 : c2), [TF(" − ")], q(el ? c2 : a2), [TF(" = ")], q(D.b2))));
+        var t1 = I ? "(y − k)²" : "(x − h)²", t2 = I ? "(x − h)²" : "(y − k)²";
+        formula([FrF(t1, "a²"), TF(el ? " + " : " − "), FrF(t2, "b²"), TF(" = 1")]);
+      }
+      function ren2(der, t) { if (!P.igualesIts(L[L.length - 1].der, der)) L.push(LnF(null, "=", der, nota(t, TINTA))); }
+
+      // ---- los elementos
+      function punto(n, p) { return [TF(n)].concat(P.vector(p)); }
+      function raizDe(letra, cuadrado, valor) { return [TF(letra + "² = ")].concat(q(cuadrado), [{ flecha: 2.2 }, TF(letra + " = ")], num(valor), aprox(valor)); }
+      function renglon(l) { L.push(suelta(unir(l.map(function (x, i) { return (i ? [TF(",   ")] : []).concat(x); })))); }
+      function mas(i, x) { return [TF(ejes[i] + " = ")].concat(num(x)); }
+
+      function elementosConica() {
+        var X = elementosGA(C);
+        if (C.tipo === "circunferencia") {
+          titulo("Elementos:");
+          renglon([[TF("Centro: ")].concat(punto("C", X.O))]);
+          renglon([[TF("Radio: ")].concat(frUno(C.orden[0].q) ? [TF("r = 1")] : raizDe("r", C.orden[0].q, X.r))]);
+          return;
+        }
+        if (C.tipo === "parabola") {
+          var i = X.i, e = ejes[i], dp = op.parabola !== "4p", p = dp ? X.p : frAbs(X.med), mm = frAbs(C.lin.m), lado = X.med.n > 0;
+          titulo("Elementos:");
+          renglon([[TF("Vértice: ")].concat(punto("V", X.O))]);
+          renglon([[TF((dp ? "2p = " : "4p = "))].concat(q(mm), [{ flecha: 2.2 }, TF("p = ")], q(p), [TF(dp ? "   (distancia del foco a la directriz)" : "   (distancia del vértice al foco)")])]);
+          frase("Su eje es paralelo al eje " + e + ", y se abre hacia " + (i ? (lado ? "arriba" : "abajo") : lado ? "la derecha" : "la izquierda") + ".");
+          if (op.formulas) frase("Del vértice al foco, y del vértice a la directriz, hay " + (dp ? "p/2." : "p."));
+          renglon([[TF("Foco: ")].concat(punto("F", X.F))]);
+          renglon([[TF("Directriz: ")].concat(mas(i, nuV(X.dir)))]);
+          renglon([[TF("Eje de simetría: ")].concat(mas(1 - i, X.O[1 - i]))]);
+          if (op.extras) renglon([[TF("Lado recto: ")].concat(q(mm))]);
+          return;
+        }
+        if (C.tipo !== "elipse" && C.tipo !== "hiperbola") return;
+        var el = C.tipo === "elipse", I = X.i;
+        titulo("Elementos:");
+        renglon([[TF("Centro: ")].concat(punto("C", X.O))]);
+        frase(el ? "El denominador mayor es a²: el eje focal es paralelo al eje " + ejes[I] + "." : "El término positivo es el de " + ejes[I] + ", y su denominador es a²: el eje focal es paralelo al eje " + ejes[I] + ".");
+        renglon([raizDe("a", X.a2, X.a), raizDe("b", X.b2, X.b)]);
+        renglon([[TF(el ? "c² = a² − b² = " : "c² = a² + b² = ")].concat(q(X.a2), [TF(el ? " − " : " + ")], q(X.b2), [TF(" = ")], q(X.c2), [{ flecha: 2.2 }, TF("c = ")], num(X.c), aprox(X.c))]);
+        renglon([[TF("Focos: ")].concat(punto("F₁", X.focos[0])), punto("F₂", X.focos[1])]);
+        renglon([[TF("Vértices: ")].concat(punto("A₁", X.vertices[0])), punto("A₂", X.vertices[1])].concat(el ? [punto("B₁", X.otros[0]), punto("B₂", X.otros[1])] : []));
+        renglon([[TF("Excentricidad: e = "), FrF("c", "a"), TF(" = ")].concat(num(X.e), op.aprox && !(nuRacV(X.e) && nuRacV(X.e).d === 1) ? [TF(" ≈ " + aproxF(Math.round(nuValorV(X.e) * 100) / 100))] : [])]);
+        if (!el) asintotas(X);
+        if (op.extras) {
+          renglon([[TF("Directrices: " + ejes[I] + " = " + (I ? "k" : "h") + " ± "), FrF("a²", "c"), { flecha: 2.2 }].concat(mas(I, X.dirs[0])), mas(I, X.dirs[1])]);
+          renglon([[TF("Lado recto: "), FrF("2b²", "a"), TF(" = ")].concat(num(X.lado))]);
+        }
+      }
+      function asintotas(X) {
+        var b = nuSumaV(X.O[1], nuNegV(nuMulV(X.m, X.O[0]))), b2 = nuSumaV(X.O[1], nuMulV(X.m, X.O[0]));
+        var rec = function (m, n) { return [TF("y = ")].concat(ts([{ v: "x", c: m }, { v: "", c: n }].filter(function (t) { return t.c.length; }))); };
+        L.push(suelta([TF("Asíntotas: y − k = ± "), X.i ? FrF("a", "b") : FrF("b", "a"), TF(" (x − h)")]));
+        renglon([rec(X.m, b), rec(nuNegV(X.m), b2)]);
+      }
+      // lo que no es una cónica o una cuádrica propiamente dicha
+      function degenerada() {
+        var ce = centroGA(C), sitio = C.dim === 2 ? "del plano" : "del espacio", t;
+        switch (C.tipo) {
+          case "vacio":
+            frase(C.sq.length === 1 ? "Un cuadrado no puede ser negativo: no hay ningún punto " + sitio + " que cumpla la ecuación."
+              : (C.sq[0].a.n > 0 ? "El primer miembro es mayor o igual que 0 y el segundo es negativo" : "El primer miembro es menor o igual que 0 y el segundo es positivo") + ": ningún punto cumple la ecuación.");
+            fin([TF("∅")]);
+            return;
+          case "punto":
+            frase("Una suma de cuadrados (con coeficientes del mismo signo) es 0 solo si cada cuadrado es 0:");
+            fin(punto("P", ce.map(nuV)));
+            return;
+          case "recta":
+            frase("Una suma de cuadrados (con coeficientes del mismo signo) es 0 solo si cada cuadrado es 0:");
+            fin(unir(C.sq.map(function (x, i) { return [TF((i ? "   ∧   " : "") + x.v + " = ")].concat(q(x.h)); })).concat([TF(",   " + C.libres[0] + " ∈ ℝ")]));
+            return;
+          case "doble": case "paralelas":
+            t = C.sq[0];
+            var k = raizGA(C.k), s = [nuSumaV(nuV(t.h), k), nuSumaV(nuV(t.h), nuNegV(k))];
+            if (k.length) L.push(sec(LnF(frCero(t.h) ? [TF(t.v)] : ts(R.dif(t.v, nuV(t.h))), "=", [TF("± ")].concat(num(k)))));
+            fin([TF(t.v + " = ")].concat(num(s[0]), k.length ? [TF("   ∨   " + t.v + " = ")].concat(num(s[1])) : []));
+            return;
+          case "secantes": case "planosSecantes":
+            var u = C.sq[0], w = C.sq[1], m = raizGA(frAbs(frDiv(u.a, w.a)));
+            frase("Pasar un cuadrado al otro miembro y sacar la raíz cuadrada:");
+            L.push(sec(LnF(cuad(w.v, w.h), "=", (frUno(frAbs(frDiv(u.a, w.a))) ? [] : q(frAbs(frDiv(u.a, w.a)))).concat(cuad(u.v, u.h)))));
+            L.push(LnF(frCero(w.h) ? [TF(w.v)] : ts(R.dif(w.v, nuV(w.h))), "=", [TF("± ")].concat(nuIgualV(m, nuV(UNO)) ? [] : num(m), dif(u.v, u.h))));
+            fin(unir([1, -1].map(function (g, i) {
+              var M = g > 0 ? m : nuNegV(m), n = nuSumaV(nuV(w.h), nuNegV(nuMulV(M, nuV(u.h))));
+              return [TF((i ? "   ∨   " : "") + w.v + " = ")].concat(ts([{ v: u.v, c: M }, { v: "", c: n }].filter(function (t) { return t.c.length; })));
+            })));
+        }
+      }
+      // ---- la general, desde la canónica: sin denominadores y con los cuadrados desarrollados
+      function general() {
+        titulo("Ecuación general:");
+        var K = UNO, l, A, B;
+        L.push(sec(LnF(primero(C), "=", segundo(C))));
+        var unos = C.redonda || C.sq.length === 1;
+        if (!unos) {
+          K = fr(C.orden.reduce(function (k, t) { return k * t.q.n / mcdAbs(k, t.q.n); }, 1));
+          if (!frUno(K)) ren(L, unir(C.orden.map(function (t, i) { return sumando(frMul(fr(t.s), frDiv(K, t.q)), cuad(t.v, t.h), !i, cP); })), q(K, cP), nota(notaItsF(["Multiplicar ambos miembros por "].concat(q(K), [" y simplificar"])), cP));
+        }
+        var coef = function (t) { return unos ? UNO : frMul(fr(t.s), frDiv(K, t.q)); };
+        var des = function (t) { return [{ v: t.v + "²", c: nuV(UNO) }, { v: t.v, c: nuV(frMul(fr(-2), t.h)) }, { v: "", c: nuV(frMul(t.h, t.h)) }].filter(function (x) { return x.c.length; }); };
+        var der = C.lin ? [{ v: C.lin.v, c: nuV(C.lin.m) }, { v: "", c: nuV(frNeg(frMul(C.lin.m, C.lin.l))) }].filter(function (x) { return x.c.length; }) : unos ? [{ v: "", c: nuV(frAbs(frDiv(C.R, C.sq[0].a))) }] : [{ v: "", c: nuV(K) }];
+        var der0 = C.lin ? lineal(C) : ts(der);
+        if (C.orden.some(function (t) { return !frCero(t.h); })) {
+          ren(L, unir(C.orden.map(function (t, i) { var k = coef(t), x = ts(des(t)); return sumando(k, frUno(k) && !i || frCero(t.h) ? x : frUno(k) ? x : P.enPar(x), !i); })), der0, nota("Desarrollar el cuadrado de cada binomio", COLOR_PROP));
+        }
+        A = unir(C.orden.map(function (t) { return des(t).map(function (x) { return { v: x.v, c: nuMulV(x.c, nuV(coef(t))) }; }); }));
+        ren(L, ts(A), ts(der), nota("Aplicar la distributiva", cP));
+        A = ordenar(juntar(A)); B = der;
+        ren(L, ts(A), ts(B), nota("Reducir los términos semejantes", TINTA));
+        l = pasar(L, A, B, B);
+        // (como se escribe siempre: los cuadrados, los lineales y el independiente)
+        A = ordenar(l[0]);
+        fin(ts([/²/, /^[xyz]$/, /^$/].reduce(function (s, e) { return s.concat(A.filter(function (t) { return e.test(t.v); })); }, [])).concat([TF(" = 0")]));
+      }
+
+      // ---- cuádricas: elementos y secciones
+      function elementosCuadrica() {
+        var ce = centroGA(C).map(nuV), esf = C.redonda, mas1 = C.orden.filter(function (t) { return t.s > 0; }), menos = C.orden.filter(function (t) { return t.s < 0; });
+        var eje = C.tipo === "unaHoja" ? menos[0] : C.tipo === "dosHojas" ? mas1[0] : C.tipo === "cono" ? menos[0] : C.lin && C.sq.length === 2 ? C.lin : null;
+        titulo("Elementos:");
+        if (esf) {
+          renglon([[TF("Centro: ")].concat(punto("C", ce))]);
+          var q2 = C.orden[0].q;
+          renglon([[TF("Radio: ")].concat(frUno(q2) ? [TF("r = 1")] : raizDe("r", q2, raizGA(q2)))]);
+          return;
+        }
+        if (!C.libres.length) renglon([[TF(C.lin || C.tipo === "cono" ? "Vértice: " : "Centro: ")].concat(punto(C.lin || C.tipo === "cono" ? "V" : "C", ce))]);
+        if (C.tipo === "elipsoide") renglon(C.sq.map(function (t, i) { return [TF((i ? "" : "Semiejes: ") + "en " + t.v + ", ")].concat(num(raizGA(t.q))); }));
+        if (eje) {
+          frase(C.tipo === "unaHoja" ? "El eje es paralelo al eje " + eje.v + " (la variable del término negativo)."
+            : C.tipo === "dosHojas" ? "El eje es paralelo al eje " + eje.v + " (la variable del término positivo)."
+              : C.tipo === "cono" ? "El eje es paralelo al eje " + eje.v + " (la variable con el signo distinto)."
+                : "El eje es paralelo al eje " + eje.v + " (la variable de primer grado)" + (C.tipo === "paraboloide" ? " y se abre hacia " + (C.lin.m.n > 0 ? "el lado positivo." : "el lado negativo.") : "."));
+        }
+        if (C.libres.length) frase("No aparece " + C.libres[0] + ": las generatrices son paralelas al eje " + C.libres[0] + ", y todas las secciones con " + C.libres[0] + " constante son iguales.");
+      }
+      // la sección con v = k: se reemplaza y se clasifica lo que queda
+      function secciones() {
+        if (["elipsoide", "unaHoja", "dosHojas", "cono", "paraboloide", "silla", "cilEliptico", "cilHiperbolico", "cilParabolico"].indexOf(C.tipo) < 0) return;
+        var ce = centroGA(C);
+        titulo(C.tipo === "elipsoide" || C.tipo === "unaHoja" || C.tipo === "dosHojas" ? "Secciones con planos paralelos a los coordenados, por el centro:" : "Secciones con planos paralelos a los coordenados:");
+        cortesGA(C).forEach(function (S) {
+          var its = [TF(S.v + " = ")].concat(num(S.k), [{ flecha: 2.2 }]);
+          // (una circunferencia, sin denominadores: y² + z² = 4)
+          var circ = /^(?:circunferencia|un punto)$/.test(S.nombre) && !S.lin && S.sq.length === 2 && frIgual(S.sq[0].q, S.sq[1].q);
+          var izq = unir(S.sq.map(function (t, i) {
+            var c = cuad(t.v, t.h), g = t.s;
+            return [TF(i ? (g < 0 ? " − " : " + ") : g < 0 ? "−" : "")].concat(circ || frUno(t.q) ? c : [FrF(c, q(t.q))]);
+          }));
+          its = its.concat(izq, [TF(" = ")], S.lin ? lineal({ lin: S.lin }) : q(circ ? frMul(S.c, S.sq[0].q) : S.c), [TF(":  " + S.nombre)]);
+          L.push(suelta(its));
+        });
+      }
+
+      // ---- todo junto
+      var propia = !/^(?:vacio|punto|recta|doble|paralelas|secantes|planosSecantes)$/.test(C.tipo);
+      if (r.dato) desdeDatos(); else aCanonica();
+      if (propia) {
+        L.push(suelta([TF(r.dato ? "La ecuación canónica es:" : "Es la ecuación canónica de " + nombreGA(C) + ":")]));
+        fin(primero(C).concat([TF(" = ")], segundo(C)));
+        if (r.dato ? op.general : false) general();
+        if (op.elementos) { if (C.dim === 2) elementosConica(); else elementosCuadrica(); }
+        if (C.dim === 3 && op.secciones) secciones();
+      } else {
+        degenerada();
+        frase((C.tipo === "vacio" ? "La solución es " : "Es una " + (C.dim === 2 ? "cónica" : "cuádrica") + " degenerada: ") + nombreGA(C) + ".");
+      }
+      return L;
+    }
+
+    function pedido(r) {
+      var D = r.dato, pt = function (x) { return [TF(x.n)].concat(P.vector(x.p.map(nuV))); };
+      if (!D) {
+        var its = escrita(r.E.A).concat([TF(" = ")], escrita(r.E.B));
+        return [TF("Identificar la " + (r.dim === 2 ? "cónica" : "cuádrica") + (op.elementos ? " y hallar sus elementos: " : ": "))].concat(its);
+      }
+      var l = [TF("Hallar la ecuación de la " + { radio: "circunferencia", centroPunto: "circunferencia", directriz: "parábola", verticeFoco: "parábola", focosElipse: "elipse", focosHiperbola: "hipérbola" }[D.que])];
+      switch (D.que) {
+        case "radio": return l.concat([TF(" de centro ")], pt(D.C), [TF(" y radio ")], num(raizGA(D.q)));
+        case "centroPunto": return l.concat([TF(" de centro ")], pt(D.C), [TF(" que pasa por ")], pt(D.P));
+        case "directriz": return l.concat([TF(" de foco ")], pt(D.F), [TF(" y directriz " + D.dir.v + " = ")], q(D.dir.k));
+        case "verticeFoco": return l.concat([TF(" de vértice ")], pt(D.V), [TF(" y foco ")], pt(D.F));
+      }
+      return l.concat([TF(" de focos ")], pt(D.F1), [TF(" y ")], pt(D.F2), [TF(" con a = ")], num(D.a.v));
+    }
+    return { resolucion: resolucion, pedido: pedido, dato: function () { return []; } };
+  }
+  // las secciones de una cuádrica: { v, i, k: exacto, sq, lin, c, nombre }
+  function cortesGA(C) {
+    var ce = centroGA(C), res = [];
+    function corte(i, k) {
+      var t = C.sq.filter(function (x) { return x.i === i; })[0], S = { v: C.ejes[i], i: i, k: k, lin: C.lin && C.lin.i !== i ? C.lin : null, c: fr(C.lin ? 0 : C.c) };
+      S.sq = C.orden.filter(function (x) { return x.i !== i; });
+      if (!S.sq.length) return;
+      if (t) {
+        var d = nuSumaV(k, nuNegV(nuV(t.h))), d2 = nuRacV(nuMulV(d, d));
+        S.c = frRes(S.c, frMul(fr(t.s), frDiv(d2, t.q)));
+        if (S.lin && !frCero(S.c)) return; // (solo por el vértice)
+      } else if (C.lin && C.lin.i === i) S.c = frMul(C.lin.m, frRes(nuRacV(k), C.lin.l));
+      // (la misma ecuación con el segundo miembro positivo)
+      if (S.c.n < 0 || frCero(S.c) && S.sq[0].s < 0 && !S.lin) { S.c = frNeg(S.c); S.sq = S.sq.map(function (x) { return Object.assign({}, x, { s: -x.s }); }); }
+      S.sq = S.sq.slice().sort(function (a, b) { return b.s - a.s; });
+      var mas = S.sq.filter(function (x) { return x.s > 0; }).length, n = S.sq.length, ig = n === 2 && frIgual(S.sq[0].q, S.sq[1].q);
+      if (S.lin) S.nombre = n ? "parábola" : "recta";
+      else if (n === 1) S.nombre = frCero(S.c) ? "una recta" : mas ? "dos rectas paralelas" : "no hay puntos";
+      else if (frCero(S.c)) S.nombre = mas === n ? "un punto" : "dos rectas secantes";
+      else S.nombre = mas === n ? (ig ? "circunferencia" : "elipse") : mas ? "hipérbola" : "no hay puntos";
+      res.push(S);
+    }
+    C.ejes.forEach(function (_, i) {
+      var t = C.sq.filter(function (x) { return x.i === i; })[0], h = nuV(ce[i]);
+      if (C.tipo === "cilParabolico" && !t && C.lin.i === i) return;
+      corte(i, h);
+      // donde queda un punto o nada, otra más, que muestre la forma
+      if (C.lin && C.lin.i === i && C.sq.length === 2) { corte(i, nuV(frSuma(ce[i], C.lin.m))); if (C.tipo === "silla") corte(i, nuV(frRes(ce[i], C.lin.m))); }
+      if (C.tipo === "dosHojas" && t.s > 0) corte(i, nuSumaV(h, nuMulV(nuV(fr(2)), raizGA(t.q))));
+      if (C.tipo === "cono" && t.s < 0) corte(i, nuSumaV(h, raizGA(t.q)));
+    });
+    return res;
+  }
+
+  // ---- gráficos (los dibuja dibujarGraficoV)
+  // una curva del plano, dada por sus puntos: se recorta a la zona del gráfico
+  function curvaGA(K, zona, pts, estilo) {
+    var a = zona[0], b = zona[1], tr = [];
+    var cerrar = function () {
+      if (tr.length > 1) { K.agregar(trazo(tr, Object.assign({}, estilo))); tr.forEach(function (p, i) { if (i) K.marcar(tr[i - 1], p, 3); }); }
+      tr = [];
+    };
+    pts.forEach(function (p, i) {
+      if (!i) return;
+      var o = pts[i - 1], t0 = 0, t1 = 1;
+      for (var j = 0; j < 2; j++) {
+        var d = p[j] - o[j];
+        if (Math.abs(d) < 1e-12) { if (o[j] < a[j] || o[j] > b[j]) { t0 = 2; } continue; }
+        var u = (a[j] - o[j]) / d, v = (b[j] - o[j]) / d;
+        t0 = Math.max(t0, Math.min(u, v)); t1 = Math.min(t1, Math.max(u, v));
+      }
+      if (t0 >= t1) { cerrar(); return; }
+      if (t0 > 0) cerrar();
+      if (!tr.length) tr.push(K.H(masS(o, masS(p, o, -1), t0)));
+      tr.push(K.H(masS(o, masS(p, o, -1), t1)));
+      if (t1 < 1) cerrar();
+    });
+    cerrar();
+  }
+  function graficoConica(op, r) {
+    var C = r.C, X = elementosGA(C), N = function (v) { return v.map(nuValorV); }, V = nuValorV, P = piezasV(op), c = r.color, G = [];
+    var otros = COLORES.filter(function (x) { return x !== c; }), cF = otros[0], cD = otros[2], cA = otros[3], o = N(X.O);
+    G.dim = 2; G.ajustado = true; G.versores = []; G.arcos = []; G.lineas = []; G.marcas = []; G.rectas = []; G.interes = [[0, 0]];
+    function marca(n, p, color) { G.interes.push(N(p)); G.marcas.push({ p: N(p), its: [TF(n)].concat(op.coordenadasPuntos ? P.vector(p) : []), color: color, punto: true }); }
+    function recta(p, u, its, color) { G.rectas.push({ p: p, u: u, color: color, its: its, trazos: true }); }
+    function eje(i, x) { var p = o.slice(); p[i] += x; return p; }
+    var curvas = [], i = X.i, k;
+    if (C.tipo === "circunferencia" || C.tipo === "elipse") {
+      var s = [0, 1].map(function (j) { return Math.sqrt(frValor(C.sq.filter(function (t) { return t.i === j; })[0].q)); }), pts = [];
+      for (k = 0; k <= 120; k++) pts.push([o[0] + s[0] * Math.cos(k * Math.PI / 60), o[1] + s[1] * Math.sin(k * Math.PI / 60)]);
+      curvas.push(pts);
+      G.interes.push(eje(0, s[0]), eje(0, -s[0]), eje(1, s[1]), eje(1, -s[1]));
+    }
+    if (C.tipo === "circunferencia") {
+      marca("C", X.O, cF);
+      if (op.semiejes) { var q = [o[0] + s[0] * 0.8, o[1] + s[0] * 0.6]; G.lineas.push([o, q]); G.marcas.push({ a: o, b: q, its: [TF("r")], color: cA }); }
+    }
+    if (C.tipo === "hiperbola") {
+      var a = V(X.a), b = V(X.b), cc = V(X.c), T = Math.acosh(Math.max(2.4, cc / a * 1.5)), lejos = a * Math.cosh(T);
+      [1, -1].forEach(function (g) {
+        var l = [];
+        for (k = -90; k <= 90; k++) { var t = k / 90 * T * 1.6, p = []; p[i] = o[i] + g * a * Math.cosh(t); p[1 - i] = o[1 - i] + b * Math.sinh(t); l.push(p); }
+        curvas.push(l);
+      });
+      G.interes.push(eje(i, lejos), eje(i, -lejos));
+      if (op.rectasConica) {
+        // el rectángulo de lados 2a y 2b, y sus diagonales
+        var esq = [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(function (g) { var p = []; p[i] = o[i] + g[0] * a; p[1 - i] = o[1 - i] + g[1] * b; return p; });
+        esq.forEach(function (p, j) { G.lineas.push([p, esq[(j + 1) % 4]]); });
+        var m = V(X.m);
+        recta(o, [1, m], [], cA); recta(o, [1, -m], [], cA);
+      }
+    }
+    if (C.tipo === "elipse" || C.tipo === "hiperbola") {
+      marca("C", X.O, c);
+      if (op.verFocos) X.focos.forEach(function (p, j) { marca("F" + "₁₂"[j], p, cF); });
+      if (op.verVertices) {
+        X.vertices.forEach(function (p, j) { marca("A" + "₁₂"[j], p, c); });
+        if (C.tipo === "elipse") X.otros.forEach(function (p, j) { marca("B" + "₁₂"[j], p, c); });
+      }
+      if (op.semiejes) {
+        var va = N(X.vertices[1]), vb = N(X.otros[1]);
+        G.lineas.push([o, va], [o, vb]);
+        G.marcas.push({ a: o, b: va, its: [TF("a")], color: cA }, { a: o, b: vb, its: [TF("b")], color: cA });
+      }
+      if (op.extras && op.rectasConica) X.dirs.forEach(function (d) {
+        d = V(d);
+        if (Math.abs(d - o[i]) > 3 * V(X.a)) return; // (muy lejos: achicaría todo)
+        var p = o.slice(); p[i] = d;
+        G.interes.push(p);
+        recta(p, i ? [1, 0] : [0, 1], [], cD);
+      });
+    }
+    if (C.tipo === "parabola") {
+      var p2 = frValor(C.lin.m) / 4, L = Math.abs(p2), lp = []; // lp: hasta 3 distancias focales por encima del foco
+      for (k = -120; k <= 120; k++) { var x = k / 120 * 8 * L, pp = []; pp[1 - i] = o[1 - i] + x; pp[i] = o[i] + x * x / (4 * p2); lp.push(pp); }
+      curvas.push(lp);
+      [-1, 1].forEach(function (g) { var w = []; w[1 - i] = o[1 - i] + g * 4 * L; w[i] = o[i] + 4 * p2; G.interes.push(w); });
+      marca("V", X.O, c);
+      if (op.verFocos) marca("F", X.F, cF);
+      if (op.rectasConica) {
+        var pd = o.slice(); pd[i] -= p2;
+        G.interes.push(pd);
+        recta(pd, i ? [1, 0] : [0, 1], [TF("d")], cD);
+        recta(o, i ? [0, 1] : [1, 0], [], GUIA);
+      }
+    }
+    // las degeneradas
+    var u = C.sq[0], w = C.sq[1], z = centroGA(C).map(frValor);
+    if (C.tipo === "punto") marca("P", X.O, c);
+    if (C.tipo === "secantes") {
+      var mm = Math.sqrt(Math.abs(frValor(u.a) / frValor(w.a)));
+      G.interes.push([z[0] + 3, z[1] + 3], [z[0] - 3, z[1] - 3]);
+      [mm, -mm].forEach(function (g, j) { G.rectas.push({ p: z, u: [1, g], color: c, its: [TF("r" + "₁₂"[j], c)] }); });
+    }
+    if (C.tipo === "paralelas" || C.tipo === "doble") {
+      var d0 = Math.sqrt(frValor(C.k));
+      (d0 ? [1, -1] : [1]).forEach(function (g, j) {
+        var p = [0, 0];
+        p[u.i] = frValor(u.h) + g * d0;
+        G.interes.push(p);
+        G.rectas.push({ p: p, u: u.i ? [1, 0] : [0, 1], color: c, its: [TF(d0 ? "r" + "₁₂"[j] : "r", c)] });
+      });
+      G.interes.push([2, 2], [-2, -2]);
+    }
+    if (curvas.length) G.fondo = function (zona, K) { curvas.forEach(function (l) { curvaGA(K, zona, l, { strokeColor: c, strokeWidth: 2.5 }); }); };
+    return G;
+  }
+
+  // La superficie: curvas en las coordenadas propias (desde el centro, en cada eje), y la
+  // normal hacia afuera, para dibujar más suave lo que queda atrás.
+  // { curvas: [{ pts, fuerte }], normal(p) o null, cajas: puntos que se tienen que ver }
+  function superficieGA(C) {
+    var n = function (t) { return Math.sqrt(frValor(t.q)); }, mas = C.orden.filter(function (t) { return t.s > 0; }), menos = C.orden.filter(function (t) { return t.s < 0; });
+    var curvas = [], res = { curvas: curvas, normal: null, cerrada: false }, VUELTA = 72, MER = 16, i, j;
+    // p[t.i] = x...
+    function en(l) { var p = [0, 0, 0]; l.forEach(function (x) { p[x[0]] = x[1]; }); return p; }
+    function curva(f, a, b, pasos, fuerte) { var l = []; for (var k = 0; k <= pasos; k++) l.push(f(a + (b - a) * k / pasos)); curvas.push({ pts: l, fuerte: !!fuerte }); }
+    // de revolución (estirada): radio R(t) y altura Z(t), con t entre t0 y t1
+    function girar(e1, e2, e3, Rf, Zf, t0, t1, anillos, fuertes) {
+      var A = e1.a, B = e2.a;
+      for (i = 0; i <= anillos; i++) {
+        var t = t0 + (t1 - t0) * i / anillos;
+        if (Math.abs(Rf(t)) < 1e-6) continue;
+        (function (t, f) { curva(function (g) { return en([[e1.i, A * Rf(t) * Math.cos(g)], [e2.i, B * Rf(t) * Math.sin(g)], [e3, Zf(t)]]); }, 0, 2 * Math.PI, VUELTA, f); })(t, fuertes(t));
+      }
+      for (j = 0; j < MER; j++) (function (g) {
+        curva(function (t) { return en([[e1.i, A * Rf(t) * Math.cos(g)], [e2.i, B * Rf(t) * Math.sin(g)], [e3, Zf(t)]]); }, t0, t1, 40, j % (MER / 4) === 0);
+      })(2 * Math.PI * j / MER);
+    }
+    function ej(t) { return { i: t.i, a: n(t) }; }
+    res.normal = function (p) {
+      var g = [0, 0, 0];
+      C.sq.forEach(function (t) { g[t.i] = t.s * p[t.i] / frValor(t.q); });
+      if (C.lin) g[C.lin.i] = -frValor(C.lin.m) / 2;
+      return g;
+    };
+    var no = function () { return false; }, medio = function (t) { return Math.abs(t) < 1e-9; };
+    switch (C.tipo) {
+      case "elipsoide":
+        var z = C.sq[2], cz = n(z);
+        girar(ej(C.sq[0]), ej(C.sq[1]), z.i, Math.cos, function (t) { return cz * Math.sin(t); }, -Math.PI / 2, Math.PI / 2, 10, medio);
+        break;
+      case "unaHoja":
+        var c1 = n(menos[0]);
+        girar(ej(mas[0]), ej(mas[1]), menos[0].i, Math.cosh, function (t) { return c1 * Math.sinh(t); }, -1.35, 1.35, 10, medio);
+        break;
+      case "dosHojas":
+        var c2 = n(mas[0]);
+        [1, -1].forEach(function (g) { girar(ej(menos[0]), ej(menos[1]), mas[0].i, Math.sinh, function (t) { return g * c2 * Math.cosh(t); }, 0, 1.6, 5, no); });
+        // (la normal hacia afuera de cada hoja es la opuesta al gradiente)
+        var g0 = res.normal;
+        res.normal = function (p) { return g0(p).map(function (x) { return -x; }); };
+        break;
+      case "cono":
+        var c3 = n(menos[0]);
+        girar(ej(mas[0]), ej(mas[1]), menos[0].i, function (t) { return Math.abs(t); }, function (t) { return c3 * t; }, -1.8, 1.8, 8, no);
+        break;
+      case "paraboloide":
+        var m = frValor(C.lin.m), T = Math.max(1.4, 1.5 * Math.max(n(C.sq[0]), n(C.sq[1])));
+        T = Math.min(T, 2.6 * Math.max(1, Math.sqrt(Math.max(n(C.sq[0]), n(C.sq[1])))));
+        girar(ej(C.sq[0]), ej(C.sq[1]), C.lin.i, function (t) { return t; }, function (t) { return t * t / m; }, 0, T, 6, no);
+        break;
+      case "silla":
+        var ms = frValor(C.lin.m), a = n(mas[0]), b = n(menos[0]), S = Math.max(1.3, Math.min(a, b) * 1.1), N = 6;
+        var ps = function (s, t) { return en([[mas[0].i, a * s], [menos[0].i, b * t], [C.lin.i, (s * s - t * t) / ms]]); };
+        for (i = -N; i <= N; i++) (function (s) {
+          curva(function (t) { return ps(s, t); }, -S, S, 30, !i);
+          curva(function (t) { return ps(t, s); }, -S, S, 30, !i);
+        })(S * i / N);
+        res.normal = null;
+        break;
+      case "cilEliptico": case "cilHiperbolico": case "cilParabolico":
+        var libre = [0, 1, 2].filter(function (k) { return C.sq.every(function (t) { return t.i !== k; }) && !(C.lin && C.lin.i === k); })[0], perfiles, H, x = ej(C.sq[0]);
+        if (C.tipo === "cilEliptico") {
+          var y = ej(C.sq[1]);
+          H = 1.6 * Math.max(x.a, y.a);
+          perfiles = [{ f: function (t) { return [[x.i, x.a * Math.cos(t)], [y.i, y.a * Math.sin(t)]]; }, a: 0, b: 2 * Math.PI, n: 24, c: true }];
+        } else if (C.tipo === "cilHiperbolico") {
+          var p = ej(mas[0]), q = ej(menos[0]);
+          H = 1.4 * Math.max(p.a, q.a);
+          perfiles = [1, -1].map(function (g) { return { f: function (t) { return [[p.i, g * p.a * Math.cosh(t)], [q.i, q.a * Math.sinh(t)]]; }, a: -1.4, b: 1.4, n: 10 }; });
+          res.normal = null;
+        } else {
+          var mp = frValor(C.lin.m), M = Math.max(1.2, Math.min(6, 1.3 * Math.abs(mp)));
+          H = Math.max(2, M);
+          perfiles = [{ f: function (t) { return [[x.i, t], [C.lin.i, t * t / mp]]; }, a: -M, b: M, n: 12 }];
+          res.normal = null;
+        }
+        perfiles.forEach(function (F) {
+          [-1, -0.5, 0, 0.5, 1].forEach(function (k) { curva(function (t) { return en(F.f(t).concat([[libre, k * H]])); }, F.a, F.b, VUELTA, !k); });
+          for (i = 0; i <= F.n - (F.c ? 1 : 0); i++) (function (t) { curva(function (k) { return en(F.f(t).concat([[libre, k]])); }, -H, H, 12, false); })(F.a + (F.b - F.a) * i / F.n);
+        });
+        break;
+    }
+    return res;
+  }
+  function graficoCuadrica(op, r) {
+    var C = r.C, o = centroGA(C).map(frValor), oN = centroGA(C).map(nuV), c = r.color, P = piezasV(op), otros = COLORES.filter(function (x) { return x !== c; }), G = [];
+    G.dim = 3; G.ajustado = true; G.versores = []; G.arcos = []; G.lineas = []; G.marcas = []; G.rectas = []; G.interes = [o];
+    var S = superficieGA(C), vert = C.lin || C.tipo === "cono", propia = S.curvas.length > 0;
+    var curvas = S.curvas.map(function (q) { return { pts: q.pts.map(function (p) { return masS(p, o); }), fuerte: q.fuerte }; });
+    curvas.forEach(function (q) { q.pts.forEach(function (p, i) { if (i % 6 === 0) G.interes.push(p); }); });
+    if (C.tipo === "punto" || propia && !C.libres.length && op.verCentro) {
+      G.marcas.push({ p: o, its: [TF(C.tipo === "punto" ? "P" : vert ? "V" : "C")].concat(op.coordenadasPuntos ? P.vector(oN) : []), color: otros[0], punto: true });
+    }
+    // dos planos, uno doble o una recta
+    var planos = [], k;
+    if (C.tipo === "paralelas" || C.tipo === "doble") {
+      k = Math.sqrt(frValor(C.k));
+      (k ? [k, -k] : [0]).forEach(function (d) { var n = [0, 0, 0]; n[C.sq[0].i] = 1; planos.push({ n: n, d: frValor(C.sq[0].h) + d }); });
+    }
+    if (C.tipo === "planosSecantes") {
+      k = Math.sqrt(Math.abs(frValor(C.sq[0].a) / frValor(C.sq[1].a)));
+      [k, -k].forEach(function (m) { var n = [0, 0, 0], l = Math.hypot(1, m); n[C.sq[0].i] = -m / l; n[C.sq[1].i] = 1 / l; planos.push({ n: n, d: prodS(n, o) }); });
+    }
+    if (planos.length) {
+      var ecs = planos.map(function (q, i) { return { n: q.n, d: q.d, color: i ? otros[1] : c, nula: false, igual: i, nombre: "π" + (planos.length > 1 ? "₁₂"[i] : ""), its: [] }; });
+      G.sis = { dim: 3, ecs: ecs, sol: { que: "nada" }, color: c, cortes: false, interes: interesSis(ecs, {}, 3).concat([[2, 2, 2], [-2, -2, -2]]) };
+    }
+    if (C.tipo === "recta") {
+      var u = [0, 1, 2].map(function (i) { return C.sq.some(function (t) { return t.i === i; }) ? 0 : 1; });
+      G.interes.push(masS(o, u, 3), masS(o, u, -3));
+      G.rectas.push({ p: o, u: u, color: c, its: [TF("r", c)] });
+    }
+    if (!propia) return G;
+    G.fondo = function (zona, K) {
+      // hacia dónde está quien mira: lo que se proyecta en un punto
+      var h0 = K.H([0, 0, 0]), M = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map(function (e) { var h = K.H(e); return [h[0] - h0[0], h[1] - h0[1]]; });
+      var ojo = cruzS(M.map(function (q) { return q[1]; }), M.map(function (q) { return q[0]; }));
+      var dentro = function (h) { return !K.lado || Math.max(Math.abs(h[0]), Math.abs(h[1])) <= K.lado; };
+      var atras = [], adelante = [];
+      curvas.forEach(function (q) {
+        var tr = [], lado = null;
+        var cerrar = function () { if (tr.length > 1) (lado ? adelante : atras).push({ pts: tr, fuerte: q.fuerte && op.verSecciones }); tr = []; };
+        q.pts.forEach(function (p) {
+          var h = K.H(p), ve = !S.normal || prodS(S.normal(masS(p, o, -1)), ojo) >= -1e-9;
+          if (!dentro(h)) { cerrar(); lado = null; return; }
+          if (lado !== null && ve !== lado) { tr.push(h); cerrar(); }
+          lado = ve;
+          tr.push(h);
+        });
+        cerrar();
+      });
+      // primero lo de atrás
+      [atras, adelante].forEach(function (l, i) {
+        l.sort(function (a, b) { return a.fuerte - b.fuerte; }).forEach(function (q) {
+          K.agregar(trazo(q.pts, { strokeColor: c, strokeWidth: q.fuerte ? 2.5 : 1, opacity: i ? (q.fuerte ? 100 : 70) : q.fuerte ? 45 : 25, strokeStyle: !i && q.fuerte ? "dashed" : "solid" }));
+          if (q.fuerte) q.pts.forEach(function (p, j) { if (j) K.marcar(q.pts[j - 1], p, 1); });
+        });
+      });
+    };
+    return G;
+  }
+  function opGraficoGA(op) {
+    return Object.assign({}, op, { coordenadas: op.coordenadasPuntos, componentes: false, fijos: false, guias: "no", guiasVectores: false, suma: "no", sombra: false });
+  }
+  function generarGA(tipo) {
+    return function (op, ox, oy, agregar) {
+      var filas = analizarGA(tipo, op), P = piezasGA(tipo, op), bien = filas.filter(function (r) { return !r.errores.length; });
+      if (op.grafico) P.despues = function (r, x, y, ag, y0, x1) {
+        if (r.C.tipo === "vacio") return y;
+        // al lado de las cuentas; en una hoja A4, debajo
+        var tam = TAMANOS[op.tamTexto] || 20, abajo = !!op.anchoHoja;
+        nuevoPaso();
+        var b = tipo === "conicas" ? dibujarGraficoV(opGraficoGA(op), graficoConica(op, r), piezasV(op), abajo ? x : x1 + tam * 3, abajo ? y : y0, ag)
+          : dibujarGraficoV(opCamara(tipo, op, bien.indexOf(r)), graficoCuadrica(op, r), piezasV(op), abajo ? x : x1 + tam * 3, abajo ? y : y0, ag);
+        return Math.max(y, b.y1 + tam * 2);
+      };
+      dibujarPedidosV(tipo, op, filas, P, function () { return ""; }, ox, oy, agregar);
+    };
+  }
+
+  // Σ aᵢvᵢ² + Σ dᵢvᵢ + F = 0, como se escribe
+  function textoGA(a, d, F, ejes) {
+    var l = [], f = function (k, v) { if (k) l.push((k < 0 ? (l.length ? " − " : "−") : l.length ? " + " : "") + (v && Math.abs(k) === 1 ? "" : Math.abs(k)) + v); };
+    ejes.forEach(function (e, i) { f(a[i], e + "²"); });
+    ejes.forEach(function (e, i) { f(d[i], e); });
+    f(F, "");
+    return l.join("") + " = 0";
+  }
+  // fácil: circunferencia y parábola; media: elipse e hipérbola con el centro corrido;
+  // difícil: por sus datos, y una ecuación con el signo o los coeficientes menos cómodos
+  function aleatorioConicas(azar, dificultad) {
+    var t = function (v) { return String(v).replace("-", "−"); }, ent = function (m) { return azar.elegir([-1, 1]) * azar.entero(1, m); }, i = 0;
+    var f = function (x) { return { nombre: "", texto: x, color: COLORES[[0, 2, 4, 5][i++ % 4]] }; }, XY = ["x", "y"];
+    // a(x − h)² + b(y − k)² = R
+    var eq = function (a, b, h, k, R) { return f(textoGA([a, b], [-2 * a * h, -2 * b * k], a * h * h + b * k * k - R, XY)); };
+    // (x − h)² = m(y − k), o con las letras cambiadas
+    var par = function (h, k, m, hor) { return f(hor ? textoGA([0, 1], [-m, -2 * k], k * k + m * h, XY) : textoGA([1, 0], [-2 * h, -m], h * h + m * k, XY)); };
+    var h = ent(4), k = ent(4), ab = azar.elegir([[2, 3], [3, 2], [4, 3], [5, 3], [3, 5], [5, 4], [4, 5], [2, 1], [1, 3]]);
+    if (dificultad === "facil") {
+      var r = azar.entero(2, 5);
+      return [eq(1, 1, h, k, r * r), par(ent(3), ent(3), 4 * ent(2), azar.elegir([true, false])), f("x²/" + ab[0] * ab[0] + " + y²/" + ab[1] * ab[1] + " = 1")].map(function (q) { q.texto = q.texto.replace("x²/1 ", "x² ").replace("y²/1 ", "y² "); return q; });
+    }
+    var A = ab[1] * ab[1], B = ab[0] * ab[0], g = mcdAbs(A, B);
+    if (dificultad === "media") {
+      var s = azar.elegir([1, -1]), q = azar.elegir([[2, 3], [3, 2], [3, 4], [4, 3], [1, 2], [2, 2]]), a2 = q[1] * q[1], b2 = q[0] * q[0], g2 = mcdAbs(a2, b2);
+      return [eq(A / g, B / g, h, k, A * B / g), eq(s * a2 / g2, -s * b2 / g2, ent(3), ent(3), a2 * b2 / g2)];
+    }
+    var c = azar.entero(2, 4), a = azar.elegir([c + 1, c + 2, c - 1]), hor = azar.elegir([true, false]), m = ent(3), x0 = ent(3), y0 = ent(3);
+    var P = function (n, x, y) { return n + "(" + t(x) + "; " + t(y) + ")"; };
+    return [f(hor ? P("F₁", x0 - c, y0) + ", " + P("F₂", x0 + c, y0) + ", a = " + a : P("F₁", x0, y0 - c) + ", " + P("F₂", x0, y0 + c) + ", a = " + a),
+      f(P("F", ent(3), k) + ", y = " + t(k + 2 * m)),
+      eq(azar.elegir([2, 3]), -azar.elegir([1, 5]), ent(2), ent(2), azar.elegir([-1, 1]) * azar.elegir([6, 15, 30]))];
+  }
+  function aleatorioCuadricas(azar, dificultad) {
+    var ent = function (m) { return azar.elegir([-1, 1]) * azar.entero(1, m); }, i = 0, XYZ = ["x", "y", "z"];
+    var f = function (x) { return { nombre: "", texto: x, color: COLORES[[0, 2, 4, 5][i++ % 4]] }; };
+    var mezclar = function (l) { l = l.slice(); for (var j = l.length - 1; j > 0; j--) { var k = azar.entero(0, j), x = l[j]; l[j] = l[k]; l[k] = x; } return l; };
+    // Σ aᵢ(v − hᵢ)² = R, o con una variable de primer grado: aᵢ = 0, dᵢ = su coeficiente
+    var eq = function (a, h, R, lin) {
+      var d = a.map(function (x, j) { return -2 * x * h[j]; }), F = a.reduce(function (s, x, j) { return s + x * h[j] * h[j]; }, 0) - R;
+      if (lin) { d[lin.i] = -lin.e; F += lin.e * h[lin.i]; }
+      return f(textoGA(a, d, F, XYZ));
+    };
+    var cero = [0, 0, 0], l = azar.elegir([[4, 1, 4, 16], [1, 4, 1, 4], [9, 4, 36, 36], [4, 9, 36, 36], [1, 1, 4, 16]]), a = mezclar(l.slice(0, 3)), R = l[3];
+    if (dificultad === "facil") return [eq([1, 1, 1], [ent(3), ent(3), ent(2)], Math.pow(azar.entero(2, 4), 2)), eq(a, cero, R)];
+    var negar = function (x, n) { var s = mezclar([1, 1, 1].map(function (_, j) { return j < n ? -1 : 1; })); return x.map(function (v, j) { return v * s[j]; }); };
+    if (dificultad === "media") {
+      var k = azar.entero(0, 2), b = mezclar(azar.elegir([[1, 1], [1, 4], [4, 1]]));
+      b.splice(k, 0, 0);
+      return [eq(negar(a, azar.elegir([1, 2])), cero, R), eq(b, cero, 0, { i: k, e: azar.elegir([4, -4, 2, 1]) })];
+    }
+    var j = azar.entero(0, 2), s = azar.elegir([[1, -1], [4, -1], [1, -4]]).slice(), h = [ent(2), ent(2), ent(2)];
+    s.splice(j, 0, 0);
+    return [eq(negar(a, azar.elegir([1, 2])), h, azar.elegir([R, 0])), eq(s, [ent(2), 0, ent(1)], 0, { i: j, e: 4 })];
+  }
+
+  // ============================================ GEOMETRÍA ANALÍTICA: ESPACIO EUCLIDIANO Y NORMADO
+  // Cada fila: uno o dos vectores de ℝⁿ y, si se quiere, lo que se pide:
+  //   u = (1; 2), v = (3; −1) → norma, distancia, triangular
+  // También la demostración general de los axiomas, y las bolas unitarias:
+  //   axiomas del producto escalar    axiomas de la norma 1 (2, ∞)    bolas unitarias
+  var PIDE_EN = [["producto", "el producto escalar", /^producto(?:\s+(?:escalar|interior|interno))?$/, 2], ["norma", "las normas", /^(?:las?\s+)?(?:normas?|m[oó]dulos?)(?:\s+(?:2|eucl[ií]dean?as?|euclidianas?))?$/, 1],
+    ["distancia", "la distancia", /^(?:la\s+)?distancia$/, 2], ["angulo", "el ángulo", /^(?:el\s+)?[aá]ngulo$/, 2],
+    ["cauchy", "verificar la desigualdad de Cauchy-Schwarz", /^(?:desigualdad\s+de\s+)?(?:cauchy|schwarz)(?:[\s\-–]+schwarz)?$/, 2], ["triangular", "verificar la desigualdad triangular", /^(?:desigualdad\s+)?triangular$/, 2],
+    ["paralelogramo", "verificar la ley del paralelogramo", /^(?:(?:ley|identidad)\s+del\s+)?paralelogramo$/, 2], ["pitagoras", "ver si se cumple el teorema de Pitágoras", /^(?:teorema\s+de\s+)?pit[aá]goras$/, 2],
+    ["normas", "las normas 1, 2 e ∞", /^(?:otras\s+normas|normas?\s+1,?.*|comparar\s+normas|las\s+tres\s+normas)$/, 1]];
+  function analizarEuclideo(op) {
+    var letra = 0;
+    return op.filas.map(function (f) {
+      var r = { color: f.color, errores: [], tipo: "op", dim: 0, nombre: "" };
+      try {
+        leerEuclideo(r, String(f.texto || "").trim().replace(/[\u20d0-\u20ff]/g, ""), op);
+        r.etiqueta = "abcdefghijklmnopqrstuvwxyz".charAt(letra++ % 26) + ")";
+      } catch (e) {
+        if (!e || !e.errorM) throw e;
+        r.errores.push(e.errorM);
+      }
+      return r;
+    });
+  }
+  function erroresEuclideo(t, op, i) { var f = analizarEuclideo(op)[i]; return f ? f.errores : []; }
+  function leerEuclideo(r, t, op) {
+    var m;
+    if (!t) fallaM("Escribí los vectores: u = (1; 2), v = (3; −1)");
+    if (/^(?:las\s+)?bolas?(?:\s+unitarias?)?$/i.test(t)) { r.que = "bolas"; r.dim = 2; return; }
+    if ((m = /^(?:demostrar\s+)?(?:los\s+)?axiomas\s+(?:del?|de\s+la)\s+(producto\s+(?:escalar|interior|interno)|norma\s*(?:‖x‖)?\s*(1|₁|2|₂|∞|euclidean?a|euclidiana|infinito|del\s+m[aá]ximo)?)$/i.exec(t))) {
+      r.que = "axiomas";
+      r.cual = /^producto/i.test(m[1]) ? "producto" : /[1₁]/.test(m[2] || "") ? "1" : /∞|inf|max|máx/i.test(m[2] || "") ? "∞" : "2";
+      return;
+    }
+    var partes = t.split(/→|⇒|->|=>/);
+    if (partes.length > 2) fallaM("Una sola flecha: los vectores → lo que se pide");
+    var ds = partirDatosR(partes[0].replace(/\)\s+y\s+/g, "), "));
+    if (!ds.length || ds.length > 2) fallaM("Van uno o dos vectores por fila: u = (1; 2), v = (3; −1)");
+    r.que = "vectores";
+    r.V = ds.map(function (x, i) {
+      var q = /^([A-Za-z][\d₀-₉_]*)?\s*=?\s*(\(.*\))$/.exec(x), v = q && leerVectorV(q[2]);
+      if (!v) fallaM("No entiendo «" + x + "»: un vector se escribe u = (1; 2; −3)");
+      if (v.error) fallaM(v.error);
+      return { n: q[1] ? normNombreM(q[1]) : "uv"[i], v: v.vec };
+    });
+    r.dim = r.V[0].v.length;
+    if (r.V[1] && r.V[1].v.length !== r.dim) fallaM("Los dos vectores tienen que tener la misma cantidad de componentes");
+    if (r.V[1] && r.V[1].n === r.V[0].n) fallaM("Los dos vectores tienen el mismo nombre");
+    r.V.forEach(function (x) { if (!nuRacV(cuadEN(x.v))) fallaM("La norma de " + x.n + " queda con una raíz adentro de otra"); });
+    if (r.V[1]) [masEN(r.V[0].v, r.V[1].v, 1), masEN(r.V[0].v, r.V[1].v, -1)].forEach(function (v) { if (!nuRacV(cuadEN(v))) fallaM("La norma de la suma o de la diferencia queda con una raíz adentro de otra"); });
+    r.pide = partes[1] === undefined ? PIDE_EN.map(function (x) { return x[0]; }).filter(function (x) { return op["f_" + x]; }) : [];
+    if (partes[1] !== undefined) partes[1].toLowerCase().split(/\s*,\s*|\s+y\s+/).forEach(function (x) {
+      x = x.trim();
+      if (!x) return;
+      if (/^todo$/.test(x)) { r.pide = PIDE_EN.map(function (q) { return q[0]; }); return; }
+      var q = PIDE_EN.filter(function (k) { return k[2].test(x); })[0];
+      if (!q) fallaM("No entiendo «" + x + "»: se puede pedir producto, norma, distancia, ángulo, Cauchy-Schwarz, triangular, paralelogramo, Pitágoras u otras normas");
+      if (q[3] > r.V.length) fallaM("Para «" + x + "» hacen falta dos vectores");
+      r.pide.push(q[0]);
+    });
+    r.pide = PIDE_EN.filter(function (q) { return r.pide.indexOf(q[0]) >= 0 && q[3] <= r.V.length; }).map(function (q) { return q[0]; });
+    if (!r.pide.length) fallaM(r.V.length < 2 ? "Con un solo vector se puede pedir norma u otras normas" : "Elegí qué se pide: marcalo en las opciones, o escribilo en la fila (→ norma, distancia)");
+    if (r.pide.indexOf("angulo") >= 0 && r.V.some(function (x) { return nuloR(x.v); })) fallaM("El ángulo con el vector nulo no está definido");
+  }
+  function prodEN(a, b) { return a.reduce(function (s, x, i) { return nuSumaV(s, nuMulV(x, b[i])); }, []); }
+  function cuadEN(v) { return prodEN(v, v); }
+  function masEN(a, b, s) { return a.map(function (x, i) { return s < 0 ? menosR(x, b[i]) : nuSumaV(x, b[i]); }); }
+  function normaEN(v) { return raizGA(nuRacV(cuadEN(v))); }
+
+  function piezasEuclideo(op) {
+    var P = piezasV(op), R = piezasRectas(op), num = P.num, nota = P.nota, suelta = R.suelta, sec = R.sec, cS = COLOR_SUMA, cP = COLOR_PRODUCTO;
+    function barras(its, sub) { return [TF("‖")].concat(its, [TF("‖" + (sub || ""))]); }
+    function prod(a, b) { return op.productoEN === "punto" ? a.concat([TF(" · ")], b) : [TF("⟨")].concat(a, [TF(op.separador === "coma" ? ", " : "; ")], b, [TF("⟩")]); }
+    function aprox(x) { var q = nuRacV(x); return op.aprox && !(q && q.d === 1) ? [TF(" ≈ " + aproxF(Math.round(nuValorV(x) * 100) / 100))] : []; }
+    function unir(l, s) { return [].concat.apply([], l.map(function (x, i) { return (i ? [TF(s)] : []).concat(x); })); }
+    function absN(x) { return nuValorV(x) < 0 ? nuNegV(x) : x; }
+    function enBarras(x) { return [TF("|")].concat(num(x), [TF("|")]); }
+
+    function resolucion(r) {
+      if (r.que === "axiomas") return axiomas(r);
+      if (r.que === "bolas") return bolas();
+      var L = [], color = op.colorResultado ? r.color : null, u = r.V[0], v = r.V[1], hechas = {};
+      var fu = [TF(conFlechaV(u.n))], fv = v && [TF(conFlechaV(v.n))];
+      var mas = v && { v: masEN(u.v, v.v, 1), its: fu.concat([TF(" + ")], fv), s: "+" }, menos = v && { v: masEN(u.v, v.v, -1), its: fu.concat([TF(" − ")], fv), s: "−" };
+      function titulo(t) { L.push(suelta([TF(t, GUIA)])); }
+      function frase(t) { L.push(suelta([TF(t)])); }
+      function sigue(rel, der, t, c) { var w = L[L.length - 1]; if (rel === "=" && P.igualesIts(w.der, der)) return w; var l = LnF(null, rel, der, t ? nota(t, c || TINTA) : null); L.push(l); return l; }
+      function pinta(l) { if (color) P.pintar(l.der, color); }
+      function datos() { L.push(suelta(unir(r.V.map(function (x) { return [TF(conFlechaV(x.n) + " = ")].concat(P.vector(x.v)); }), ",   "))); }
+      function suma(ts) { return P.sumaIts(ts.map(function (x) { return { s: "+", x: x }; }).map(function (q, i) { return i && q.x.length === 1 && q.x[0].c.n < 0 ? { s: "−", x: nuNegV(q.x) } : q; })); }
+      // ‖w‖, con las cuentas la primera vez
+      function norma(its, w, clave) {
+        if (hechas[clave]) return;
+        hechas[clave] = true;
+        var n = normaEN(w);
+        L.push(sec(LnF(barras(its), "=", [RzF(unir(w.map(function (x) { var q = nuRacV(x); return (q && q.n >= 0 && q.d === 1 ? num(x) : P.enPar(num(x))).concat([TF("²")]); }), " + "))])));
+        if (op.detallar) sigue("=", [RzF(unir(w.map(function (x) { return num(nuMulV(x, x)); }), " + "))], "Resolver las potencias");
+        sigue("=", [RzF(num(cuadEN(w)))], "Sumar");
+        pinta(sigue("=", num(n), "Resolver la raíz"));
+        L[L.length - 1].der = L[L.length - 1].der.concat(P.pintar(aprox(n), color));
+      }
+      function operar(q) {
+        if (hechas["v" + q.s]) return;
+        hechas["v" + q.s] = true;
+        L.push(sec(LnF(q.its, "=", P.tupla(u.v.map(function (x, i) { return num(x).concat([TF(" " + q.s + " ", cS)], num(v.v[i], null, true)); })))));
+        sigue("=", P.vector(q.v), "Resolver");
+      }
+      function producto() {
+        if (hechas.p) return;
+        hechas.p = true;
+        L.push(sec(LnF(prod(fu, fv), "=", unir(u.v.map(function (x, i) { return num(x, null, i > 0).concat([TF(" · ", cP)], num(v.v[i], null, true)); }), " + "))));
+        if (op.detallar) sigue("=", suma(u.v.map(function (x, i) { return nuMulV(x, v.v[i]); })), "Resolver los productos de las componentes");
+        pinta(sigue("=", num(prodEN(u.v, v.v)), "Sumar"));
+      }
+      function cierre(l, ok) { L.push(suelta(l.concat([TF("   "), MarcaF(ok !== false)]))); }
+      var pq = v && prodEN(u.v, v.v), nu = normaEN(u.v), nv = v && normaEN(v.v);
+      var F = {
+        producto: function () {
+          titulo("Producto escalar:");
+          if (op.formulas) L.push(suelta(prod(fu, fv).concat([TF(" = u₁v₁ + u₂v₂" + (r.dim > 2 ? " + … + uₙvₙ" : ""))])));
+          producto();
+        },
+        norma: function () {
+          titulo(v ? "Normas:" : "Norma:");
+          if (op.formulas) L.push(suelta(barras(fu).concat([TF(" = "), RzF(prod(fu, fu))])));
+          norma(fu, u.v, "u");
+          if (v) norma(fv, v.v, "v");
+        },
+        distancia: function () {
+          titulo("Distancia:");
+          if (op.formulas) L.push(suelta([TF("d(")].concat(fu, [TF(op.separador === "coma" ? ", " : "; ")], fv, [TF(") = ")], barras(menos.its))));
+          operar(menos);
+          norma(menos.its, menos.v, "−");
+        },
+        angulo: function () {
+          titulo("Ángulo:");
+          producto(); norma(fu, u.v, "u"); norma(fv, v.v, "v");
+          var den = nuMulV(nu, nv), cos = divR(pq, den), g = Math.acos(Math.max(-1, Math.min(1, nuValorV(cos)))) * 180 / Math.PI, ex = Math.abs(g - Math.round(g)) < 1e-9;
+          L.push(sec(LnF([TF("cos θ")], "=", [FrF(prod(fu, fv), barras(fu).concat([TF(" · ")], barras(fv)))])));
+          sigue("=", [FrF(num(pq), num(nu).concat([TF(" · ")], num(nv)))], "Reemplazar");
+          sigue("=", num(cos), "Simplificar");
+          L.push(sec(LnF([TF("θ")], ex ? "=" : "≈", [TF((ex ? String(Math.round(g)) : aproxF(Math.round(g * 100) / 100)) + "°", color)])));
+          if (!pq.length) frase("El producto escalar es 0: los vectores son ortogonales.");
+        },
+        cauchy: function () {
+          titulo("Desigualdad de Cauchy-Schwarz:");
+          L.push(suelta([TF("|")].concat(prod(fu, fv), [TF("| ≤ ")], barras(fu), [TF(" · ")], barras(fv))));
+          producto(); norma(fu, u.v, "u"); norma(fv, v.v, "v");
+          var d = nuMulV(nu, nv), ig = nuIgualV(nuMulV(pq, pq), nuMulV(d, d));
+          cierre(enBarras(pq).concat([TF(ig ? " = " : " ≤ ")], num(nu), [TF(" · ")], num(nv), nuRacV(nu) && nuRacV(nv) || nuRacV(d) || nu.length && nv.length ? [TF(" = ")].concat(num(d), aprox(d)) : []));
+          frase(ig ? "Vale la igualdad, porque los vectores son linealmente dependientes." : "Es estricta, porque los vectores son linealmente independientes.");
+        },
+        triangular: function () {
+          titulo("Desigualdad triangular:");
+          L.push(suelta(barras(mas.its).concat([TF(" ≤ ")], barras(fu), [TF(" + ")], barras(fv))));
+          operar(mas);
+          norma(mas.its, mas.v, "+"); norma(fu, u.v, "u"); norma(fv, v.v, "v");
+          var n = normaEN(mas.v), t = nuSumaV(nu, nv), ig = nuIgualV(n, t);
+          cierre(num(n).concat(aprox(n), [TF(ig ? " = " : " ≤ ")], num(nu), [TF(" + ")], num(nv), nuRacV(nu) && nuRacV(nv) ? [TF(" = ")].concat(num(t)) : [], aprox(t)));
+          if (ig) frase("Vale la igualdad: los vectores tienen el mismo sentido (o uno es nulo).");
+        },
+        paralelogramo: function () {
+          titulo("Ley del paralelogramo:");
+          L.push(suelta(barras(mas.its).concat([TF("² + ")], barras(menos.its), [TF("² = 2 · (")], barras(fu), [TF("² + ")], barras(fv), [TF("²)")])));
+          operar(mas); operar(menos);
+          [[mas.its, mas.v], [menos.its, menos.v], [fu, u.v], [fv, v.v]].forEach(function (q) {
+            L.push(suelta(barras(q[0]).concat([TF("² = ")], unir(q[1].map(function (x) { return num(nuMulV(x, x)); }), " + "), [TF(" = ")], num(cuadEN(q[1])))));
+          });
+          var a = cuadEN(mas.v), b = cuadEN(menos.v), c = cuadEN(u.v), d = cuadEN(v.v), t = nuSumaV(a, b);
+          cierre(num(a).concat([TF(" + ")], num(b), [TF(" = 2 · (")], num(c), [TF(" + ")], num(d), [TF(")")], [{ flecha: 2.2 }], num(t), [TF(" = ")], num(nuMulV(nuV(fr(2)), nuSumaV(c, d)))));
+        },
+        pitagoras: function () {
+          titulo("Teorema de Pitágoras:");
+          L.push(suelta(barras(mas.its).concat([TF("² = ")], barras(fu), [TF("² + ")], barras(fv), [TF("²,  si y solo si  ")], prod(fu, fv), [TF(" = 0")])));
+          producto(); operar(mas);
+          var a = cuadEN(mas.v), c = cuadEN(u.v), d = cuadEN(v.v), ok = !pq.length;
+          [[mas.its, a], [fu, c], [fv, d]].forEach(function (q, i) { var w = [mas.v, u.v, v.v][i]; L.push(suelta(barras(q[0]).concat([TF("² = ")], unir(w.map(function (x) { return num(nuMulV(x, x)); }), " + "), [TF(" = ")], num(q[1])))); });
+          cierre(num(a).concat([TF(ok ? " = " : " ≠ ")], num(c), [TF(" + ")], num(d)), ok);
+          frase(ok ? "Se cumple: los vectores son ortogonales." : "No se cumple: los vectores no son ortogonales.");
+        },
+        normas: function () {
+          titulo("Tres normas distintas:");
+          r.V.forEach(function (x, k) {
+            var f = [TF(conFlechaV(x.n))], ab = x.v.map(absN), n1 = ab.reduce(nuSumaV, []), may = ab.reduce(function (s, y) { return nuValorV(y) > nuValorV(s) ? y : s; }, []);
+            L.push(sec(LnF(barras(f, "₁"), "=", unir(x.v.map(enBarras), " + "))));
+            sigue("=", suma(ab), "Hallar los valores absolutos");
+            pinta(sigue("=", num(n1), "Sumar"));
+            var n2 = normaEN(x.v);
+            L.push(sec(LnF(barras(f, "₂"), "=", [RzF(unir(x.v.map(function (y) { return num(nuMulV(y, y)); }), " + "))])));
+            pinta(sigue("=", num(n2).concat(aprox(n2)), "Resolver"));
+            L.push(sec(LnF(barras(f, "∞"), "=", [TF("máx{")].concat(unir(x.v.map(enBarras), op.separador === "coma" ? ", " : "; "), [TF("}")]))));
+            pinta(sigue("=", num(may), "El mayor valor absoluto"));
+            cierre(barras(f, "∞").concat([TF(" ≤ ")], barras(f, "₂"), [TF(" ≤ ")], barras(f, "₁")));
+          });
+        },
+      };
+      datos();
+      r.pide.forEach(function (x) { F[x](); });
+      return L;
+    }
+
+    // ---- demostraciones para vectores cualesquiera de ℝⁿ
+    function axiomas(r) {
+      var L = [], X = conFlechaV("x"), Y = conFlechaV("y"), Z = conFlechaV("z"), O = conFlechaV("0"), s = op.separador === "coma" ? ", " : "; ";
+      var T = function (t, c) { return [TF(t, c)]; }, ang = op.productoEN === "angulos";
+      var enP = function (a) { return !ang && a.length > X.length ? "(" + a + ")" : a; }, pr = function (a, b) { return P.plano(prod(T(enP(a)), T(enP(b)))); };
+      var porP = function (k, a, b) { return k + (ang ? pr(a, b) : "(" + pr(a, b) + ")"); }; // α(x · y)
+      function frase(t) { L.push(suelta(T(t))); }
+      function tit(t) { var l = suelta(T(t, r.color)); L.push(l); }
+      // izq rel der, y los que siguen: [rel, der, nota, color de lo aplicado]
+      function cadena(izq, l) { l.forEach(function (q, i) { var a = LnF(i ? null : T(izq), q[0], typeof q[1] === "string" ? T(q[1]) : q[1], q[2] ? nota(q[2], i ? cP : TINTA) : null); if (!i) { sec(a); if (q[2]) a.notaAca = true; } L.push(a); }); }
+      function listo() { L[L.length - 1].der = L[L.length - 1].der.concat([TF("   "), MarcaF(true)]); }
+      frase("Sean " + X + " = (x₁" + s + "…" + s + "xₙ), " + Y + " = (y₁" + s + "…" + s + "yₙ)" + (r.cual === "producto" ? ", " + Z + " = (z₁" + s + "…" + s + "zₙ)" : "") + " ∈ ℝⁿ y α ∈ ℝ.");
+      if (r.cual === "producto") {
+        frase(pr(X, Y) + " = x₁y₁ + … + xₙyₙ");
+        tit("1) Simetría: " + pr(X, Y) + " = " + pr(Y, X));
+        cadena(pr(X, Y), [["=", "x₁y₁ + … + xₙyₙ"], ["=", "y₁x₁ + … + yₙxₙ", "Conmutativa del producto en ℝ"], ["=", pr(Y, X), "Definición"]]); listo();
+        tit("2) Aditividad: " + pr(X + " + " + Y, Z) + " = " + pr(X, Z) + " + " + pr(Y, Z));
+        // (con espacios duros: las flechas de la distributiva van solo en el segundo miembro)
+        cadena(pr(X + " + " + Y, Z).replace(" + ", "\u00a0+\u00a0"), [["=", "(x₁ + y₁)z₁ + … + (xₙ + yₙ)zₙ"], ["=", "x₁z₁ + y₁z₁ + … + xₙzₙ + yₙzₙ", "Aplicar la distributiva"],
+          ["=", "(x₁z₁ + … + xₙzₙ) + (y₁z₁ + … + yₙzₙ)", "Conmutativa y asociativa de la suma"], ["=", pr(X, Z) + " + " + pr(Y, Z), "Definición"]]); listo();
+        tit("3) Homogeneidad: " + pr("α" + X, Y) + " = " + porP("α", X, Y));
+        cadena(pr("α" + X, Y), [["=", "αx₁y₁ + … + αxₙyₙ"], ["=", "α(x₁y₁ + … + xₙyₙ)", "Sacar factor común α"], ["=", porP("α", X, Y), "Definición"]]); listo();
+        tit("4) Positividad: " + pr(X, X) + " ≥ 0, y es 0 solo si " + X + " = " + O);
+        cadena(pr(X, X), [["=", "x₁² + … + xₙ²"], ["≥", "0", "Es una suma de cuadrados"]]); listo();
+        frase("La suma es 0 si y solo si cada xᵢ² = 0, es decir, xᵢ = 0 para todo i: " + X + " = " + O + ".");
+        frase("∴ ℝⁿ con este producto escalar es un espacio euclidiano.");
+        return L;
+      }
+      var k = r.cual, sb = { 1: "₁", 2: "₂", "∞": "∞" }[k], N = function (x) { return "‖" + x + "‖" + sb; };
+      var def = k === "1" ? T("|x₁| + … + |xₙ|") : k === "2" ? [RzF("x₁² + … + xₙ²")] : T("máx{|x₁|" + s + "…" + s + "|xₙ|}");
+      L.push(suelta(T(N(X) + " = ").concat(def)));
+      tit("1) " + N(X) + " ≥ 0, y es 0 solo si " + X + " = " + O);
+      if (k === "2") {
+        frase("x₁² + … + xₙ² es una suma de cuadrados: es mayor o igual que 0, y su raíz también.");
+        frase("Es 0 si y solo si cada xᵢ² = 0, es decir, xᵢ = 0 para todo i: " + X + " = " + O + ".");
+      } else {
+        frase("Cada |xᵢ| ≥ 0, así que su " + (k === "1" ? "suma" : "máximo") + " también.");
+        frase("Es 0 si y solo si cada |xᵢ| = 0, es decir, xᵢ = 0 para todo i: " + X + " = " + O + ".");
+      }
+      tit("2) " + N("α" + X) + " = |α| · " + N(X));
+      if (k === "1") cadena(N("α" + X), [["=", "|αx₁| + … + |αxₙ|"], ["=", "|α||x₁| + … + |α||xₙ|", "|ab| = |a||b|"], ["=", "|α|(|x₁| + … + |xₙ|)", "Sacar factor común |α|"], ["=", "|α| · " + N(X), "Definición"]]);
+      else if (k === "2") cadena(N("α" + X), [["=", [RzF("(αx₁)² + … + (αxₙ)²")]], ["=", [RzF("α²x₁² + … + α²xₙ²")], "Potencia de un producto"], ["=", [RzF("α²(x₁² + … + xₙ²)")], "Sacar factor común α²"],
+        ["=", [RzF("α²"), TF(" · "), RzF("x₁² + … + xₙ²")], "Raíz de un producto"], ["=", "|α| · " + N(X), "La raíz de α² es |α|"]]);
+      else cadena(N("α" + X), [["=", "máx{|αx₁|" + s + "…" + s + "|αxₙ|}"], ["=", "máx{|α||x₁|" + s + "…" + s + "|α||xₙ|}", "|ab| = |a||b|"], ["=", "|α| · máx{|x₁|" + s + "…" + s + "|xₙ|}", "Como |α| ≥ 0, sale del máximo"], ["=", "|α| · " + N(X), "Definición"]]);
+      listo();
+      tit("3) Desigualdad triangular: " + N(X + " + " + Y) + " ≤ " + N(X) + " + " + N(Y));
+      if (k === "1") cadena(N(X + " + " + Y), [["=", "|x₁ + y₁| + … + |xₙ + yₙ|"], ["≤", "|x₁| + |y₁| + … + |xₙ| + |yₙ|", "|a + b| ≤ |a| + |b|"],
+        ["=", "(|x₁| + … + |xₙ|) + (|y₁| + … + |yₙ|)", "Conmutativa y asociativa de la suma"], ["=", N(X) + " + " + N(Y), "Definición"]]);
+      else if (k === "2") {
+        cadena(N(X + " + " + Y) + "²", [["=", pr(X + " + " + Y, X + " + " + Y)], ["=", pr(X, X) + " + " + porP("2", X, Y) + " + " + pr(Y, Y), "Propiedades del producto escalar"],
+          ["=", N(X) + "² + " + porP("2", X, Y) + " + " + N(Y) + "²", "El producto de un vector por sí mismo es su norma al cuadrado"], ["≤", N(X) + "² + 2" + N(X) + N(Y) + " + " + N(Y) + "²", "Desigualdad de Cauchy-Schwarz"],
+          ["=", "(" + N(X) + " + " + N(Y) + ")²", "Aplicar trinomio cuadrado perfecto"]]);
+        frase("Las dos bases son mayores o iguales que 0: al sacar la raíz cuadrada se conserva la desigualdad.");
+        L.push(sec(LnF(T(N(X + " + " + Y)), "≤", T(N(X) + " + " + N(Y)))));
+      } else {
+        frase("Para cada i:");
+        cadena("|xᵢ + yᵢ|", [["≤", "|xᵢ| + |yᵢ|", "|a + b| ≤ |a| + |b|"], ["≤", N(X) + " + " + N(Y), "Ninguno supera al máximo"]]);
+        frase("Como vale para todo i, vale para el mayor de los |xᵢ + yᵢ|:");
+        L.push(sec(LnF(T(N(X + " + " + Y)), "≤", T(N(X) + " + " + N(Y)))));
+      }
+      listo();
+      frase("∴ ℝⁿ con " + N("·") + " es un espacio normado.");
+      return L;
+    }
+    function bolas() {
+      var s = op.separador === "coma" ? ", " : "; ", pal = coloresBolas(), its = function (t, c) { return [TF(t, op.colorResultado ? c : undefined)]; };
+      return [suelta([TF("La bola unitaria de una norma es B = { " + conFlechaV("x") + " ∈ ℝ² / ‖" + conFlechaV("x") + "‖ ≤ 1 }.")]),
+        sec(LnF(its("‖(x" + s + "y)‖₁ ≤ 1", pal[0]), "⟺", its("  |x| + |y| ≤ 1:  un cuadrado con los vértices en los ejes", pal[0]))),
+        LnF(its("‖(x" + s + "y)‖₂ ≤ 1", pal[1]), "⟺", its("  x² + y² ≤ 1:  un círculo", pal[1])),
+        LnF(its("‖(x" + s + "y)‖∞ ≤ 1", pal[2]), "⟺", its("  |x| ≤ 1  ∧  |y| ≤ 1:  un cuadrado con los lados paralelos a los ejes", pal[2])),
+        suelta([TF("Como ‖" + conFlechaV("x") + "‖∞ ≤ ‖" + conFlechaV("x") + "‖₂ ≤ ‖" + conFlechaV("x") + "‖₁, cada bola está contenida en la siguiente.")])];
+    }
+    function pedido(r) {
+      if (r.que === "bolas") return [TF("Representar las bolas unitarias de las normas 1, 2 e ∞ en ℝ².")];
+      if (r.que === "axiomas") return [TF(r.cual === "producto" ? "Demostrar que el producto escalar usual de ℝⁿ cumple los axiomas de producto interior." : "Demostrar que ‖·‖" + { 1: "₁", 2: "₂", "∞": "∞" }[r.cual] + " es una norma en ℝⁿ.")];
+      var hallar = [], ver = [];
+      PIDE_EN.forEach(function (q) { if (r.pide.indexOf(q[0]) >= 0) { var t = q[1]; if (r.V.length < 2 && q[0] === "norma") t = "la norma"; (/^ver/.test(t) ? ver : hallar).push(t); } });
+      ver = ver.map(function (t, i) { return i ? t.replace(/^verificar /, "") : t; });
+      var l = (hallar.length ? ["hallar " + listaM(hallar)] : []).concat(ver.length ? [listaM(ver)] : []).join("; ");
+      return [TF((r.V.length > 1 ? "Dados " : "Dado "))].concat(unir(r.V.map(function (x) { return [TF(conFlechaV(x.n) + " = ")].concat(P.vector(x.v)); }), " y "), [TF(", " + l + ".")]);
+    }
+    return { resolucion: resolucion, pedido: pedido, dato: function () { return []; } };
+  }
+  function coloresBolas() { return [COLORES[1], COLORES[0], COLORES[2]]; }
+  function graficoEuclideo(op, r) {
+    var G = [], N = function (v) { return v.map(nuValorV); };
+    G.dim = r.dim; G.ajustado = true; G.versores = []; G.arcos = []; G.lineas = []; G.marcas = []; G.rectas = []; G.interes = [];
+    if (r.que === "bolas") {
+      G.interes = [[1, 1], [-1, -1]];
+      G.fondo = function (zona, K) {
+        var pal = coloresBolas(), c = [];
+        for (var k = 0; k <= 96; k++) c.push([Math.cos(k * Math.PI / 48), Math.sin(k * Math.PI / 48)]);
+        [[[1, 0], [0, 1], [-1, 0], [0, -1], [1, 0]], c, [[1, 1], [-1, 1], [-1, -1], [1, -1], [1, 1]]].forEach(function (l, i) {
+          nuevoPaso();
+          curvaGA(K, zona, l, { strokeColor: pal[i], strokeWidth: 2.5 });
+          var q = [[0.5, 0.5], [-Math.SQRT1_2, Math.SQRT1_2], [1, -0.75]][i];
+          K.etiquetas.push({ p: K.H(q), its: [TF("‖·‖" + ["₁", "₂", "∞"][i] + " = 1", pal[i])], color: pal[i] });
+        });
+      };
+      return G;
+    }
+    var O = rangoM(r.dim).map(function () { return 0; }), u = N(r.V[0].v), v = r.V[1] && N(r.V[1].v), hay = function (x) { return r.pide.indexOf(x) >= 0; };
+    var otros = COLORES.filter(function (x) { return x !== r.color; }), fl = function (x) { return [TF(conFlechaV(x.n))]; };
+    function flecha(o, w, its, color) { if (normaS(w) > 1e-9) G.versores.push({ o: o, v: w, its: its, color: color, comun: true }); }
+    flecha(O, u, fl(r.V[0]), r.color);
+    if (!v) return G;
+    flecha(O, v, fl(r.V[1]), otros[0]);
+    if (hay("triangular") || hay("paralelogramo") || hay("pitagoras")) { flecha(O, masS(u, v), fl(r.V[0]).concat([TF(" + ")], fl(r.V[1])), otros[2]); G.lineas.push([u, masS(u, v)], [v, masS(u, v)]); }
+    if (hay("distancia") || hay("paralelogramo")) flecha(v, masS(u, v, -1), fl(r.V[0]).concat([TF(" − ")], fl(r.V[1])), otros[3]);
+    if (hay("angulo") && normaS(u) && normaS(v)) G.arcos.push({ o: O, a: u, b: v, its: [TF("θ")], color: TINTA, recto: !prodEN(r.V[0].v, r.V[1].v).length });
+    return G;
+  }
+  function generarEuclideo(op, ox, oy, agregar) {
+    var filas = analizarEuclideo(op), P = piezasEuclideo(op), esp = filas.filter(function (r) { return !r.errores.length && r.dim === 3; });
+    if (op.grafico) P.despues = function (r, x, y, ag, y0, x1) {
+      if (r.dim !== 2 && r.dim !== 3) return y;
+      var tam = TAMANOS[op.tamTexto] || 20, abajo = !!op.anchoHoja;
+      nuevoPaso();
+      var b = dibujarGraficoV(r.dim === 3 ? opCamara("euclideo", op, esp.indexOf(r)) : opGraficoGA(op), graficoEuclideo(op, r), piezasV(op), abajo ? x : x1 + tam * 3, abajo ? y : y0, ag);
+      return Math.max(y, b.y1 + tam * 2);
+    };
+    dibujarPedidosV("euclideo", op, filas, P, function () { return ""; }, ox, oy, agregar);
+  }
+  // fácil: producto, normas y distancia en el plano; media: en el espacio, con las
+  // desigualdades; difícil: otras normas, paralelogramo y una demostración
+  function aleatorioEuclideo(azar, dificultad) {
+    var t = function (v) { return String(v).replace("-", "−"); }, ent = function (m) { return azar.elegir([-1, 1]) * azar.entero(1, m); }, i = 0;
+    var tup = function (n, m) { var l = []; while (l.length < n) l.push(t(ent(m))); return "(" + l.join("; ") + ")"; };
+    var f = function (x) { return { nombre: "", texto: x, color: COLORES[[0, 2, 4, 5][i++ % 4]] }; };
+    if (dificultad === "facil") return [f("u = " + tup(2, 5) + ", v = " + tup(2, 5) + " → producto, norma, distancia")];
+    if (dificultad === "media") return [f("u = " + tup(3, 4) + ", v = " + tup(3, 4) + " → ángulo, Cauchy-Schwarz"), f("u = " + tup(2, 5) + ", v = " + tup(2, 5) + " → triangular, Pitágoras")];
+    return [f("u = " + tup(4, 4) + " → otras normas"), f("u = " + tup(3, 4) + ", v = " + tup(3, 4) + " → triangular, paralelogramo"), f("axiomas de la norma " + azar.elegir(["1", "2", "∞"]))];
   }
 
   // ============================================ ECUACIONES MATRICIALES
@@ -33240,6 +39951,8 @@
     ecRectas: { leer: analizarRectas, grafico: graficoRecta, op: opGraficoRecta },
     ecPlano: { leer: analizarPlanos, grafico: graficoPlano, op: opGraficoPlano, vista: vistaPlano },
     posRectas: { leer: analizarPosRectas, grafico: graficoPosRectas, op: opGraficoRecta, vista: vistaPosRectas },
+    cuadricas: { leer: analizarCuadricas, grafico: graficoCuadrica, op: opGraficoGA },
+    euclideo: { leer: analizarEuclideo, grafico: graficoEuclideo, op: opGraficoGA },
     combLineal: { leer: analizarCombLineal, grafico: graficoEV, op: opGraficoEV, vista: vistaEV },
     depLineal: { leer: analizarDepLineal, grafico: graficoEV, op: opGraficoEV, vista: vistaEV },
     subGenerado: { leer: analizarSubGenerado, grafico: graficoEV, op: opGraficoEV, vista: vistaEV },
@@ -38368,6 +45081,32 @@
     };
   }
   // lo común a los cinco generadores de espacios vectoriales con vectores y subespacios
+  // las opciones que comparten los temas de geometría analítica
+  function opcionesGraficoGA(ui, op, plano, mas) {
+    ui.chk("Dibujar el gráfico" + (plano ? " (en ℝ² y ℝ³)" : ""), "grafico", true);
+    if (!op.grafico) return;
+    if (mas) mas();
+    ui.seg("Tamaño del gráfico", "tamGrafico", [["chico", "Chico"], ["medio", "Medio"], ["grande", "Grande"]]);
+    ui.seg("Espacio", "perspectiva", [["caballera", "Caballera", "El eje x hacia adelante, en diagonal"], ["axonometrica", "Axonométrica", "Vista desde un costado, con los ejes x e y en diagonal"],
+      ["libre", "Cámara libre", "Se gira, se acerca y se aleja con la barra que aparece al seleccionar el dibujo"]], true);
+    if (op.perspectiva === "libre") {
+      ui.nota("Con el dibujo seleccionado aparece una barra al costado del gráfico del espacio: con la mano, arrastrar gira la cámara, " +
+        "la rueda acerca o aleja, y arrastrar con Mayús (o el botón derecho) desplaza. Si hay varios, cada gráfico tiene su cámara.");
+      ui.camaraMovida();
+    }
+    if (plano) ui.chk("Cuadrícula (en el plano)", "cuadricula");
+    ui.chk("Cuadrícula del plano xy (en el espacio)", "piso");
+    ui.chk("Numerar los ejes", "numeros");
+  }
+  function opcionesTextoGA(ui, sinCuentas) {
+    if (!sinCuentas) ui.chk("Escribir las cuentas intermedias", "detallar");
+    ui.chk("Escribir qué se hace en cada paso", "notas");
+    ui.chk("Valores aproximados de las raíces", "aprox");
+    ui.seg("Componentes", "separador", [["punto", "(a; b)"], ["coma", "(a, b)"]]);
+    ui.seg("Texto", "tamTexto", Object.keys(TAMANOS).map(function (k) { return [k, k]; }));
+    ui.seg("Fuente", "fuente", Object.keys(FUENTES).map(function (k) { return [k, FUENTES[k].nombre]; }));
+    ui.chk("Resultado en el color de la fila", "colorResultado");
+  }
   function especEV(tipo, x) {
     var gen = tipo === "subGenerado", sub = tipo === "subEspacios", bd = tipo === "baseDim", g = {
       titulo: x.titulo,
@@ -50660,6 +57399,34 @@
       },
     },
 
+    // (los de Matemática 5 se definen en GEN_IO)
+    optUna: GEN_IO.optUna,
+    optVarias: GEN_IO.optVarias,
+    lagrange: GEN_IO.lagrange,
+    numUna: GEN_IO.numUna,
+    numVarias: GEN_IO.numVarias,
+    kkt: GEN_IO.kkt,
+    penaliza: GEN_IO.penaliza,
+    convexos: GEN_IO.convexos,
+    plGrafico: GEN_IO.plGrafico,
+    basicas: GEN_IO.basicas,
+    simplex: GEN_IO.simplex,
+    simplexDual: GEN_IO.simplexDual,
+    dualPL: GEN_IO.dualPL,
+    transporte: GEN_IO.transporte,
+    asignacion: GEN_IO.asignacion,
+    sensibPL: GEN_IO.sensibPL,
+    karmarkar: GEN_IO.karmarkar,
+    cuadratica: GEN_IO.cuadratica,
+    geometrica: GEN_IO.geometrica,
+    dinamica: GEN_IO.dinamica,
+    dinContinua: GEN_IO.dinContinua,
+    entera: GEN_IO.entera,
+    viajero: GEN_IO.viajero,
+    redes: GEN_IO.redes,
+    cpm: GEN_IO.cpm,
+    inventario: GEN_IO.inventario,
+
     derivada: {
       titulo: "Definición de derivada",
       dibujo: "gráfico", femenino: false,
@@ -52953,6 +59720,144 @@
       },
     },
 
+    euclideo: {
+      titulo: "Espacio euclidiano y normado",
+      dibujo: "cálculo", femenino: false,
+      clave: "pizarra-generador-euclideo",
+      enunciadoDibujado: true,
+      defecto: {
+        enunciado: true,
+        filas: [{ texto: "u = (3; 1), v = (1; 2)", color: COLORES[0] }],
+        f_producto: true, f_norma: true, f_distancia: true, f_angulo: false, f_cauchy: false, f_triangular: false, f_paralelogramo: false, f_pitagoras: false, f_normas: false,
+        productoEN: "punto", numerar: true, formulas: true, detallar: true, notas: true, separador: "punto", aprox: true,
+        grafico: true, tamGrafico: "medio", coordenadasPuntos: true, perspectiva: "libre", cuadricula: true, piso: false, numeros: true,
+        colorResultado: true, tamTexto: "M", fuente: "normal",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
+      },
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioEuclideo,
+      agregarFila: "+ Ejercicio",
+      placeholder: "Ej: u = (1; 2), v = (3; −1) → norma, triangular",
+      simbolos: [["( ; )", "(; )", "Vector: componentes separadas con punto y coma"], ["u, v", "u = (; ), v = (; )", "Dos vectores"],
+        ["→", " → ", "Lo que se pide en esta fila: → norma, distancia, Cauchy-Schwarz"], ["axiomas", "axiomas de la norma 1", "Demostración para ℝⁿ: axiomas del producto escalar, o de la norma 1, 2 o ∞"],
+        ["bolas", "bolas unitarias", "El gráfico de las bolas unitarias de las normas 1, 2 e ∞"]],
+      ayuda: "Cada fila lleva uno o dos vectores de ℝⁿ: u = (1; 2), v = (3; −1). Se calcula lo marcado en las opciones; para pedir otra cosa en una fila se agrega una flecha: " +
+        "→ producto, norma, distancia, ángulo, Cauchy-Schwarz, triangular, paralelogramo, Pitágoras, otras normas (o todo). También se puede escribir «axiomas del producto escalar» o " +
+        "«axiomas de la norma 1» (2 o ∞), que los demuestra en ℝⁿ, y «bolas unitarias». En ℝ² y ℝ³ se dibuja el gráfico. Seleccioná un cálculo ya insertado para editarlo.",
+      erroresFila: erroresEuclideo,
+      posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 250 }; },
+      generar: generarEuclideo,
+      opciones: function (ui, op) {
+        if (!op.practica) ui.arriba(function () {
+          ui.nota("Qué se pide (en las filas sin flecha):");
+          ui.chk("Producto escalar", "f_producto");
+          ui.chk("Normas", "f_norma");
+          ui.chk("Distancia", "f_distancia");
+          ui.chk("Ángulo", "f_angulo");
+          ui.chk("Desigualdad de Cauchy-Schwarz", "f_cauchy");
+          ui.chk("Desigualdad triangular", "f_triangular");
+          ui.chk("Ley del paralelogramo", "f_paralelogramo");
+          ui.chk("Teorema de Pitágoras", "f_pitagoras");
+          ui.chk("Normas 1, 2 e ∞", "f_normas");
+        });
+        ui.seg("Producto escalar", "productoEN", [["punto", "u · v"], ["angulos", "⟨u; v⟩"]]);
+        opcionesGraficoGA(ui, op, true);
+        ui.chk("Numerar los ejercicios (a), b), c)...)", "numerar");
+        ui.chk("Escribir las fórmulas", "formulas");
+        opcionesTextoGA(ui);
+      },
+    },
+
+    conicas: {
+      titulo: "Cónicas",
+      dibujo: "cálculo", femenino: false,
+      clave: "pizarra-generador-conicas",
+      enunciadoDibujado: true,
+      defecto: {
+        enunciado: true,
+        filas: [{ texto: "4x² + 9y² − 16x + 18y − 11 = 0", color: COLORES[0] }],
+        elementos: true, extras: false, general: true, parabola: "2p",
+        numerar: true, formulas: true, notas: true, separador: "punto", aprox: true,
+        grafico: true, tamGrafico: "medio", verFocos: true, verVertices: true, rectasConica: true, semiejes: false, coordenadasPuntos: false,
+        cuadricula: true, numeros: true,
+        colorResultado: true, tamTexto: "M", fuente: "normal",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
+      },
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioConicas,
+      agregarFila: "+ Cónica",
+      placeholder: "Ej: x² + y² − 4x + 6y = 3   o   V(1; 2), F(1; 4)",
+      simbolos: [["x²", "x²", "También x^2"], ["y²", "y²", "También y^2"], ["( )²", "(x − )²", "Cuadrado de un binomio: (x − 1)²/9 + (y + 2)²/4 = 1"],
+        ["C, r", "C(; ), r = ", "Circunferencia por el centro y el radio"], ["C, P", "C(; ), P(; )", "Circunferencia por el centro y un punto"],
+        ["V, F", "V(; ), F(; )", "Parábola por el vértice y el foco"], ["F, d", "F(; ), y = ", "Parábola por el foco y la directriz"],
+        ["F₁, F₂, a", "F₁(; ), F₂(; ), a = ", "Elipse (a > c) o hipérbola (a < c) por los focos y el semieje a"]],
+      ayuda: "Cada fila es una cónica con los ejes paralelos a los coordenados. Se puede dar por su ecuación, x² + y² − 4x + 6y = 3 o (x − 1)²/9 + (y + 2)²/4 = 1: se completan cuadrados, se dice " +
+        "qué curva es y se hallan sus elementos. O por sus datos: C(2; −3), r = 4; C(1; 2), P(4; 6); V(1; 2), F(1; 4); F(0; 2), y = −2 (foco y directriz); F₁(−3; 0), F₂(3; 0), a = 5 " +
+        "(si a es mayor que la mitad de la distancia entre los focos, es una elipse; si es menor, una hipérbola). Si es degenerada (un punto, dos rectas o nada), se explica por qué. " +
+        "Seleccioná un cálculo ya insertado para editarlo.",
+      erroresFila: erroresGA("conicas"),
+      posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 250 }; },
+      generar: generarGA("conicas"),
+      opciones: function (ui, op) {
+        ui.chk("Hallar los elementos", "elementos");
+        ui.chk("También las directrices y el lado recto", "extras");
+        ui.chk("Ecuación general (si se da por sus datos)", "general");
+        ui.seg("Parábola", "parabola", [["2p", "(x − h)² = 2p(y − k)", "p es la distancia del foco a la directriz"], ["4p", "(x − h)² = 4p(y − k)", "p es la distancia del vértice al foco"]], true);
+        ui.chk("Dibujar el gráfico", "grafico", true);
+        if (op.grafico) {
+          ui.chk("Focos", "verFocos");
+          ui.chk("Vértices", "verVertices");
+          ui.chk("Asíntotas, directriz y eje de la parábola", "rectasConica");
+          ui.chk("Semiejes y radio", "semiejes");
+          ui.chk("Coordenadas de los puntos", "coordenadasPuntos");
+          ui.seg("Tamaño del gráfico", "tamGrafico", [["chico", "Chico"], ["medio", "Medio"], ["grande", "Grande"]]);
+          ui.chk("Cuadrícula", "cuadricula");
+          ui.chk("Numerar los ejes", "numeros");
+        }
+        ui.chk("Numerar las cónicas (a), b), c)...)", "numerar");
+        ui.chk("Escribir las fórmulas", "formulas");
+        opcionesTextoGA(ui, true);
+      },
+    },
+
+    cuadricas: {
+      titulo: "Cuádricas",
+      dibujo: "cálculo", femenino: false,
+      clave: "pizarra-generador-cuadricas",
+      enunciadoDibujado: true,
+      defecto: {
+        enunciado: true,
+        filas: [{ texto: "4x² + 9y² + 36z² = 36", color: COLORES[0] }],
+        elementos: true, secciones: true,
+        numerar: true, notas: true, separador: "punto", aprox: true,
+        grafico: true, tamGrafico: "medio", verSecciones: true, verCentro: true, coordenadasPuntos: false, perspectiva: "libre", piso: false, numeros: true,
+        colorResultado: true, tamTexto: "M", fuente: "normal",
+        semilla: "", dificultad: "media", practica: false, soloEnunciado: false,
+      },
+      contenido: ["filas", "semilla", "dificultad", "practica", "soloEnunciado"],
+      aleatorio: aleatorioCuadricas,
+      agregarFila: "+ Cuádrica",
+      placeholder: "Ej: x² + y² − z² = 1   o   z = x² + y²",
+      simbolos: [["x²", "x²", "También x^2"], ["y²", "y²", "También y^2"], ["z²", "z²", "También z^2"], ["( )²", "(x − )²", "Cuadrado de un binomio: (x − 1)² + y² + z² = 4"]],
+      ayuda: "Cada fila es una ecuación de segundo grado en x, y, z, sin términos xy, xz ni yz: 4x² + 9y² + 36z² = 36, x² + y² − z² = 0, z = x² − y², x² + y² + z² − 2x + 4y = 4. " +
+        "Se completan cuadrados, se lleva a la forma canónica y se dice qué superficie es (esfera, elipsoide, hiperboloide, cono, paraboloide, cilindro...), con su centro o vértice, su eje y las " +
+        "secciones con planos paralelos a los coordenados. Seleccioná un cálculo ya insertado para editarlo.",
+      erroresFila: erroresGA("cuadricas"),
+      posicion: function (op, cx, cy) { return { x: cx - 300, y: cy - 250 }; },
+      generar: generarGA("cuadricas"),
+      opciones: function (ui, op) {
+        ui.chk("Hallar los elementos", "elementos");
+        ui.chk("Secciones con planos paralelos a los coordenados", "secciones");
+        opcionesGraficoGA(ui, op, false, function () {
+          ui.chk("Resaltar las secciones principales", "verSecciones");
+          ui.chk("Centro o vértice", "verCentro");
+          ui.chk("Coordenadas del centro o vértice", "coordenadasPuntos");
+        });
+        ui.chk("Numerar las cuádricas (a), b), c)...)", "numerar");
+        opcionesTextoGA(ui, true);
+      },
+    },
+
     combLineal: especEV("combLineal", {
       titulo: "Combinación lineal",
       clave: "pizarra-generador-combinacion-lineal",
@@ -53815,7 +60720,7 @@
       vectores: vectores(analizarVectores), moduloVectores: vectores(analizarModulo), graficoVectores: vectores(analizarGraficoV),
       // (por su módulo y su dirección, sin ningún dato: es un vector del plano)
       hallarVectores: function (op) { var l = vectores(analizarHallar)(op); return l.length ? l : ["ℝ²"]; },
-      ecRectas: conDim(analizarRectas), posRectas: conDim(analizarPosRectas), ecPlano: conDim(analizarPlanos),
+      ecRectas: conDim(analizarRectas), posRectas: conDim(analizarPosRectas), ecPlano: conDim(analizarPlanos), euclideo: conDim(analizarEuclideo),
       combLineal: espacios(analizarCombLineal), depLineal: espacios(analizarDepLineal), subGenerado: espacios(analizarSubGenerado), baseDim: espacios(analizarBaseDim), subEspacios: espacios(analizarSubEspacios), espVectorial: espacios(function (op) { return analizarEspVectorial(op).filter(function (r) { return r.dim || r.que && r.que !== "tupla"; }); }),
       filasPaso: ordenEM, filasSistema: sistemas, sistemas: sistemas, cramer: sistemas,
       matrices: matrices(analizarMatrices), cofactores: matrices(analizarCofactores), determinantes: matrices(analizarDeterminantes),
@@ -54587,6 +61492,52 @@
         ej("Solo el plano y su normal", "Sin los cortes con los ejes, para girarlo con la mano", fp(["A(3; 0; 1), B(0; 3; 1), C(1; 1; 3)"], { piso: true, cortesEjes: false })),
       ];
     })(),
+    euclideo: (function () {
+      function fe(filas, mas) { return Object.assign({ filas: filas.map(function (t, i) { return { texto: t, color: COLORES[[0, 2, 4, 5][i % 4]] }; }) }, mas || {}); }
+      return [
+        ej("Producto, normas y distancia", "Dos vectores del plano", fe(["u = (3; 1), v = (1; 2) → producto, norma, distancia"])),
+        ej("Ángulo entre dos vectores", "En el espacio", fe(["u = (1; 0; 1), v = (0; 1; 1) → ángulo"])),
+        ej("Desigualdad de Cauchy-Schwarz", "Con vectores independientes y con dependientes", fe(["u = (1; 2; 2), v = (3; 0; 4) → Cauchy-Schwarz", "u = (1; −2), v = (−3; 6) → Cauchy-Schwarz"])),
+        ej("Desigualdad triangular", "La suma y sus normas", fe(["u = (4; 0), v = (0; 3) → triangular"])),
+        ej("Ley del paralelogramo", "Las diagonales y los lados", fe(["u = (3; 1), v = (1; 2) → paralelogramo"])),
+        ej("Teorema de Pitágoras", "Vectores ortogonales y no ortogonales", fe(["u = (2; 1), v = (−2; 4) → Pitágoras", "u = (2; 1), v = (1; 1) → Pitágoras"])),
+        ej("Otras normas", "Las normas 1, 2 e ∞ de un mismo vector", fe(["u = (3; −4) → otras normas"])),
+        ej("Bolas unitarias", "Los vectores de norma 1, según la norma", fe(["bolas unitarias"])),
+        ej("Axiomas del producto escalar", "ℝⁿ es un espacio euclidiano", fe(["axiomas del producto escalar"])),
+        ej("Axiomas de la norma euclidiana", "ℝⁿ es un espacio normado", fe(["axiomas de la norma 2"])),
+        ej("Axiomas de otras normas", "La norma 1 y la norma ∞", fe(["axiomas de la norma 1", "axiomas de la norma ∞"])),
+      ];
+    })(),
+    conicas: (function () {
+      function fc(filas, mas) { return Object.assign({ filas: filas.map(function (t, i) { return { texto: t, color: COLORES[[0, 2, 4, 5][i % 4]] }; }) }, mas || {}); }
+      return [
+        ej("Circunferencia", "Completar cuadrados para hallar el centro y el radio", fc(["x² + y² − 4x + 6y − 3 = 0"])),
+        ej("Elipse", "Con el centro fuera del origen", fc(["4x² + 9y² − 16x + 18y − 11 = 0"])),
+        ej("Hipérbola", "Con sus asíntotas", fc(["9x² − 4y² − 18x − 16y − 43 = 0"])),
+        ej("Parábola", "Vértice, foco y directriz", fc(["x² − 4x − 8y + 12 = 0"])),
+        ej("Parábola de eje horizontal", "La variable al cuadrado es y", fc(["y² = −8x"])),
+        ej("Desde la ecuación canónica", "Directrices y lado recto", fc(["(x − 1)²/25 + (y + 2)²/9 = 1"], { extras: true })),
+        ej("Circunferencia por sus datos", "Por el centro y el radio, y por el centro y un punto", fc(["C(2; −3), r = 4", "C(1; 2), P(4; 6)"])),
+        ej("Parábola por sus datos", "Por el vértice y el foco, y por el foco y la directriz", fc(["V(1; 2), F(1; 4)", "F(3; 0), x = −1"])),
+        ej("Elipse e hipérbola por sus focos", "Los mismos focos, con distinto a", fc(["F₁(−3; 0), F₂(3; 0), a = 5", "F₁(−3; 0), F₂(3; 0), a = 2"])),
+        ej("Cónicas degeneradas", "Un punto, dos rectas y el conjunto vacío", fc(["x² + y² − 2x + 4y + 5 = 0", "x² − 4y² = 0", "x² + y² + 4 = 0"])),
+      ];
+    })(),
+    cuadricas: (function () {
+      function fq(filas, mas) { return Object.assign({ filas: filas.map(function (t, i) { return { texto: t, color: COLORES[[0, 2, 4, 5][i % 4]] }; }) }, mas || {}); }
+      return [
+        ej("Esfera", "Completar cuadrados para hallar el centro y el radio", fq(["x² + y² + z² − 2x + 4y − 4 = 0"])),
+        ej("Elipsoide", "Los tres semiejes distintos", fq(["4x² + 9y² + 36z² = 36"])),
+        ej("Hiperboloide de una hoja", "Un solo término negativo", fq(["x² + y² − z² = 1"])),
+        ej("Hiperboloide de dos hojas", "Dos términos negativos", fq(["z² − x² − y² = 1"])),
+        ej("Cono", "Igualado a 0", fq(["x² + y² − z² = 0"])),
+        ej("Paraboloide elíptico", "Una variable de primer grado", fq(["z = x² + y²"])),
+        ej("Paraboloide hiperbólico", "La silla de montar", fq(["z = x² − y²"])),
+        ej("Cilindros", "Falta una variable: elíptico, parabólico e hiperbólico", fq(["x²/4 + y² = 1", "x² = 2z", "x² − y² = 1"])),
+        ej("Con el vértice fuera del origen", "Paraboloide, completando cuadrados", fq(["x² + 4y² − 2x + 16y − 4z + 13 = 0"])),
+        ej("Cuádricas degeneradas", "Dos planos, una recta y un punto", fq(["x² − y² = 0", "x² + y² = 0", "x² + y² + z² = 0"])),
+      ];
+    })(),
     combLineal: (function () {
       function fc(filas) { return { filas: filas.map(function (t, i) { return { texto: t, color: COLORES[[0, 2, 4, 5][i % 4]] }; }) }; }
       return [
@@ -55213,10 +62164,11 @@
     filas: filasEj([{ texto: "a1 = 3; a3 = 6", pedidos: "a6, an, S6" }]) }));
   EJEMPLOS.induccion.push(ej("Con raíces", "√2 + (√2)² + … + (√2)ⁿ = (2 + √2)((√2)ⁿ − 1)", {
     filas: filasEj([{ texto: "(√2)^n", suma: "(2 + √2)((√2)^n − 1)" }]) }));
+  Object.assign(EJEMPLOS, ejemplosIo(ej, filasEj), ejemplosIo2(ej, filasEj));
   Object.keys(EJEMPLOS).forEach(function (k) { GEN[k].ejemplos = EJEMPLOS[k]; });
 
   // orden de las pestanas del panel (la primera es la que se abre por defecto)
-  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "demoCuant", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "rectaH", "operaciones", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "explorar", "inecGeneral", "inecuaciones2", "racionales", "exponenciales", "sucesiones", "induccion", "complejos", "raicesC", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "filasPaso", "sistemas", "filasSistema", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "baseDim", "espVectorial", "propEspacios", "subEspacios", "apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias", "calcLimite", "limite", "derivadaDef", "reglasDer", "derivada", "valorMedio", "integrales", "areaCurvas", "riemann", "taylor", "ecDif", "ecDif2"];
+  var ORDEN = ["tabla", "razonamientos", "cuantificadores", "demoCuant", "boole", "conjuntos", "venn", "relaciones", "recta", "funcion", "analisis", "rectaH", "operaciones", "estructuras", "combinatoria", "combExpr", "mcm", "bezout", "valorAbsoluto", "factorizacion", "divPolinomios", "explorar", "inecGeneral", "inecuaciones2", "racionales", "exponenciales", "sucesiones", "induccion", "complejos", "raicesC", "euclideo", "conicas", "cuadricas", "simpLogica", "simpBoole", "simpConjuntos", "plantillas", "matrices", "cofactores", "determinantes", "propDeterminantes", "rango", "invertibles", "igualdadMatrices", "ecMatriciales", "filasPaso", "sistemas", "filasSistema", "cramer", "vectores", "moduloVectores", "graficoVectores", "hallarVectores", "ecRectas", "posRectas", "ecPlano", "combLineal", "depLineal", "subGenerado", "baseDim", "espVectorial", "propEspacios", "subEspacios", "apLineal", "nucleoImagen", "teoremaAL", "matrizAL", "verAL", "dibujoAL", "grafos", "grafoMatrices", "grafoComplemento", "grafoCaminos", "grafoConexo", "grafoPotencias", "calcLimite", "limite", "derivadaDef", "reglasDer", "derivada", "valorMedio", "integrales", "areaCurvas", "riemann", "taylor", "ecDif", "ecDif2", "optUna", "optVarias", "lagrange", "numUna", "numVarias", "kkt", "penaliza", "convexos", "plGrafico", "basicas", "simplex", "simplexDual", "dualPL", "transporte", "asignacion", "sensibPL", "karmarkar", "cuadratica", "geometrica", "dinamica", "dinContinua", "entera", "viajero", "redes", "cpm", "inventario"];
   // nombre e icono (un simbolo) de cada generador en el menu desplegable
   // panel: titulo del panel cuando no es el nombre del item (los items solos
   // en su seccion no repiten el nombre de la seccion)
@@ -55274,6 +62226,9 @@
     ecRectas: { nombre: "Ecuaciones de una recta", icono: "P+tv" },
     posRectas: { nombre: "Posición relativa de dos rectas", icono: "L₁L₂" },
     ecPlano: { nombre: "Ecuación del plano", icono: "π" },
+    euclideo: { nombre: "Espacio euclidiano y normado", icono: "‖u‖" },
+    conicas: { nombre: "Cónicas", icono: "⬭" },
+    cuadricas: { nombre: "Cuádricas", icono: "⬮" },
     combLineal: { nombre: "Combinación lineal", icono: "αu+βv" },
     depLineal: { nombre: "Dependencia lineal", panel: "Dependencia e independencia lineal", icono: "L.I." },
     subGenerado: { nombre: "Subespacio generado", icono: "Gen" },
@@ -55305,6 +62260,32 @@
     taylor: { nombre: "Serie de Taylor (aproximar con polinomios)", panel: "Serie de Taylor", icono: "Pₙ" },
     ecDif: { nombre: "EDO de primer orden", icono: "y′" },
     ecDif2: { nombre: "EDO de segundo orden", icono: "y″" },
+    optUna: { nombre: "Funciones de una variable", panel: "Optimización de una variable", icono: "f′=0" },
+    optVarias: { nombre: "Funciones de varias variables", panel: "Optimización de varias variables", icono: "∇f=0" },
+    lagrange: { nombre: "Multiplicadores de Lagrange", icono: "λ" },
+    numUna: { nombre: "Métodos numéricos: una variable", panel: "Métodos numéricos de una variable", icono: "[a;b]" },
+    numVarias: { nombre: "Métodos numéricos: varias variables", panel: "Métodos numéricos de varias variables", icono: "−∇f" },
+    kkt: { nombre: "Condiciones de KKT", panel: "Condiciones de Karush-Kuhn-Tucker", icono: "μ≥0" },
+    penaliza: { nombre: "Métodos con restricciones", panel: "Métodos con restricciones: directos e indirectos", icono: "φ(x;r)" },
+    convexos: { nombre: "Conjuntos convexos", icono: "⬠" },
+    basicas: { nombre: "Soluciones básicas", panel: "Solución algebraica: soluciones básicas", icono: "Ax=b" },
+    simplexDual: { nombre: "Simplex dual y revisado", panel: "Variantes del simplex: dual y revisado", icono: "B⁻¹" },
+    karmarkar: { nombre: "Método de Karmarkar", panel: "Puntos interiores: Karmarkar", icono: "•→" },
+    cuadratica: { nombre: "Programación cuadrática", icono: "xᵀDx" },
+    geometrica: { nombre: "Programación geométrica", icono: "Πxᵃ" },
+    dinamica: { nombre: "Programación dinámica", icono: "fᵢ(x)" },
+    dinContinua: { nombre: "Programación dinámica continua", icono: "fᵢ(s)" },
+    entera: { nombre: "Programación lineal entera", panel: "Programación entera: ramificación y poda, y Gomory", icono: "x∈ℤ" },
+    viajero: { nombre: "Heurísticas: problema del viajero", icono: "⟲" },
+    redes: { nombre: "Modelos de redes", icono: "○–○" },
+    inventario: { nombre: "Modelos de inventario", icono: "◺◺" },
+    plGrafico: { nombre: "Método gráfico", panel: "Programación lineal: método gráfico", icono: "◺" },
+    simplex: { nombre: "Método simplex", icono: "Cⱼ" },
+    dualPL: { nombre: "Problema dual", icono: "P↔D" },
+    sensibPL: { nombre: "Análisis de sensibilidad", icono: "±Δ" },
+    transporte: { nombre: "Problema de transporte", icono: "O→D" },
+    asignacion: { nombre: "Problema de asignación", icono: "1–1" },
+    cpm: { nombre: "Ruta crítica (CPM y PERT)", panel: "Redes de proyectos: CPM y PERT", icono: "A→B" },
     // no es un generador: abre el panel de hojas.js
     hojas: { nombre: "Hojas A4", icono: "A4", externo: true },
     // no es un generador: abre un archivo .json de solucion (solucionario.js)
@@ -55313,13 +62294,14 @@
   // como se ordenan en el menu: los sueltos arriba (si hay) y despues las secciones,
   // con la unidad del programa de la materia a la que pertenecen
   // Hay un menú por materia: el botón de arriba del menú pasa a la siguiente
-  // (Matemática discreta → Álgebra lineal → Cálculo → ...; se recuerda en
+  // (Matemática discreta → Álgebra lineal → Cálculo → Matemática 5 → ...; se recuerda en
   // localStorage). «Otros» va en todas.
   var MENU_OTROS = { grupo: "Otros", icono: "⋯", items: ["plantillas", "hojas", "solucion"] };
   var MATERIAS = {
     discreta: { nombre: "Matemática discreta", otra: "lineal" },
     lineal: { nombre: "Álgebra lineal", otra: "calculo" },
-    calculo: { nombre: "Cálculo", otra: "discreta" },
+    calculo: { nombre: "Cálculo", otra: "mate5" },
+    mate5: { nombre: "Matemática 5", otra: "discreta" },
   };
   var MENU_CALCULO = [
     { grupo: "Límites", seccion: true, items: ["calcLimite", "limite"] },
@@ -55327,6 +62309,16 @@
     { grupo: "Integrales", seccion: true, items: ["integrales", "areaCurvas", "riemann"] },
     { grupo: "Series", seccion: true, items: ["taylor"] },
     { grupo: "Ecuaciones diferenciales", seccion: true, items: ["ecDif", "ecDif2"] },
+    MENU_OTROS,
+  ];
+  // (investigación operativa)
+  var MENU_MATE5 = [
+    { grupo: "Introducción a la optimización", icono: "∇", unidad: 1, items: ["optUna", "optVarias", "lagrange"] },
+    { grupo: "Programación no lineal", unidad: 2, items: ["numUna", "numVarias", "kkt", "penaliza"] },
+    { grupo: "Programación lineal", unidad: 3, items: ["convexos", "plGrafico", "basicas", "simplex", "simplexDual", "dualPL", "transporte", "asignacion", "sensibPL", "karmarkar", "cuadratica"] },
+    { grupo: "Geométrica, dinámica, entera", icono: "Π", unidad: 4, items: ["geometrica", "dinamica", "dinContinua", "entera", "viajero"] },
+    { grupo: "Análisis de redes", unidad: 5, items: ["redes", "cpm"] },
+    { grupo: "Teoría de inventarios", unidad: 6, items: ["inventario"] },
     MENU_OTROS,
   ];
   var MENU_LINEAL = [
@@ -55348,7 +62340,7 @@
   function tiposDe(x) {
     return x.items.reduce(function (l, t) { return l.concat(typeof t === "string" ? t : tiposDe(t)); }, []);
   }
-  function menuDeMateria(m) { return m === "lineal" ? MENU_LINEAL : m === "calculo" ? MENU_CALCULO : MENU_ORDEN; }
+  function menuDeMateria(m) { return m === "lineal" ? MENU_LINEAL : m === "calculo" ? MENU_CALCULO : m === "mate5" ? MENU_MATE5 : MENU_ORDEN; }
   var MENU_ORDEN = [
     { grupo: "Lógica proposicional", unidad: 1, items: ["tabla", "simpLogica", "razonamientos", "cuantificadores", "demoCuant"] },
     { grupo: "Teoría de conjuntos", unidad: 2, items: ["conjuntos", "venn", "relaciones", "estructuras", "simpConjuntos"] },
@@ -55359,6 +62351,10 @@
       "sucesiones", "induccion"] },
     { grupo: "Funciones", unidad: 6, items: ["funcion", "analisis", "rectaH", "operaciones"] },
     { grupo: "Números complejos", unidad: 7, items: ["complejos", "raicesC"] },
+    // (los de vectores, rectas y planos son los mismos de Álgebra lineal)
+    { grupo: "Geometría analítica", icono: "⬭", unidad: 8, items: ["euclideo",
+      { grupo: "Vectores", icono: "u+v", items: ["vectores", "moduloVectores", "hallarVectores", "graficoVectores"] },
+      "ecRectas", "posRectas", "ecPlano", "conicas", "cuadricas"] },
     MENU_OTROS,
   ];
 
@@ -56737,6 +63733,7 @@
           '<div class="extras"></div><div class="error"></div>';
         var t = caja.querySelector("input.codigo"), c = caja.querySelector("button.color");
         t.placeholder = gen.placeholder;
+        if (gen.sinLigaduras) t.style.fontVariantLigatures = "none";
         t.value = f.texto; c.style.background = f.color;
         var nom = caja.querySelector("input.nombre");
         if (nom) {
@@ -56916,7 +63913,7 @@
         seg: function (txt, clave, opciones, repintar) {
           etiqueta(txt);
           var s = document.createElement("div");
-          s.className = "seg";
+          s.className = "seg" + (opciones.partido ? " partido" : "");
           opciones.forEach(function (o) {
             var b = document.createElement("button");
             b.textContent = o[1];
@@ -57198,7 +64195,7 @@
       destino.appendChild(d);
       [["dificultad", "Dificultad", DIFICULTADES]].concat(this.gen().opcionesPractica || []).forEach(function (o) {
         ui.seg(o[1], o[0], o[2]);
-        if (o[2].length > 5) destino.lastChild.classList.add("partido");
+        if (o[2].length > 5 || o[3]) destino.lastChild.classList.add("partido");
         [].forEach.call(destino.lastChild.children, function (b) {
           var elegir = b.onclick;
           b.onclick = function () {
@@ -57386,7 +64383,7 @@
     graficoVectores: "Mano: arrastrar gira la cámara, la rueda acerca o aleja y con Mayús se desplaza (Escape: salir)",
     moduloVectores: "Mano: arrastrar gira la cámara, la rueda acerca o aleja y con Mayús se desplaza (Escape: salir)",
   };
-  TITULO_MANO.sistemas = TITULO_MANO.cramer = TITULO_MANO.ecRectas = TITULO_MANO.ecPlano = TITULO_MANO.posRectas = TITULO_MANO.combLineal = TITULO_MANO.depLineal = TITULO_MANO.subGenerado = TITULO_MANO.baseDim = TITULO_MANO.subEspacios = TITULO_MANO.apLineal = TITULO_MANO.nucleoImagen = TITULO_MANO.teoremaAL = TITULO_MANO.matrizAL = TITULO_MANO.verAL = TITULO_MANO.dibujoAL = TITULO_MANO.graficoVectores;
+  TITULO_MANO.sistemas = TITULO_MANO.cramer = TITULO_MANO.ecRectas = TITULO_MANO.ecPlano = TITULO_MANO.posRectas = TITULO_MANO.euclideo = TITULO_MANO.cuadricas = TITULO_MANO.combLineal = TITULO_MANO.depLineal = TITULO_MANO.subGenerado = TITULO_MANO.baseDim = TITULO_MANO.subEspacios = TITULO_MANO.apLineal = TITULO_MANO.nucleoImagen = TITULO_MANO.teoremaAL = TITULO_MANO.matrizAL = TITULO_MANO.verAL = TITULO_MANO.dibujoAL = TITULO_MANO.graficoVectores;
   function conCamara(tipo) { return tipo === "graficoVectores" || tipo === "moduloVectores" || variasCamaras(tipo); }
   function camaraLibre(tipo, op) { return op.perspectiva === "libre" && (tipo === "graficoVectores" || !!op.grafico); }
   // cual: el n.º de gráfico, en los que pueden tener varios (sin él, alguno)
@@ -59031,7 +66028,7 @@
       b.type = "button";
       b.className = "ToolIcon ToolIcon_type_toggle ToolIcon_size_medium pz-boton-generadores";
       b.setAttribute("data-testid", "toolbar-generadores");
-      b.title = "Generadores: lógica proposicional (tablas de verdad, razonamientos deductivos, cuantificadores y sus demostraciones), álgebra de Boole, conjuntos, diagramas de Venn, relaciones, recta real, gráficos de funciones, estructuras algebraicas, combinatoria (cálculos y expresiones), MCM y MCD, identidad de Bézout, expresiones con valor absoluto, factorización de polinomios, números complejos, simplificación paso a paso, plantillas y, en Álgebra lineal, operaciones con matrices, igualdad de matrices con incógnitas, ecuaciones matriciales, vectores, espacios vectoriales y teoría de grafos y, en Cálculo, los límites paso a paso, la definición de límite con ε y δ que se arrastran y la de derivada, con la secante que tiende a la tangente cuando h → 0, y las sumas de Riemann, con rectángulos que llenan el área bajo la curva cuando n crece (el botón de arriba del menú cambia de materia)";
+      b.title = "Generadores: lógica proposicional (tablas de verdad, razonamientos deductivos, cuantificadores y sus demostraciones), álgebra de Boole, conjuntos, diagramas de Venn, relaciones, recta real, gráficos de funciones, estructuras algebraicas, combinatoria (cálculos y expresiones), MCM y MCD, identidad de Bézout, expresiones con valor absoluto, factorización de polinomios, números complejos, simplificación paso a paso, plantillas y, en Álgebra lineal, operaciones con matrices, igualdad de matrices con incógnitas, ecuaciones matriciales, vectores, espacios vectoriales y teoría de grafos y, en Cálculo, los límites paso a paso, la definición de límite con ε y δ que se arrastran y la de derivada, con la secante que tiende a la tangente cuando h → 0, y las sumas de Riemann, con rectángulos que llenan el área bajo la curva cuando n crece (el botón de arriba del menú cambia de materia); en Matemática 5, investigación operativa: optimización, programación no lineal, lineal, geométrica, dinámica y entera, redes e inventarios";
       b.setAttribute("aria-label", b.title);
       b.innerHTML = '<div class="ToolIcon__icon">' + ICONO + "</div>";
       b.setAttribute("aria-haspopup", "menu");

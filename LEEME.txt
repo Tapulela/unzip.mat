@@ -121,6 +121,10 @@ RECTA REAL CON INTERVALOS (prototipo)
                                         Sucesiones aritmeticas y geometricas
       Funciones (Unidad 6):             Grafico de funciones
       Numeros complejos (Unidad 7):     Formas y operaciones, Raices n-esimas
+      Geometria analitica (Unidad 8):   Espacio euclidiano y normado, Vectores,
+                                        Ecuaciones de una recta, Posicion
+                                        relativa de dos rectas, Ecuacion del
+                                        plano, Conicas, Cuadricas
   Al elegir uno se abre el panel a la derecha con ese generador (su nombre
   queda arriba del panel; en las secciones de un solo generador, el de la
   seccion: "Logica proposicional", "Algebra de Boole", "Numeros
@@ -1208,6 +1212,70 @@ ECUACIONES DIFERENCIALES DE SEGUNDO ORDEN
   elemental, el panel lo avisa.
 - "Practicar" inventa ecuaciones: se elige el tipo (o todos mezclados), si se
   pide la solucion general o con condiciones, y cuantas (1, 2, 4 o 6).
+
+MATEMATICA 5: INVESTIGACION OPERATIVA
+- En el menu del boton, el primer renglon cambia de materia: pasa a
+  "Matematica 5" (despues de "Calculo").
+  Los temas estan en el orden del programa, por unidad.
+- Como se escriben las funciones: x1^2 (o con el boton del cuadrado), 2x1x2,
+  raiz( ), e^( ), ln, sen, cos. En casi todos los temas la primera fila es la
+  funcion (max f = ..., min f = ...) y las demas, las restricciones, con <=,
+  >= o =. En "Situacion" se puede escribir el problema con palabras.
+- Unidad 1, Introduccion a la optimizacion: Funciones de una variable (en
+  "Intervalo", [0; 3] o x > 0 para los extremos absolutos), Funciones de
+  varias variables y Multiplicadores de Lagrange.
+- Unidad 2, Programacion no lineal:
+  - Metodos numericos (una variable y varias variables): se elige el metodo,
+    el intervalo o el punto inicial (1; 1) y la tolerancia. "Recorrer las
+    iteraciones" las muestra una por una en el grafico.
+  - Condiciones de KKT: las condiciones, los casos y el grafico.
+  - Metodos con restricciones: penalizacion exterior, barrera y
+    combinaciones lineales.
+- Unidad 3, Programacion lineal. Cada restriccion va en una fila
+  (2x1 + x2 <= 18). Las variables son no negativas; "x3 libre" quita esa
+  condicion.
+  - Conjuntos convexos: cada fila es una condicion; con P y Q se muestra su
+    combinacion convexa, y el deslizador mueve el punto.
+  - Metodo grafico (dos variables): "Mover la recta hasta el optimo" anima la
+    recta Z = k.
+  - Soluciones basicas: todas las bases, con sus vertices en el grafico.
+  - Metodo simplex: con artificiales se elige "Dos fases" o "M grande". Con
+    "Elegir cada pivote" vos decis que variable entra, cual sale y como
+    termina, y la pizarra controla y hace las cuentas.
+  - Simplex dual y revisado, y Problema dual.
+  - Problema de transporte y Problema de asignacion: cada fila es un origen
+    (o una persona) con sus costos separados con espacios: 8 6 10. En
+    transporte, ademas, la oferta de cada origen y la demanda de los
+    destinos. Una ruta prohibida se escribe M. Si no esta balanceado, se
+    agrega lo ficticio.
+  - Analisis de sensibilidad: en "Cambios" se escriben datos nuevos,
+    b3 = 340; c1 = 40.
+  - Metodo de Karmarkar (y escalamiento afin) y Programacion cuadratica.
+- Unidad 4, Programacion geometrica, dinamica y entera:
+  - Programacion geometrica: una suma de terminos positivos, 4x + 9/x.
+  - Programacion dinamica: ruta (arcos 1-2: 7; 1-3: 8), mochila (peso y
+    beneficio de cada articulo), asignacion de recursos (rendimiento con 0,
+    1, 2... unidades) y reemplazo de equipo (por cada edad: ingreso, costo y
+    valor de recuperacion).
+  - Programacion dinamica continua.
+  - Programacion lineal entera: ramificacion y poda (con el arbol) o cortes
+    de Gomory. En "Enteras" se escriben las variables enteras, si no son
+    todas.
+  - Problema del viajero: cada fila es una ciudad con sus distancias.
+- Unidad 5, Analisis de redes:
+  - Modelos de redes: terminologia, arbol de expansion minima, ruta mas corta
+    y flujo maximo. Los arcos se escriben 1-2: 7; 1-3: 8.
+  - Ruta critica (CPM y PERT): cada fila es una actividad con su duracion y
+    sus predecesoras (A, B). Para PERT se escriben tres tiempos: 3 4 11
+    (optimista, mas probable, pesimista). Con "Plazo" se calcula si se cumple
+    o con que probabilidad.
+- Unidad 6, Teoria de inventarios: los datos van en una fila,
+  D = 100; K = 100; h = 0,02; L = 12 (demanda, costo de cada pedido, costo de
+  almacenar y tiempo de entrega). Con descuentos, cada fila siguiente es un
+  precio: 1000: 2,5 (desde 1000 unidades, a 2,5).
+- Al cambiar de metodo, cada uno guarda sus datos.
+- "Practicar" inventa ejercicios: se elige el metodo o el tipo de problema y
+  la dificultad.
 
 RAICES N-ESIMAS DE UN NUMERO COMPLEJO (prototipo)
 - En el menu del boton, en "Numeros complejos", elegi "Raices n-esimas".

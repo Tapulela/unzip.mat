@@ -54,6 +54,7 @@ Para empezar un ejercicio propio, escribilo en el panel y tocá «Insertar en el
 | Sistemas numéricos | Recta real, combinatoria, MCM y MCD, identidad de Bézout, valor absoluto, factorización y división de polinomios, exploración paso a paso (cada estudiante elige las operaciones), inecuaciones (generales, de segundo grado, racionales, exponenciales y con valor absoluto), sucesiones aritméticas y geométricas, inducción matemática |
 | Funciones | Gráficos, análisis de funciones, prueba de la recta horizontal, composición, inversa y otras operaciones |
 | Números complejos | Formas y operaciones, raíces n-ésimas |
+| Geometría analítica | Espacio euclidiano y normado (producto escalar, normas, distancia, ángulo, desigualdades, axiomas), vectores, ecuaciones de la recta, paralelismo e intersección de rectas, ecuación del plano, cónicas, cuádricas |
 
 ### Álgebra lineal
 
@@ -76,6 +77,17 @@ Para empezar un ejercicio propio, escribilo en el panel y tocá «Insertar en el
 | Integrales | Cálculo de integrales paso a paso, Área entre curvas, Sumas de Riemann |
 | Series | Serie de Taylor: el polinomio se acerca a la función al agregar términos (gráfico) |
 | Ecuaciones diferenciales | Ecuaciones de primer orden paso a paso: variables separables, lineales, homogéneas, exactas y de Bernoulli; solución general o con condición inicial, con práctica por tipo. Ecuaciones de segundo orden: homogéneas con coeficientes constantes, coeficientes indeterminados, variación de parámetros, Cauchy-Euler y reducción de orden; solución general o con condiciones, con práctica por tipo |
+
+### Matemática 5
+
+| Unidad | Temas |
+| --- | --- |
+| 1. Introducción a la optimización | Máximos y mínimos de funciones de una variable (relativos y absolutos), funciones de varias variables con la matriz hessiana, multiplicadores de Lagrange |
+| 2. Programación no lineal | Métodos numéricos de una variable (búsqueda dicotómica, sección áurea, Fibonacci, bisección, Newton, interpolación cuadrática) y de varias (gradiente, gradiente conjugado, Newton, cuasi-Newton, univariada, Hooke y Jeeves, Nelder y Mead), condiciones de Karush-Kuhn-Tucker, métodos con restricciones (penalización, barrera, combinaciones lineales) |
+| 3. Programación lineal | Conjuntos convexos, método gráfico (región factible, vértices y la recta de Z que se mueve hasta el óptimo), soluciones básicas, método simplex con M grande y dos fases (también eligiendo cada pivote), simplex dual y revisado, problema dual, transporte (esquina noroeste, costo mínimo, Vogel, multiplicadores y eslabón), asignación por el método húngaro, análisis de sensibilidad, Karmarkar, programación cuadrática |
+| 4. Programación geométrica, dinámica y entera | Programación geométrica, programación dinámica (ruta más corta, mochila, asignación de recursos, reemplazo de equipo) y continua, programación entera (ramificación y poda, cortes de Gomory), heurísticas para el problema del viajero |
+| 5. Análisis de redes | Terminología, árbol de expansión mínima (Prim y Kruskal), ruta más corta (Dijkstra y Floyd), flujo máximo; red de un proyecto, ruta crítica (CPM), probabilidad de cumplir un plazo (PERT), diagrama de Gantt |
+| 6. Teoría de inventarios | Cantidad económica de pedido sin faltantes y con faltantes, producción propia, descuentos por cantidad |
 
 ## Cómo se hace
 
